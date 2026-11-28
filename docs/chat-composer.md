@@ -21,10 +21,16 @@ unsent. After the draft starts, the chip points to its conversation.
 
 ## Attachments
 
-On desktop and web, open an image in your draft and select **Draw on image**.
-Draw, erase, or undo marks. Select **Done** to save the edited PNG to the
-draft. Press Escape or select **Cancel drawing** to keep the original. If the
-edit cannot be saved, the original stays in the draft and you can try again.
+On desktop and web, open an image in your draft. The preview shows the image
+name and its position among the draft's images. Use the arrows or the Left and
+Right arrow keys to go to the other images. Select the pencil, **Draw on
+image**, under the image. The image stays in place, and a toolbar opens above
+it: **Draw** (D), **Erase** (E), a stroke color, **Undo** (Cmd/Ctrl+Z), and
+**Done** (Enter). Select **Done** to save the edited PNG to the draft. The
+preview then shows the edited image. Press Escape, select the pencil again, or
+select **×** to discard your marks and keep the original. When you have marks,
+the arrows are disabled. If the edit cannot be saved, the original stays in the
+draft and you can try again.
 
 In the desktop composer, select **Add → Attach folder…** when the session
 runs on this machine. The attachment shares the folder path with the agent.
