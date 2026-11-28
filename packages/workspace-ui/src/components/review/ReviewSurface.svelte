@@ -151,6 +151,9 @@
     statusOf: (path) => environmentStore.statusFor(getServerId(), path),
   });
   const folderCheckout = $derived(repository.folderCheckout);
+  const reviewCheckoutRoot = $derived(
+    checkoutRepoRoot ?? folderCheckout?.path ?? environment.worktreePath ?? environment.repoRoot ?? environment.cwd,
+  );
   $effect(() => repository.leaveMissingFolder());
   // A guide or a lens that opens while the picker is on a session folder puts
   // the picker back on the working directory, which is the checkout they read.
@@ -460,7 +463,7 @@
   <DiffHeatMap
     {files}
     onOpenFile={(path) => diffPanelRef?.openFileFromMap(path)}
-    repoRoot={checkoutRepoRoot ?? folderCheckout?.path ?? environment.worktreePath ?? environment.repoRoot ?? environment.cwd}
+    repoRoot={reviewCheckoutRoot}
     loadRepoFiles={loadRepoFilesForMap}
   />
 {/snippet}
@@ -506,6 +509,7 @@
     {getCtx}
     {getApi}
     projectPath={checkoutRepoRoot ?? folderCheckout?.path ?? checkoutPlace(sourceSession?.run)?.path ?? environment.cwd}
+    workingTreePreviewRoot={reviewCheckoutRoot}
     worktreePath={checkoutRepoRoot ?? folderCheckout?.path ?? checkoutGit(sourceSession?.run)?.worktreePath ??
       environment.worktreePath ??
       environment.cwd}

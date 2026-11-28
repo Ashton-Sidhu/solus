@@ -1,3 +1,5 @@
+import { rowsToChatText } from './table-copy'
+
 const clipboardElements = new Set(['STRONG', 'B', 'EM', 'I', 'S', 'DEL', 'CODE', 'BR', 'A'])
 
 function copyCellContent(source: Node, destination: Node, document: Document): void {
@@ -44,8 +46,29 @@ export function tableClipboardPayload(table: HTMLTableElement) {
   return { html: copy.outerHTML, text: lines.join('\n') }
 }
 
-export async function copyMarkdownTable(table: HTMLTableElement): Promise<void> {
-  const { html, text } = tableClipboardPayload(table)
+export function tableChatClipboardPayload(table: HTMLTableElement) {
+  const document = table.ownerDocument
+  const rows = Array.from(table.rows, (row) => Array.from(row.cells, (cell) => {
+    const content = document.createDocumentFragment()
+    for (const child of cell.childNodes) copyCellContent(child, content, document)
+    for (const br of content.querySelectorAll('br')) br.replaceWith(' ')
+    return (content.textContent ?? '').replace(/\s+/g, ' ').trim()
+  })).filter((row) => row.length > 0)
+  const alignments = Array.from(table.rows[0]?.cells ?? [], (cell) =>
+    cell.style.textAlign || cell.getAttribute('align') || '',
+  )
+  const aligned = rowsToChatText(rows, alignments)
+  if (!aligned) return { html: '', text: '' }
+  const pre = document.createElement('pre')
+  pre.textContent = aligned
+  let fenceLength = 3
+  for (const [run] of aligned.matchAll(/`+/g)) fenceLength = Math.max(fenceLength, run.length + 1)
+  const fence = '`'.repeat(fenceLength)
+  return { html: pre.outerHTML, text: `${fence}\n${aligned}\n${fence}` }
+}
+
+export async function copyMarkdownTable(table: HTMLTableElement, format: 'html' | 'chat' = 'html'): Promise<void> {
+  const { html, text } = format === 'chat' ? tableChatClipboardPayload(table) : tableClipboardPayload(table)
   if (navigator.clipboard?.write && globalThis.ClipboardItem) {
     try {
       await navigator.clipboard.write([new ClipboardItem({

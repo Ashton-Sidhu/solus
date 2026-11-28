@@ -1,5 +1,5 @@
 import { JSDOM } from 'jsdom'
-import { canCopyTablePng, copyTablePng, copyTableText, tableClipboardPayload } from '../../packages/workspace-ui/src/components/conversation/lib/table-clipboard'
+import { canCopyTablePng, copyMarkdownTable, copyTablePng, copyTableText, tableChatClipboardPayload, tableClipboardPayload } from '../../packages/workspace-ui/src/components/conversation/lib/table-clipboard'
 import { afterEach, describe, expect, mock, test } from 'bun:test'
 import { rowsToCsv, rowsToMarkdown } from '../../packages/workspace-ui/src/components/conversation/lib/table-copy'
 import { renderTablePng } from '../../packages/workspace-ui/src/components/conversation/lib/table-png'
@@ -133,4 +133,38 @@ test('PNG covers the far column when the scroll wrapper is narrower and scrolled
 
   table.remove()
   await expect(renderTablePng(table)).rejects.toThrow('left the page')
+})
+
+test('chat copy aligns Unicode graphemes and keeps embedded markup and backticks safe', () => {
+  const { document } = new JSDOM(`<table>
+    <tr><th>Name</th><th align="right">Total</th><th style="text-align:center">Note</th></tr>
+    <tr><td>日本</td><td>7</td><td>&lt;&amp;&gt;</td></tr>
+    <tr><td>👩🏽‍💻</td><td>🇨🇦</td><td>é</td></tr>
+    <tr><td>𠀀</td><td>1️⃣</td><td><code>${'```'}</code><span aria-hidden="true">hidden</span></td></tr>
+  </table>`).window
+  const { text, html } = tableChatClipboardPayload(document.querySelector('table')!)
+  expect(text.split('\n')).toEqual([
+    '````',
+    'Name  Total  Note',
+    '----  -----  ----',
+    '日本      7  <&>',
+    '👩🏽‍💻       🇨🇦   é',
+    '𠀀       1️⃣  ```',
+    '````',
+  ])
+  expect(html).toContain('&lt;&amp;&gt;')
+  expect(html).not.toContain('hidden')
+  expect(new JSDOM(html).window.document.querySelector('pre')?.textContent).toBe(text.split('\n').slice(1, -1).join('\n'))
+})
+
+test('chat copy falls back to fenced plain text when rich clipboard access fails', async () => {
+  const writeText = mock(async (_text: string) => {})
+  replaceProperty(globalThis, 'ClipboardItem', TestClipboardItem)
+  replaceProperty(navigator, 'clipboard', {
+    write: async () => { throw new Error('Rich clipboard unavailable') },
+    writeText,
+  })
+  const { document } = new JSDOM('<table><tr><th>Name</th></tr><tr><td>Ada</td></tr></table>').window
+  await copyMarkdownTable(document.querySelector('table')!, 'chat')
+  expect(writeText).toHaveBeenCalledWith('```\nName\n----\nAda\n```')
 })

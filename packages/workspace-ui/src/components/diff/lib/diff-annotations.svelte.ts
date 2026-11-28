@@ -1,6 +1,8 @@
 import { mount, unmount, tick, type ComponentProps, type getAllContexts } from 'svelte'
-import type { CodeView, DiffLineAnnotation } from '@pierre/diffs'
+import type { CodeView, DiffLineAnnotation, FileDiffMetadata } from '@pierre/diffs'
 import type { DiffComment } from '@solus/contracts/types'
+import DiffImagePreview from '../DiffImagePreview.svelte'
+import type { HostMediaRequest } from '../../../lib/host-media-url.svelte'
 import DiffInlineComment from '../DiffInlineComment.svelte'
 import DiffThreadComment from '../DiffThreadComment.svelte'
 import type { DiffReviewThread } from './interdiff-annotations'
@@ -10,6 +12,13 @@ export type AnnotationMeta =
   | { kind: 'comment'; comment: DiffComment }
   | { kind: 'thread'; thread: DiffReviewThread; collapsed: boolean }
   | { kind: 'draft' }
+  | DiffImageAnnotation
+
+export interface DiffImageAnnotation {
+  kind: 'image'
+  file: FileDiffMetadata
+  request: HostMediaRequest
+}
 
 type ThreadProps = ComponentProps<typeof DiffThreadComment>
 type CommentProps = ComponentProps<typeof DiffInlineComment>
@@ -26,6 +35,7 @@ type AnnotationRoot = {
 } & (
   | { kind: 'thread'; props: ThreadProps }
   | { kind: 'comment'; props: CommentProps }
+  | { kind: 'image'; metadata: DiffImageAnnotation }
 )
 
 type AnnotationDraft = Pick<InlineCommentDraft, 'filePath' | 'range' | 'editingCommentId'>
@@ -36,7 +46,6 @@ const DRAFT_META: Extract<AnnotationMeta, { kind: 'draft' }> = { kind: 'draft' }
 export class DiffAnnotations {
   private roots = new Map<string, AnnotationRoot>()
   private metadata = new Map<string, AnnotationMeta>()
-  private byFile = new Map<string, DiffLineAnnotation<AnnotationMeta>[]>()
   private expandedThreads = new Set<string>()
   private revision = 0
 
@@ -52,12 +61,18 @@ export class DiffAnnotations {
     this.remeasure()
   }
 
-  /** setItems replaces the library's file records, but does not end reply drafts. */
-  resetFiles(): void {
-    this.byFile.clear()
-  }
-
   render(metadata: Exclude<AnnotationMeta, { kind: 'draft' }>): HTMLDivElement {
+    if (metadata.kind === 'image') {
+      const key = `image:${metadata.file.name}`
+      const existing = this.roots.get(key)
+      if (existing?.kind === 'image' && existing.metadata === metadata) return existing.target
+      if (existing) void unmount(existing.instance)
+      const target = document.createElement('div')
+      this.roots.set(key, { kind: 'image', metadata, target, instance: mount(DiffImagePreview, {
+        target, props: { request: metadata.request, label: metadata.file.name },
+      }) })
+      return target
+    }
     const key = metadata.kind === 'thread' ? `thread:${metadata.thread.id}` : `comment:${metadata.comment.id}`
     const existing = this.roots.get(key)
     if (existing) return existing.target
@@ -119,6 +134,7 @@ export class DiffAnnotations {
     comments: DiffComment[],
     threads: DiffReviewThread[],
     draft: AnnotationDraft,
+    images: ReadonlyMap<string, DiffImageAnnotation>,
   ): Promise<void> {
     const revision = ++this.revision
     const next = new Map<string, DiffLineAnnotation<AnnotationMeta>[]>()
@@ -147,8 +163,12 @@ export class DiffAnnotations {
     if (draft.filePath && draft.range && filePaths.has(draft.filePath)) {
       add(draft.filePath, { side: draft.range.side === 'old' ? 'deletions' : 'additions', lineNumber: draft.range.endLine, metadata: DRAFT_META })
     }
+    for (const [path, metadata] of images) {
+      liveMetadata.set(`image:${path}`, metadata)
+      add(path, { side: 'additions', lineNumber: 0, metadata })
+    }
     for (const [key, root] of this.roots) {
-      if (liveMetadata.has(key)) continue
+      if (liveMetadata.has(key) && (root.kind !== 'image' || liveMetadata.get(key) === root.metadata)) continue
       void unmount(root.instance)
       this.roots.delete(key)
       if (root.kind === 'thread') this.expandedThreads.delete(root.props.thread.id)
@@ -159,17 +179,16 @@ export class DiffAnnotations {
     await tick()
     if (revision !== this.revision) return
     this.updateFiles(view, paths, next)
-    this.byFile = next
   }
 
   private updateFiles(view: CodeView<AnnotationMeta>, paths: string[], next: Map<string, DiffLineAnnotation<AnnotationMeta>[]>): void {
     for (const path of paths) {
       const annotations = next.get(path) ?? []
-      const previous = this.byFile.get(path) ?? []
-      if (previous.length === annotations.length && previous.every((entry, i) =>
-        entry.side === annotations[i].side && entry.lineNumber === annotations[i].lineNumber && entry.metadata === annotations[i].metadata)) continue
       const item = view.getItem(path)
       if (!item || item.type !== 'diff') continue
+      const previous = item.annotations ?? []
+      if (previous.length === annotations.length && previous.every((entry, i) =>
+        entry.side === annotations[i].side && entry.lineNumber === annotations[i].lineNumber && entry.metadata === annotations[i].metadata)) continue
       item.annotations = annotations
       item.version = (item.version ?? 0) + 1
       view.updateItem(item)
@@ -181,7 +200,6 @@ export class DiffAnnotations {
     for (const root of this.roots.values()) void unmount(root.instance)
     this.roots.clear()
     this.metadata.clear()
-    this.byFile.clear()
     this.expandedThreads.clear()
   }
 }
