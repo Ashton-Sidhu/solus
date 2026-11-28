@@ -8,13 +8,16 @@
   interface Props {
     text: string;
     lang?: string;
-    /** Actions the block's own content earns, shown in the head beside Copy.
-     *  An html snippet's Render is the one caller today. */
+    /** Actions the block's own content earns, shown in the head beside Copy:
+     *  an html snippet's Render, a Markdown fence's Preview and Source. */
     actions?: Snippet;
+    /** The content as it reads, shown in place of the code. Copy still
+     *  copies the code. */
+    rendered?: Snippet;
     /** A review card supplies its own file header. */
     showHeader?: boolean;
   }
-  let { text, lang, actions, showHeader = true }: Props = $props();
+  let { text, lang, actions, rendered, showHeader = true }: Props = $props();
 
   // Strip a single trailing newline so the block doesn't render an empty last line.
   let code = $derived(text.replace(/\n$/, ""));
@@ -130,7 +133,13 @@
     </button>
   </div>
   {/if}
+  {#if rendered}
+    <div class="px-3.5 py-3 [&>:first-child]:mt-0 [&>:last-child]:mb-0" data-slot="code-block-rendered">
+      {@render rendered()}
+    </div>
+  {:else}
   <div class="solus-code-body">
     <pre use:edgeFade><code class="highlights {lang ? `language-${lang}` : ''}">{#each highlighted as line, index (index)}<span class="code-line">{@html line}</span>{#if index < highlighted.length - 1}{"\n"}{/if}{/each}</code></pre>
   </div>
+  {/if}
 </div>

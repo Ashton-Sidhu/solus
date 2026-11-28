@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Play as PlayIcon } from "@lucide/svelte";
+  import { Code as CodeIcon, Eye as EyeIcon, Play as PlayIcon } from "@lucide/svelte";
   import { INLINE_REVIEW_FENCE, parseInlineReviewGuide } from "@solus/contracts/inline-review-guide";
   import { getTurnDiffReader } from "./lib/inline-review-context";
   import CodeBlock from "../ui/CodeBlock.svelte";
@@ -11,12 +11,14 @@
   import MermaidBlock from "./MermaidBlock.svelte";
   import { fenceIsSettled, fenceLanguage, fenceRenderMode, isHtmlFence } from "./lib/html-block";
   import { isMermaidFence, mermaidRenderMode, preloadMermaid } from "./lib/mermaid-block";
+  import { isMarkdownFence } from "./lib/markdown-fence";
 
   /**
    * The `code` renderer for a reply: a fenced block, rendered as the thing it
    * is. Almost every fence is code. An html fence carrying its own styles,
    * behaviour, or document is a page, and renders live. A mermaid fence is a
-   * diagram, and draws.
+   * diagram, and draws. A Markdown fence stays source, with a Preview that
+   * renders it in place as the reply would.
    *
    * Order matters and the easy implementation gets it wrong. While the message
    * streams, a fence is source no matter what it holds — swapping to a frame
@@ -46,6 +48,7 @@
     if (!fenceIsSettled(raw)) return "code";
     if (isHtmlFence(lang)) return fenceRenderMode(lang, text);
     if (isMermaidFence(lang) && mermaidRenderMode(lang) === "diagram") return "diagram";
+    if (isMarkdownFence(lang)) return "markdown";
     return "code";
   });
 
@@ -57,7 +60,33 @@
   // A snippet the reader chose to render. Not remembered: the reverse is the
   // Source action we hand the block, and neither outlives the message on screen.
   let rendered = $state(false);
+  // A Markdown fence the reader previews. Local for the same reason.
+  let previewsMarkdown = $state(false);
 </script>
+
+{#snippet markdownActions()}
+  <button
+    type="button"
+    class="solus-code-action"
+    data-testid="markdown-fence-preview"
+    title={previewsMarkdown ? "Show the Markdown source" : "Show the rendered Markdown"}
+    onclick={() => (previewsMarkdown = !previewsMarkdown)}
+  >
+    {#if previewsMarkdown}
+      <CodeIcon size={11} />
+      Source
+    {:else}
+      <EyeIcon size={11} />
+      Preview
+    {/if}
+  </button>
+{/snippet}
+
+{#snippet markdownPreview()}
+  {#await import("./MarkdownFencePreview.svelte") then module}
+    <module.default {text} />
+  {/await}
+{/snippet}
 
 {#if guide}
   <!-- Reserve the guide's viewport before the lazy renderer loads so opening
@@ -94,5 +123,12 @@
     {/snippet}
   </CodeBlock>
 {:else}
-  <CodeBlock {text} lang={language} />
+  <!-- One block from the first token: a Markdown fence that settles gains its
+       Preview without the block mounting again. -->
+  <CodeBlock
+    {text}
+    lang={language}
+    actions={mode === "markdown" ? markdownActions : undefined}
+    rendered={mode === "markdown" && previewsMarkdown ? markdownPreview : undefined}
+  />
 {/if}

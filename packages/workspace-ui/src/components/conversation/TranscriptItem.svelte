@@ -35,20 +35,7 @@
   import { setReplyFrameMessage } from "./lib/reply-frame-layout";
   import ReviewGuideCard from "../review/ReviewGuideCard.svelte";
   import McpAppCard from "./McpAppCard.svelte";
-  import CodeSpan from "../ui/CodeSpan.svelte";
-  import MarkdownLink from "./MarkdownLink.svelte";
-  import MarkdownList from "./MarkdownList.svelte";
-  import MarkdownBlockquote from "./MarkdownBlockquote.svelte";
-  import ReplyImage from "./ReplyImage.svelte";
-  import TranscriptTable from "./TranscriptTable.svelte";
-  import AssistantAlert from "./AssistantAlert.svelte";
-  import FootnoteRef from "./FootnoteRef.svelte";
-  import FootnoteSection from "./FootnoteSection.svelte";
-  import FileChipGroup from "./FileChipGroup.svelte";
-  import { ALERT_TOKEN, FOOTNOTE_REF_TOKEN, FOOTNOTE_SECTION_TOKEN, FILE_CHIP_GROUP_TOKEN } from "./lib/markdown-extensions";
-  import { RAW_HTML_TOKEN } from "./lib/raw-html";
-  import FencedBlock from "./FencedBlock.svelte";
-  import HtmlBlock from "./HtmlBlock.svelte";
+  import { replyMarkdownRenderers } from "./lib/reply-markdown-renderers";
   import { assistantMarkdownOptions, assistantMarkdownExtensions } from "./lib/assistant-markdown";
   import { noticeText } from "./lib/transient";
   import { compactionDividerText } from "@solus/contracts/context-compaction";
@@ -84,20 +71,6 @@
   const artifactRevisions = getArtifactRevisions();
   provideArtifactMessage(() => "message" in item ? item.message.id : undefined);
   setReplyFrameMessage(() => "message" in item ? item.message : undefined);
-  const markdownRenderers = {
-    code: FencedBlock,
-    codespan: CodeSpan,
-    image: ReplyImage,
-    link: MarkdownLink,
-    table: TranscriptTable,
-    list: MarkdownList,
-    blockquote: MarkdownBlockquote,
-    [RAW_HTML_TOKEN]: HtmlBlock,
-    [ALERT_TOKEN]: AssistantAlert,
-    [FOOTNOTE_REF_TOKEN]: FootnoteRef,
-    [FOOTNOTE_SECTION_TOKEN]: FootnoteSection,
-    [FILE_CHIP_GROUP_TOKEN]: FileChipGroup,
-  };
   /** The store is the truth for a work's title and type; the message's
    *  own ref is the fallback that keeps a historical row named. */
   function documentStackEntries(messages: Message[]): DocumentStackEntry[] {
@@ -148,7 +121,7 @@
           <SettledMarkdown
             source={segment.text}
             options={assistantMarkdownOptions}
-            renderers={markdownRenderers}
+            renderers={replyMarkdownRenderers}
             extensions={assistantMarkdownExtensions(segment.text)}
             sanitizeUrl={markdownSanitizeUrl}
           />
@@ -163,7 +136,7 @@
         source={displayContent}
         streaming
         options={assistantMarkdownOptions}
-        renderers={markdownRenderers}
+        renderers={replyMarkdownRenderers}
         extensions={assistantMarkdownExtensions(displayContent)}
         sanitizeUrl={markdownSanitizeUrl}
       />
@@ -171,7 +144,7 @@
       <SettledMarkdown
         source={displayContent}
         options={assistantMarkdownOptions}
-        renderers={markdownRenderers}
+        renderers={replyMarkdownRenderers}
         extensions={assistantMarkdownExtensions(displayContent)}
         sanitizeUrl={markdownSanitizeUrl}
       />
