@@ -22,6 +22,7 @@ export type SidebarListItem =
   | { kind: 'header'; key: string; section: SidebarShelf; count: number; isOpen: boolean; canToggle: boolean }
   /** A project folder's header, in the project view only. */
   | { kind: 'folder'; key: string; folder: SidebarFolder }
+  | { kind: 'folder-reveal'; key: string; folderKey: string; hiddenCount: number; showsAllSessions: boolean }
   /** `folderKey` names the project folder a row sits in, in the project view. */
   | { kind: 'session'; key: string; section: SidebarSection; session: SidebarSession; folderKey?: string }
   /** A pinned session the list has no row for, such as a closed one. */

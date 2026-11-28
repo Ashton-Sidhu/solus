@@ -1,7 +1,10 @@
+import type { SidebarSessionChild } from '../../../contexts/workspace/session-sidebar.store.svelte'
 import type { ListProjectOption } from '../../ui/list-page/list-page'
 import type { DraftRow } from './draft-list'
 import { draftItem, pinnedItems, sectionItems, sessionItem, type PinnedEntry, type SidebarListItem } from './sidebar-list-items'
-import type { SidebarSession } from './sidebar-rows'
+import { sidebarStatusFor, type SidebarSession } from './sidebar-rows'
+
+const PROJECT_FOLDER_PREVIEW_COUNT = 6
 
 /**
  * The sidebar's project view (docs/plans/sidebar-project-view.md): the
@@ -21,7 +24,7 @@ export interface SidebarFolder {
   /** The folder's sessions and drafts together. */
   count: number
   isOpen: boolean
-  /** The folder is closed and hides a session that needs the person. */
+  /** A session outside the visible rows needs the person. */
   hasHiddenAttention: boolean
 }
 
@@ -50,9 +53,10 @@ export interface ProjectFolderInput {
   drafts: readonly DraftRow[]
   /** Every project in the column's order (`SessionSidebarStore.projectFilterChoices`). */
   projects: readonly ListProjectOption[]
-  isFolderOpen: (folderKey: string) => boolean
+  folderView: (folderKey: string) => 'closed' | 'preview' | 'all' | 'search'
+  nestedSessionsFor: (row: SidebarSession) => readonly Pick<SidebarSessionChild, 'attention' | 'unread'>[]
   sentAt: (row: SidebarSession) => number
-  /** The row a closed folder still shows: the one holding the conversation on screen. */
+  /** The row holding the conversation on screen, even if it falls outside the preview. */
   shelfRevealRowId: string | null
 }
 
@@ -61,6 +65,9 @@ export interface ProjectFolderRows {
   /** The folder's drafts, in the order they were opened. A closed folder shows none. */
   drafts: DraftRow[]
   rows: SidebarSession[]
+  /** How many sessions the preview hides, even when all are shown. */
+  hiddenCount: number
+  showsAllSessions: boolean
 }
 
 /** One folder per project that has an open session or a draft, in project
@@ -88,8 +95,22 @@ export function buildProjectFolders(input: ProjectFolderInput): ProjectFolderRow
   return orderedKeys.map((key) => {
     const rows = sortBySent(rowsByKey.get(key) ?? [], input.sentAt)
     const drafts = draftsByKey.get(key) ?? []
-    const isOpen = input.isFolderOpen(key)
-    const shown = isOpen ? rows : rows.filter((row) => row.id === input.shelfRevealRowId)
+    const view = input.folderView(key)
+    const isOpen = view !== 'closed'
+    const showsAllSessions = view === 'all'
+    const previewCount = view === 'search' ? rows.length : isOpen ? PROJECT_FOLDER_PREVIEW_COUNT : 0
+    const shown = rows.slice(0, previewCount)
+    let hasHiddenAttention = false
+    for (let index = previewCount; index < rows.length; index++) {
+      const row = rows[index]
+      if (row.id === input.shelfRevealRowId) {
+        shown.push(row)
+      } else if (!showsAllSessions && !hasHiddenAttention) {
+        hasHiddenAttention = needsAttention(row) || input.nestedSessionsFor(row).some((child) =>
+          needsAttention({ unread: child.unread, status: sidebarStatusFor(child.attention) }),
+        )
+      }
+    }
     const project = projectByKey.get(key) ?? null
     return {
       folder: {
@@ -98,10 +119,12 @@ export function buildProjectFolders(input: ProjectFolderInput): ProjectFolderRow
         label: project?.label ?? rows[0]?.projectLabel ?? drafts[0].projectLabel,
         count: rows.length + drafts.length,
         isOpen,
-        hasHiddenAttention: !isOpen && rows.some((row) => row.id !== input.shelfRevealRowId && needsAttention(row)),
+        hasHiddenAttention,
       },
       drafts: isOpen ? drafts : [],
-      rows: shown,
+      rows: showsAllSessions ? rows : shown,
+      hiddenCount: isOpen ? rows.length - shown.length : 0,
+      showsAllSessions,
     }
   })
 }
@@ -120,10 +143,13 @@ export interface ProjectListInput extends ProjectFolderInput {
  *  status view's rows do (docs/plans/sidebar-motion.md). */
 export function buildProjectListItems(input: ProjectListInput): SidebarListItem[] {
   const items: SidebarListItem[] = pinnedItems(input.pinned)
-  for (const { folder, drafts, rows } of buildProjectFolders(input)) {
+  for (const { folder, drafts, rows, hiddenCount, showsAllSessions } of buildProjectFolders(input)) {
     items.push({ kind: 'folder', key: `folder:${folder.key}`, folder })
     for (const draft of drafts) items.push({ ...draftItem(draft), folderKey: folder.key })
     for (const row of rows) items.push({ ...sessionItem(row, 'sessions'), folderKey: folder.key })
+    if (hiddenCount > 0) {
+      items.push({ kind: 'folder-reveal', key: `folder-reveal:${folder.key}`, folderKey: folder.key, hiddenCount, showsAllSessions })
+    }
   }
   items.push(
     ...sectionItems('shared', input.shared, input.isSharedOpen, input.shelfRevealRowId),

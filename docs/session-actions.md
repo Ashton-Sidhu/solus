@@ -8,6 +8,8 @@ On mobile, use the session list menu for pin, snooze, wake, settle, un-settle, a
 
 On desktop and web, **Shared with you**, **Working**, **Snoozed**, and **Completed** can each open to about one third of the session sidebar. Scroll inside a section to see more rows. Pinned and active sessions use the main list.
 
+In the desktop and web sidebar's project view, each expanded folder shows up to six sessions, plus the session you are reading if it is farther down. Select **Show more** to see the other sessions, or **Show less** to return to the preview. A dot on the folder marks hidden sessions that need your attention. Sidebar search shows all matching sessions. The mobile Threads list uses a project filter.
+
 ## Child agent transcripts
 
 Open a subagent card to see its commands and replies while it runs. This includes Claude skills that use `context: fork`. The final report stays with the card when you reopen the session.

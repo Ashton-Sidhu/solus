@@ -13,6 +13,7 @@ const closedFoldersSchema = z.array(z.string())
  */
 export class SidebarFolderState {
   private readonly closedKeys: SvelteSet<string>
+  private readonly showAllKeys = new SvelteSet<string>()
 
   constructor(private readonly storage: Pick<Storage, 'getItem' | 'setItem'> | null) {
     this.closedKeys = new SvelteSet(readClosedKeys(storage))
@@ -35,6 +36,14 @@ export class SidebarFolderState {
 
   toggle(folderKey: string): void {
     this.setOpen(folderKey, !this.isOpen(folderKey))
+  }
+
+  showsAllSessions(folderKey: string): boolean {
+    return this.showAllKeys.has(folderKey)
+  }
+
+  toggleSessionPreview(folderKey: string): void {
+    if (!this.showAllKeys.delete(folderKey)) this.showAllKeys.add(folderKey)
   }
 }
 

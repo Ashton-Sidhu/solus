@@ -49,4 +49,15 @@ describe('treeKeyIntent', () => {
     expect(treeKeyIntent('ArrowLeft', open, 3)).toEqual({ kind: 'setFolderOpen', isOpen: false })
     expect(treeKeyIntent('ArrowLeft', closed, 3)).toBeNull()
   })
+
+  it('walks between the reveal control, the session above it, and the next folder', () => {
+    const reveal = { index: 7, parentIndex: 0, isFolderReveal: true }
+    expect(treeKeyIntent('ArrowUp', reveal, 9)).toEqual({ kind: 'focus', index: 6 })
+    expect(treeKeyIntent('ArrowDown', reveal, 9)).toEqual({ kind: 'focus', index: 8 })
+    expect(treeKeyIntent('ArrowLeft', reveal, 9)).toEqual({ kind: 'focus', index: 0 })
+    // The button handles Enter and Space. It has no session to enter or close.
+    for (const key of ['Enter', ' ', 'ArrowRight', 'Backspace']) {
+      expect(treeKeyIntent(key, reveal, 9)).toBeNull()
+    }
+  })
 })

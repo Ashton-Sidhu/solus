@@ -31,6 +31,8 @@ export interface TreeRowState {
   folderOpen?: boolean
   /** Set on a row that started sessions: whether they are unfolded under it. */
   nestedOpen?: boolean
+  /** A folder's Show more or Show less control. */
+  isFolderReveal?: boolean
 }
 
 export function treeKeyIntent(key: string, row: TreeRowState, rowCount: number): TreeKeyIntent {
@@ -41,12 +43,13 @@ export function treeKeyIntent(key: string, row: TreeRowState, rowCount: number):
     case 'ArrowUp':
       return { kind: 'focus', index: Math.max(row.index - 1, 0) }
     case 'ArrowRight':
+      if (row.isFolderReveal) return null
       return row.nestedOpen === false ? { kind: 'setNestedOpen', isOpen: true } : { kind: 'enterPane' }
     case 'ArrowLeft':
       if (row.nestedOpen === true) return { kind: 'setNestedOpen', isOpen: false }
       return row.parentIndex === null ? null : { kind: 'focus', index: row.parentIndex }
     case 'Backspace':
-      return { kind: 'close' }
+      return row.isFolderReveal ? null : { kind: 'close' }
     default:
       return null
   }
