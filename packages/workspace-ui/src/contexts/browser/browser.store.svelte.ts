@@ -13,6 +13,7 @@ import type {
   BrowserCookieImportResult,
   BrowserCookieSourceScan,
   BrowserDetachReason,
+  BrowserBasicAuthAnswer,
   BrowserDialogAnswer,
   BrowserDownload,
   BrowserEvidence,
@@ -236,6 +237,11 @@ export class BrowserStore {
   setZoom(key: string, zoomFactor: number): Promise<void> {
     const { serverId, path } = splitHostKey(key)
     return serverConnections.apiFor(serverId).browserSetZoom(path, zoomFactor)
+  }
+
+  answerBasicAuth(key: string, answer: BrowserBasicAuthAnswer): Promise<boolean> {
+    const { serverId, path } = splitHostKey(key)
+    return serverConnections.apiFor(serverId).browserAnswerBasicAuth(path, answer)
   }
 
   async answerDialog(key: string, answer: BrowserDialogAnswer): Promise<void> {

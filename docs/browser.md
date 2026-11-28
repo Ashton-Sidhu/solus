@@ -18,3 +18,22 @@ or transformed frames, closed shadow roots, and larger lists use the existing
 browser input path.
 Multi-select lists and CSS base-select pickers are drawn inside the page.
 Local desktop webviews use Chromium's own menus.
+
+## Sign in to a streamed page
+
+When a main document asks for HTTP Basic Auth on a standalone host, the
+Browser pane shows the requesting origin and realm. Enter a username and
+password, or select **Dismiss** to see the site's 401 response. A refused
+password opens a new prompt. An unanswered prompt expires after one minute.
+Navigating away also dismisses it.
+
+The prompt works in the desktop and web streamed Browser panes and in the
+interactive Browser and loopback preview on mobile. It covers the standalone
+Chromium host. Electron-owned pages, proxy and subresource challenges, and
+view-only previews have no Solus sign-in prompt.
+
+Only the page owner can answer. Solus sends credentials once to Chromium for
+the matching page, challenge and origin. Solus does not save them or put them in
+agent transcripts. Chromium may reuse an accepted login in the browser profile
+for its normal HTTP authentication scope. The prompt is disabled while raw
+Playwright protocol or channel logging is enabled on the host.

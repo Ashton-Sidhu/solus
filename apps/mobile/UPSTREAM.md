@@ -136,9 +136,8 @@ Remaining route and adapter work:
   They need the native assets or decoder and dependency changes as well as
   tests through the mounted routes. The GBK fallback depends on the authorized
   binary-file and signed asset contract below. LegendList, Reanimated and
-  Clerk remain pending. The browser sign-in prompt (#35046) needs the auth
-  challenge ID and typed reply in the Solus browser preview operation. The
-  Workflows, linked threads, feedback, and voice gaps below also remain.
+  Clerk remain pending. The Workflows, linked threads, feedback, and voice
+  gaps below also remain.
 
 The frozen root and mobile installs passed. The focused mobile tests passed
 720 cases in the iOS configuration and 110 in the Android configuration.
@@ -384,6 +383,11 @@ The device and browser viewers share their selection and presentation helpers wi
 Loopback browser pages stream from the selected Solus host. Its Host settings screen shows **Preview tunnel** when the host supports that setting. This control governs desktop port forwarding and shows the selected host’s policy lock.
 
 Streamed browser select menus use the choice sheet from [T3 Code #31561](https://github.com/pingdotgg/t3code/pull/31561). The Solus adapter receives the choices through the existing browser interaction RPC. The host withdraws the offer through the browser page feed. The browser screen and loopback preview use the same sheet. The floating preview is view-only.
+
+HTTP Basic Auth uses the native credential fields from [T3 Code #35046](https://github.com/pingdotgg/t3code/pull/35046)
+in the existing Solus browser request card. The selected host sends the challenge through the
+page feed and receives the reply through a typed host RPC. The browser screen and loopback
+preview can answer. The floating preview stays view-only.
 
 The session header opens the Solus Running servers sheet. Its 55% sheet height,
 native header action, and scroll insets follow the T3 linked pull requests sheet in the saved fork

@@ -25,6 +25,7 @@ import {
   type BrowserAnnotationState,
   type BrowserAnnotationTool,
   type BrowserAppearance,
+  type BrowserBasicAuthAnswer,
   type BrowserCloseResult,
   type BrowserFrameCaps,
   type BrowserFrameHeader,
@@ -122,6 +123,7 @@ interface PageRecord {
   page: BrowserPage
   driver: BrowserSurfaceDriver | null
   selectMenu?: { id: string; clientId: string }
+  streamDeferredForAuth?: boolean
   /** Driver work is ordered per page. A headless open, a native handover, and
    *  a command must not replace or dispose the surface another one is using. */
   driverQueue: Promise<void>
@@ -556,6 +558,12 @@ export class BrowserRegistry {
       this.stopLiveness(record)
     }
     this.publish(record)
+    if (report.loadState === 'ready' && record.streamDeferredForAuth && !page.basicAuthChallenge) {
+      // Chromium needs a committed document before it can start this stream.
+      void this.queueDriver(record, async () => {
+        if (record.streamDeferredForAuth) await this.startStreamingOnCurrentDriver(record)
+      }).catch(() => {})
+    }
   }
 
   async navigate(browserPageId: string, op: BrowserNavigateOp): Promise<void> {
@@ -620,6 +628,7 @@ export class BrowserRegistry {
 
     return this.withDriver(record, async (driver) => {
       stage('hosted', record.page.hostKind)
+      if (record.page.basicAuthChallenge) throw new Error('The page is waiting for Browser sign-in.')
       // A document replaced during the capture leaves nothing to compare, so
       // the snapshot is read again, once, from the new document.
       let snapshot = await this.readSnapshot(record, driver, options, stage)
@@ -883,6 +892,13 @@ export class BrowserRegistry {
     await this.withDriver(record, (driver) => driver.setFileInputFiles(fileInputExpression(ref), paths))
   }
 
+  async answerBasicAuth(browserPageId: string, answer: BrowserBasicAuthAnswer): Promise<boolean> {
+    const record = this.records.get(browserPageId)
+    // A reply can only reach the existing guest. Never queue it behind navigation.
+    if (!record || record.closing) return false
+    return await record.driver?.answerBasicAuth?.(answer) ?? false
+  }
+
   /** Answer the page's open dialog, or else the next one it opens. Returns
    *  the dialog answered now, or null when the answer waits. */
   async answerDialog(browserPageId: string, answer: BrowserDialogAnswer): Promise<BrowserDialog | null> {
@@ -918,6 +934,12 @@ export class BrowserRegistry {
       dialog: (open) => {
         if (!current()) return
         record.page.dialog = open
+        if (open) this.invalidateSelectMenu(record)
+        this.publish(record)
+      },
+      basicAuthChallenge: (open) => {
+        if (!current()) return
+        record.page.basicAuthChallenge = open
         if (open) this.invalidateSelectMenu(record)
         this.publish(record)
       },
@@ -1276,11 +1298,16 @@ export class BrowserRegistry {
     record: PageRecord,
     driver = record.driver,
   ): Promise<void> {
-    if (!driver) return
+    if (!driver || record.closing) return
     const { browserPageId } = record.page
     // The pane can hide while a slow headless guest is opening. Do not start an
     // unwatched screencast after that open finishes.
     if (!this.frameWatchers.get(browserPageId)?.size) return
+    if (record.page.basicAuthChallenge) {
+      record.streamDeferredForAuth = true
+      return
+    }
+    delete record.streamDeferredForAuth
     const options = this.recorders.has(browserPageId)
       ? recordingScreencastOptions(record.page.viewport)
       : this.viewerOptions(record)
@@ -1543,8 +1570,8 @@ export class BrowserRegistry {
     }
 
     record.driver = driver
-    this.watchGuest(record, driver)
     page.hostKind = driver.kind
+    this.watchGuest(record, driver)
     // A page that was merely unhosted, or whose last guest died, is neither now.
     // A target that is not answering still is, and its problem stays.
     if (page.problem?.kind === 'no-surface' || page.problem?.kind === 'surface-crashed') {
@@ -1846,6 +1873,7 @@ function browserUploadPath(browserPageId: string, hostPath: string): string {
 
 /** A guest that is gone asks nothing more. */
 function forgetGuestRequests(page: BrowserPage): void {
+  delete page.basicAuthChallenge
   delete page.dialog
   delete page.fileChooser
 }

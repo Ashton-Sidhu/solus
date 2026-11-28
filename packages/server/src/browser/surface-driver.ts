@@ -1,5 +1,7 @@
 import type {
   BrowserAppearance,
+  BrowserBasicAuthAnswer,
+  BrowserBasicAuthChallenge,
   BrowserConsoleEntry,
   BrowserDialogAnswer,
   BrowserFileChooser,
@@ -58,6 +60,8 @@ export interface BrowserSurfaceDriver {
   answerDialog(answer: BrowserDialogAnswer): Promise<BrowserDialog | null>
   /** The dialog open now and the last one that opened, answered or not. */
   dialogs(): BrowserDialogState
+  /** Only standalone Chromium guests offer HTTP Basic Auth prompts. */
+  answerBasicAuth?(answer: BrowserBasicAuthAnswer): Promise<boolean>
   /**
    * Hear what the guest asks of a person: a dialog, a file chooser, or a
    * finished download. One listener per driver; the registry sets it when it
@@ -95,6 +99,7 @@ export type { BrowserDialogAnswer }
 /** What a guest asks of a person, as the driver hears it. */
 export interface BrowserGuestEvents {
   dialog(open: BrowserDialog | null): void
+  basicAuthChallenge(open: BrowserBasicAuthChallenge | null): void
   fileChooser(open: BrowserFileChooser | null): void
   /** Navigation or a lost frame/debugger invalidates the offered select. */
   selectMenuInvalidated(): void

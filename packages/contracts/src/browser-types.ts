@@ -418,6 +418,8 @@ export interface BrowserPage {
    *  so every client that shows the page offers to answer it. Absent or null
    *  when none is open. */
   dialog?: BrowserPageDialog | null
+  /** A sign-in request from a document on the standalone browser host. */
+  basicAuthChallenge?: BrowserBasicAuthChallenge | null
   /** The page asked for files and waits for them. A host that renders the page
    *  headless has no picker of its own, so a client answers with files it
    *  uploaded first (`browserFileUploadToken`). */
@@ -443,6 +445,19 @@ export interface BrowserPageDialog {
   defaultPrompt?: string
   /** Counts up per guest, so a client can tell one dialog from the next. */
   sequence: number
+}
+
+export interface BrowserBasicAuthChallenge {
+  id: string
+  origin: string
+  realm: string
+  expiresAt: number
+}
+
+export interface BrowserBasicAuthAnswer {
+  id: string
+  origin: string
+  credentials: { username: string; password: string } | null
 }
 
 export interface BrowserDialogAnswer {

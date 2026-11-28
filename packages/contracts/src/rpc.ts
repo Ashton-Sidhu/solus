@@ -806,6 +806,7 @@ export const RPC_INVOKE_METHODS = [
   'browserSetViewport',
   'browserSetAppearance',
   'browserSetZoom',
+  'browserAnswerBasicAuth',
   'browserAnswerDialog',
   'browserFileUploadToken',
   'browserAnswerFileChooser',

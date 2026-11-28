@@ -713,6 +713,7 @@ export const RPC_PLANES = {
   browserSetViewport: 'execution',
   browserSetAppearance: 'execution',
   browserSetZoom: 'execution',
+  browserAnswerBasicAuth: 'execution',
   browserAnswerDialog: 'execution',
   browserFileUploadToken: 'execution',
   browserAnswerFileChooser: 'execution',

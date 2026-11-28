@@ -5,6 +5,7 @@
   import { browserStore } from "../../contexts/browser/browser.store.svelte";
   import { toasts } from "../../lib/toasts";
   import { Button } from "../ui/button";
+  import BrowserBasicAuthPrompt from "./BrowserBasicAuthPrompt.svelte";
   import { Input } from "../ui/input";
 
   /**
@@ -59,7 +60,11 @@
   }
 </script>
 
-{#if dialog && choices}
+{#if page.basicAuthChallenge}
+  {#key page.basicAuthChallenge.id}
+    <BrowserBasicAuthPrompt {pageKey} challenge={page.basicAuthChallenge} />
+  {/key}
+{:else if dialog && choices}
   <div class="absolute inset-x-0 top-3 z-20 flex justify-center px-3">
     <form
       class="text-workspace-chrome flex w-[min(24rem,100%)] flex-col gap-2.5 rounded-[14px] bg-[var(--popover)] p-3.5 shadow-[shadow:0_0_0_0.5px_var(--hairline-strongest),0_0.5rem_1rem_-0.5rem_rgba(0,0,0,0.18),0_2rem_3rem_-1.5rem_rgba(0,0,0,0.34)]"

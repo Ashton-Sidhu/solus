@@ -326,7 +326,7 @@ const PERMISSION_OF_METHOD = {
   // The admin rule is Solus Cloud's: the webhookAdmin port refuses a person who is not an organization admin.
   webhookAdminList: HOST_USE, webhookAdminPause: HOST_USE, webhookAdminResume: HOST_USE, prChecks: HOST_USE, browserRuntimeStatus: HOST_USE, browserListTargets: HOST_USE,
   browserListPages: HOST_USE, browserOpen: HOST_USE, browserClose: HOST_USE, browserNavigate: HOST_USE,
-  browserSetViewport: HOST_USE, browserSetAppearance: HOST_USE, browserSetZoom: HOST_USE, browserAnswerDialog: HOST_USE, browserFileUploadToken: HOST_USE, browserAnswerFileChooser: HOST_USE, browserSnapshot: HOST_USE, browserInteract: HOST_USE,
+  browserSetViewport: HOST_USE, browserSetAppearance: HOST_USE, browserSetZoom: HOST_USE, browserAnswerBasicAuth: HOST_USE, browserAnswerDialog: HOST_USE, browserFileUploadToken: HOST_USE, browserAnswerFileChooser: HOST_USE, browserSnapshot: HOST_USE, browserInteract: HOST_USE,
   browserAttachSurface: HOST_USE, browserDetachSurface: HOST_USE, browserReportSurface: HOST_USE,
   browserClearProfile: HOST_USE, browserSubscribeFrames: HOST_USE, browserUnsubscribeFrames: HOST_USE,
   browserSetFrameCaps: HOST_USE, browserCaptureEvidence: HOST_USE, browserRecordingStart: HOST_USE,
