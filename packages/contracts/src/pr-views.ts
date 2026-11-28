@@ -18,6 +18,7 @@ const label = z.string().min(1).max(256)
 export const prViewFiltersSchema = z
   .object({
     hostId: z.string().max(256).nullable(),
+    codebaseId: z.string().min(1).max(200).optional(),
     project: z
       .object({ hostId: z.string().max(256), projectPath: z.string().max(4096) })
       .strict()
@@ -42,6 +43,7 @@ export const prViewFiltersSchema = z
     lens: z.boolean().default(false)
   })
   .strict()
+  .refine((filters) => !filters.codebaseId || !filters.project, 'conflicting_project_scope')
   .refine(
     (filters) => !filters.project || !filters.hostId || filters.project.hostId === filters.hostId,
     'project_host_mismatch'

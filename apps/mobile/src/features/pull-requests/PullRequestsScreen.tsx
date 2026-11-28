@@ -23,6 +23,8 @@ import { NativePrimaryColumnContext } from "../../native/v5-workspace-context";
 import { useNativeColumnLayoutMetrics } from "../../native/native-layout-metrics";
 import { useWorkspaceState } from "../../state/workspace";
 import { useProjects } from "../../state/entities";
+import { usePullRequestCodebase } from "../../solus/codebase-folders";
+import { solus } from "../../solus/runtime";
 import { PullRequestListRow } from "./PullRequestListRow";
 import {
   PullRequestListFilters,
@@ -148,6 +150,7 @@ export function PullRequestsScreen(
     () => withoutScratchProjectScope(savedControls, allProjects),
     [allProjects, savedControls],
   );
+  const codebase = usePullRequestCodebase(controls.projectId, environmentId, environments);
   const targets = useMemo(
     () =>
       environments
@@ -159,13 +162,21 @@ export function PullRequestsScreen(
               environment.environmentId === controls.projectEnvironmentId),
         )
         .sort((left, right) => left.environmentId.localeCompare(right.environmentId))
-        .map((environment) => ({
-          environmentId: environment.environmentId,
-          input: pullRequestListInput(controls, query),
-        })),
-    [environments, environmentId, controls, query],
+        .flatMap((environment) => {
+          const projectIds = codebase.pathsByHost.get(environment.environmentId);
+          if (codebase.codebaseId && !projectIds) return [];
+          return [{
+            environmentId: environment.environmentId,
+            input: { ...pullRequestListInput(controls, query), ...(projectIds && { projectIds }) },
+          }];
+        }),
+    [environments, environmentId, controls, query, codebase],
   );
   const result = usePullRequestList(targets);
+  const refresh = () => {
+    if (codebase.codebaseId) void solus.codebases.refreshMembers(codebase.codebaseId);
+    result.onRefresh();
+  };
   const connectedTargets = targets.filter((target) =>
     environments.some(
       (environment) =>
@@ -248,12 +259,15 @@ export function PullRequestsScreen(
     authors: currentFacets.authors,
     labels: currentFacets.labels,
     labelColors,
-    projects,
+    projects: [...projects, ...codebase.choices],
     onSearch: (kind) =>
       navigation.navigate("PullRequestFilterSearch", {
         kind,
         environmentId,
         environmentIds: targets.map((target) => String(target.environmentId)),
+        ...(codebase.codebaseId && {
+          projectIdsByEnvironment: Object.fromEntries(codebase.pathsByHost),
+        }),
         suggestions: currentFacets[kind],
         filterScope,
         labelColors,
@@ -285,8 +299,8 @@ export function PullRequestsScreen(
         onEndReachedThreshold={0.5}
         refreshControl={
           <RefreshControl
-            refreshing={result.refreshing}
-            onRefresh={() => void result.onRefresh()}
+            refreshing={result.refreshing || codebase.loading}
+            onRefresh={refresh}
             // The list already accounts for the navigation header in its content inset.
             progressViewOffset={Platform.OS === "ios" ? 60 : undefined}
           />
@@ -367,6 +381,12 @@ export function PullRequestsScreen(
                 ))}
               </View>
             ) : null}
+            {codebase.errors.map(({ hostId, message }) => (
+              <PullRequestListError
+                key={hostId}
+                message={`${environments.find((environment) => environment.environmentId === hostId)?.environmentLabel ?? hostId}: ${message}`}
+              />
+            ))}
           </>
         }
         ListFooterComponent={
@@ -398,7 +418,7 @@ export function PullRequestsScreen(
           ) : undefined
         }
         ListEmptyComponent={
-          result.isPending && connectedTargets.length > 0 ? (
+          codebase.loading || (result.isPending && connectedTargets.length > 0) ? (
             <View className="items-center py-12">
               <AppActivityIndicator colorClassName="accent-icon" />
             </View>
@@ -406,9 +426,15 @@ export function PullRequestsScreen(
             <View className="px-8 py-12">
               <EmptyState
                 title={
-                  result.error
+                  result.error || codebase.errors.length
                     ? gt("Couldn't load pull requests")
-                    : targets.length && connectedTargets.length === 0
+                    : codebase.codebaseId
+                      ? !codebase.exists
+                        ? gt("Codebase unavailable")
+                        : !codebase.hasReachableHost
+                          ? gt("No codebase hosts are connected")
+                          : query ? gt("No results") : gt("No matching pull requests")
+                      : targets.length && connectedTargets.length === 0
                       ? gt("Environment offline")
                       : targets.length
                         ? query
@@ -418,7 +444,9 @@ export function PullRequestsScreen(
                 }
                 detail={
                   result.error ??
-                  (targets.length && connectedTargets.length === 0
+                  (codebase.codebaseId
+                    ? gt("Pull requests from the selected codebase's repositories appear here.")
+                    : targets.length && connectedTargets.length === 0
                     ? gt("Reconnect to load pull requests that aren't saved on this device.")
                     : targets.length
                       ? gt("Pull requests from the selected environments' projects appear here.")

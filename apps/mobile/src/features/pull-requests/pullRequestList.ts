@@ -1,4 +1,5 @@
 import { pullRequestFilterProjects } from "@t3tools/client-runtime/pull-request-project-filter";
+import { codebaseIdFromScope } from "@solus/client-core/codebases";
 import { parsePullRequestQuery } from "@t3tools/client-runtime/pull-request-query";
 import {
   ProjectId,
@@ -308,13 +309,17 @@ export function pullRequestListInput(
   query: string,
 ): PullRequestListInput {
   const parsed = parsePullRequestQuery(query);
+  const selection: { projectId?: ProjectId; query?: string } = {};
+  if (controls.projectId && !codebaseIdFromScope(controls.projectId)) {
+    selection.projectId = ProjectId.make(controls.projectId);
+  }
+  if (parsed.text) selection.query = parsed.text;
   return {
     state: controls.state,
     involvement: controls.involvement,
     filters: { ...controls.filters, ...parsed.filters },
     limit: PR_LIST_PAGE_SIZE,
-    ...(controls.projectId ? { projectId: ProjectId.make(controls.projectId) } : {}),
-    ...(parsed.text ? { query: parsed.text } : {}),
+    ...selection,
   };
 }
 
@@ -428,9 +433,10 @@ export function filterPullRequestList<
   const parsed = parsePullRequestQuery(query);
   const words = parsed.text.toLowerCase().split(/\s+/).filter(Boolean);
   const filters = { ...controls.filters, ...parsed.filters };
+  const projectId = codebaseIdFromScope(controls.projectId) ? undefined : controls.projectId;
   const filtered = entries.filter((entry) => {
     if (controls.state !== "all" && entry.state !== controls.state) return false;
-    if (controls.projectId && entry.projectId !== controls.projectId) return false;
+    if (projectId && entry.projectId !== projectId) return false;
     if (controls.projectEnvironmentId && entry.environmentId !== controls.projectEnvironmentId)
       return false;
     const viewerKey = entry.environmentId ? `${entry.environmentId} ${entry.host}` : entry.host;

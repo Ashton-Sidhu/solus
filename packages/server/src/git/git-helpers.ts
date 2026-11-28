@@ -391,7 +391,7 @@ async function remoteUrlsOf(cwd: string): Promise<Map<string, string>> {
   }
 }
 
-async function primaryRemoteUrlOf(cwd: string): Promise<string | null> {
+export async function primaryRemoteUrlOf(cwd: string): Promise<string | null> {
   return primaryRemoteUrl(await remoteUrlsOf(cwd))
 }
 

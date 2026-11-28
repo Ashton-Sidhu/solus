@@ -15,6 +15,7 @@
     getPullRequestsContext,
     runtime,
     projectsStore,
+    codebasesStore,
     serversStore,
   } from "../../contexts";
   import { toasts } from "../../lib/toasts";
@@ -23,6 +24,7 @@
     useScope,
   } from "../../lib/keybindings/use-keybinding.svelte";
   import { requestInputFocus } from "../../lib/inputFocus";
+  import { codebaseIdFromScope } from "@solus/client-core/codebases";
   import { hostKey } from "@solus/client-core/host-key";
   import { isWaitingForHost } from "@solus/client-core/host-readiness";
   import { PAGE_SECONDARY_BTN } from "../../lib/page-chrome";
@@ -158,15 +160,26 @@
     untrack(() => writePrListPreferences(preferences));
   });
 
-  // ── Project scope ── one project, or every project; see `PrPageScope`.
-  const pageScope = new PrPageScope(session, () => pullRequests.view.hostFilterId);
+  // ── Project scope ── see `PrPageScope`.
+  const pageScope = new PrPageScope(
+    session,
+    () => pullRequests.view.hostFilterId,
+    () => pullRequests.view.codebaseId,
+  );
+  $effect(() => {
+    if (open) return untrack(() => codebasesStore.watch());
+  });
+  $effect(() => {
+    const codebaseId = pageScope.codebaseId;
+    if (open && codebaseId) return untrack(() => codebasesStore.watchMembers(codebaseId));
+  });
 
   // ── Review multi-select ── `x` or the row's checkbox.
   const reviewSelection = new PrReviewSelection({
     rows: () => sections.flatMap((section) => section.prs),
     keyOf: (pr) => keyOf(pr),
     projectOf: (pr) => {
-      const owner = pageScope.allProjects ? qualified.byPr.get(pr) : undefined;
+      const owner = pageScope.aggregate ? qualified.byPr.get(pr) : undefined;
       return owner ? `${owner.serverId}\0${owner.projectRoot}` : "";
     },
   });
@@ -180,9 +193,6 @@
   /** The one project the single-project list is showing, or null with no
    *  host. The store is a map and holds no notion of "current" — the page does. */
   const shown = $derived(store.at(pageScope.serverId, pageScope.projectPath));
-  /** The projects the footer paginates. Each pages itself. */
-  const paginating = $derived(pageScope.allProjects ? store.all : shown ? [shown] : []);
-
   // Each reachable project, carrying whatever the PR store has loaded for it.
   const qualified = $derived(
     flattenQualifiedProjects(pageScope.projectTargets.map((project) => ({
@@ -194,10 +204,13 @@
   const allProjectScopes = $derived(
     pageScope.projectTargets.flatMap((project) => store.at(project.serverId, project.projectRoot) ?? []),
   );
+  const paginating = $derived(pageScope.aggregate ? allProjectScopes : shown ? [shown] : []);
   const hasMorePullRequests = $derived(paginating.some((project) => project.hasMore));
   const loadingMorePullRequests = $derived(paginating.some((project) => project.loadingMore));
   const allProjectsLoading = $derived(allProjectScopes.some((project) => project.loading));
-  const activeRefreshing = $derived(pageScope.allProjects ? allProjectsLoading : (shown?.loading ?? false));
+  const activeRefreshing = $derived(
+    pageScope.aggregate ? allProjectsLoading || pageScope.membershipRefreshing : (shown?.loading ?? false),
+  );
 
   const SORT_OPTIONS = PR_SORT_OPTIONS;
 
@@ -217,7 +230,7 @@
   // The item list this visit is reading: one project's rows, or every
   // project's merged together.
   const activeItems = $derived(
-    pageScope.allProjects
+    pageScope.aggregate
       ? qualified.items
       : pageScope.projectPath
         ? (shown?.items ?? [])
@@ -238,28 +251,33 @@
   // page. Says nothing about what the page should show; `showsPrPageSkeleton`
   // decides that.
   const activeScopeReading = $derived(
-    pageScope.allProjects ? allProjectsLoading || hostsConnecting : (shown?.loading ?? false),
+    pageScope.aggregate
+      ? allProjectsLoading || (pageScope.allProjects ? hostsConnecting : pageScope.membershipLoading)
+      : (shown?.loading ?? false),
   );
   const activeLoading = $derived(
-    pageScope.allProjects ? activeScopeReading && activeItems.length === 0 : activeScopeReading,
+    pageScope.aggregate ? activeScopeReading && activeItems.length === 0 : activeScopeReading,
   );
   // Has the host answered the search in the field? Until it has, the rows on
   // screen are the previous answer, narrowed here by the typed text.
   // While it has not, an empty list is still loading: it must not say that
   // nothing matches.
   const hostAnswered = $derived(
-    !(pageScope.allProjects && hostsConnecting) &&
-      prHostAnswered(pageScope.allProjects ? allProjectScopes : shown ? [shown] : [], search.typedHostQuery),
+    !(pageScope.allProjects && hostsConnecting) && !pageScope.membershipLoading &&
+      prHostAnswered(pageScope.aggregate ? allProjectScopes : shown ? [shown] : [], search.typedHostQuery),
   );
   // A failed project keeps its last-safe rows. Partial failures use a toast;
   // when no rows loaded, the error takes the page.
   const projectsFailure = $derived(
-    pageScope.allProjects
+    pageScope.aggregate
       ? prInboxFailure(
-          pageScope.projectTargets.flatMap((project) => {
-            const scope = store.at(project.serverId, project.projectRoot);
-            return scope ? [{ serverId: project.serverId, label: project.label, error: scope.error }] : [];
-          }),
+          [
+            ...pageScope.membershipFailures,
+            ...pageScope.projectTargets.flatMap((project) => {
+              const scope = store.at(project.serverId, project.projectRoot);
+              return scope ? [{ serverId: project.serverId, label: project.label, error: scope.error }] : [];
+            }),
+          ],
           activeItems.length > 0,
         )
       : ({ kind: "none", placement: "none" } satisfies PrInboxFailure),
@@ -288,7 +306,7 @@
   });
 
   function viewerLoginFor(pr: PullRequest): string | null {
-    const owner = pageScope.allProjects ? qualified.byPr.get(pr) : undefined;
+    const owner = pageScope.aggregate ? qualified.byPr.get(pr) : undefined;
     const serverId = owner?.serverId ?? pageScope.serverId;
     const projectPath = owner?.projectRoot ?? pageScope.projectPath;
     return serverId && projectPath
@@ -322,14 +340,14 @@
     showsPrPageSkeleton(scopeSwitch, activeLoading, activeItems.length, listView.query.trim() !== ""),
   );
 
-  const rowKeyOf = $derived(pageScope.allProjects ? aggregateKeyFor : undefined);
+  const rowKeyOf = $derived(pageScope.aggregate ? aggregateKeyFor : undefined);
   const groups = $derived(
     prGroups(
       sections,
       rowContext,
       now,
       rowKeyOf,
-      pageScope.allProjects ? (pr) => qualified.byPr.get(pr)?.label ?? null : undefined,
+      pageScope.aggregate ? (pr) => qualified.byPr.get(pr)?.label ?? null : undefined,
     ),
   );
   const isSectionOpen = (key: string) => !listView.collapsedGroups[key];
@@ -383,7 +401,7 @@
   // single-project stepper only — All projects keeps its own local selection
   // below, since `prView.listOrder` is bare PR numbers.
   $effect(() => {
-    if (pageScope.allProjects) return;
+    if (pageScope.aggregate) return;
     const order = listNavigationItems.map((pr) => pr.number);
     untrack(() => {
       pullRequests.view.listOrder = order;
@@ -397,7 +415,7 @@
   let aggregateOpenKey = $state<string | null>(null);
 
   const selectedKey = $derived(
-    pageScope.allProjects
+    pageScope.aggregate
       ? aggregateSelectedKey
       : (listView.selectedNumber !== null ? String(listView.selectedNumber) : null),
   );
@@ -410,13 +428,13 @@
   // A pull request from outside the one project's list — opened by its URL —
   // has no row number, so the panel follows its own key.
   const openKey = $derived(
-    pageScope.allProjects
+    pageScope.aggregate
       ? aggregateOpenKey
       : (listView.openNumber !== null ? String(listView.openNumber) : (unlistedOpen?.key ?? null)),
   );
 
   function prByKey(key: string): PullRequest | undefined {
-    return pageScope.allProjects
+    return pageScope.aggregate
       ? qualified.byKey.get(key)?.pr
       : (shown?.items ?? []).find((pr) => String(pr.number) === key);
   }
@@ -425,7 +443,7 @@
    *  single scope, or that row's own project across every project. Null when
    *  no host is connected to route to, so callers skip rather than throw. */
   function targetFor(pr: PullRequest): PrTarget | null {
-    const owner = pageScope.allProjects ? qualified.byPr.get(pr) : undefined;
+    const owner = pageScope.aggregate ? qualified.byPr.get(pr) : undefined;
     if (owner) return { api: owner.api, serverId: owner.serverId, ctx: owner.ctx }
     if (!pageScope.api || !pageScope.serverId) return null;
     return { api: pageScope.api, serverId: pageScope.serverId, ctx: pageScope.ctx() };
@@ -443,7 +461,7 @@
 
   /** The `(serverId, ctx)` a row's checks and guide are filed under. */
   function lookupScopeFor(pr: PullRequest): Pick<PrTarget, "serverId" | "ctx"> | null {
-    const owner = pageScope.allProjects ? qualified.byPr.get(pr) : undefined;
+    const owner = pageScope.aggregate ? qualified.byPr.get(pr) : undefined;
     if (owner) return owner;
     return pageScope.serverId ? { serverId: pageScope.serverId, ctx: lookupCtx } : null;
   }
@@ -501,7 +519,7 @@
   }
 
   function clearPanelState() {
-    if (pageScope.allProjects) aggregateOpenKey = null;
+    if (pageScope.aggregate) aggregateOpenKey = null;
     else listView.openNumber = null;
     unlistedOpen = null;
     listView.panelFullScreen = false;
@@ -514,7 +532,7 @@
   function openPrContextMenu(event: MouseEvent, pr: PullRequest) {
     event.preventDefault();
     event.stopPropagation();
-    if (pageScope.allProjects) aggregateSelectedKey = keyOf(pr);
+    if (pageScope.aggregate) aggregateSelectedKey = keyOf(pr);
     else listView.selectedNumber = pr.number;
     prContextMenu = { pr, x: event.clientX, y: event.clientY };
   }
@@ -583,7 +601,7 @@
   let previousActiveScopeKey = "";
   $effect(() => {
     const scopeKey = pageScope.scopeKey;
-    const everyProject = pageScope.allProjects;
+    const everyProject = pageScope.aggregate;
     if (!open) return;
     untrack(() => {
       if (scopeKey && previousActiveScopeKey && scopeKey !== previousActiveScopeKey) {
@@ -632,8 +650,8 @@
   // watcher churns on every on-disk change.
   const listReadKey = $derived.by(() => {
     if (!open) return "";
-    const scope = pageScope.allProjects ? pageScope.reachableKey : pageScope.scopeKey;
-    return scope ? `${pageScope.allProjects ? "all" : "one"}\n${scope}\n${fetchScope}\n${search.hostQuery}` : "";
+    const scope = pageScope.aggregate ? pageScope.reachableKey : pageScope.scopeKey;
+    return scope ? `${pageScope.pageKey ?? "all"}\n${scope}\n${fetchScope}\n${search.hostQuery}` : "";
   });
   $effect(() => {
     if (!listReadKey) return;
@@ -659,7 +677,7 @@
 
   /** The projects this read covers, each created in the store on the way. */
   function readTargets(): ProjectPrs[] {
-    if (!pageScope.allProjects) {
+    if (!pageScope.aggregate) {
       const scope = shownScope();
       return scope ? [scope] : [];
     }
@@ -674,11 +692,11 @@
     void store
       .readPage(scopes, { ...listFilter }, {
         ...read,
-        memoryKey: pageScope.allProjects ? "all" : pageScope.scopeKey,
-        targets: pageScope.allProjects ? pageScope.projectTargets : undefined,
+        memoryKey: pageScope.aggregate ? (pageScope.pageKey ?? "all") : pageScope.scopeKey,
+        targets: pageScope.aggregate ? pageScope.projectTargets : undefined,
       })
       .then(() => {
-        if (open && pageScope.allProjects && readKey === listReadKey) notifyPartialFailure();
+        if (open && pageScope.aggregate && readKey === listReadKey) notifyPartialFailure();
         for (const scope of read.changed ?? scopes) {
           void pullRequests.guides.loadListed(scope);
           loadListedLenses(scope);
@@ -720,11 +738,17 @@
    *  above owns forgetting the old list — it fires on any scope change, whether
    *  it came from here or from the input bar. */
   async function applySavedView(filters: PrViewFilters) {
-    if (filters.project) {
+    if (filters.codebaseId) {
+      if (!codebasesStore.codebaseOf(filters.codebaseId)) {
+        toasts.error("The saved view’s codebase is unavailable.");
+        return;
+      }
+      selectCodebase(filters.codebaseId);
+    } else if (filters.project) {
       const option = pageScope.projectOptions.find((option) => option.serverId === filters.project!.hostId && option.projectKey === filters.project!.projectPath);
       if (!option?.available) { toasts.error('The saved view’s project is unavailable. Reconnect its host and retry.'); return; }
       selectProject(option);
-    } else session.setProjectPageScope({ kind: 'all' });
+    } else selectCodebase(null);
     await tick();
     pullRequests.view.hostFilterId = filters.hostId;
     applyPrView(pullRequests.view.listView, filters);
@@ -732,11 +756,32 @@
   }
   function selectProject(option: ListProjectOption): void {
     if (!option.available) return;
+    const codebaseId = codebaseIdFromScope(option.key);
+    if (codebaseId) {
+      selectCodebase(codebaseId);
+      return;
+    }
     pullRequests.view.hostFilterId = null;
+    pullRequests.view.codebaseId = null;
     session.scopePageToProject(option.key);
     aggregateSelectedKey = null;
     aggregateOpenKey = null;
     void tick().then(() => searchEl?.focus());
+  }
+
+  function selectCodebase(codebaseId: string | null): void {
+    if (codebaseId) pullRequests.view.hostFilterId = null;
+    session.setProjectPageScope({ kind: "all" });
+    pullRequests.view.codebaseId = codebaseId;
+  }
+
+  async function refreshList(): Promise<void> {
+    const codebaseId = pageScope.codebaseId;
+    if (codebaseId) {
+      await codebasesStore.refreshMembers(codebaseId);
+      if (!open || pageScope.codebaseId !== codebaseId) return;
+    }
+    readList({ force: true });
   }
 
   let observedPageScopeKey = "";
@@ -780,7 +825,7 @@
       return;
     }
     const key = keyOf(pr);
-    if (pageScope.allProjects) {
+    if (pageScope.aggregate) {
       aggregateSelectedKey = key;
       aggregateOpenKey = key;
     } else {
@@ -797,7 +842,7 @@
   /** The row's pull request as the store holds it, which reads its stack.
    *  A lookup only: it runs while the row renders, so it creates nothing. */
   function storedPullRequest(pr: PullRequest) {
-    const owner = pageScope.allProjects ? qualified.byPr.get(pr) : undefined;
+    const owner = pageScope.aggregate ? qualified.byPr.get(pr) : undefined;
     const project = owner ? store.at(owner.serverId, owner.projectRoot) : shown;
     return project?.prFor(pr.number) ?? null;
   }
@@ -813,7 +858,7 @@
     // With no workspace there is no panel; the pull request opens on the code host.
     if (!workspace) return void localApi.openExternal(pr.url);
     unlistedOpen = { key, pr, target };
-    if (pageScope.allProjects) aggregateSelectedKey = aggregateOpenKey = key;
+    if (pageScope.aggregate) aggregateSelectedKey = aggregateOpenKey = key;
     else if (outsideList) listView.openNumber = null;
     else listView.selectedNumber = listView.openNumber = number;
     pullRequests.view.tab = "activity";
@@ -823,7 +868,7 @@
   /** Step from a pull request to another layer of its stack, in the panel. */
   async function openStackLayer(from: PullRequest, number: number) {
     const target = targetFor(from);
-    const owner = pageScope.allProjects ? qualified.byPr.get(from) : undefined;
+    const owner = pageScope.aggregate ? qualified.byPr.get(from) : undefined;
     if (!target) return;
     const key = owner ? qualifiedPrKey(owner.serverId, owner.projectRoot, number) : String(number);
     await openPullRequest(target, key, number).catch(() => toasts.error(`Couldn't open PR #${number}`));
@@ -836,14 +881,25 @@
   async function openPrUrl(address: string): Promise<void> {
     const isReachable = (serverId: string) =>
       !isSolusApiId(serverId) && serversStore.readinessFor(serverId).readiness === "ready";
-    const { number, url, repository, project } = prUrlTarget(address, pageScope.projectOptions, isReachable);
+    const memberOptions = pageScope.projectTargets.flatMap((target) =>
+      target.repositoryKey
+        ? [{ key: target.repositoryKey, projectKey: target.projectRoot, serverId: target.serverId, available: true }]
+        : [],
+    );
+    const { number, url, repository, project } = prUrlTarget(address, [...memberOptions, ...pageScope.projectOptions], isReachable);
     // With no workspace there is no panel; the pull request opens on the code host.
     if (!workspace) return void localApi.openExternal(url);
     let target: PrTarget | null;
     let key: string;
     let outsideList = false;
-    if (project && pageScope.allProjects) {
-      target = { api: serverConnections.apiFor(project.serverId), serverId: project.serverId, ctx: session.ctxForDirectory(project.projectKey) };
+    if (project && pageScope.aggregate) {
+      target = {
+        api: serverConnections.apiFor(project.serverId),
+        serverId: project.serverId,
+        ctx: pageScope.codebaseId
+          ? repositoryContext(session.ctx, project.projectKey)
+          : session.ctxForDirectory(project.projectKey),
+      };
       key = qualifiedPrKey(project.serverId, project.projectKey, number);
     } else if (project && project.key === pageScope.pageKey) {
       target = pageScope.api && pageScope.serverId ? { api: pageScope.api, serverId: pageScope.serverId, ctx: pageScope.ctx() } : null;
@@ -881,7 +937,7 @@
    *  the row, and a highlight read only once it rests, so walking the list
    *  costs no requests. */
   function highlightPr(pr: PullRequest) {
-    if (pageScope.allProjects) aggregateSelectedKey = keyOf(pr);
+    if (pageScope.aggregate) aggregateSelectedKey = keyOf(pr);
     else listView.selectedNumber = pr.number;
     restPrefetch.rest(pr);
   }
@@ -938,7 +994,7 @@
   function clearMenuFilters() {
     pullRequests.view.hostFilterId = null;
     clearPrFilters(listView);
-    if (!splitList) session.setProjectPageScope({ kind: "all" });
+    if (!splitList) selectCodebase(null);
   }
 
   // ── Keybindings ──
@@ -948,7 +1004,7 @@
   // The one explicit way to scope the page to the input bar's project; the tab
   // in focus never does it by itself (docs/plans/project-model.md §5).
   useKeybinding("prs.current-project", () => {
-    session.scopePageToCurrentProject();
+    if (session.scopePageToCurrentProject()) pullRequests.view.codebaseId = null;
   }, { enabled: () => open });
   useKeybinding("prs.close", () => close(), {
     enabled: () => open && !panelOpen,
@@ -1031,7 +1087,7 @@
     {filterGroups}
     projectFilter={splitList ? undefined : projectFilter}
     savedViews={splitList ? undefined : savedViews}
-    projectFilterActive={!splitList && !pageScope.allProjects && !!pageScope.pageKey}
+    projectFilterActive={!splitList && !!pageScope.pageKey}
     onClearFilters={clearMenuFilters}
     onSearchFocusChange={fold.searchFocusChanged}
   />
@@ -1044,18 +1100,18 @@
      Filters menu leaves the project group out. -->
 {#snippet projectFilter()}
   <ListProjectFilter
-    projects={pageScope.projectOptions}
-    activeKey={pageScope.allProjects ? "" : (pageScope.pageKey ?? "")}
-    emptyLabel={pageScope.allProjects ? "All projects" : "No project"}
+    projects={pageScope.scopeOptions}
+    activeKey={pageScope.pageKey ?? ""}
+    emptyLabel={pageScope.codebaseId ? "Codebase" : "No project"}
     onSelect={selectProject}
-    onSelectAll={() => session.setProjectPageScope({ kind: "all" })}
+    onSelectAll={() => selectCodebase(null)}
     currentKey={session.currentProjectKey}
     onRemoveProject={workspace ? removeProject : undefined}
   />
 {/snippet}
 
 {#snippet savedViews()}
-  <PrSavedViews filters={capturePrView(listView, pullRequests.view.hostFilterId, pageScope.serverId && pageScope.projectPath ? { hostId: pageScope.serverId, projectPath: pageScope.projectPath } : null)} onApply={(filters) => void applySavedView(filters)} />
+  <PrSavedViews filters={capturePrView(listView, pullRequests.view.hostFilterId, pageScope.serverId && pageScope.projectPath ? { hostId: pageScope.serverId, projectPath: pageScope.projectPath } : null, pageScope.codebaseId)} onApply={(filters) => void applySavedView(filters)} />
 {/snippet}
 
 {#snippet condensedCrumbs()}
@@ -1096,7 +1152,7 @@
       split={splitList}
       page="prs"
       title={splitList ? "Pull Requests" : undefined}
-      onRefresh={() => readList({ force: true })}
+      onRefresh={refreshList}
       refreshing={activeRefreshing}
       syncedAt={synced.at}
       onClose={workspace ? close : undefined}
@@ -1115,7 +1171,9 @@
         <div class="min-h-0 flex-1 overflow-hidden">
         <PrListStates
           allProjects={pageScope.allProjects}
-          hasScope={!!pageScope.projectPath}
+          isCodebase={!!pageScope.codebaseId}
+          codebaseUnavailable={pageScope.codebaseUnavailable}
+          hasScope={!!pageScope.projectPath || !!pageScope.codebaseId}
           scopeError={shown?.error ?? null}
           scopeLabel={pageScope.projectLabel}
           serverId={pageScope.serverId}
@@ -1123,8 +1181,8 @@
           hasItems={activeItems.length > 0}
           narrowed={search.hostQuery !== "" || fetchScope !== "open"}
           loading={activeLoading}
-          onRetry={() => readList({ force: true })}
-          onShowAll={() => session.setProjectPageScope({ kind: "all" })}
+          onRetry={refreshList}
+          onShowAll={() => selectCodebase(null)}
         >
         {#if groups.length === 0 && !hostAnswered}
           <!-- A search or filter read with nothing to show yet: the rows on

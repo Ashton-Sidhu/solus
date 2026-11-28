@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
+import { codebaseScopeKey } from "@solus/client-core/codebases";
 import {
   EnvironmentId,
   ProjectId,
@@ -72,6 +73,18 @@ function page(
     errors: [],
   };
 }
+
+it("keeps checkout paths for the codebase query and treats a project selection as a single checkout", () => {
+  const codebase = { ...DEFAULT_PR_LIST_CONTROLS, projectId: codebaseScopeKey("shop") };
+  const api = entry(7, { projectId: ProjectId.make("/shop/api"), repository: "org/api" });
+  const web = entry(7, { projectId: ProjectId.make("/shop/web"), repository: "org/web" });
+  const project = { ...DEFAULT_PR_LIST_CONTROLS, projectId: api.projectId };
+
+  expect(pullRequestListInput(codebase, "").projectId).toBeUndefined();
+  expect(pullRequestListInput(project, "").projectId).toBe(api.projectId);
+  expect(filterPullRequestList([api, web], codebase, {}, "", new Set())).toEqual([api, web]);
+  expect(filterPullRequestList([api, web], project, {}, "", new Set())).toEqual([api]);
+});
 
 describe("recycled PR list rows", () => {
   const scopedEntry = (patch: Partial<PullRequestListEntry> = {}) => ({

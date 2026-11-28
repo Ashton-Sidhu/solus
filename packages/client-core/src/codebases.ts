@@ -188,3 +188,27 @@ export function fitsWorktreeDefault(otherRepositories: number, workingIsReposito
 export function repositoriesFoundIn(scan: Pick<CodebaseFolderScan, 'members'>): CodebaseMember[] {
   return scan.members.filter((member) => member.discovered && member.state === 'git')
 }
+
+/** A list filter can carry a codebase without using its id as a checkout path. */
+export const codebaseScopeKey = (codebaseId: string): string => `codebase::${codebaseId}`
+
+export function codebaseIdFromScope(key: string | null | undefined): string | null {
+  return key?.startsWith('codebase::') ? key.slice('codebase::'.length) : null
+}
+
+interface CodebaseRepositoryHost {
+  roots: readonly { member: CodebaseMember | null; found: readonly CodebaseMember[] }[]
+}
+
+/** Choose one checkout per repository from the hosts reachable in this scope. */
+export function codebaseRepositoryCheckouts<Host extends CodebaseRepositoryHost>(hosts: readonly Host[]) {
+  const seen = new Set<string>()
+  return hosts.flatMap((host) => host.roots.flatMap(({ member, found }) =>
+    (member ? [member, ...found] : found).flatMap((checkout) => {
+      const repositoryKey = checkout.repositoryKey?.toLowerCase()
+      if (checkout.state !== 'git' || !repositoryKey || seen.has(repositoryKey)) return []
+      seen.add(repositoryKey)
+      return [{ host, path: checkout.path, name: checkout.name, repositoryKey }]
+    }),
+  ))
+}
