@@ -191,6 +191,24 @@ describe('the acting session tools', () => {
     expect(calls).toEqual([])
   })
 
+  test('start_sessions starts twenty sessions and rejects a larger batch before spawning any', async () => {
+    calls.length = 0
+    const sessions = Array.from({ length: 20 }, (_, index) => ({
+      ...start.sessions[0],
+      prompt: `session ${index + 1}`,
+    }))
+    const result = await startSessions({ sessions })
+    expect(result.ok).toBe(true)
+    expect(result.text).toContain('Started 20 of 20 sessions.')
+    expect(calls).toHaveLength(20)
+
+    calls.length = 0
+    const oversized = await startSessions({ sessions: [...sessions, start.sessions[0]] })
+    expect(oversized.ok).toBe(false)
+    expect(oversized.text).toContain('20')
+    expect(calls).toEqual([])
+  })
+
   test('stop_session stops the target on behalf of the caller', async () => {
     calls.length = 0
     expect((await sessionTools.executeSessionTool('stop_session', { session_id: 'solus-peer' }, deps())).ok).toBe(true)

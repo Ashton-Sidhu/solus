@@ -41,7 +41,7 @@ const log = createLogger('sessions', 'start-sessions-tool.ts')
  * (docs/plans/agent-delegation.md).
  */
 
-const MAX_SESSIONS = 10
+const MAX_SESSIONS = 20
 
 const sessionFields = {
   prompt: z.string().describe('The full brief. The session gets no history from you.'),
