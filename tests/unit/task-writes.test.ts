@@ -311,6 +311,32 @@ describe('a comment that the provider did not take', () => {
     await expect(tasks.deleteTaskComment('local', ISSUE, commentId)).rejects.toThrow('on the provider already')
   })
 
+  test('a Jira internal note keeps its audience through failed retries and provider refresh', async () => {
+    const issueId = 'jira:site:10007'
+    host.providers.answer(JIRA, jiraRead([jiraIssue(7, {
+      home: { provider: 'jira', cloudId: 'site', key: 'SOL-7', commentAudiences: true },
+    })]))
+    await sources.issuesSources([JIRA], ALICE)
+    await sources.taskSourceReadsEnd()
+    host.providers.failure = new Error('offline')
+    const failed = await tasks.commentOnTask('local', issueId, { body: 'Agent only', audience: 'internal', by: BY })
+    const commentId = failed.comments[0].id
+    expect(failed).toMatchObject({ commentAudiences: true, comments: [{ audience: 'internal', unsent: true }] })
+
+    const retried = await tasks.retryTaskComment('local', issueId, commentId)
+    expect(retried.comments[0]).toMatchObject({ audience: 'internal', unsent: true })
+    host.providers.failure = null
+    await tasks.retryTaskComment('local', issueId, commentId)
+    const providerComments = host.providers.comments.get(issueId)!
+    expect(providerComments[0].audience).toBe('internal')
+    // Jira may omit visibility on a later read. Keep the known audience.
+    host.providers.comments.set(issueId, providerComments.map(({ id, author, body, createdAt }) => ({ id, author, body, createdAt })))
+    const read = await tasks.getTask('local', issueId)
+    expect(read.comments).toHaveLength(1)
+    expect(read.comments[0]).toMatchObject({ id: commentId, audience: 'internal' })
+    expect(read.comments[0].unsent).toBeUndefined()
+  })
+
   test('can be discarded, and then nothing is sent', async () => {
     host.providers.answer(REPO, repoRead([githubIssue(1)]))
     await readSources(REPO)

@@ -8,6 +8,7 @@
  * is the idempotence key end to end. See ADR-0007.
  */
 
+import type { IssueCommentAudience } from './task-types'
 import type { WorkType } from './types'
 import type { Attribution } from './user'
 
@@ -50,6 +51,7 @@ export interface OutboxApplyResult {
 
 export interface TaskCommentOpPayload {
   body: string
+  audience?: IssueCommentAudience
   /** Who wrote it, as stored on the comment row. */
   author: Attribution
   originSessionId?: string

@@ -48,6 +48,7 @@ export const taskHomeSchema: z.ZodType<TaskHome> = z.union([
   z.object({ provider: z.literal('github'), kind: z.literal('draft'), projectId: z.string(), itemId: z.string() }),
   z.object({
     provider: z.literal('jira'), cloudId: z.string(), key: z.string(),
+    commentAudiences: z.boolean().optional(),
     transitions: z.array(z.object({
       id: z.string(),
       to: z.object({ id: z.string(), name: z.string(), statusCategory: z.object({ key: z.string() }) }),

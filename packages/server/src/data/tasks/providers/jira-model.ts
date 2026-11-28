@@ -36,6 +36,21 @@ export const commentSchema = z.object({
   author: z.object({ displayName: z.string().nullish() }).nullish(),
   body: adfBodySchema,
   created: z.string(),
+  jsdPublic: z.boolean().nullish(),
+})
+
+const projectSchema = z.object({ projectTypeKey: z.string().min(1).nullish() })
+export const issueProjectSchema = z.object({
+  key: z.string(),
+  fields: z.object({ project: projectSchema.nullish() }),
+})
+
+export const serviceDeskCommentSchema = z.object({
+  id: z.string(),
+  author: z.object({ displayName: z.string().nullish() }).nullish(),
+  body: z.string(),
+  public: z.boolean(),
+  created: z.object({ iso8601: z.string() }),
 })
 
 export const issueSchema = z.object({
@@ -44,6 +59,7 @@ export const issueSchema = z.object({
   key: z.string(),
   fields: z.object({
     summary: z.string().nullish(),
+    project: projectSchema.nullish(),
     description: adfBodySchema,
     created: z.string().nullish(),
     updated: z.string(),
@@ -163,8 +179,8 @@ export const boardIssuesSchema = z.object({
 /** A response body that nothing reads: a 204 from an issue update or a transition. */
 export const IGNORED_RESPONSE = z.unknown()
 
-export const ISSUE_FIELDS = 'summary,description,status,labels,priority,assignee,created,updated,comment,parent'
-export const LIST_FIELDS = ['summary', 'description', 'status', 'labels', 'priority', 'assignee', 'created', 'updated', 'parent']
+export const ISSUE_FIELDS = 'summary,description,status,labels,priority,assignee,created,updated,comment,parent,project'
+export const LIST_FIELDS = ['summary', 'description', 'status', 'labels', 'priority', 'assignee', 'created', 'updated', 'parent', 'project']
 
 export interface JiraFieldUpdate {
   summary?: string
@@ -214,6 +230,7 @@ export function parentEpic(issue: JiraIssue, siteUrl: string | null): IssueEpic 
 
 export function issueToTask(issue: JiraIssue, cloudId: string, siteUrl: string | null): ProviderTask {
   const { fields } = issue
+  const projectType = fields.project?.projectTypeKey
   const created = fields.created ? Date.parse(fields.created) : NaN
   return {
     ref: { provider: 'jira', cloudId, id: issue.id },
@@ -232,7 +249,10 @@ export function issueToTask(issue: JiraIssue, cloudId: string, siteUrl: string |
     // Priority is a plain Jira field. A project that hides it refuses the
     // write with a reason that names the field, which is better than silence.
     writableFields: ['title', 'body', 'labels', 'priority'],
-    home: { provider: 'jira', cloudId, key: issue.key },
+    home: {
+      provider: 'jira', cloudId, key: issue.key,
+      ...(projectType && { commentAudiences: projectType === 'service_desk' }),
+    },
     createdAt: Number.isNaN(created) ? undefined : created,
     updatedAt: Date.parse(fields.updated) || 0,
   }
@@ -243,6 +263,7 @@ export function commentFromJira(comment: z.infer<typeof commentSchema>): Provide
     id: comment.id,
     author: comment.author?.displayName ?? null,
     body: adfToMarkdown(comment.body),
+    ...(typeof comment.jsdPublic === 'boolean' && { audience: comment.jsdPublic ? 'public' : 'internal' }),
     createdAt: Date.parse(comment.created) || 0,
   }
 }

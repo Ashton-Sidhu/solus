@@ -189,10 +189,17 @@ export type IssueMoveTarget =
   | { category: IssueStatusCategory }
   | { statusId: string }
 
+export const ISSUE_COMMENT_AUDIENCES = ['internal', 'public'] as const
+export type IssueCommentAudience = typeof ISSUE_COMMENT_AUDIENCES[number]
+/** Keep an explicit audience in the input object so older hosts refuse the entire write. */
+export type IssueCommentInput = string | { body: string; audience: IssueCommentAudience }
+
 /** A comment on a task. Each comment is a provider comment; one that Solus
  *  could not send yet is `unsent` and stays on this host until it is sent or
  *  discarded. */
 export interface IssueComment {
+  /** Service desk visibility, if Jira reported it or Solus set it. */
+  audience?: IssueCommentAudience
   /** Stable comment id on the provider, for reactions. */
   providerCommentId?: string
   id: string
@@ -318,6 +325,8 @@ export type IssueEventKind =
  * surfaces that would render it are the ones that overwrite it. */
 export interface IssueDetails {
   task: Issue
+  /** True for Jira service desk issues, false for other known Jira project types. */
+  commentAudiences?: boolean
   /** Provider fields already included in the detail read. */
   providerMetadata?: TaskProviderMetadata
   /** Repository planning statuses and the acting viewer’s permission. */

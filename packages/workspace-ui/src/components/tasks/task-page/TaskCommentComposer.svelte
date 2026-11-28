@@ -1,9 +1,12 @@
 <script lang="ts">
+  import type { IssueCommentAudience, IssueCommentInput } from "@solus/contracts/task-types";
   import { ArrowUp as ArrowUpIcon } from "@lucide/svelte";
   import { CommentPostingBar } from "../../ui/comment-posting-bar";
 
   interface Props {
-    onSubmit: (body: string) => Promise<void>;
+    onSubmit: (input: IssueCommentInput) => Promise<void>;
+    commentAudiences: boolean;
+    canComment: boolean;
     /** The provider the comment is posted to, as a person reads it. */
     providerName: string;
     /** Overrides for the bar's own stickiness. The page pins the whole bottom
@@ -16,18 +19,28 @@
 
   let {
     onSubmit,
+    commentAudiences,
+    canComment,
     providerName,
     class: className,
     placeholder = "Leave a comment…",
   }: Props = $props();
 
+  let bar: ReturnType<typeof CommentPostingBar>;
+  let audience = $state<IssueCommentAudience | "">("");
+  const audienceLabel = $derived(
+    audience === "internal" ? "Internal note" : audience === "public" ? "Reply to customer" : "Choose comment audience",
+  );
+
   let draft = $state("");
   let posting = $state(false);
 
   async function send(body: string) {
+    if (posting || !canComment || (commentAudiences && !audience)) return;
     posting = true;
     try {
-      await onSubmit(body);
+      await onSubmit(commentAudiences && audience ? { body, audience } : body);
+      audience = "";
     } finally {
       posting = false;
     }
@@ -40,15 +53,32 @@
      arrow square at every width. Each comment is a provider comment, so the
      send's label and tooltip name where it goes. -->
 <CommentPostingBar
+  bind:this={bar}
   value={draft}
   onValueChange={(value) => (draft = value)}
   onSubmit={send}
   disabled={posting}
+  submitDisabled={!canComment || (commentAudiences && !audience)}
   {placeholder}
-  submitLabel={posting ? "Posting…" : `Comment on ${providerName}`}
-  submitAriaLabel={posting ? "Posting comment" : `Post comment on ${providerName}`}
+  submitLabel={posting ? "Posting…" : !canComment ? "Jira project type unavailable" : commentAudiences ? audienceLabel : `Comment on ${providerName}`}
+  submitAriaLabel={posting ? "Posting comment" : commentAudiences ? audienceLabel : `Post comment on ${providerName}`}
   class={className}
 >
+  {#snippet leading()}
+    {#if commentAudiences}
+      <select
+        aria-label="Comment audience"
+        bind:value={audience}
+        disabled={posting}
+        onchange={() => bar.focus()}
+        class="shrink-0 rounded-md bg-transparent px-1 py-1 text-workspace-chrome {audience === 'internal' ? 'text-(--warning)' : 'text-foreground'}"
+      >
+        <option value="" disabled>Choose audience</option>
+        <option value="internal">Internal note</option>
+        <option value="public">Reply to customer</option>
+      </select>
+    {/if}
+  {/snippet}
   {#snippet submitContent()}
     <ArrowUpIcon size={13} aria-hidden="true" />
   {/snippet}

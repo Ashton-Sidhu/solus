@@ -243,11 +243,11 @@ export class FakeTaskProviders {
         this.tasks.set(key, moved)
         return moved
       },
-      comment: async (home, body) => {
+      comment: async (home, body, audience) => {
         const key = this.keyOf(home)
         this.call(`comment:${key}`)
         const held = this.comments.get(key) ?? []
-        const comment = { id: `C_${key}_${held.length + 1}`, author: 'octocat', body, createdAt: 5_000 + held.length }
+        const comment = { id: `C_${key}_${held.length + 1}`, author: 'octocat', body, createdAt: 5_000 + held.length, ...(audience && { audience }) }
         this.comments.set(key, [...held, comment])
         return comment
       },

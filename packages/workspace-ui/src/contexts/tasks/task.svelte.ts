@@ -26,6 +26,7 @@ import type {
   Issue as TaskRecord,
   IssueAttachments,
   IssueDetails,
+  IssueCommentInput,
   IssueEpic,
   IssueField,
   IssueKind,
@@ -338,8 +339,8 @@ export class Issue implements TaskRecord {
 
   /** Post a comment to the provider. A comment the provider did not take comes
    *  back in the details as `unsent`, with its error. */
-  async comment(body: string): Promise<this> {
-    this.applyDetails(await this.#api.issuesComment(this.id, body))
+  async comment(input: IssueCommentInput): Promise<this> {
+    this.applyDetails(await this.#api.issuesComment(this.id, input))
     return this
   }
 

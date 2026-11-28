@@ -687,3 +687,8 @@ Solus adds codebases to the existing Pull requests project filter. T3 Code
 folders within a project. Solus supplies the reachable checkout paths from
 its codebase membership as T3's project IDs, and keeps the existing query,
 paging, filter, and detail routes.
+
+The Jira Service Management issue composer follows T3 Code PR #39942's
+two-line composer, audience menu, and internal note label. Solus starts each
+comment with an empty audience. The selected host posts it with Solus task
+RPCs and retains any unsent comment and its audience for retry or discard.

@@ -270,15 +270,57 @@ describe('writing to a Jira issue', () => {
   })
 
   test('a comment goes to the issue as ADF and answers the Jira comment id', async () => {
-    const { jira, requests } = fakeJira(() => ({
-      id: '9002',
-      author: { displayName: 'Ada' },
-      body: doc('posted'),
-      created: '2026-08-01T11:00:00.000+0000',
-    }))
+    const { jira, requests } = fakeJira((request) => request.method !== 'POST'
+      ? { key: HOME.key, fields: { project: { projectTypeKey: 'software' } } }
+      : {
+        id: '9002', author: { displayName: 'Ada' }, body: doc('posted'), created: '2026-08-01T11:00:00.000+0000',
+      })
     const comment = await new JiraTaskProvider(jira).comment(HOME, 'posted')
-    expect(requests[0]).toMatchObject({ method: 'POST', path: '/rest/api/3/issue/ACME-7/comment' })
+    expect(requests[1]).toMatchObject({ method: 'POST', path: '/rest/api/3/issue/ACME-7/comment', body: { body: doc('posted') } })
+    await expect(new JiraTaskProvider(jira).comment(HOME, 'internal', 'internal')).rejects.toThrow('does not support comment audiences')
+    expect(requests.filter((request) => request.method === 'POST')).toHaveLength(1)
     expect(comment).toEqual({ id: '9002', author: 'Ada', body: 'posted', createdAt: Date.parse('2026-08-01T11:00:00.000+0000') })
+  })
+
+  test('service desk comments use the selected audience and never fall back to the issue API', async () => {
+    const { jira, requests } = fakeJira((request) => {
+      if (request.method !== 'POST') return { key: HOME.key, fields: { project: { projectTypeKey: 'service_desk' } } }
+      if (request.path !== '/rest/servicedeskapi/request/ACME-7/comment') throw new Error('Unexpected comment path')
+      const payload = z.object({ body: z.string(), public: z.boolean() }).parse(request.body)
+      if (payload.body === 'refused') throw new JiraRequestError(403, 'Service desk access denied')
+      return { id: '9002', ...payload, created: { iso8601: '2026-08-01T11:00:00.000+0000' } }
+    })
+    const provider = new JiraTaskProvider(jira)
+    await expect(provider.comment(HOME, 'missing')).rejects.toThrow('Choose Internal note or Reply to customer')
+    await expect(provider.comment(HOME, 'agent only', 'internal')).resolves.toMatchObject({ audience: 'internal' })
+    await expect(provider.comment(HOME, 'hello', 'public')).resolves.toMatchObject({ audience: 'public' })
+    await expect(provider.comment(HOME, 'refused', 'internal')).rejects.toThrow('Service desk access denied')
+    expect(requests.filter((request) => request.method === 'POST').map((request) => request.body)).toEqual([
+      { body: 'agent only', public: false },
+      { body: 'hello', public: true },
+      { body: 'refused', public: false },
+    ])
+  })
+
+  test('commenting stops when Jira omits the project type', async () => {
+    const { jira, requests } = fakeJira(() => ({ key: HOME.key, fields: {} }))
+    await expect(new JiraTaskProvider(jira).comment(HOME, 'Do not publish')).rejects.toThrow('did not report the project type')
+    expect(requests.some((request) => request.method === 'POST')).toBe(false)
+  })
+
+  test('Jira detail preserves the visibility Jira reports for existing service desk notes', async () => {
+    const issue = issuePayload()
+    const { jira } = fakeJira(() => ({
+      ...issue,
+      fields: {
+        ...issue.fields,
+        project: { projectTypeKey: 'service_desk' },
+        comment: { total: 1, comments: [{ ...issue.fields.comment.comments[0], jsdPublic: false }] },
+      },
+    }))
+    const details = await new JiraTaskProvider(jira).fetch({ provider: 'jira', cloudId: CLOUD_ID, id: '10007' })
+    expect(details.task.home).toMatchObject({ commentAudiences: true })
+    expect(details.comments[0]).toMatchObject({ body: 'Looks good', audience: 'internal' })
   })
 
   test('a Jira issue cannot be deleted', async () => {

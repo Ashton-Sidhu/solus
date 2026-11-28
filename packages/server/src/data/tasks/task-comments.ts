@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm'
 import { ulid } from '@solus/contracts/ulid'
-import type { IssueComment } from '@solus/contracts/task-types'
+import type { IssueComment, IssueCommentAudience } from '@solus/contracts/task-types'
 import type { Attribution } from '@solus/contracts/user'
 import type { Db } from '../../db/database'
 import { LOCAL_ORGANIZATION_ID } from '../../host/machine-kind'
@@ -37,6 +37,7 @@ export function taskThreads(taskId: string): ThreadSubject {
  *  wrote it; a comment only read from the provider has the provider's name. */
 function taskCommentOf(taskId: string, thread: ThreadRecord): IssueComment {
   const comment: IssueComment = { id: thread.threadId, issueId: taskId, body: thread.body, createdAt: thread.createdAt }
+  if (thread.review.issueCommentAudience) comment.audience = thread.review.issueCommentAudience
   if (thread.external) comment.providerCommentId = thread.external.id
   if (thread.author.kind === 'external') comment.externalAuthor = thread.author.name
   else comment.author = thread.author
@@ -80,9 +81,16 @@ export async function storeProviderComments(
         createdAt: comment.createdAt,
         deliveryState: 'sent',
         external: { scope: taskId, id: comment.id },
+        ...(comment.audience && { review: { issueCommentAudience: comment.audience } }),
       })
-    } else if (held.body !== comment.body) {
-      await updateThread(db, subject, held.threadId, held.version, { body: comment.body })
+    } else {
+      const audience = comment.audience ?? held.review.issueCommentAudience
+      if (held.body !== comment.body || audience !== held.review.issueCommentAudience) {
+        await updateThread(db, subject, held.threadId, held.version, {
+          body: comment.body,
+          review: { ...held.review, issueCommentAudience: audience },
+        })
+      }
     }
   }
   if (commentsTruncated) return
@@ -94,6 +102,7 @@ export async function storeProviderComments(
 
 export interface NewTaskComment {
   body: string
+  audience?: IssueCommentAudience
   /** Who wrote it: the admitted actor, or the agent that asked. */
   by: Attribution
   originSessionId?: string | null
@@ -121,6 +130,7 @@ export async function storeSentComment(taskId: string, input: NewTaskComment, se
       createdAt: now,
       deliveryState: 'sent',
       external: { scope: taskId, id: sent.id },
+      ...(sent.audience && { review: { issueCommentAudience: sent.audience } }),
     })
     return threadId
   })
@@ -143,7 +153,7 @@ export async function storeUnsentComment(taskId: string, input: NewTaskComment, 
       originSessionId: normalizedOptional(input.originSessionId),
       createdAt: now,
       deliveryState: 'pending',
-      review: { sendError },
+      review: { sendError, issueCommentAudience: input.audience },
     })
     return threadId
   })
@@ -162,13 +172,13 @@ export async function markCommentSent(taskId: string, thread: ThreadRecord, sent
   await updateThread(database(), taskThreads(taskId), thread.threadId, thread.version, {
     deliveryState: 'sent',
     external: { scope: taskId, id: sent.id },
-    review: {},
+    review: { issueCommentAudience: sent.audience },
   })
 }
 
 /** A send of an unsent comment failed again: keep the new reason. */
 export async function markCommentFailed(taskId: string, thread: ThreadRecord, sendError: string): Promise<void> {
-  await updateThread(database(), taskThreads(taskId), thread.threadId, thread.version, { review: { sendError } })
+  await updateThread(database(), taskThreads(taskId), thread.threadId, thread.version, { review: { ...thread.review, sendError } })
 }
 
 /** Discard an unsent comment. A comment sent while this ran stays. */

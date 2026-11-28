@@ -27,9 +27,10 @@ const credential: AtlassianStoredCredential = {
 // `currentCredential`, so the real read path runs — and so this file does not
 // replace a module every other Atlassian test depends on. Bun's module mocks
 // are process-wide.
+let activeCredential: AtlassianStoredCredential = credential
 const store: SecretStore = {
   // SAFETY: the only record is the credential written on the line below.
-  loadJson: <T>() => credential as T,
+  loadJson: <T>() => activeCredential as T,
   saveJson: () => {},
   remove: () => {},
   canSave: () => true,
@@ -45,6 +46,7 @@ beforeAll(async () => {
 
 afterEach(() => {
   globalThis.fetch = originalFetch
+  activeCredential = credential
 })
 
 function stubFetch(handler: (url: string | URL | Request) => Promise<Response>): void {
@@ -113,6 +115,49 @@ describe('Atlassian multipart writes', () => {
     expect(sent?.body).toBe('{"fields":{}}')
     expect(new Headers(sent?.headers).get('content-type')).toBe('application/json')
     expect(new Headers(sent?.headers).get('x-atlassian-token')).toBeNull()
+  })
+})
+
+describe('Jira Service Management authentication', () => {
+  const path = '/rest/servicedeskapi/request/SOL-1/comment'
+  const gateway = 'https://api.atlassian.com/ex/jira/cloud-1'
+  const token = {
+    kind: 'apiToken',
+    products: ['jira'],
+    cloudId: 'cloud-1',
+    siteUrl: credential.siteUrl,
+    email: 'agent@example.com',
+    apiToken: 'test-token',
+  } as const
+
+  function post() {
+    return api.atlassianRequest(
+      { product: 'jira', cloudId: 'cloud-1', method: 'POST', path, body: { body: 'Staff only', public: false } },
+      bodySchema,
+    )
+  }
+
+  test.each([
+    { name: 'OAuth', grant: { ...credential, scopes: ['write:servicedesk-request'] }, base: gateway, authorization: 'Bearer access-1' },
+    { name: 'classic token', grant: { ...token, products: ['jira' as const], apiBase: 'site' as const }, base: credential.siteUrl, authorization: `Basic ${btoa('agent@example.com:test-token')}` },
+    { name: 'scoped token', grant: { ...token, products: ['jira' as const], apiBase: 'gateway' as const }, base: gateway, authorization: `Basic ${btoa('agent@example.com:test-token')}` },
+  ])('sends an internal note through $name', async ({ grant, base, authorization }) => {
+    activeCredential = grant
+    const fetch = mock(async (_url: string | URL | Request, _init?: RequestInit) => ok())
+    stubFetch(fetch)
+    await expect(post()).resolves.toEqual({ value: 1 })
+    const [url, init] = fetch.mock.calls[0]
+    expect(String(url)).toBe(base + path)
+    expect(new Headers(init?.headers).get('authorization')).toBe(authorization)
+    expect(init?.body).toBe('{"body":"Staff only","public":false}')
+  })
+
+  test('asks an old OAuth grant to reconnect before posting and keeps regular Jira reads working', async () => {
+    const fetch = mock(async () => ok())
+    stubFetch(fetch)
+    await expect(post()).rejects.toThrow('Reconnect Atlassian')
+    expect(fetch).not.toHaveBeenCalled()
+    await expect(request()).resolves.toEqual({ value: 1 })
   })
 })
 

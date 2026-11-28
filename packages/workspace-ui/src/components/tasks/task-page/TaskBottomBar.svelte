@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { IssueCommentInput } from "@solus/contracts/task-types";
   import { Plus as PlusIcon } from "@lucide/svelte";
   import TaskCommentComposer from "./TaskCommentComposer.svelte";
   import type { TaskTabId } from "./lib/task-tabs";
@@ -21,14 +22,16 @@
     providerName: string;
     /** The task as a row names it, for the composer's placeholder. */
     taskRef: string;
-    onComment: (body: string) => Promise<void>;
+    onComment: (input: IssueCommentInput) => Promise<void>;
+    commentAudiences: boolean;
+    canComment: boolean;
     /** Null on a client that cannot start a session. */
     onStartSession: (() => void) | null;
     /** Null on a client that has nothing to link. */
     onOpenPicker: (() => void) | null;
   }
 
-  let { stacked, tab, providerName, taskRef, onComment, onStartSession, onOpenPicker }: Props = $props();
+  let { stacked, tab, providerName, taskRef, onComment, commentAudiences, canComment, onStartSession, onOpenPicker }: Props = $props();
 
   const tabAction = $derived(stacked && (tab === "linked" || tab === "sessions") ? tab : null);
 </script>
@@ -43,6 +46,8 @@
          what padded it into a floating card. -->
     <TaskCommentComposer
       onSubmit={onComment}
+      {commentAudiences}
+      {canComment}
       {providerName}
       class={stacked ? "static bottom-auto p-0 [background:none]" : undefined}
       placeholder={stacked ? `Comment on ${taskRef}…` : undefined}

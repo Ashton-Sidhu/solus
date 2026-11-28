@@ -2,6 +2,7 @@
 // reads the task, and shows the error when the host or the provider refuses.
 // The page keeps the markup and its own view state.
 import type {
+  IssueCommentInput,
   IssueLink,
   IssueLinkInput,
   IssueMoveTarget,
@@ -118,9 +119,9 @@ export function createTaskPageCommands(input: TaskPageCommandsInput) {
 
     /** Post a comment to the provider. A comment the provider did not take
      *  stays in the feed as not sent; only a failure of the host throws. */
-    async comment(body: string): Promise<void> {
+    async comment(input: IssueCommentInput): Promise<void> {
       try {
-        await task().comment(body)
+        await task().comment(input)
       } catch (error) {
         toastTaskError('post comment', error)
         throw error

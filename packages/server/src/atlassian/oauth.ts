@@ -55,6 +55,7 @@ const OAUTH_SCOPES = [
   'read:jira-work',
   'write:jira-work',
   'read:jira-user',
+  'write:servicedesk-request',
   // Confluence v2 — pages and spaces.
   'read:space:confluence',
   'read:page:confluence',

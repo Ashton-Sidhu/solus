@@ -13,6 +13,7 @@
     submitLabel?: string;
     submitAriaLabel?: string;
     disabled?: boolean;
+    submitDisabled?: boolean;
     maxHeight?: number;
     leading?: Snippet;
     submitContent?: Snippet;
@@ -29,6 +30,7 @@
     submitLabel = "Comment",
     submitAriaLabel = submitLabel,
     disabled = false,
+    submitDisabled = false,
     maxHeight = 160,
     leading,
     submitContent,
@@ -41,7 +43,7 @@
   let hasContent = $state(untrack(() => value.trim().length > 0));
   let uploading = $state(false);
 
-  const canSubmit = $derived(hasContent && !uploading && !disabled);
+  const canSubmit = $derived(hasContent && !uploading && !disabled && !submitDisabled);
 
   /** Put the caret in the field, for a host whose action ends in typing here. */
   export function focus() {

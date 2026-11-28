@@ -132,7 +132,12 @@ export const IssueListEntry = Schema.Struct({
 });
 export type IssueListEntry = typeof IssueListEntry.Type;
 
+export const IssueCommentAudience = Schema.Literals(["internal", "public"]);
+export type IssueCommentAudience = typeof IssueCommentAudience.Type;
+
 export const IssueComment = Schema.Struct({
+  internal: Schema.optionalKey(Schema.Boolean),
+  sendError: Schema.optionalKey(Schema.String),
   id: TrimmedNonEmptyString,
   author: Schema.NullOr(IssueActor),
   body: Schema.String,
@@ -203,6 +208,7 @@ export const IssueCapabilities = Schema.Struct({
   /** Title and body can be rewritten after filing. */
   edit: Schema.Boolean,
   comment: Schema.Boolean,
+  commentAudiences: Schema.optionalKey(Schema.Boolean),
   labels: Schema.Boolean,
   assignees: Schema.Boolean,
   /** Reactions can be read and written on the issue and its comments. */
@@ -372,6 +378,7 @@ export type IssueCreateResult = typeof IssueCreateResult.Type;
 export const IssueCommentInput = Schema.Struct({
   ...IssueRef.fields,
   body: CommentBody,
+  audience: Schema.optionalKey(IssueCommentAudience),
 });
 export type IssueCommentInput = typeof IssueCommentInput.Type;
 

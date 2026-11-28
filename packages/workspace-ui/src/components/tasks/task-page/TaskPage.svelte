@@ -10,6 +10,7 @@
   import { serverConnections } from "@solus/client-core/server-connections";
   import { LOCAL_SERVER_ID } from "@solus/client-core/known-host";
   import { mergeTaskComments, TaskDataStore, type TaskProviderState } from "@solus/client-core/task-data";
+  import type { IssueCommentInput } from "@solus/contracts/task-types";
   import type { TaskExternalIssue } from "@solus/contracts/task-data";
   import { setMarkdownImageContext } from "../../conversation/lib/markdown-image";
   import {
@@ -299,8 +300,8 @@
   }
 
 
-  async function comment(body: string) {
-    await commands.comment(body);
+  async function comment(input: IssueCommentInput) {
+    await commands.comment(input);
     await tick();
     scrollViewport?.scrollTo({ top: scrollViewport.scrollHeight });
   }
@@ -386,15 +387,19 @@
 
 {#snippet bottomBar()}
   {#if task && !externalIssue}
-    <TaskBottomBar
-      {stacked}
-      {tab}
-      providerName={PROVIDER_NAMES[task.providerId]}
-      taskRef={taskRef(task)}
-      onComment={comment}
-      onStartSession={canStartSession ? commands.startSession : null}
-      onOpenPicker={openPicker}
-    />
+    {#key task.id}
+      <TaskBottomBar
+        {stacked}
+        {tab}
+        providerName={PROVIDER_NAMES[task.providerId]}
+        taskRef={taskRef(task)}
+        onComment={comment}
+        commentAudiences={details?.commentAudiences === true}
+        canComment={task.providerId !== "jira" || details?.commentAudiences !== undefined}
+        onStartSession={canStartSession ? commands.startSession : null}
+        onOpenPicker={openPicker}
+      />
+    {/key}
   {/if}
 {/snippet}
 

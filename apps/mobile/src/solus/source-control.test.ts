@@ -1,6 +1,6 @@
 import { hostQueryScope } from "../state/host-query-scope";
 import { pullRequestListPagesFamily, pullRequestListPagesKey } from "./pr-list-cache";
-import { labelPr, moveIssue, prFilesViewed, reviewPr, runPrAction, setPrFilesViewed, updateIssue } from "./source-control-actions";
+import { commentOnIssue, labelPr, moveIssue, prFilesViewed, reviewPr, runPrAction, setPrFilesViewed, updateIssue } from "./source-control-actions";
 import { executeAtomQuery, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { EnvironmentId, ProjectId, IssueTrackerKind } from "@t3tools/contracts";
 import { AsyncResult, AtomRegistry } from "effect/reactivity";
@@ -36,6 +36,7 @@ const host = vi.hoisted(() => ({
   prGetDiff: vi.fn(),
   prGetDiffFileContents: vi.fn(),
   issuesUpdate: vi.fn(),
+  issuesComment: vi.fn(),
   issuesMove: vi.fn(),
   generation: 1,
   accountScope: "account",
@@ -210,6 +211,57 @@ it("shows saved PR rows on reconnect and during a live refresh, only in the scop
   } finally {
     host.allowed = true;
     live.dispose();
+  }
+});
+
+it("reads service desk audiences and sends the selected audience through the scoped Solus host", async () => {
+  const task = {
+    id: "jira:site:1007",
+    kind: "issue",
+    providerId: "jira",
+    reference: "HELP-7",
+    placements: [],
+    writableFields: ["title"],
+    title: "Help request",
+    body: "",
+    url: "https://acme.atlassian.net/browse/HELP-7",
+    state: { name: "Open", category: "open" },
+    updatedAt: 1700000000000,
+    labels: [],
+  };
+  const reply = {
+    task,
+    commentAudiences: true,
+    comments: [{ id: "note", body: "Internal", audience: "internal", createdAt: task.updatedAt }],
+  };
+  host.issuesGet.mockResolvedValueOnce(reply).mockResolvedValueOnce(reply);
+  host.issuesComment.mockResolvedValueOnce(reply);
+  const target = issueTarget({
+    environmentId,
+    projectId: "~",
+    tracker: "jira",
+    host: "acme.atlassian.net",
+    scope: "jira",
+    issueKey: "HELP-7",
+    solusTaskId: task.id,
+  });
+  const registry = AtomRegistry.make();
+  try {
+    const detail = await executeAtomQuery(registry, solusIssueDetail(target));
+    expect(detail).toMatchObject({
+      _tag: "Success",
+      value: {
+        capabilities: { comment: true, commentAudiences: true },
+        viewerPermissions: { comment: true },
+        comments: [{ id: "note", internal: true }],
+      },
+    });
+    expect(await runAtomCommand(registry, commentOnIssue, {
+      ...target, input: { ...target.input, body: "Private text", audience: "internal" },
+    }, { reportFailure: false })).toMatchObject({ _tag: "Success" });
+    expect(host.issuesComment).toHaveBeenCalledWith(task.id, { body: "Private text", audience: "internal" });
+  } finally {
+    registry.dispose();
   }
 });
 
