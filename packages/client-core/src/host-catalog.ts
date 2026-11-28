@@ -10,7 +10,7 @@
  * it, and `ServerConnections` reads it to dial. The join itself is `host-join.ts`.
  */
 
-import type { HostListing } from '@solus/contracts/host-list'
+import { HOST_LABEL_MAX_LENGTH, type HostListing } from '@solus/contracts/host-list'
 import type { HostOperatingSystem, DiscoveredServer } from '@solus/contracts/types'
 import type { UplinkDirectory } from '@solus/contracts/uplink'
 import type { ForwardedHost } from '@solus/contracts/remote-machines'
@@ -61,6 +61,7 @@ export class HostCatalog {
   private listings: Map<string, HostListing> | null = null
   /** Listings this client wrote that no read has confirmed yet; each is sent again at the next read. */
   private readonly unconfirmed = new Map<string, HostListing>()
+  private readonly listingWrites = new Map<string, Promise<unknown>>()
   private listStateValue: AnswerState = 'loading'
   private listGeneration = 0
   private directory: DirectoryAnswer | null = null
@@ -307,11 +308,45 @@ export class HostCatalog {
     await this.options.credentials.write(paired.id, credential)
     this.credentials.set(paired.id, credential)
     this.learned.delete(paired.id)
-    const listing = this.listingToSend(paired)
+    const previous = this.find(paired.id)
+    const listing = this.listingToSend(!paired.hasUserLabel && previous?.hasUserLabel
+      ? { ...paired, label: previous.label, hasUserLabel: true }
+      : paired)
     if (listing) this.unconfirmed.set(listing.id, listing)
     this.rejoin()
-    const listError = listing ? await this.send(listing) : null
+    const listError = listing ? await this.send(listing, !paired.hasUserLabel) : null
     return { host: this.find(paired.id) ?? paired, listError }
+  }
+
+  /** Only personal entries on this list have an editable label. */
+  canRename(id: string): boolean {
+    const host = this.find(id)
+    return !!host && !host.local && !host.guest && host.uplink?.kind !== 'cloud' &&
+      id !== this.deviceHostId && !!this.listings?.has(id)
+  }
+
+  /** Change the saved label without changing the joined routes or the credential. */
+  async rename(id: string, name: string): Promise<void> {
+    const label = name.trim()
+    if (!label || label.length > HOST_LABEL_MAX_LENGTH) {
+      throw new Error(`Enter a host name with 1 to ${HOST_LABEL_MAX_LENGTH} characters.`)
+    }
+    const source = this.source
+    await this.writeListing(id, async () => {
+      const listing = this.listings?.get(id)
+      if (!source || this.source !== source || !listing || !this.canRename(id)) {
+        throw new Error('This host is no longer on your saved list.')
+      }
+      if (listing.hasUserLabel && listing.label === label) return
+      const saved = await source.rename(id, label)
+      if (source !== this.source) return
+      // A read started before the write can still contain the old label.
+      this.listGeneration += 1
+      this.listings?.set(id, saved)
+      const pending = this.unconfirmed.get(id)
+      if (pending) this.unconfirmed.set(id, { ...pending, label, hasUserLabel: true })
+      this.rejoin()
+    })
   }
 
   /**
@@ -327,14 +362,19 @@ export class HostCatalog {
       throw new Error('The host list is not read yet; forget the host again in a moment.')
     }
     const mayBeListed = this.listStateValue !== 'ready' || !!this.listings?.has(id) || this.unconfirmed.has(id)
-    if (mayBeListed) await this.source?.remove(id)
-    this.unconfirmed.delete(id)
-    this.listings?.delete(id)
-    this.learned.delete(id)
-    if (host) this.announceForgotten(host)
-    if (this.credentials.delete(id)) await this.options.credentials.remove(id)
-    if (getActiveServerId() === id) setActiveServerId(LOCAL_SERVER_ID)
-    this.rejoin()
+    const source = this.source
+    await this.writeListing(id, async () => {
+      if (source !== this.source) return
+      if (mayBeListed) await source?.remove(id)
+      if (source !== this.source) return
+      this.unconfirmed.delete(id)
+      this.listings?.delete(id)
+      this.learned.delete(id)
+      if (host) this.announceForgotten(host)
+      if (this.credentials.delete(id)) await this.options.credentials.remove(id)
+      if (getActiveServerId() === id) setActiveServerId(LOCAL_SERVER_ID)
+      this.rejoin()
+    })
   }
 
   /** This device's session token for the host; empty when it holds none. A transport reads it at each dial. */
@@ -491,7 +531,7 @@ export class HostCatalog {
     const listing = host ? this.listingToSend(host) : null
     if (!listing || !this.credentials.get(id)?.token) return
     this.unconfirmed.set(id, listing)
-    void this.send(listing)
+    void this.send(listing, true)
   }
 
   /** The listing this client puts on the list for a host; null for the device host, which is never on a list. */
@@ -500,15 +540,43 @@ export class HostCatalog {
   }
 
   /** Puts a listing to the list; null when it landed. It stays unconfirmed until a read holds it. */
-  private async send(listing: HostListing): Promise<Error | null> {
+  private send(listing: HostListing, keepUserLabel = false): Promise<Error | null> {
     const source = this.source
-    if (!source) return new Error('The host list is not read yet; the host goes on it at the next read.')
+    return this.writeListing(listing.id, async () => {
+      if (!source || source !== this.source) return new Error('The host list changed. Read it again to save the host.')
+      const previous = this.listings?.get(listing.id)
+      if (keepUserLabel && !previous && !this.unconfirmed.has(listing.id)) return null
+      const next = keepUserLabel && previous?.hasUserLabel
+        ? { ...listing, label: previous.label, hasUserLabel: true }
+        : listing
+      try {
+        const saved = await source.put(next, keepUserLabel) ?? next
+        if (source === this.source) this.keepSavedListing(listing, saved)
+        return null
+      } catch (error) {
+        return error instanceof Error ? error : new Error(String(error))
+      }
+    })
+  }
+
+  private keepSavedListing(sent: HostListing, saved: HostListing): void {
+    this.listings?.set(saved.id, saved)
+    const pending = this.unconfirmed.get(saved.id)
+    // A reconnect can learn a newer name from the list. Keep any newer local write.
+    if (!saved.hasUserLabel || (pending && pending !== sent) || saved.label === this.find(saved.id)?.label) return
+    if (pending) this.unconfirmed.set(saved.id, { ...pending, label: saved.label, hasUserLabel: true })
+    this.rejoin()
+  }
+
+  /** A reconnect can send a listing while the user changes its label. Keep their writes in order. */
+  private async writeListing<T>(id: string, write: () => Promise<T>): Promise<T> {
+    const previous = this.listingWrites.get(id)
+    const pending = previous ? previous.then(write, write) : write()
+    this.listingWrites.set(id, pending)
     try {
-      await source.put(listing)
-      if (source === this.source) this.listings?.set(listing.id, listing)
-      return null
-    } catch (error) {
-      return error instanceof Error ? error : new Error(String(error))
+      return await pending
+    } finally {
+      if (this.listingWrites.get(id) === pending) this.listingWrites.delete(id)
     }
   }
 

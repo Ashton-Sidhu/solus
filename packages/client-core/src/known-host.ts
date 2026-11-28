@@ -37,6 +37,17 @@ export interface KnownHostUplink {
   managedState?: ManagedHostLifecycle
 }
 
+/** The account page where organization members can rename a cloud host. */
+export function cloudHostSettingsUrl(uplink: KnownHostUplink | undefined): string | null {
+  if (uplink?.kind !== 'cloud') return null
+  try {
+    const url = new URL(`/hosts/${encodeURIComponent(uplink.hostId)}?tab=settings`, uplink.directoryUrl)
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : null
+  } catch {
+    return null
+  }
+}
+
 /**
  * A cloud machine with managed compute that the directory does not call `ready`. The
  * client does not dial it and does not send work to it. The directory names a state

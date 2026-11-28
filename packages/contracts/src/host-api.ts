@@ -100,7 +100,7 @@ import type { WebhookAdminList, WebhookAdminOutcome, WebhookAdminRef } from './w
 import type { AccountResponse, HostKind, ManagedHostLifecycle, ManagedHostSpecChangeRequest, ManagedHostSpecRequest, OrganizationDirectory, UplinkDirectory, UplinkEnrollmentTicket, HostRegistrationRequest, UplinkStatus } from './uplink'
 import type { HostRoute } from './host-routes'
 import type { HostSelfTest } from './host-connection'
-import type { HostListing } from './host-list'
+import type { HostListing, HostListWriteMode } from './host-list'
 import type { AccountDocumentName, AccountDocumentRequest, AccountDocumentResult } from './account-documents'
 import type { ForwardedHost, SshAddLink, SshAddRequest, SshAddResult, SshTargetCandidate, WslAddRequest, WslDistroList } from './remote-machines'
 import type { WorkLiveAwarenessRequest, WorkLiveCloseRequest, WorkLiveOpenRequest, WorkLiveOpenResult, WorkLivePushRequest, WorkLivePushResult } from './work-live'
@@ -577,8 +577,8 @@ export interface SolusAPI {
   hostsPairClient(installationId: string): Promise<HostClientPairing>
   hostsForget(installationId: string): Promise<{ removed: boolean }>
   hostListRead(): Promise<HostListing[]>
-  /** Adds a host to the list, or replaces the listing with the same id. */
-  hostListPut(listing: HostListing): Promise<void>
+  /** Writes the listing, updates only its label in rename mode, or retains its user label in keep-label mode. */
+  hostListPut(listing: HostListing, mode?: HostListWriteMode): Promise<HostListing | void>
   /** Removes a host from the list. */
   hostListRemove(id: string): Promise<void>
   /** The devices this host paired, offline and revoked ones included (plans/033 §4.4): the ones with access first, then the most recently seen. Owner only. */

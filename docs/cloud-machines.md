@@ -99,6 +99,9 @@ registered already ignores the code.
 
 ## Status, updates, and removal
 
+- To rename a cloud machine, open its details in Solus and select **Rename in
+  Solus Cloud**. Any member of the organization can save a new name in the
+  console. Solus shows the new name when it refreshes the account directory.
 - `solus connect status` prints the organization, the control plane, the Solus
   API, and the address or the tunnel host name from the records in the data
   directory. Live status is in the Solus apps and the console.

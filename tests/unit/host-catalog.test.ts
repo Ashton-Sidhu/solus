@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { hostListSourceFor, deviceHostListSource, DEVICE_HOST_LIST_KEY } from '@solus/client-core/host-list-source'
 import { HOST_CREDENTIALS_KEY, localStorageCredentials } from '@solus/client-core/host-credentials'
 import { HostCatalog } from '@solus/client-core/host-catalog'
-import type { KnownHost } from '@solus/client-core/known-host'
+import { cloudHostSettingsUrl, type KnownHost } from '@solus/client-core/known-host'
 import type { AccountDocumentCall } from '@solus/client-core/account-documents'
 import { DEFAULT_HOST_RULES } from '@solus/contracts/uplink'
 import { hostListingSchema } from '@solus/contracts/host-list'
@@ -17,6 +17,105 @@ const pairedHost = (id: string, overrides: Partial<KnownHost> = {}): KnownHost =
 })
 
 const ids = (catalog: HostCatalog) => catalog.hosts().map((host) => host.id)
+
+describe('saved host names', () => {
+  test('a rename changes only the saved label, including after a reconnect writes the listing', async () => {
+    const journal: Journal = []
+    const listing = listingFor('a')
+    const list = fakeList(journal, 'account', [listing])
+    const credential = credentialFor('a', { routeOrder: ['http://a.lan:3000'] })
+    const credentials = memoryCredentials(journal, { a: credential })
+    const catalog = catalogOf({ credentials })
+    await catalog.useListSource(list.source)
+    const before = catalog.find('a')!
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    const rename = list.source.rename
+    list.source.rename = async (id, label) => {
+      await gate
+      const renamed = await rename(id, label)
+      expect(renamed).toEqual({ ...listing, label: 'Workroom', hasUserLabel: true })
+      return renamed
+    }
+
+    const saving = catalog.rename('a', '  Workroom  ')
+    expect(catalog.find('a')?.label).toBe(listing.label)
+    catalog.touchLastConnected('a')
+    release()
+    await saving
+    await catalog.rename('a', 'Workroom') // Wait for the reconnect write and skip the duplicate rename.
+    await catalog.refreshList()
+
+    expect(catalog.find('a')).toEqual({ ...before, label: 'Workroom', hasUserLabel: true, lastConnected: 10 })
+    expect(credentials.stored.get('a')).toEqual(credential)
+    expect(journal).toEqual(['account.rename a', 'account.put a'])
+    const reopened = catalogOf({ credentials })
+    await reopened.useListSource(list.source)
+    expect(reopened.find('a')?.label).toBe('Workroom')
+  })
+
+  test('a slow read cannot restore the old label and a failed write leaves the last saved label', async () => {
+    const listing = listingFor('a')
+    const list = fakeList([], 'account', [listing])
+    const catalog = catalogOf({ credentials: memoryCredentials([]) })
+    await catalog.useListSource(list.source)
+    let finishRead!: (listings: typeof listing[]) => void
+    const originalRead = list.source.read
+    list.source.read = () => new Promise((resolve) => { finishRead = resolve })
+    const refresh = catalog.refreshList()
+    await Promise.resolve()
+    await catalog.rename('a', 'Build box')
+    finishRead([listing])
+    await refresh
+    expect(catalog.find('a')?.label).toBe('Build box')
+
+    list.source.read = originalRead
+    list.state.failing = true
+    await expect(catalog.rename('a', 'Other')).rejects.toThrow('offline')
+    await expect(catalog.rename('a', '   ')).rejects.toThrow('Enter a host name')
+    await expect(catalog.rename('a', 'x'.repeat(201))).rejects.toThrow('Enter a host name')
+    expect(catalog.find('a')?.label).toBe('Build box')
+  })
+
+  test('a rename from before a list source change cannot set the label in the new source', async () => {
+    const old = fakeList([], 'account', [listingFor('a')])
+    const current = fakeList([], 'device', [listingFor('a', { label: 'On this device' })])
+    const catalog = catalogOf({ credentials: memoryCredentials([]) })
+    await catalog.useListSource(old.source)
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    const rename = old.source.rename
+    old.source.rename = async (id, label) => { await gate; return rename(id, label) }
+
+    const saving = catalog.rename('a', 'In the account')
+    await catalog.useListSource(current.source)
+    release()
+    await saving
+
+    expect(old.state.listings.get('a')?.label).toBe('In the account')
+    expect(catalog.find('a')?.label).toBe('On this device')
+  })
+
+  test('organization cloud names come from the account directory and only personal list entries can be renamed', async () => {
+    const directory = fakeDirectory()
+    const cloud = directoryHostFor('cloud', { kind: 'cloud', hasManagedCompute: true })
+    directory.answer([cloud, directoryHostFor('directory-only')])
+    const catalog = catalogOf({ credentials: memoryCredentials([]), directory })
+    await catalog.useListSource(fakeList([], 'account', [listingFor('cloud'), listingFor('personal')]).source)
+    await catalog.refreshDirectory()
+    catalog.addPageHost(pairedHost('page'))
+
+    expect(catalog.canRename('personal')).toBe(true)
+    for (const id of ['cloud', 'directory-only', 'page']) {
+      expect(catalog.canRename(id)).toBe(false)
+      await expect(catalog.rename(id, 'Another name')).rejects.toThrow()
+    }
+    expect(cloudHostSettingsUrl(catalog.find('cloud')?.uplink)).toBe('https://app.solus.test/hosts/cloud-cloud?tab=settings')
+    directory.answer([{ ...cloud, label: 'Account name' }])
+    await catalog.refreshDirectory()
+    expect(catalog.find('cloud')).toMatchObject({ id: 'cloud', label: 'Account name' })
+  })
+})
 
 describe('the join', () => {
   test('a listed host takes its facts from the list, its token and own routes from this device, and its tunnel and owner from the directory', async () => {

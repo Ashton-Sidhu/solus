@@ -34,6 +34,15 @@ export function fakeList(journal: Journal, key: string, listings: HostListing[] 
       journal.push(`${key}.put ${listing.id}`)
       state.listings.set(listing.id, listing)
     },
+    rename: async (id, label) => {
+      if (state.failing) throw new Error('offline')
+      const before = state.listings.get(id)
+      if (!before) throw new Error('missing host')
+      const renamed = { ...before, label, hasUserLabel: true }
+      journal.push(`${key}.rename ${id}`)
+      state.listings.set(id, renamed)
+      return renamed
+    },
     remove: async (id) => {
       if (state.failing) throw new Error('offline')
       journal.push(`${key}.remove ${id}`)

@@ -16,10 +16,20 @@ export interface HostListSource {
   readonly key: string
   /** Null when the read failed. */
   read(): Promise<HostListing[] | null>
-  put(listing: HostListing): Promise<void>
+  put(listing: HostListing, keepUserLabel?: boolean): Promise<HostListing | void>
+  rename(id: string, label: string): Promise<HostListing>
   remove(id: string): Promise<void>
   /** Tells when another client changed the list; absent where nothing tells. */
   subscribe?(onChange: () => void): () => void
+}
+
+function renameListing(listing: HostListing | undefined, label: string): HostListing {
+  if (!listing) throw new Error('This host is no longer on your saved list.')
+  return { ...listing, label, hasUserLabel: true }
+}
+
+function keepLabel(listing: HostListing, previous: HostListing | undefined): HostListing {
+  return previous?.hasUserLabel ? { ...listing, label: previous.label, hasUserLabel: true } : listing
 }
 
 /** The host this client runs beside, while the person is signed out. */
@@ -31,7 +41,12 @@ export function hostListHostSource(
   return {
     key: `host:${hostId}`,
     read: () => api.hostListRead().catch(() => null),
-    put: (listing) => api.hostListPut(listing),
+    put: (listing, keepUserLabel) => keepUserLabel ? api.hostListPut(listing, 'keep-label') : api.hostListPut(listing),
+    rename: async (id, label) => {
+      // Earlier hosts ignore the mode. Give them a complete listing from a fresh read.
+      const listing = renameListing((await api.hostListRead()).find((host) => host.id === id), label)
+      return await api.hostListPut(listing, 'rename') ?? listing
+    },
     remove: (id) => api.hostListRemove(id),
     subscribe: events ? (onChange) => events.subscribe('host.listChanged', onChange) : undefined,
   }
@@ -48,22 +63,22 @@ const ACCOUNT_WRITE_ATTEMPTS = 3
  */
 export function hostListAccountSource(documents: AccountDocumentCall): HostListSource {
   let current: AccountHostListResponse | null = null
-  const write = async (set: Record<string, HostListing>, reset: string[]): Promise<void> => {
+  const write = async (change: (document: AccountHostListResponse) => Record<string, HostListing>, reset: string[]): Promise<AccountHostListResponse> => {
     for (let attempt = 1; attempt <= ACCOUNT_WRITE_ATTEMPTS; attempt += 1) {
       if (!current) {
         const read = await documents({ name: 'hosts', method: 'GET' })
         if (read.kind !== 'ok') throw new Error(`The account host list could not be read: ${read.kind}.`)
         current = read.document
       }
-      const result = await documents({ name: 'hosts', method: 'PATCH', body: { generation: current.generation, expectedRevision: current.revision, set, reset } })
+      const result = await documents({ name: 'hosts', method: 'PATCH', body: { generation: current.generation, expectedRevision: current.revision, set: change(current), reset } })
       if (result.kind === 'ok') {
         current = result.document
-        return
+        return result.document
       }
       if (result.kind !== 'conflict') throw new Error(`The account host list was not written: ${result.kind}.`)
       current = result.current
     }
-    throw new Error('The account host list kept changing; pair or forget the host again.')
+    throw new Error('The account host list kept changing. Try again.')
   }
   return {
     key: 'account',
@@ -73,8 +88,19 @@ export function hostListAccountSource(documents: AccountDocumentCall): HostListS
       current = result.document
       return Object.values(result.document.hosts)
     },
-    put: (listing) => write({ [listing.id]: listing }, []),
-    remove: (id) => write({}, [id]),
+    put: async (listing, keepUserLabel) => {
+      const saved = await write((document) => ({
+        [listing.id]: keepUserLabel ? keepLabel(listing, document.hosts[listing.id]) : listing,
+      }), [])
+      return saved.hosts[listing.id]
+    },
+    rename: async (id, label) => {
+      const saved = await write((document) => ({ [id]: renameListing(document.hosts[id], label) }), [])
+      const renamed = saved.hosts[id]
+      if (!renamed) throw new Error('This host is no longer on your saved list.')
+      return renamed
+    },
+    remove: async (id) => { await write(() => ({}), [id]) },
   }
 }
 
@@ -118,7 +144,18 @@ export function deviceHostListSource(storage: ListingStorage): HostListSource {
         return null
       }
     },
-    put: async (listing) => writeAll([...readAll().filter((kept) => kept.id !== listing.id), listing]),
+    put: async (listing, keepUserLabel) => {
+      const listings = readAll()
+      const next = keepUserLabel ? keepLabel(listing, listings.find((host) => host.id === listing.id)) : listing
+      writeAll([...listings.filter((host) => host.id !== listing.id), next])
+      return next
+    },
+    rename: async (id, label) => {
+      const listings = readAll()
+      const renamed = renameListing(listings.find((host) => host.id === id), label)
+      writeAll(listings.map((host) => host.id === id ? renamed : host))
+      return renamed
+    },
     remove: async (id) => writeAll(readAll().filter((kept) => kept.id !== id)),
   }
 }

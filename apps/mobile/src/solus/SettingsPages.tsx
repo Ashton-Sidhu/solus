@@ -11,6 +11,7 @@ import {
   useNavigation,
 } from "@react-navigation/native";
 import type { EnvironmentId } from "@t3tools/contracts";
+import { cloudHostSettingsUrl } from "@solus/client-core/known-host";
 import { parseVoiceDictionary } from "@solus/contracts/voice-dictionary";
 import {
   PROVIDERS,
@@ -20,6 +21,8 @@ import { hostLockMessage } from "@solus-mobile/features/policy/lib/policy-view";
 import { useListened } from "@solus-mobile/app/app-context";
 import { AppText, AppTextInput } from "../components/ui/AppText";
 import { ScreenScrollView } from "../components/ui/ScreenScrollView";
+import * as Dialog from "../components/ui/Dialog";
+import { tryOpenExternalUrl } from "../lib/openExternalUrl";
 import { ListChoiceRow } from "../components/ui/ListChoiceRow";
 import { SettingsScreen } from "../features/settings/components/SettingsScreen";
 import { SettingsRow } from "../features/settings/components/SettingsRow";
@@ -313,6 +316,9 @@ export function SolusHostDetail({
   const nav = useNavigation();
   const directory = useSolusWorkspace();
   const host = directory.hostsById[id];
+  const cloudSettingsUrl = cloudHostSettingsUrl(solus.registry.host(id)?.uplink);
+  const canRename = solus.registry.canRename(id);
+  const [renaming, setRenaming] = useState(false);
   const connection = solus.connections.connection(id);
   const subscribeToPolicy = useCallback((notify: () => void) => {
     if (!connection) return () => {};
@@ -330,9 +336,42 @@ export function SolusHostDetail({
   useEffect(() => {
     if (host?.connectionState === "connected") void solus.hostSettings.load(id);
   }, [id, host?.connectionState]);
+  function renameHost() {
+    if (!host || renaming) return;
+    Dialog.prompt({
+      title: "Rename host",
+      initialValue: host.environmentLabel,
+      confirmText: "Save",
+      onConfirm: (label) => {
+        if (label.trim() === host.environmentLabel) return;
+        setRenaming(true);
+        void solus.registry.rename(id, label)
+          .catch((error) =>
+            Alert.alert("Could not rename host", error instanceof Error ? error.message : String(error)),
+          )
+          .finally(() => setRenaming(false));
+      },
+    });
+  }
   return (
     <SettingsPage title={host?.environmentLabel ?? "Environment"}>
       <SettingsSection title="Connection">
+        {cloudSettingsUrl ? (
+          <SettingsRow
+            label="Rename in Solus Cloud"
+            icon="pencil"
+            onPress={() => void tryOpenExternalUrl(cloudSettingsUrl).then((opened) => {
+              if (!opened) Alert.alert("Could not open host settings in Solus Cloud");
+            })}
+          />
+        ) : canRename ? (
+          <SettingsRow
+            label={renaming ? "Saving host name…" : "Rename host"}
+            icon="pencil"
+            disabled={renaming}
+            onPress={renameHost}
+          />
+        ) : null}
         <SettingsRow
           label="Reconnect"
           icon="arrow.clockwise"

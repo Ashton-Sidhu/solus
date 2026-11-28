@@ -25,6 +25,7 @@
   import { relativeTime } from "../../lib/relative-time";
   import { SETUP_PROVIDERS } from "../servers/lib/host-onboarding";
   import type { HostSetupSession } from "../servers/host-setup.store.svelte";
+  import HostNameRow from "./HostNameRow.svelte";
 
   interface Props {
     host: ServerItem;
@@ -179,6 +180,9 @@
 </SettingsSection>
 
 <SettingsSection label="Machine">
+  {#key host.id}
+    <HostNameRow {host} />
+  {/key}
   <HostUpdateRow {host} />
   <SettingsRow label="Reachable" description={reachability}>
     {#snippet control()}

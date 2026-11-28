@@ -114,6 +114,25 @@ describe('saved server identity', () => {
 })
 
 describe('lazily created connections', () => {
+  test('renaming a saved host keeps the connection a session holds', async () => {
+    const listing: HostListing = { id: 'renamed', label: 'Original', installationId: 'renamed', lastConnected: 1, routes: [{ kind: 'lan', url: 'https://renamed.test' }] }
+    const { catalog } = await catalogWith({ listings: [listing] })
+    const connections = new ServerConnections(catalog)
+    connections.startCatalogSupervisors()
+    connections.retain(listing.id)
+    await Promise.resolve()
+    const connection = connections.connectionFor(listing.id)
+    const dials = startedTransports.filter((id) => id === listing.id).length
+    expect(connection).toBeDefined()
+
+    await catalog.rename(listing.id, 'Build box')
+    await catalog.refreshList()
+    expect(connections.connectionFor(listing.id)).toBe(connection)
+    expect(connection?.target).toMatchObject({ id: listing.id, label: 'Build box', routes: listing.routes })
+    expect(startedTransports.filter((id) => id === listing.id)).toHaveLength(dials)
+    connections.unretain(listing.id)
+  })
+
   test('a forgotten host closes its live connection, even while a tab holds it', async () => {
     // WHY: a socket that stayed open after its host was forgotten kept the host in
     // the Run on picker, online, under the name it reports.

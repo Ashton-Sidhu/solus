@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import type { AccountHostListResponse, HostListing } from '@solus/contracts/host-list'
 import type { AccountDocumentRequest, AccountDocumentResult } from '@solus/contracts/account-documents'
-import { hostListAccountSource } from '@solus/client-core/host-list-source'
+import { hostListAccountSource, hostListHostSource } from '@solus/client-core/host-list-source'
 import { listingOf } from '@solus/client-core/host-join'
 import type { AccountDocumentCall } from '@solus/client-core/account-documents'
 import type { KnownHost } from '@solus/client-core/known-host'
@@ -27,6 +27,21 @@ describe('a listing', () => {
   })
 })
 
+test('the signed-out host source writes only the label change to the current listing', async () => {
+  const original = { ...listing('mine'), routes: [route('https://current.example')], lastConnected: 9 }
+  let stored = original
+  const source = hostListHostSource('local', {
+    hostListRead: async () => [stored],
+    hostListPut: async (updated) => { stored = updated },
+    hostListRemove: async () => {},
+  })
+
+  const renamed = await source.rename('mine', 'Build box')
+  expect(stored).toEqual({ ...original, label: 'Build box', hasUserLabel: true })
+  expect(renamed).toEqual(stored)
+  await expect(source.rename('missing', 'Host name')).rejects.toThrow('no longer')
+})
+
 describe('the account source', () => {
   const doc = (revision: number, hosts: Record<string, HostListing>): AccountHostListResponse => ({ schemaVersion: 1, generation: 0, revision, hosts, updatedAt: 1 })
 
@@ -50,6 +65,28 @@ describe('the account source', () => {
     await source.put(listing('mine'))
     expect(patches).toEqual([{ expectedRevision: 1, keys: ['mine'] }, { expectedRevision: 2, keys: ['mine'] }])
     expect(Object.keys(stored.hosts).sort()).toEqual(['mine', 'other', 'third'])
+  })
+
+  test('renaming rebases on current routes and a stale reconnect cannot restore the old name', async () => {
+    const original = { ...listing('mine'), label: 'Original', hasUserLabel: true }
+    let stored = doc(1, { mine: original })
+    const documents = (async (request: AccountDocumentRequest<'hosts'>): Promise<AccountDocumentResult<'hosts'>> => {
+      if (request.method !== 'PATCH') return { kind: 'ok', document: stored }
+      if (request.body.expectedRevision !== stored.revision) {
+        return { kind: 'conflict', reason: 'host_list_conflict', current: stored }
+      }
+      stored = doc((stored.revision ?? 0) + 1, { ...stored.hosts, ...request.body.set })
+      return { kind: 'ok', document: stored }
+    }) as AccountDocumentCall
+    const renamingClient = hostListAccountSource(documents)
+    const reconnectingClient = hostListAccountSource(documents)
+    await Promise.all([renamingClient.read(), reconnectingClient.read()])
+
+    const current = { ...original, routes: [route('https://new.example')], lastConnected: 8 }
+    stored = doc(2, { mine: current })
+    expect(await renamingClient.rename('mine', 'Build box')).toEqual({ ...current, label: 'Build box' })
+    await reconnectingClient.put({ ...current, lastConnected: 9 }, true)
+    expect(stored.hosts.mine).toEqual({ ...current, label: 'Build box', lastConnected: 9 })
   })
 
   test('a write the account did not take fails, so the person is told', async () => {

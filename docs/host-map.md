@@ -5,6 +5,20 @@ this device reaches each one, and which of your hosts reach each other. It is
 on desktop and web. Below a width of 37.5rem, the map shows the same routes as
 a tree.
 
+## Rename a saved host
+
+On desktop and web, open **Settings → Hosts**, select a saved host, and
+choose **Rename** in **Overview → Machine**. On mobile, open
+**Settings → Environments**, select the saved host, and choose **Rename host**
+under **Connection**.
+
+The label is saved in your host list. When signed in, the account keeps that
+list. When signed out, the host that serves the client or the device keeps it.
+Your sessions stay connected to the same host and use the same routes.
+
+For an organization cloud host, choose **Rename in Solus Cloud** to open
+the settings for its shared name.
+
 ## Routes
 
 Each host with a card has one line for each saved route from this device, in
