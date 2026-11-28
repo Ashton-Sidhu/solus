@@ -24,7 +24,7 @@
   let copiedTimer: ReturnType<typeof setTimeout> | undefined;
   let shouldRefocusInput = false;
 
-  async function copyAs(format: "html" | "markdown" | "csv" | "png") {
+  async function copyAs(format: "html" | "markdown" | "csv" | "png" | "chat") {
     const source = table;
     if (!source || isCopying) return;
     shouldRefocusInput = true;
@@ -32,7 +32,7 @@
     copied = false;
     clearTimeout(copiedTimer);
     try {
-      if (format === "html") await copyMarkdownTable(source);
+      if (format === "html" || format === "chat") await copyMarkdownTable(source, format);
       else if (format === "png") {
         await copyTablePng(async () => {
           const { renderTablePng } = await import("./lib/table-png");
@@ -107,6 +107,7 @@
         {/snippet}
       </DropdownMenu.Trigger>
       <DropdownMenu.Content align="end" class="min-w-40" onCloseAutoFocus={handleMenuCloseAutoFocus}>
+        <DropdownMenu.Item disabled={isCopying} onSelect={() => copyAs("chat")}>Copy for chat apps</DropdownMenu.Item>
         <DropdownMenu.Item disabled={isCopying} onSelect={() => copyAs("html")}>Copy as HTML</DropdownMenu.Item>
         <DropdownMenu.Item disabled={isCopying} onSelect={() => copyAs("markdown")}>Copy as Markdown</DropdownMenu.Item>
         <DropdownMenu.Item disabled={isCopying} onSelect={() => copyAs("csv")}>Copy as CSV</DropdownMenu.Item>
