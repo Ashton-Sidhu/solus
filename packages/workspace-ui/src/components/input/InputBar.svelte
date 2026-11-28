@@ -13,6 +13,7 @@
     getStatusBarContext,
     getSettingsContext,
     getAgentContext,
+    getClientShellContext,
     hosts,
     presenceStore,
     runtime,
@@ -26,6 +27,7 @@
   } from "../pickers/lib/picker-selection";
   import { track } from "../../lib/analytics";
   import type {
+    Attachment,
     PlanReference,
     Prompt,
     PromptDelivery,
@@ -43,6 +45,7 @@
   import AttachmentChips from "./AttachmentChips.svelte";
   import ComposerStash from "./ComposerStash.svelte";
   import { attachmentUploads } from "./lib/attachment-uploads.svelte";
+  import { saveDraftImageEdit } from "./lib/draft-image-edit";
   import { currentPromptStashKey, usePromptStash } from "./lib/prompt-stash.store.svelte";
   import { browserStore } from "../../contexts/browser/browser.store.svelte";
   import {
@@ -67,6 +70,7 @@
     pendingQuestionForPrompt,
   } from "./lib/pending-question";
   import { serverConnections } from "@solus/client-core/server-connections";
+  import { hostPolicy } from "@solus/client-core/host-policy";
   import { LOCAL_SERVER_ID } from "@solus/client-core/known-host";
   import { useComposerFold } from "./lib/composer-fold.svelte";
   import { useSkyScene } from "../../lib/sky-scene.svelte";
@@ -297,6 +301,30 @@
       ? session.ctxFor((targetTabId ?? draftId)!)
       : session.ctxForDirectory(composerCwd),
   });
+  const clientShell = getClientShellContext();
+  const canPreviewLocalImages = $derived(
+    clientShell.supportsLocalAttachments && hostPolicy.isClientMachine(attachmentHost.serverId),
+  );
+
+  async function editDraftImage(attachment: Attachment, render: () => Promise<Blob>) {
+    const owner = prompt;
+    const { serverId, ctx } = attachmentHost;
+    const sourceId = targetTabId ?? draftId;
+    const api = serverConnections.apiFor(serverId);
+    await saveDraftImageEdit({
+      attachment,
+      attachments: owner.attachments,
+      serverId,
+      render,
+      isCurrent: () => prompt === owner && attachmentHost.serverId === serverId &&
+        (targetTabId ?? draftId) === sourceId && !isReadOnly,
+      upload: async (name, dataUrl) => {
+        const capabilities = await serverConnections.capabilitiesFor(serverId);
+        if (capabilities.attachUpload !== true) return undefined;
+        return api.attachUpload(ctx, { name, mime: "image/png", dataUrl });
+      },
+    });
+  }
 
   // ─── Editor state ───
 
@@ -757,6 +785,10 @@
         {attachments}
         tabId={targetTabId}
         host={attachmentHost}
+        localImagePaths={canPreviewLocalImages}
+        showImagePreview={active}
+        onEditImage={isReadOnly ? undefined : editDraftImage}
+        onCloseImage={refocusComposer}
         onRemove={(id) => {
           const index = attachments.findIndex((a) => a.id === id);
           if (index !== -1) attachments.splice(index, 1);

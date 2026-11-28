@@ -158,6 +158,7 @@ export const RPC_INVOKE_METHODS = [
   'openWorktreeTerminal',
   'resolveTerminal',
   'attachFiles',
+  'pickAttachmentFolder',
   'attachFilePaths',
   'attachUpload',
   'attachUploadToken',

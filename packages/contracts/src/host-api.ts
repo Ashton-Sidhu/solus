@@ -331,6 +331,8 @@ export interface SolusAPI {
   openWorktreeTerminal(ctx: IpcContext, fallbackTerminalId: TerminalAppId | null): Promise<boolean>
   resolveTerminal(fallbackTerminalId: TerminalAppId | null): Promise<ResolvedTerminal>
   attachFiles(ctx?: IpcContext): Promise<Attachment[] | null>
+  /** Choose a folder on this desktop and return its path reference. */
+  pickAttachmentFolder(initialDirectory: string): Promise<Attachment | null>
   attachFilePaths(paths: string[], ctx?: IpcContext): Promise<Attachment[] | null>
   attachUpload(ctx: IpcContext, request: AttachmentUploadRequest): Promise<string>
   /** Mint a one-use URL for streaming a large file (a video) into the session's

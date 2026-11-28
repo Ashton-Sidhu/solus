@@ -22,7 +22,7 @@ import { warmCliPath } from '@solus/server/cli-env'
 import { createLogger } from '@solus/server/logger'
 import { solusDir, resolveHomePath } from '@solus/server/platform/paths'
 import type { SolusServer } from '@solus/server/transport/server'
-import { filePathsToAttachments } from '@solus/server/transport/attachment-utils'
+import { filePathsToAttachments, folderPathAttachment } from '@solus/server/transport/attachment-utils'
 import { allowClientAttachmentReads } from '@solus/desktop-main/client-attachment-read'
 
 const log = createLogger('main', 'file-handlers')
@@ -137,6 +137,20 @@ export function registerFileHandlers(server: SolusServer, deps: FileDeps): void 
     const attachments = await filePathsToAttachments(result.filePaths)
     allowClientAttachmentReads(attachments.map((attachment) => attachment.path))
     return attachments
+  })
+
+  server.register('pickAttachmentFolder', async ([initialDirectory]) => {
+    const win = deps.getWorkspaceWindow()
+    if (!win) return null
+    const request = z.string().safeParse(initialDirectory)
+    const directory = request.success ? resolveHomePath(request.data) : ''
+    const defaultPath = isAbsolute(directory) && (await stat(directory).catch(() => null))?.isDirectory()
+      ? directory
+      : undefined
+    const result = await dialog.showOpenDialog(win, { properties: ['openDirectory'], defaultPath })
+    const path = result.filePaths[0]
+    if (result.canceled || !path || !(await stat(path).catch(() => null))?.isDirectory()) return null
+    return folderPathAttachment(path)
   })
 
   server.register('attachFilePaths', async (args) => {

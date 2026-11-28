@@ -46,6 +46,7 @@ const PERMISSION_OF_METHOD = {
   // Acts on the host's own screen, disk, and clipboard: a native picker, a path on its disk,
   // a capture of its screen. No session role reaches them; a remote client uploads instead.
   attachFiles: 'host.local.window',
+  pickAttachmentFolder: 'host.local.window',
   attachFilePaths: 'host.local.window',
   takeScreenshot: 'host.local.window',
   pasteImage: 'host.local.window',

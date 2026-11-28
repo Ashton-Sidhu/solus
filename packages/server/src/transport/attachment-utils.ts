@@ -9,16 +9,23 @@ import { heicToJpeg } from '../platform/heic-to-jpeg'
 /** Images an agent reads as an image block. Any other image attaches as a file. */
 const AGENT_IMAGE_MIME_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/svg+xml'])
 
+export function folderPathAttachment(path: string): Attachment {
+  return { id: crypto.randomUUID(), type: 'file', name: basename(path) || path, path, mimeType: 'inode/directory' }
+}
+
 /**
  * Attachments for files on this host's disk. A HEIC photo is attached as a JPEG
  * copy when this host can make one, so every client can show it; the original
  * is never changed.
  */
 export async function filePathsToAttachments(filePaths: string[]): Promise<Attachment[]> {
-  return (await Promise.all(filePaths.map(showablePath))).map((fp: string) => {
+  return Promise.all(filePaths.map(async (path): Promise<Attachment> => {
+    const original = statSync(path)
+    if (original.isDirectory()) return folderPathAttachment(path)
+    const fp = await showablePath(path)
     const mime = mimeTypeFor(fp) || 'application/octet-stream'
     const isImage = AGENT_IMAGE_MIME_TYPES.has(mime)
-    const stat = statSync(fp)
+    const stat = fp === path ? original : statSync(fp)
     let dataUrl: string | undefined
 
     if (isImage && stat.size < 2 * 1024 * 1024) {
@@ -37,7 +44,7 @@ export async function filePathsToAttachments(filePaths: string[]): Promise<Attac
       dataUrl,
       size: stat.size,
     }
-  })
+  }))
 }
 
 async function showablePath(path: string): Promise<string> {

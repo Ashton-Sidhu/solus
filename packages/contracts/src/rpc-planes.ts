@@ -70,6 +70,7 @@ export const RPC_PLANES = {
   openWorktreeTerminal: 'execution',
   resolveTerminal: 'execution',
   attachFiles: 'execution',
+  pickAttachmentFolder: 'execution',
   attachFilePaths: 'execution',
   attachUpload: 'execution',
   attachUploadToken: 'execution',

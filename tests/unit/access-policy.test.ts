@@ -262,6 +262,7 @@ describe('the host machine itself', () => {
     const REMOTE_OWNER: Principal = { kind: 'owner', via: 'grant', userId: 'alice', deviceId: 'd2', expiresAt: 0, deviceLabel: 'iPhone' }
     const calls: Array<[Parameters<typeof assertRpcAccess>[0], unknown[]]> = [
       ['takeScreenshot', [ctx('s1')]], ['attachFiles', [ctx('s1')]],
+      ['pickAttachmentFolder', ['/work']],
       ['attachFilePaths', [['/etc/hosts'], ctx('s1')]], ['pasteImage', ['data:image/png;base64,AA==', ctx('s1')]],
     ]
     for (const [method, args] of calls) {
