@@ -7,7 +7,7 @@ import { readFile } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import { z } from 'zod'
 import type { ProviderHistoryPage, SessionLoadMessage } from '@solus/contracts/session-history'
-import type { AgentId, AgentMetadata, AgentSlashCommand, IpcContext, NormalizedEvent, PermissionMode, PermissionOption, PlanDescriptor, PluginCommandsResult, PromptOptions, UsageData } from '@solus/contracts/types'
+import type { AgentId, AgentMetadata, AgentSlashCommand, IpcContext, NormalizedEvent, PermissionMode, PermissionOption, PlanDescriptor, PluginCommandsResult, PromptOptions } from '@solus/contracts/types'
 import type { TurnSeat } from '../../seats/seat-manager'
 import { providerModelsFor } from '@solus/contracts/types'
 import { createLogger } from '../../../logger'
@@ -31,7 +31,6 @@ import { acpPermissionAnswer, acpPermissionOption, solusToolPermissionAnswer } f
 import {
   ACP_PROTOCOL_VERSION,
   initializeResultSchema,
-  promptResultSchema,
   elicitationRequestSchema,
   readTextFileSchema,
   requestPermissionSchema,
@@ -43,12 +42,14 @@ import {
   type AcpSessionSetupResult,
   type AcpInitializeResult,
   type AcpPermissionRequest,
-  type AcpPromptUsage,
   type AcpStopReason,
+  type AcpToolCall,
 } from './acp-protocol'
 import { AcpTurnNormalizer } from './acp-turn-normalizer'
 import { AcpAgentReport, modelsOffered } from './acp-agent-report'
 import { AcpAgentWork } from './acp-agent-work'
+import { AcpBackgroundCommands, type DetachedCommandUpdate } from './acp-background-commands'
+import { AcpPrompt } from './acp-prompt'
 import type { AcpAgent, AcpAgentLaunch } from './acp-agent'
 import { AcpThreadPlaces } from './acp-thread-places'
 import { buildHandoff, composeHandoffSeed } from '../session-handoff'
@@ -81,12 +82,8 @@ interface ActiveTurn {
   toolsByName: ReadonlyMap<string, AgentTool>
   normalizer: AcpTurnNormalizer
   history: TurnHistory
-  /** The newest `session/prompt` of the turn; a steer replaces it, and the turn ends with its answer. Null until the first is sent. */
-  latestPrompt: Promise<AcpStopReason> | null
-  /** Set in the step that saw the newest prompt answer: a steer from then on waits for the next turn. */
-  isClosing: boolean
-  /** The tokens of every prompt of the turn, steers too. */
-  usage: UsageData
+  prompt: AcpPrompt
+  releasedCommands: Set<string>
 }
 
 interface LiveSession {
@@ -104,6 +101,7 @@ interface LiveSession {
   idleTimer: ReturnType<typeof setTimeout> | null
   /** Enabled tool names published in `tools/list` when this connection opened. */
   toolsKey: string
+  acceptsTools: boolean
   /** MCP server slugs whose instructions this connection has already received. */
   announcedIntegrations: Set<string>
   /** Set once the session is open: an update before that is a replay of its history. */
@@ -112,22 +110,13 @@ interface LiveSession {
   agentWork: AcpAgentWork
   /** The agent left work running that replies later (a daemon schedule): the connection does not close when idle. */
   keepsWorking: boolean
+  commands: AcpBackgroundCommands
 }
 
 /** A request waiting on a person: a choice among the agent's options, or a form's answers by field. Null finishes it as cancelled. */
 type PendingAnswer =
   | { kind: 'permission' | 'question'; threadId: string; toolName: string; options: AcpPermissionRequest['options']; finish(optionId: string | null): void }
   | { kind: 'form'; threadId: string; toolName: string; finish(answers: Record<string, string> | null): void }
-
-/** Adds one prompt's tokens to the turn's. Reasoning is part of the output, so it is never more than the output. */
-function addPromptUsage(total: UsageData, usage: AcpPromptUsage): void {
-  const add = (current: number | undefined, value: number | null | undefined) => value == null ? current : (current ?? 0) + value
-  total.inputTokens = add(total.inputTokens, usage.inputTokens)
-  total.outputTokens = add(total.outputTokens, usage.outputTokens)
-  total.cacheReadTokens = add(total.cacheReadTokens, usage.cachedReadTokens)
-  total.cacheCreationTokens = add(total.cacheCreationTokens, usage.cachedWriteTokens)
-  total.reasoningTokens = add(total.reasoningTokens, usage.thoughtTokens == null ? null : Math.min(usage.thoughtTokens, usage.outputTokens))
-}
 
 const STOP_MESSAGES = {
   max_tokens: 'The agent reached its output limit, so the answer may be cut short.',
@@ -281,6 +270,9 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
   private async run(handle: RunHandle, request: AgentRunRequest, sessionState?: AgentRunSessionState): Promise<void> {
     // A new session would hold none of the source thread, and the session would lose its history (as in T3 Code).
     if (request.conversation?.kind === 'fork') throw new Error(`${this.agent.label} cannot fork a conversation.`)
+    if (!this.agent.isBackgroundCommand || !sessionState?.sessionId || request.persistence !== 'session') {
+      request = { ...request, tools: request.tools.filter(({ name }) => name !== 'background_wait') }
+    }
     const tools = this.runTools(handle, request, sessionState?.sessionId)
     handle.releaseTools = tools?.release
     const live = await this.connectionFor(handle, request, tools, sessionState)
@@ -297,13 +289,20 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
     const outcome = this.agent.watchTurnOutcome?.(request, live.agentSessionId!)
     // The turn is registered first: the agent's updates for the prompt can arrive at once.
     live.turn = turn
-    const providerPrompt = this.promptWithContext(live, request, tools !== null)
+    const providerPrompt = this.promptWithContext(live, turn, request, tools !== null)
     const stopReason = await turn.normalizer.followChildTranscripts(
       handle.abortController.signal,
-      () => this.followPrompts(live, threadId, turn, this.sendPrompt(live, turn, providerPrompt, request.imageAttachments)),
+      async () => {
+        turn.prompt.send(providerPrompt, request.imageAttachments)
+        const reason = await turn.prompt.follow().finally(() => this.permissions.clearPendingForSession(threadId))
+        if (reason !== 'end_turn' || request.persistence !== 'session' ||
+          !live.commands.holds(turn.normalizer, turn.releasedCommands) || outcome?.(reason)) return reason
+        return live.commands.waitAfterPrompt(turn.normalizer, turn.releasedCommands, handle.abortController.signal, live.connection, live.agentSessionId!)
+          .finally(() => this.permissions.clearPendingForSession(threadId))
+      },
       (event) => this.emitTurnEvent(turn, threadId, event),
     )
-    this.endTurn(live, threadId, turn, request.persistence)
+    this.endTurn(live, threadId, turn, request.persistence, stopReason === 'cancelled')
     if (stopReason === 'cancelled' || handle.abortController.signal.aborted) return this.endStopped(handle, live, threadId)
     const failure = outcome?.(stopReason) ?? null
     if (failure?.usageLimit) return this.endLimited(handle, threadId, failure.usageLimit.resetsAt)
@@ -313,14 +312,17 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
   }
 
   /** Current folder facts and any newly added MCP server instructions before the prompt text. */
-  private promptWithContext(live: LiveSession, request: AgentRunRequest, hasTools: boolean): string {
+  private promptWithContext(live: LiveSession, turn: ActiveTurn, request: AgentRunRequest, hasTools: boolean): string {
     const codebase = codebaseBlock(request.codebase, {
       attachFolder: hasTools && request.tools.some(({ name }) => name === 'attach_folder'),
       startSessions: hasTools && request.tools.some(({ name }) => name === 'start_sessions'),
     })
     const newIntegrations = (request.integrationInstructions ?? []).filter((entry) => !live.announcedIntegrations.has(entry.slug))
     for (const entry of newIntegrations) live.announcedIntegrations.add(entry.slug)
-    return [codebase, integrationInstructionBlock(newIntegrations), request.prompt].filter(Boolean).join('\n\n')
+    const backgroundWait = hasTools && live.acceptsTools && turn.toolsByName.has('background_wait')
+      ? 'For an Antigravity command you intend to leave running, find Solus background_wait and call it with waiting=false. Use the ACP tool call ID. If your task ID is unmatched, retry with the ACP ID from the running command list in the result.'
+      : null
+    return [codebase, backgroundWait, integrationInstructionBlock(newIntegrations), request.prompt].filter(Boolean).join('\n\n')
   }
 
   private newTurn(handle: RunHandle, request: AgentRunRequest, live: LiveSession): ActiveTurn {
@@ -335,10 +337,26 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
         childCalls: this.agent.childCalls?.(request, live.agentSessionId!) ?? null,
       }),
       history: new TurnHistory(request.prompt),
-      latestPrompt: null,
-      isClosing: false,
-      usage: {},
+      prompt: new AcpPrompt(live.connection, live.agentSessionId!, handle.abortController.signal, () => live.turn?.handle === handle),
+      releasedCommands: new Set(),
     }
+  }
+
+  backgroundCommandsForWait(threadId: string): Array<{ id: string; command: string }> | undefined {
+    const live = this.live.get(threadId)
+    if (!live?.turn || !this.agent.isBackgroundCommand || live.turn.handle.abortController.signal.aborted) return undefined
+    return live.commands.running(live.turn.normalizer).slice(0, 20)
+  }
+
+  setBackgroundCommandWaiting(threadId: string, taskId: string, waiting: boolean): string | null {
+    const live = this.live.get(threadId)
+    const turn = live?.turn
+    if (!live || !turn || turn.handle.abortController.signal.aborted ||
+      !live.commands.running(turn.normalizer).some(({ id }) => id === taskId)) return null
+    if (waiting) turn.releasedCommands.delete(taskId)
+    else turn.releasedCommands.add(taskId)
+    live.commands.changed()
+    return taskId
   }
 
   /** A limit the account reached: the run parks until the reset, as a Claude or Codex limit does. */
@@ -372,7 +390,7 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
       for (const event of turn.normalizer.push(update)) this.emitTurnEvent(turn, threadId, event)
     }
     await turn.normalizer.followChildTranscripts(signal, async () => {
-      while (!signal.aborted && !(live.agentWork.isQuiet() && !turn.normalizer.hasOpenTools) && !live.connection.isClosed) {
+      while (!signal.aborted && !(live.agentWork.isQuiet() && !turn.normalizer.hasOpenTools(turn.releasedCommands)) && !live.connection.isClosed) {
         await delay(250)
       }
       if (signal.aborted) live.connection.notify('session/cancel', { sessionId: live.agentSessionId })
@@ -431,58 +449,14 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
     return live
   }
 
-  /** One `session/prompt`, which answers when the agent ends the work it started. */
-  private sendPrompt(live: LiveSession, turn: ActiveTurn, prompt: string, images: AgentRunRequest['imageAttachments']): Promise<AcpStopReason> {
-    const answer = live.connection.request('session/prompt', { sessionId: live.agentSessionId, prompt: this.promptBlocks(prompt, images) })
-      .then((result) => {
-        const parsed = promptResultSchema.parse(result)
-        // An answer that arrives after the turn ended counts for no turn.
-        if (parsed.usage && live.turn === turn) addPromptUsage(turn.usage, parsed.usage)
-        return parsed.stopReason
-      })
-    // A prompt a steer replaced is not awaited: its failure must not become an unhandled rejection.
-    void answer.catch(() => {})
-    return answer
-  }
-
-  /**
-   * Waits for the turn's prompts, newest last: a steer's prompt carries the turn
-   * on, and an older prompt's answer, or failure, says nothing about its end.
-   * Stop sends `session/cancel`, which ends them all.
-   */
-  private async followPrompts(live: LiveSession, threadId: string, turn: ActiveTurn, first: Promise<AcpStopReason>): Promise<AcpStopReason> {
-    const signal = turn.handle.abortController.signal
-    const cancel = () => live.connection.notify('session/cancel', { sessionId: live.agentSessionId })
-    signal.addEventListener('abort', cancel, { once: true })
-    turn.latestPrompt = first
-    try {
-      let awaited = first
-      while (true) {
-        let stopReason: AcpStopReason | null = null
-        try {
-          stopReason = await awaited
-        } catch (error) {
-          if (awaited === turn.latestPrompt) throw error
-        }
-        if (stopReason !== null && awaited === turn.latestPrompt) {
-          turn.isClosing = true
-          return stopReason
-        }
-        awaited = turn.latestPrompt ?? awaited
-      }
-    } finally {
-      signal.removeEventListener('abort', cancel)
-      this.permissions.clearPendingForSession(threadId)
-    }
-  }
-
   /** Closes the turn's open blocks, keeps its history, and frees or closes the connection. */
-  private endTurn(live: LiveSession, threadId: string, turn: ActiveTurn, persistence: AgentRunRequest['persistence']): void {
+  private endTurn(live: LiveSession, threadId: string, turn: ActiveTurn, persistence: AgentRunRequest['persistence'], cancelled = false): void {
     for (const event of turn.normalizer.finish()) this.emitTurnEvent(turn, threadId, event)
     live.turn = null
     turn.handle.toolCallCount = turn.normalizer.summary.toolCallCount
     if (persistence === 'session') {
-      this.history.append(threadId, turn.history.rows())
+      if (cancelled || live.connection.isClosed || turn.handle.abortController.signal.aborted) turn.releasedCommands.clear()
+      this.history.append(threadId, live.commands.detach(turn.normalizer, turn.history, turn.releasedCommands))
       this.indexTurn(threadId)
       this.armIdle(live)
     } else {
@@ -510,7 +484,7 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
       costUsd: 0,
       durationMs: Date.now() - handle.startedAt,
       numTurns: 1,
-      usage: turn.usage,
+      usage: turn.prompt.usage,
       sessionId: threadId,
       permissionDenials: handle.permissionDenials.map((denial) => ({ toolName: denial.tool_name, toolUseId: denial.tool_use_id })),
     } satisfies NormalizedEvent)
@@ -526,15 +500,6 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
     this.emit('exit', threadId, null, 'SIGINT', handle)
   }
 
-  private promptBlocks(prompt: string, images: AgentRunRequest['imageAttachments']): JsonValue[] {
-    const blocks: JsonValue[] = [{ type: 'text', text: prompt }]
-    for (const image of images ?? []) {
-      const match = /^data:([^;,]+);base64,(.*)$/s.exec(image.dataUrl)
-      if (match) blocks.push({ type: 'image', mimeType: match[1]!, data: match[2]! })
-    }
-    return blocks
-  }
-
   private async open(request: AgentRunRequest, launch: AcpAgentLaunch, resumeId: string | null, solusSessionId: string | undefined, tools: RunToolAccess | null, toolsKey: string): Promise<LiveSession> {
     const cwd = resolveHomePath(request.cwd)
     const live = this.spawnLive(launch, cwd)
@@ -543,6 +508,7 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
       const mcpServers: JsonValue[] = tools && (this.agent.acceptsHttpMcp?.(initialize.parsed) ?? initialize.parsed.agentCapabilities?.mcpCapabilities?.http === true)
         ? [{ type: 'http', name: this.agent.mcpServerName, url: tools.url, headers: [{ name: 'Authorization', value: tools.authorization }] }]
         : []
+      live.acceptsTools = mcpServers.length > 0
       live.toolsKey = toolsKey
       const systemPrompt = [request.systemPrompt, integrationInstructionBlock(request.integrationInstructions ?? [])].filter(Boolean).join('\n\n') || undefined
       const agentSessionId = resumeId
@@ -587,7 +553,7 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
     }
     const live: LiveSession = {
       key: launch.connectionKey, workspaceKey: launch.workspaceKey, threadId: null, agentSessionId: null, child, connection: null!, configOptions: [], steersWithPrompt: false, turn: null, idleTimer: null,
-      toolsKey: '', announcedIntegrations: new Set(), isOpen: false, agentWork: new AcpAgentWork(), keepsWorking: false,
+      toolsKey: '', acceptsTools: false, announcedIntegrations: new Set(), isOpen: false, agentWork: new AcpAgentWork(), keepsWorking: false, commands: new AcpBackgroundCommands(this.agent.isBackgroundCommand),
     }
     live.connection = new AcpConnection({ stdin: child.stdin!, stdout: child.stdout!, stderr: child.stderr }, {
       onNotification: (method, params) => this.onNotification(live, method, params),
@@ -766,14 +732,38 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
     const turn = live.turn
     const threadId = live.threadId
     if (!threadId || notification.data.sessionId !== live.agentSessionId) return
-    if ((update.data.sessionUpdate === 'tool_call' || update.data.sessionUpdate === 'tool_call_update') && this.agent.startsDaemon?.(update.data)) live.keepsWorking = true
+    const event = update.data
+    const isTool = event.sessionUpdate === 'tool_call' || event.sessionUpdate === 'tool_call_update'
+    if (isTool && this.routeToolUpdate(live, threadId, event)) return
     if (!turn) {
       // Work the agent started by itself wakes the session once; a replay of history while the session opens is no work.
-      if (live.isOpen && live.agentWork.hold(update.data)) this.emit('background-task-completed', threadId, this.agentWorkPrompt, 'background-command')
+      if (live.isOpen && live.agentWork.hold(event)) this.emit('background-task-completed', threadId, this.agentWorkPrompt, 'background-command')
       return
     }
     live.agentWork.lastUpdateAt = Date.now()
-    for (const event of turn.normalizer.push(update.data)) this.emitTurnEvent(turn, threadId, event)
+    for (const normalized of turn.normalizer.push(event)) this.emitTurnEvent(turn, threadId, normalized)
+    if (isTool) live.commands.changed()
+  }
+
+  /** A released command belongs to its original card, even during another turn. */
+  private routeToolUpdate(live: LiveSession, threadId: string, call: AcpToolCall): boolean {
+    if (this.agent.startsDaemon?.(call)) live.keepsWorking = true
+    const released = live.commands.update(call)
+    if (!released) return false
+    this.emitDetachedCommand(threadId, released)
+    if (released.finished && !live.turn) {
+      this.armIdle(live)
+      if (live.agentWork.wake()) this.emit('background-task-completed', threadId, this.agentWorkPrompt, 'background-command')
+    }
+    return true
+  }
+
+  private emitDetachedCommand(threadId: string, { events, finished }: DetachedCommandUpdate): void {
+    if (finished) {
+      this.history.appendToolUpdate(threadId, finished)
+      this.indexTurn(threadId)
+    }
+    for (const event of events) this.emit('normalized', threadId, event)
   }
 
   private async onAgentRequest(live: LiveSession, method: string, params: JsonValue | undefined): Promise<JsonValue> {
@@ -902,8 +892,12 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
 
   private onClosed(live: LiveSession): void {
     this.clearIdle(live)
+    live.commands.changed()
     if (live.threadId && this.live.get(live.threadId) === live) this.live.delete(live.threadId)
-    if (live.threadId) this.permissions.clearPendingForSession(live.threadId)
+    if (live.threadId) {
+      this.permissions.clearPendingForSession(live.threadId)
+      for (const command of live.commands.failDetached()) this.emitDetachedCommand(live.threadId, command)
+    }
   }
 
   private closeLive(live: LiveSession): void {
@@ -914,7 +908,7 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
   private armIdle(live: LiveSession): void {
     this.clearIdle(live)
     live.idleTimer = setTimeout(() => {
-      if (!live.turn && !live.keepsWorking) this.closeLive(live)
+      if (!live.turn && !live.keepsWorking && !live.commands.hasDetached) this.closeLive(live)
     }, this.idleCloseMs)
     live.idleTimer.unref?.()
   }
@@ -932,9 +926,9 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
   async steerSession(threadId: string, options: Pick<PromptOptions, 'prompt' | 'imageAttachments'>): Promise<RunHandle | null> {
     const live = this.live.get(threadId)
     const turn = live?.turn
-    if (!live || !turn?.latestPrompt || !live.steersWithPrompt || turn.isClosing || turn.handle.abortController.signal.aborted) return null
+    if (!live || !turn?.prompt.canSteer || !live.steersWithPrompt) return null
     turn.history.record({ type: 'user_message', text: options.prompt })
-    turn.latestPrompt = this.sendPrompt(live, turn, options.prompt, options.imageAttachments)
+    turn.prompt.send(options.prompt, options.imageAttachments)
     log.info('acp_steer_sent', { provider: this.id, sessionId: turn.handle.sessionId ?? null, threadId })
     return turn.handle
   }

@@ -118,6 +118,8 @@ export interface AgentBackend extends EventEmitter {
   /** Set whether a running command holds the turn; returns its canonical item ID.
    * Accepts the command item ID or the terminal session ID shown to the agent. */
   setBackgroundCommandWaiting?(sessionId: string, taskId: string, waiting: boolean): string | null
+  /** ACP may show the agent a task ID that differs from the tool call ID Solus receives. */
+  backgroundCommandsForWait?(sessionId: string): Array<{ id: string; command: string }> | undefined
   /** Stop one background task without ending the turn. Return 'missing' when
    *  the host should clear a stale task. False leaves recovery to the provider. */
   stopBackgroundTask?(sessionId: string, taskId: string): Promise<boolean | 'missing'>

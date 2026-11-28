@@ -18,6 +18,7 @@ export interface AcpToolPresentation {
 
 /** An agent's own names for its tools: `null` leaves the call to the generic rule. */
 export type AcpToolNamer = (toolCall: AcpToolCall) => AcpToolPresentation | null
+type AcpBackgroundCommand = (toolCall: AcpToolCall) => boolean
 
 /**
  * An agent that reports its checklist as a tool call, not as an ACP `plan`:
@@ -66,6 +67,7 @@ interface ToolState {
   diff: Extract<AcpToolCallContent, { type: 'diff' }> | null
   output: string
   done: boolean
+  status: AcpToolCall['status']
   transcriptOnly: boolean
 }
 
@@ -236,9 +238,25 @@ export class AcpTurnNormalizer implements TurnNormalizer<AcpSessionUpdate> {
   }
 
   /** Whether a tool call of the turn has not ended yet. */
-  get hasOpenTools(): boolean {
-    for (const tool of this.tools.values()) if (!tool.done && !tool.transcriptOnly) return true
+  hasOpenTools(released: ReadonlySet<string>): boolean {
+    for (const [id, tool] of this.tools) if (!tool.done && !tool.transcriptOnly && !released.has(id)) return true
     return false
+  }
+
+  *runningCommands(isCommand: AcpBackgroundCommand): IterableIterator<{ id: string; command: string }> {
+    for (const [toolCallId, tool] of this.tools) {
+      if (tool.status === 'in_progress' && !tool.done && !tool.parent && !tool.transcriptOnly &&
+        isCommand({ toolCallId, kind: tool.kind, title: tool.title, rawInput: tool.rawInput })) {
+        yield { id: toolCallId, command: (commandOf(tool.rawInput) ?? tool.title ?? 'Command').slice(0, 80) }
+      }
+    }
+  }
+
+  /** Keep only the released command so later updates reach its original card. */
+  detachCommand(toolCallId: string): AcpTurnNormalizer {
+    const detached = new AcpTurnNormalizer(this.nameTool)
+    detached.tools.set(toolCallId, this.tools.get(toolCallId)!)
+    return detached
   }
 
   interrupt(): void {
@@ -308,6 +326,7 @@ export class AcpTurnNormalizer implements TurnNormalizer<AcpSessionUpdate> {
       diff: null,
       output: '',
       done: false,
+      status: toolCall.status,
       transcriptOnly,
     }
     this.tools.set(toolCall.toolCallId, tool)
@@ -342,6 +361,7 @@ export class AcpTurnNormalizer implements TurnNormalizer<AcpSessionUpdate> {
   private updateTool(toolCall: AcpToolCall, justStarted: boolean): NormalizedEvent[] {
     const tool = this.tools.get(toolCall.toolCallId)
     if (!tool || tool.done) return []
+    if (toolCall.status) tool.status = toolCall.status
     const events: NormalizedEvent[] = []
     const inputChanged = this.mergeInput(tool, toolCall, justStarted)
     // An update's `content` replaces the call's content (ACP): agy sends a command's output whole each time.

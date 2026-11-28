@@ -50,6 +50,8 @@ export interface AcpAgent {
   hasThread?(place: string, agentSessionId: string): boolean
   /** A call that leaves work running after its prompt answers, such as a recurring schedule: the connection then stays open. */
   startsDaemon?(toolCall: AcpToolCall): boolean
+  /** Commands this adapter can follow after the ACP prompt answers. */
+  isBackgroundCommand?(toolCall: AcpToolCall): boolean
   isSignInRequired(error: Error): boolean
   /** A permission request that is really a question for the person. */
   isQuestion(toolCallId: string): boolean
