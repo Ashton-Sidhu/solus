@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { initBrowserRegistry, type BrowserRegistry } from '@solus/server/browser/browser-registry'
-import { chromeIdentity, registerPlaywrightBrowserHost } from '@solus/server/browser/playwright-host'
+import { chromeIdentity } from '@solus/server/browser/chrome-identity'
+import { registerPlaywrightBrowserHost } from '@solus/server/browser/playwright-host'
 import { setBrowserHeadlessHost, setBrowserProfileHost } from '@solus/server/browser/surface-driver'
 
 /**

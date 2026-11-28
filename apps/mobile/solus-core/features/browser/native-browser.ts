@@ -3,6 +3,7 @@ import type { BrowserFrameListener } from '@solus/client-core/browser-frame-subs
 import {
   largestFrameCaps,
   type BrowserAppearance,
+  type BrowserBasicAuthAnswer,
   type BrowserCloseResult,
   type BrowserDialogAnswer,
   type BrowserDownload,
@@ -184,6 +185,10 @@ export class NativeBrowser {
   setZoom(hostId: string, browserPageId: string, zoomFactor: number): Promise<void> {
     return this.api(hostId).browserSetZoom(browserPageId, zoomFactor)
   }
+  answerBasicAuth(hostId: string, browserPageId: string, answer: BrowserBasicAuthAnswer): Promise<boolean> {
+    return this.api(hostId).browserAnswerBasicAuth(browserPageId, answer)
+  }
+
   async answerDialog(hostId: string, browserPageId: string, answer: BrowserDialogAnswer): Promise<void> {
     await this.api(hostId).browserAnswerDialog(browserPageId, answer)
   }

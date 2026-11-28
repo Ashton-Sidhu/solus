@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import { attributionOf } from '../../admission/actor'
 import type { CheckoutService } from '../../git/checkout-service'
 import type { HandlerCtx, SolusServer } from '../server'
@@ -25,6 +26,12 @@ import { browserProfilePartition, type BrowserProfileSet } from '@solus/contract
 import { setBrowserSpanRecorder } from '../../browser/browser-emitter'
 import { endSolusSpan, startSolusSpan } from '../../execution/observability/tracer'
 import { currentPersonKey } from '../../vault/acting-scope'
+
+const basicAuthArgsSchema = z.tuple([z.string(), z.object({
+  id: z.string().max(36),
+  origin: z.string().max(2048),
+  credentials: z.object({ username: z.string().max(4096), password: z.string().max(4096) }).nullable(),
+})])
 
 /**
  * The browser domain's RPC surface.
@@ -131,6 +138,14 @@ export function registerBrowserHandlers(
   server.register('browserSetViewport', async (args) => { drives(args[0]); return registry.setViewport(args[0], args[1]) })
   server.register('browserSetAppearance', async (args) => { drives(args[0]); return registry.setAppearance(args[0], args[1]) })
   server.register('browserSetZoom', async (args) => { drives(args[0]); return registry.setZoom(args[0], args[1]) })
+  server.register('browserAnswerBasicAuth', async (args, ctx) => {
+    if (ctx.principal.kind === 'system') return false
+    const parsed = basicAuthArgsSchema.safeParse(args)
+    if (!parsed.success) return false
+    const [pageId, answer] = parsed.data
+    drives(pageId)
+    return registry.answerBasicAuth(pageId, answer)
+  })
   server.register('browserAnswerDialog', async (args) => { drives(args[0]); return registry.answerDialog(args[0], args[1]) })
   server.register('browserFileUploadToken', async (args) => {
     drives(args[0])

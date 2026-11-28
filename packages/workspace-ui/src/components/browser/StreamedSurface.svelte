@@ -55,6 +55,7 @@
   let surface = $state<HTMLDivElement | null>(null);
   let textBridge = $state<HTMLInputElement | null>(null);
   let hasFrame = $state(false);
+  let connected = $state(false);
   let streamError = $state<string | null>(null);
   let canvasWidth = $state(0);
   let canvasHeight = $state(0);
@@ -91,8 +92,11 @@
       untrack(() => paneFrameCaps(canvasWidth, canvasHeight, window.devicePixelRatio)),
     );
     const { serverId } = splitHostKey(pageKey);
+    connected = serverConnections.readinessFor(serverId).readiness === "ready";
     const stopReadiness = serverConnections.onReadinessChange((changedId, status) => {
-      if (changedId !== serverConnections.resolveId(serverId) || status === "ready") return;
+      if (changedId !== serverConnections.resolveId(serverId)) return;
+      connected = status === "ready";
+      if (connected) return;
       clickSequence++;
       selectOffer = null;
     });
@@ -114,6 +118,7 @@
   });
 
   function send(op: BrowserInteractOp) {
+    if (page.basicAuthChallenge) return;
     void browserStore.interact(pageKey, op).catch(() => {});
   }
 
@@ -256,6 +261,7 @@
   }
 
   function onClick(event: MouseEvent) {
+    if (page.basicAuthChallenge) return;
     // A drag tool owns the pointer outright: forwarding the click that follows
     // its release would press whatever the user just circled.
     if (dragTool) return;
@@ -450,7 +456,7 @@
     </svg>
   {/if}
 
-  {#if !streamError && hasFrame}
+  {#if active && !streamError && (page.basicAuthChallenge ? connected : hasFrame)}
     <BrowserPageRequests {pageKey} {page} />
   {/if}
 

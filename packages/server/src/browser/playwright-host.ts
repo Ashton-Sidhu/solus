@@ -6,6 +6,7 @@ import {
   BROWSER_PARTITION_PREFIX,
   BROWSER_RING_LIMIT,
   BROWSER_UNSAVED_PARTITION_PREFIX,
+  type BrowserBasicAuthAnswer,
   type BrowserConsoleEntry,
   type BrowserHostKind,
   type BrowserNavigateOp,
@@ -13,10 +14,12 @@ import {
   type BrowserSurfaceReport,
 } from '@solus/contracts/browser-types'
 import { cutText } from '@solus/contracts/text-cut'
+import { BrowserBasicAuth, authFrameTreeSchema, playwrightLogsProtocol, type BasicAuthCdpEvent, type BasicAuthCommandParams, type BasicAuthEventParams } from './basic-auth'
 import { createLogger } from '../logger'
 import { dataDir } from '../platform/paths'
 import { BROWSER_GUEST_MARK_SCRIPT } from './guest-mark'
 import { browserGuestStyleScript } from './guest-style'
+import { chromeIdentity, type ChromeIdentity } from './chrome-identity'
 import { chromiumExecutable } from './pinned-chromium'
 import {
   BrowserDialogTracker,
@@ -76,7 +79,9 @@ const MAX_ENTRY_CHARS = 2000
  */
 interface PlaywrightCdpSession {
   send(method: string, params?: CdpCommandParams): Promise<CdpCommandReply>
+  on(event: BasicAuthCdpEvent, handler: (params: BasicAuthEventParams) => void): void
   on(event: string, handler: (params: CdpEventParams) => void): void
+  off(event: BasicAuthCdpEvent, handler: (params: BasicAuthEventParams) => void): void
   off(event: string, handler: (params: CdpEventParams) => void): void
   detach(): Promise<void>
 }
@@ -148,6 +153,7 @@ interface PlaywrightChromium {
 }
 
 type CdpCommandParams =
+  | BasicAuthCommandParams
   | { width: number; height: number; deviceScaleFactor: number; mobile: boolean; screenWidth: number; screenHeight: number }
   | { enabled: boolean; maxTouchPoints?: number }
   | { userAgent: string }
@@ -177,7 +183,7 @@ const networkResponseSchema = z.object({
   response: z.object({ url: z.string().min(1), status: z.number().default(0) }),
 })
 
-const networkFailureSchema = z.object({ errorText: z.string().default('Request failed') })
+const networkFailureSchema = z.object({ requestId: z.string().optional(), errorText: z.string().default('Request failed') })
 
 const screenshotResultSchema = z.object({ data: z.string().min(1) })
 
@@ -199,6 +205,7 @@ const remoteObjectResultSchema = z.object({
  *  nobody reads still lands here and simply fails to parse, which is the same
  *  as ignoring it. */
 type CdpCommandReply =
+  | z.input<typeof authFrameTreeSchema>
   | z.input<typeof screenshotResultSchema>
   | z.input<typeof browserVersionSchema>
   | z.input<typeof evaluateResultSchema>
@@ -444,12 +451,12 @@ async function openPlaywrightGuest(
   page.on('framenavigated', report)
 
   try {
-    await page.goto(request.url)
+    await driver.navigate({ kind: 'goto', url: request.url })
   } catch {
     // A load that fails still commits an error page, and that failure is the
     // page's state rather than a reason to refuse the guest.
   }
-  report()
+  if (!driver.basicAuth.challenge) report()
 
   log.info('browser_playwright_opened', { url: browserUrlForLog(request.url), partition: request.partition })
   return driver
@@ -473,6 +480,7 @@ class PlaywrightBrowserDriver implements BrowserSurfaceDriver {
   private screencastFrame: BrowserFrameListener | null = null
   private disposed = false
   private readonly dialogTracker = new BrowserDialogTracker()
+  readonly basicAuth = new BrowserBasicAuth((method, params) => this.send(method, params))
   private readonly fileChooser = new BrowserFileChooserSlot()
   private guestEvents: BrowserGuestEvents | null = null
   /** The left button between a `down` and an `up`. */
@@ -487,6 +495,9 @@ class PlaywrightBrowserDriver implements BrowserSurfaceDriver {
     this.cdp.on('Runtime.consoleAPICalled', this.onConsoleApi)
     this.cdp.on('Network.responseReceived', this.onResponse)
     this.cdp.on('Network.loadingFailed', this.onFailure)
+    this.cdp.on('Fetch.requestPaused', this.basicAuth.requestPaused)
+    this.cdp.on('Fetch.authRequired', this.basicAuth.authRequired)
+    this.cdp.on('Page.frameStartedNavigating', this.basicAuth.navigationStarted)
     this.cdp.on('Page.screencastFrame', this.onScreencastFrame)
     // Playwright dismisses a dialog when nothing listens for one. This listener
     // keeps that default while no one watches the page, except when an agent
@@ -498,10 +509,17 @@ class PlaywrightBrowserDriver implements BrowserSurfaceDriver {
     this.page.on('domcontentloaded', this.onDocument)
     this.page.on('framenavigated', this.onSelectMenuInvalidated)
     this.page.on('framedetached', this.onSelectMenuInvalidated)
-    this.page.on('crash', this.onSelectMenuInvalidated)
+    this.page.on('crash', this.onCrash)
+    this.page.on('close', this.onCrash)
     await Promise.all(
       ['Runtime.enable', 'Network.enable', 'Page.enable'].map((method) => this.send(method)),
     )
+    if (playwrightLogsProtocol(process.env.DEBUG ?? '')) return
+    const tree = await this.ask('Page.getFrameTree', undefined, authFrameTreeSchema)
+    if (tree) {
+      this.basicAuth.frameId = tree.frameTree.frame.id
+      await this.send('Fetch.enable', { patterns: [{ resourceType: 'Document' }], handleAuthRequests: true })
+    }
   }
 
   /** Mark the guest as a Solus browser page and style its scrollbar. Registered
@@ -567,6 +585,14 @@ class PlaywrightBrowserDriver implements BrowserSurfaceDriver {
   }
 
   async navigate(op: BrowserNavigateOp): Promise<void> {
+    if (this.basicAuth.challenge) {
+      this.basicAuth.invalidateNavigation()
+      await this.send('Page.stopLoading')
+    }
+    await this.basicAuth.duringNavigation(() => this.navigatePage(op))
+  }
+
+  private async navigatePage(op: BrowserNavigateOp): Promise<void> {
     if (op.kind === 'goto') {
       await this.page.goto(op.url)
       return
@@ -675,7 +701,13 @@ class PlaywrightBrowserDriver implements BrowserSurfaceDriver {
     return this.dialogTracker.state()
   }
 
+  answerBasicAuth(answer: BrowserBasicAuthAnswer): Promise<boolean> {
+    return this.basicAuth.answer(answer)
+  }
+
   watchGuest(events: BrowserGuestEvents): void {
+    this.basicAuth.listener = events.basicAuthChallenge
+    if (this.basicAuth.challenge) events.basicAuthChallenge(this.basicAuth.challenge)
     this.guestEvents = events
     this.dialogTracker.listener = events.dialog
     this.fileChooser.listener = events.fileChooser
@@ -754,7 +786,14 @@ class PlaywrightBrowserDriver implements BrowserSurfaceDriver {
     this.fileChooser.listener = null
     this.page.off('framenavigated', this.onSelectMenuInvalidated)
     this.page.off('framedetached', this.onSelectMenuInvalidated)
-    this.page.off('crash', this.onSelectMenuInvalidated)
+    this.basicAuth.listener = undefined
+    this.basicAuth.frameId = undefined
+    await this.basicAuth.cancel()
+    this.page.off('crash', this.onCrash)
+    this.page.off('close', this.onCrash)
+    this.cdp.off('Fetch.requestPaused', this.basicAuth.requestPaused)
+    this.cdp.off('Fetch.authRequired', this.basicAuth.authRequired)
+    this.cdp.off('Page.frameStartedNavigating', this.basicAuth.navigationStarted)
     this.cdp.off('Runtime.consoleAPICalled', this.onConsoleApi)
     this.cdp.off('Network.responseReceived', this.onResponse)
     this.cdp.off('Network.loadingFailed', this.onFailure)
@@ -799,6 +838,11 @@ class PlaywrightBrowserDriver implements BrowserSurfaceDriver {
     this.fileChooser.forget()
   }
 
+  private onCrash = (): void => {
+    this.basicAuth.invalidateNavigation()
+    this.onSelectMenuInvalidated()
+  }
+
   private onSelectMenuInvalidated = (): void => {
     this.guestEvents?.selectMenuInvalidated()
   }
@@ -840,6 +884,7 @@ class PlaywrightBrowserDriver implements BrowserSurfaceDriver {
 
   private onFailure = (params: CdpEventParams): void => {
     const parsed = networkFailureSchema.safeParse(params)
+    if (parsed.success) this.basicAuth.loadingFailed(parsed.data.requestId)
     this.push(this.network, {
       at: Date.now(),
       method: 'GET',
@@ -863,70 +908,6 @@ class PlaywrightBrowserDriver implements BrowserSurfaceDriver {
   private push<Entry>(ring: Entry[], entry: Entry): void {
     ring.push(entry)
     if (ring.length > BROWSER_RING_LIMIT) ring.splice(0, ring.length - BROWSER_RING_LIMIT)
-  }
-}
-
-/** The client hints Chromium sends with a user agent (CDP's `UserAgentMetadata`). */
-interface UserAgentMetadata {
-  brands: { brand: string; version: string }[]
-  fullVersionList: { brand: string; version: string }[]
-  platform: string
-  platformVersion: string
-  architecture: string
-  bitness: string
-  model: string
-  mobile: boolean
-  wow64: boolean
-}
-
-export interface ChromeIdentity {
-  userAgent: string
-  userAgentMetadata: UserAgentMetadata
-}
-
-/** The platform name Chrome reports in `Sec-CH-UA-Platform`. */
-function clientHintPlatform(platform: NodeJS.Platform): string {
-  if (platform === 'darwin') return 'macOS'
-  if (platform === 'linux') return 'Linux'
-  if (platform === 'win32') return 'Windows'
-  return 'Unknown'
-}
-
-/**
- * The headless shell as the Chrome it is built from: its user agent without
- * `HeadlessChrome`, and client hints whose brands, platform, and architecture
- * agree with that user agent. Changing the string alone is not enough — sites
- * compare it with `Sec-CH-UA` and block a page whose two answers disagree.
- * Null when the user agent names no HeadlessChrome version: there is nothing to
- * correct then.
- */
-export function chromeIdentity(
-  headlessUserAgent: string,
-  host: { platform: NodeJS.Platform; arch: string; release: string },
-): ChromeIdentity | null {
-  const version = /HeadlessChrome\/((\d+)[\d.]*)/.exec(headlessUserAgent)
-  const fullVersion = version?.[1]
-  const major = version?.[2]
-  if (!version || !fullVersion || !major) return null
-  const brands = (versionOf: (version: string) => string): { brand: string; version: string }[] => [
-    { brand: 'Chromium', version: versionOf(major) },
-    { brand: 'Google Chrome', version: versionOf(major) },
-    { brand: 'Not A(Brand', version: versionOf('99') },
-  ]
-  return {
-    // Chrome reduces the version in its user agent to the major number.
-    userAgent: headlessUserAgent.replace(version[0], `Chrome/${major}.0.0.0`),
-    userAgentMetadata: {
-      brands: brands((value) => value),
-      fullVersionList: brands((value) => (value === major ? fullVersion : `${value}.0.0.0`)),
-      platform: clientHintPlatform(host.platform),
-      platformVersion: host.platform === 'linux' ? host.release : '',
-      architecture: host.arch.startsWith('arm') ? 'arm' : 'x86',
-      bitness: host.arch.endsWith('64') ? '64' : '32',
-      model: '',
-      mobile: false,
-      wow64: false,
-    },
   }
 }
 

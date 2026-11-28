@@ -65,7 +65,13 @@ type PreviewStreamProps = {
 
 /** A page that cannot be driven still streams; only its input is held back. */
 function pageTakesInput(page: BrowserPage): boolean {
-  return !page.devToolsOpen && page.hostKind !== "none";
+  return !page.basicAuthChallenge && !page.devToolsOpen && page.hostKind !== "none";
+}
+
+type StreamStatus = "connecting" | "streaming" | "error";
+
+function showPageRequests(status: StreamStatus, waitingForSignIn: boolean, connected: boolean) {
+  return waitingForSignIn ? connected && status !== "error" : status === "streaming";
 }
 
 export function PreviewStreamWebView({ ref, ...props }: PreviewStreamProps) {
@@ -124,7 +130,7 @@ function PreviewStreamDocumentView({
   const failed = useRef(false);
   const bootstrapTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const watch = useRef<BrowserFrameWatch | null>(null);
-  const [status, setStatus] = useState<"connecting" | "streaming" | "error">("connecting");
+  const [status, setStatus] = useState<StreamStatus>("connecting");
   const [error, setError] = useState<string | null>(null);
   const [inputError, setInputError] = useState<string | null>(null);
   const [selectOffer, setSelectOffer] = useState<BrowserSelectMenu | null>(null);
@@ -171,10 +177,7 @@ function PreviewStreamDocumentView({
     bridge.current = new FrameBridge((seq, base64) =>
       view?.injectJavaScript(`window.SolusPreviewStream?.frame(${seq},"${base64}"); true;`),
     );
-    bootstrapTimer.current = setTimeout(bootstrapTimedOut, 15_000);
     return () => {
-      if (bootstrapTimer.current !== null) clearTimeout(bootstrapTimer.current);
-      bootstrapTimer.current = null;
       active.current = false;
       watch.current?.stop();
       watch.current = null;
@@ -183,6 +186,13 @@ function PreviewStreamDocumentView({
       streamEnded();
     };
   }, []);
+  // A sign-in request can arrive before Chromium has a frame to stream.
+  const waitingForSignIn = page.basicAuthChallenge != null;
+  useEffect(() => {
+    if (status !== "connecting" || waitingForSignIn) return;
+    bootstrapTimer.current = setTimeout(bootstrapTimedOut, 15_000);
+    return clearBootstrapTimer;
+  }, [status, waitingForSignIn]);
   // The guest's own CSS viewport: input is in the page's coordinates, which a zoom divides.
   const { width: viewportWidth, height: viewportHeight } = browserGuestViewport(page);
   useEffect(() => {
@@ -342,7 +352,7 @@ function PreviewStreamDocumentView({
           }}
         />
       </View>
-      {status === "streaming" && !compact && interactive ? (
+      {!compact && interactive && showPageRequests(status, waitingForSignIn, connected) ? (
         <BrowserPageRequests hostId={hostId} page={page} />
       ) : null}
       {selectMenu ? (

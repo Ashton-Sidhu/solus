@@ -91,6 +91,27 @@ describe('the native browser store', () => {
     expect(browser.belongsToSession('inst-a', a, 'one')).toBe(false)
   })
 
+  test('loads and replaces auth offers on the selected host without storing the reply in page state', async () => {
+    const first = { id: 'first', origin: 'https://app.test', realm: 'Fixture', expiresAt: 1000 }
+    const { browser, api, transports } = await setup([page('a', { basicAuthChallenge: first })])
+    api.on('browserAnswerBasicAuth', () => true)
+    expect(browser.pagesOf('inst-a')[0]?.basicAuthChallenge).toEqual(first)
+    const credentials = { username: 'fixture-user', password: 'fixture-password' }
+    expect(await browser.answerBasicAuth('inst-a', 'a', { id: first.id, origin: first.origin, credentials })).toBe(true)
+    const retry = { ...first, id: 'retry' }
+    transports[0]!.emit('browser.pageChanged', { page: page('a', { basicAuthChallenge: retry }) })
+    expect(browser.pagesOf('inst-a')[0]?.basicAuthChallenge).toEqual(retry)
+    expect(await browser.answerBasicAuth('inst-a', 'a', { id: retry.id, origin: retry.origin, credentials: null })).toBe(true)
+    expect(api.callsOf('browserAnswerBasicAuth')).toEqual([
+      ['a', { id: first.id, origin: first.origin, credentials }],
+      ['a', { id: retry.id, origin: retry.origin, credentials: null }],
+    ])
+    transports[0]!.emit('browser.pageChanged', { page: page('a', { basicAuthChallenge: null }) })
+    expect(JSON.stringify(browser.pagesOf('inst-a'))).not.toContain(credentials.password)
+    expect(browser.pagesOf('inst-a')[0]?.basicAuthChallenge).toBeNull()
+    browser.forgetHost('inst-a')
+  })
+
   test('opens the address on the selected host and shows its page before a broadcast', async () => {
     const { api, browser } = await setup([])
     api.on('browserOpen', () => page('new'))

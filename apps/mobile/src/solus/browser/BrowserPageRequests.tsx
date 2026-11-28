@@ -1,12 +1,13 @@
 // Adapted from T3 Code apps/mobile/src/features/browser/PreviewStreamWebView.tsx (MIT, see UPSTREAM.md):
 // its dialog card, file chooser card, and download offer.
 import type {
+  BrowserBasicAuthChallenge,
   BrowserDownload,
   BrowserPage,
   BrowserPageDialog,
 } from "@solus/contracts/browser-types";
 import { browserDialogChoices } from "@solus/client-core/browser-page-requests";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ComponentRef } from "react";
 import { Alert, TextInput, View } from "react-native";
 
 import { solus as app } from "../runtime";
@@ -28,6 +29,15 @@ export function BrowserPageRequests(props: {
   useDownloadOffers(props.hostId, props.page);
   const dialog = props.page.dialog ?? null;
   const fileChooser = props.page.fileChooser ?? null;
+  if (props.page.basicAuthChallenge)
+    return (
+      <BasicAuthCard
+        key={props.page.basicAuthChallenge.id}
+        hostId={props.hostId}
+        browserPageId={props.page.browserPageId}
+        challenge={props.page.basicAuthChallenge}
+      />
+    );
   if (dialog)
     return (
       <PageDialogCard
@@ -40,6 +50,86 @@ export function BrowserPageRequests(props: {
   if (fileChooser)
     return <FileChooserCard key={fileChooser.sequence} hostId={props.hostId} page={props.page} />;
   return null;
+}
+
+// The credential controls follow the T3 PreviewStreamWebView in #35046.
+function BasicAuthCard({ hostId, browserPageId, challenge }: {
+  readonly hostId: string;
+  readonly browserPageId: string;
+  readonly challenge: BrowserBasicAuthChallenge;
+}) {
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
+  const passwordField = useRef<ComponentRef<typeof TextInput>>(null);
+  const answer = async (accept: boolean) => {
+    if (busy) return;
+    setBusy(true);
+    setError(false);
+    const credentials = accept ? { username, password } : null;
+    setUsername("");
+    setPassword("");
+    try {
+      const { id, origin } = challenge;
+      if (await app.browser.answerBasicAuth(hostId, browserPageId, { id, origin, credentials })) return;
+    } catch {
+      // Show a fixed error. The credential reply stays in the host RPC.
+    }
+    setError(true);
+    setBusy(false);
+  };
+  return (
+    <View
+      className="absolute inset-x-3 top-3 z-10 gap-3 rounded-xl border border-secondary-border bg-secondary p-4"
+      accessibilityRole="alert"
+    >
+      <AppText className="font-t3-medium text-sm text-secondary-foreground">Sign in to this page</AppText>
+      <AppText selectable className="text-sm text-secondary-foreground">{challenge.origin}</AppText>
+      {challenge.realm ? <AppText numberOfLines={2} className="text-sm text-secondary-foreground">{challenge.realm}</AppText> : null}
+      <TextInput
+        accessibilityLabel="Username"
+        placeholder="Username"
+        autoFocus
+        autoCapitalize="none"
+        autoComplete="off"
+        textContentType="none"
+        autoCorrect={false}
+        maxLength={4096}
+        returnKeyType="next"
+        submitBehavior="submit"
+        editable={!busy}
+        className="rounded-lg border border-input-border bg-input px-3 py-2 text-foreground"
+        placeholderTextColorClassName="accent-placeholder"
+        value={username}
+        onChangeText={setUsername}
+        onSubmitEditing={() => passwordField.current?.focus()}
+      />
+      <TextInput
+        ref={passwordField}
+        accessibilityLabel="Password"
+        placeholder="Password"
+        secureTextEntry
+        autoCapitalize="none"
+        autoComplete="off"
+        textContentType="none"
+        autoCorrect={false}
+        maxLength={4096}
+        returnKeyType="go"
+        editable={!busy}
+        className="rounded-lg border border-input-border bg-input px-3 py-2 text-foreground"
+        placeholderTextColorClassName="accent-placeholder"
+        value={password}
+        onChangeText={setPassword}
+        onSubmitEditing={() => void answer(true)}
+      />
+      {error ? <AppText accessibilityRole="alert">Could not answer the sign-in request.</AppText> : null}
+      <View className="flex-row justify-end gap-3">
+        <ControlPill variant="pill" label="Dismiss" disabled={busy} onPress={() => void answer(false)} />
+        <ControlPill variant="primary" label="Sign in" disabled={busy} onPress={() => void answer(true)} />
+      </View>
+    </View>
+  );
 }
 
 function PageDialogCard(props: {
