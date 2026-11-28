@@ -1,8 +1,24 @@
-# Copy a file or folder path
+# Files
+
+Open **Files** from the project panel, or select a file link in chat to open its preview.
+
+## Copy a file or folder path
 
 Open the **Files** tree. On desktop or web, open the file or folder context menu. On mobile, touch and hold the row. Select **Copy path**.
 
 Solus puts the full path on the checkout host on your clipboard as plain text. If the checkout is remote, the path is on that remote host.
+
+## Save a file
+
+Use **Save file** in the chat link menu, in the Files tree menu, or in the preview toolbar. On mobile, use **Save or share** from the file link or the preview menu. The selected host sends the file through a signed asset URL. The client saves the bytes from disk, including when the checkout is on another machine.
+
+## Reading position
+
+Desktop and web remember recent source and rendered Markdown positions for each file and session while the client runs. Large text previews also remember the current page. A link to a specific line opens at that line.
+
+## Linked folders
+
+A folder link can lead outside the checkout if the host gives you access to the target. Files keeps the link's name in the tree and presents its contents as read-only. Shared sessions limit file access to the shared checkout. Files skips links that would take you back into a folder already on the same path.
 
 ## Preview an image in a diff
 

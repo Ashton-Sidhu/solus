@@ -1,16 +1,21 @@
+import { isSignedAssetPath } from '@solus/contracts/signed-asset-path'
 import { MAX_ATTACHMENT_UPLOAD_BYTES } from '@solus/contracts/rpc'
 
-/** Fetch only the issuing host's signed asset. The bridge receives the resulting bytes. */
-export async function downloadSignedFile(relativeUrl: string, origin: string, signal: AbortSignal): Promise<ArrayBuffer> {
+export function signedFileUrl(relativeUrl: string, origin: string): URL {
   if (!origin) throw new Error('The file host is disconnected.')
-  if (!/^\/api\/assets\/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(relativeUrl)) {
+  if (!isSignedAssetPath(relativeUrl)) {
     throw new Error('The host returned an invalid file download URL.')
   }
   const url = new URL(relativeUrl, origin)
   if (url.origin !== origin || (url.protocol !== 'https:' && url.protocol !== 'http:')) {
     throw new Error('The host returned an invalid file download URL.')
   }
-  const response = await fetch(url, { signal, redirect: 'error', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer' })
+  return url
+}
+
+/** Fetch only the issuing host's signed asset. The bridge receives the resulting bytes. */
+export async function downloadSignedFile(relativeUrl: string, origin: string, signal: AbortSignal): Promise<ArrayBuffer> {
+  const response = await fetch(signedFileUrl(relativeUrl, origin), { signal, redirect: 'error', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer' })
   if (response.status !== 200 || !response.body) {
     void response.body?.cancel().catch(() => {})
     throw new Error('The host could not send this file.')

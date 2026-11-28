@@ -1,6 +1,6 @@
 import { assertPathInScope, pathScopeOf } from '../../data/sessions/guest-path-scope'
 import { relativeHostPath, sameHostPath, trimTrailingSeparators } from '@solus/contracts/host-path'
-import { basename, dirname, join, resolve as pathResolve } from 'path'
+import { basename, dirname, join, relative, resolve as pathResolve } from 'path'
 import { mkdir, readdir, readFile, realpath, stat, writeFile } from 'fs/promises'
 import { z } from 'zod'
 import type { CreateDirectoryResult, DirectoryEntry, DirectoryListResult, FileMatch, ProjectContentSearchResult, ProjectFileMutationResult, ProjectFilesResult, WriteFileResult } from '@solus/contracts/types'
@@ -14,6 +14,7 @@ import { compareFileNames } from '../../files/name-order'
 import { searchProjectContents } from '../../files/content-search'
 import { expandHome } from '../../files/host-path'
 import { projectRootForRequest, readFilePreview, resolvePreviewPath } from '../../files/file-preview'
+import { isExternalCheckoutPath, listLinkedCheckoutFolders, resolveCheckoutLink } from '../../files/checkout-links'
 import { directoriesHoldingFiles } from '../../files/project-listing'
 import { applyProjectFileMutation } from '../../files/project-mutations'
 import { applyHostPathMutation } from '../../files/host-path-mutations'
@@ -84,6 +85,7 @@ function normalizeFinderRelativePath(input: string): string {
 async function listIndexedProjectFiles(
   root: string,
   includeEmptyDirectories: boolean,
+  includeLinkedDirectories: boolean,
 ): Promise<ProjectFilesResult> {
   const finder = await getFinder(root)
   if (!finder) {
@@ -102,7 +104,7 @@ async function listIndexedProjectFiles(
     const relativePath = normalizeFinderRelativePath(entry.item.relativePath)
     if (!relativePath) continue
     if (entry.type !== 'file') {
-      if (includeEmptyDirectories) directories.push(relativePath)
+      if (includeEmptyDirectories || includeLinkedDirectories) directories.push(relativePath)
       continue
     }
     files.push(relativePath)
@@ -127,6 +129,14 @@ async function listIndexedProjectFiles(
       .map(directory => `${directory}/`)
       .sort(compareFileNames)
   }
+  if (includeLinkedDirectories) {
+    const linked = await listLinkedCheckoutFolders(root, ['', ...directories], PROJECT_FILES_MAX_ENTRIES - files.length)
+    listing.linkedDirectories = linked.linkedDirectories
+    listing.files.push(...linked.files)
+    const holders = directoriesHoldingFiles(linked.files)
+    listing.emptyDirectories = [...(listing.emptyDirectories ?? []), ...linked.folders.filter(folder => !holders.has(folder.slice(0, -1)))]
+    listing.truncated ||= linked.truncated
+  }
   return listing
 }
 
@@ -149,24 +159,35 @@ async function writeFileNotFolder(target: string, payload: Buffer): Promise<void
   await writeFile(target, payload)
 }
 
+async function assertEditableCheckoutPath(root: string | null, rawRoot: string | null, path: string, hasSnapshot: boolean) {
+  if (!hasSnapshot || !root || !rawRoot || !isInsideRoot(rawRoot, path)) return
+  const editorPath = pathResolve(root, relative(rawRoot, path))
+  const linked = await resolveCheckoutLink(root, editorPath, null).catch(() => null)
+  if (linked?.hasExternalParent) throw new Error('Linked folders are read-only.')
+}
+
 export function registerFilesystemHandlers(server: SolusServer): void {
   server.register('listDirectory', async (args, handlerCtx) => {
-    const [rawPath, showHidden, annotate] = args
+    const [rawPath, showHidden, annotate, checkoutRoot] = args
     const resolved = expandHome(rawPath)
     assertPathInScope('listDirectory', handlerCtx.principal, resolved)
     const parent = dirname(resolved)
 
     try {
-      const dirents = await readdir(resolved, { withFileTypes: true })
-      const raw = await Promise.all(dirents.map(async (entry) => ({
-        name: entry.name,
-        isDir: entry.isDirectory() || (
-          entry.isSymbolicLink()
-          && await stat(join(resolved, entry.name)).then(target => target.isDirectory()).catch(() => false)
-        ),
-      })))
-      const filtered = showHidden ? raw : raw.filter(e => !e.name.startsWith('.'))
-      const sorted = sortDirEntries(filtered)
+      const scope = pathScopeOf(handlerCtx.principal)
+      const checkout = checkoutRoot ? expandHome(checkoutRoot) : scope
+      if (checkout) assertPathInScope('listDirectory', handlerCtx.principal, checkout)
+      const canonical = checkout ? (await resolveCheckoutLink(checkout, resolved, scope)).target : resolved
+      const dirents = await readdir(canonical, { withFileTypes: true })
+      const visible = showHidden ? dirents : dirents.filter(entry => !entry.name.startsWith('.'))
+      const raw = await Promise.all(visible.map(async (entry) => {
+        if (!entry.isSymbolicLink()) return { name: entry.name, isDir: entry.isDirectory() }
+        const link = checkout ? await resolveCheckoutLink(checkout, join(resolved, entry.name), scope).catch(() => null) : null
+        if (checkout && !link) return null
+        const isDir = await stat(link?.target ?? join(canonical, entry.name)).then(target => target.isDirectory()).catch(() => false)
+        return { name: entry.name, isDir }
+      }))
+      const sorted = sortDirEntries(raw.filter(entry => entry !== null))
       const entries: DirectoryEntry[] = sorted.map(e => ({ name: e.name, isDir: e.isDir, path: join(resolved, e.name) }))
       if (annotate) await annotateEntries(entries)
       return {
@@ -230,6 +251,10 @@ export function registerFilesystemHandlers(server: SolusServer): void {
     let root: string
     try {
       root = await realpath(rawRoot)
+      const scope = pathScopeOf(handlerCtx.principal)
+      if (scope !== null && (!scope || !isInsideRoot(await realpath(scope), root))) {
+        return { ok: false, error: 'The folder is outside the shared checkout.' } satisfies ProjectFilesResult
+      }
       const rootStat = await stat(root)
       if (!rootStat.isDirectory()) {
         return { ok: false, root, error: 'Project path is not a directory.' } satisfies ProjectFilesResult
@@ -242,7 +267,8 @@ export function registerFilesystemHandlers(server: SolusServer): void {
       } satisfies ProjectFilesResult
     }
 
-    return await listIndexedProjectFiles(root, request?.includeEmptyDirectories === true)
+    return await listIndexedProjectFiles(root, request?.includeEmptyDirectories === true,
+      request?.includeLinkedDirectories === true && pathScopeOf(handlerCtx.principal) === null)
   })
 
   server.register('mutateProjectFile', async (args) => {
@@ -256,7 +282,14 @@ export function registerFilesystemHandlers(server: SolusServer): void {
     } catch {
       return { ok: false, error: 'The project directory is no longer reachable.' } satisfies ProjectFileMutationResult
     }
-    return await applyProjectFileMutation(root, request.mutation)
+    const { mutation } = request
+    const paths = mutation.op === 'rename' ? [mutation.path, mutation.toPath] : [mutation.path]
+    for (const path of paths) {
+      if (await isExternalCheckoutPath(root, pathResolve(root, path))) {
+        return { ok: false, error: 'Linked folders are read-only.' } satisfies ProjectFileMutationResult
+      }
+    }
+    return await applyProjectFileMutation(root, mutation)
   })
 
   server.register('listIgnoredProjectFiles', async (args, handlerCtx) => {
@@ -399,6 +432,9 @@ export function registerFilesystemHandlers(server: SolusServer): void {
     // A file outside the project saves where it is, like a file inside it.
     const insideRoot = root !== null && isInsideRoot(root, target)
     try {
+      // Recheck the path in case a checkout folder became an external link
+      // while the inline editor was open.
+      await assertEditableCheckoutPath(root, rawRoot, resolved, request.expectedContents !== undefined)
       if (request.expectedContents !== undefined) {
         const currentContents = await readFile(target, 'utf8')
         if (currentContents !== request.expectedContents) {

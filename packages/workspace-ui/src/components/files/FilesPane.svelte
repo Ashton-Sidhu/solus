@@ -1,6 +1,6 @@
 <script lang="ts">
   import { FILE_TREE_ICONS } from "@solus/client-core/file-icons";
-  import { joinHostPath } from "@solus/contracts/host-path";
+  import { joinHostPath, relativeHostPath } from "@solus/contracts/host-path";
   import { onMount, tick, untrack, type Snippet } from "svelte";
   import {
     FileTree,
@@ -18,6 +18,7 @@
     FolderTree as FileTreeIcon,
     CircleAlert as WarningCircleIcon,
     Copy as CopyIcon,
+    Download as DownloadIcon,
   } from "@lucide/svelte";
   import FileIcon from "../ui/file-icon/FileIcon.svelte";
   import * as TooltipUI from "@solus/workspace-ui/components/ui/tooltip";
@@ -31,12 +32,12 @@
     useKeybinding,
     useScope,
   } from "../../lib/keybindings/use-keybinding.svelte";
-  import FilePreviewStream, {
-    type FileSaveState,
-  } from "../artifact/FilePreviewStream.svelte";
+  import type FilePreviewStream from "../artifact/FilePreviewStream.svelte";
+  import type { FileSaveState } from "../artifact/FilePreviewStream.svelte";
   import SettingsSelect from "../settings/SettingsSelect.svelte";
-  import MarkdownFileSurface from "./MarkdownFileSurface.svelte";
-  import LargeTextFilePreview from "./LargeTextFilePreview.svelte";
+  import type MarkdownFileSurface from "./MarkdownFileSurface.svelte";
+  import { readPositionedFile } from "./lib/reading-position";
+  import FilesPreview from "./FilesPreview.svelte";
   import {
     initialMarkdownFileViewMode,
     isMarkdownFile,
@@ -51,13 +52,12 @@
     persistHtmlFileViewMode,
     type HtmlFileViewMode,
   } from "./lib/html-file";
-  import NonTextFilePreview from "./NonTextFilePreview.svelte";
   import type { NonTextFile } from "./lib/non-text-file";
-  import HtmlFilePreview from "./HtmlFilePreview.svelte";
   import FilesPaneSkeleton from "./FilesPaneSkeleton.svelte";
   import CodeIntelPopover from "../code-intel/CodeIntelPopover.svelte";
   import { FileSymbols } from "./lib/file-symbols.svelte";
   import FilesTreeContextMenu from "./FilesTreeContextMenu.svelte";
+  import { canSaveCheckoutFile, saveCheckoutFile } from "./lib/save-checkout-file";
   import { fileOpenPath, fileOpenRoute, openFileAction } from "./lib/file-open-actions";
   import {
     addTreePath,
@@ -91,18 +91,29 @@
     api: HostApi;
     ctx: IpcContext;
     cwd: string;
+    positionScope: string;
     isDark: boolean;
     requestedFile?: { path?: string; line?: number };
     bordered?: boolean;
     onClose: () => void;
   }
 
-  let { serverId, api, ctx, cwd, isDark, requestedFile, bordered = true, onClose }: Props = $props();
+  let { serverId, api, ctx, cwd, positionScope, isDark, requestedFile, bordered = true, onClose }: Props = $props();
   /** Creating, renaming, deleting, and editing files is the host's to give (permissions.md): a guest reads them. */
   const canWriteFiles = $derived(hosts.get(serverId)?.me.may("host.files.write") ?? true);
 
   const session = getWorkspaceContext();
   const openRoute = $derived(fileOpenRoute(serverId));
+  const canSaveFile = $derived(canSaveCheckoutFile(serverId));
+  let linkedDirectories = $state<string[]>([]);
+
+  function isLinkedPath(path: string): boolean {
+    return linkedDirectories.some((directory) => path.startsWith(directory) || path === directory.slice(0, -1));
+  }
+
+  function saveFile(path: string) {
+    void saveCheckoutFile({ serverId, api, ctx, cwd, path });
+  }
 
   function saveSelectedAsWork() {
     if (!selectedPath || selectedContents === null) return;
@@ -173,6 +184,7 @@
   let selectedContents = $state<string | null>(null);
   let selectedReadOnly = $state(false);
   let selectedTruncated = $state(false);
+  let selectedPositionKey = $state("");
   let selectedPage = $state<FilePreviewPage | null>(null);
   let fileLoading = $state(false);
   // The first open continues the load skeleton. Later switches delay theirs.
@@ -323,10 +335,12 @@
     const result = await api.listProjectFiles(ctx, {
       cwd,
       includeEmptyDirectories: true,
+      includeLinkedDirectories: true,
     });
     if (generation !== treeLoadGeneration) return;
     if (result.ok) {
       root = result.root;
+      linkedDirectories = result.linkedDirectories ?? [];
       treePaths = [...result.files, ...(result.emptyDirectories ?? [])];
       if (!requestedFile?.path && (!selectedPath || !result.files.includes(selectedPath))) {
         selectedPath = result.files[0] ?? null;
@@ -349,6 +363,9 @@
     revealEpoch += 1;
     selectedPath = path;
     selectedLine = line;
+    const scope = positionScope;
+    const positionKey = JSON.stringify([scope, relativeHostPath(cwd, path) ?? path]);
+    selectedPositionKey = positionKey;
     markdownViewMode = initialMarkdownFileViewMode(path, line);
     htmlViewMode = initialHtmlFileViewMode(path);
     syncTreeSelection(path);
@@ -360,11 +377,15 @@
     selectedNonText = null;
     fileLoading = true;
     saveState = "idle";
-    const result = await api.readProjectFile(ctx, { path, cwd, textPage: { index: 0 } }).catch((cause) => ({
+    const result = await readPositionedFile(
+      (textPage) => api.readProjectFile(ctx, { path, cwd, textPage }),
+      scope, positionKey, line,
+    ).catch((cause) => ({
       ok: false as const,
       error: cause instanceof Error ? cause.message : "The host could not send this file.",
     }));
     if (generation !== fileLoadGeneration) return;
+    if (result.ok) selectedPositionKey = JSON.stringify([scope, result.displayPath]);
     if (result.ok && result.kind !== "text") {
       selectedPath = result.displayPath;
       syncTreeSelection(selectedPath);
@@ -438,6 +459,10 @@
   }
 
   async function mutate(mutation: ProjectFileMutation): Promise<boolean> {
+    if (isLinkedPath(mutation.path) || (mutation.op === "rename" && isLinkedPath(mutation.toPath))) {
+      toasts.error("Linked folders are read-only.");
+      return false;
+    }
     const result = await api.mutateProjectFile(ctx, {
       cwd: root || cwd,
       mutation,
@@ -484,6 +509,7 @@
     }
 
     const moved = renameTreePath(treePaths, source, destination);
+    renameTreePath(linkedDirectories, source, destination);
     // The open file keeps its buffer and simply answers to the new path.
     const followed = selectedPath ? moved.find((entry) => entry.from === selectedPath) : undefined;
     if (followed) selectedPath = followed.to;
@@ -502,6 +528,7 @@
       pickedPath = null;
     }
     removeTreePath(treePaths, path);
+    removeTreePath(linkedDirectories, path);
     toasts.success(`Deleted ${entryDisplayName(path)}`);
     if (!removed) return;
     selectedPath = null;
@@ -560,7 +587,11 @@
       initialExpansion: "closed",
       search: true,
       searchBlurBehavior: "retain",
-      renaming: canWriteFiles ? { onRename: handleTreeRename, onError: (message) => toasts.error(message) } : undefined,
+      renaming: canWriteFiles ? {
+        canRename: (item) => !isLinkedPath(item.path),
+        onRename: handleTreeRename,
+        onError: (message) => toasts.error(message),
+      } : undefined,
       composition: treeComposition(),
       onSelectionChange: (selectedPaths) => {
         const next = selectedPaths[0] ?? null;
@@ -648,6 +679,7 @@
     untrack(() => {
       closeContextMenu();
       root = "";
+      linkedDirectories = [];
       selectedPath = null;
       selectedContents = null;
       fileLoadGeneration += 1;
@@ -655,12 +687,15 @@
     });
   });
 
+  let lastPositionScope = untrack(() => positionScope);
   $effect(() => {
+    const scope = positionScope;
     const request = requestedFile;
-    const path = request?.path;
+    const path = request?.path ?? (scope !== lastPositionScope ? untrack(() => selectedPath) : null);
+    lastPositionScope = scope;
     void api;
     void cwd;
-    if (path) untrack(() => void openFile(path, true, request?.line));
+    if (path) untrack(() => void openFile(path, !!request?.path, request?.line));
   });
 
   $effect(() => {
@@ -759,6 +794,11 @@
         Files
       </div>
     {/if}
+    {#if selectedPath && canSaveFile && (selectedContents !== null || selectedNonText)}
+      {@const path = selectedPath}
+      {#snippet downloadIcon()}<DownloadIcon size={14} />{/snippet}
+      {@render chromeAction("Save file", () => saveFile(path), downloadIcon)}
+    {/if}
     {#if selectedContents !== null && !selectedTruncated && !selectedPage}
       {#snippet copyIcon()}<CopyIcon size={14} />{/snippet}
       {@render chromeAction("Copy contents", copyContents, copyIcon)}
@@ -812,7 +852,7 @@
     <!-- A plain group, not ButtonGroup: that primitive squares the inner
          corners and joins borders, and a pill wants neither. -->
     <div role="group" aria-label="File actions" class="ml-1 {PAGE_PILL_GROUP}">
-      {#if canWriteFiles}
+      {#if canWriteFiles && !isLinkedPath(newEntryDirectory)}
         {@render treeAction("New file", () => void startCreate(newEntryDirectory, "file"), newFileIcon)}
         {@render treeAction("New folder", () => void startCreate(newEntryDirectory, "folder"), newFolderIcon)}
       {/if}
@@ -828,85 +868,20 @@
     onLayoutChange={handleTreeLayout}
   >
     <Resizable.Pane order={1} minSize={stacked ? 45 : 0}>
-      <section data-file-editor-pane class="flex h-full min-h-0 min-w-0 flex-col">
-        {#if (loading && treePaths.length === 0) || (fileLoading && !hasShownFile)}
-          <FilesPaneSkeleton variant="editor" />
-        {:else if fileLoading}
-          <!-- Most reads finish within a frame or two. Fade the skeleton in
-               late so a fast file switch does not flash it. -->
-          <div class="flex flex-1 flex-col animate-[backdrop-fade_150ms_ease-out_200ms_both]">
-            <FilesPaneSkeleton variant="editor" />
-          </div>
-        {:else if fileError}
-          <div class="flex flex-1 items-center justify-center p-6 text-center text-xs text-(--solus-status-error)">
-            {fileError}
-          </div>
-        {:else if selectedPath && selectedNonText}
-          {#key selectedNonText.path}
-            <NonTextFilePreview {serverId} {ctx} file={selectedNonText} title={selectedPath} />
-          {/key}
-        {:else if selectedPath && selectedContents !== null}
-          {#if selectedPage}
-            {#key revealEpoch}
-              <LargeTextFilePreview
-                initial={selectedPage}
-                contents={selectedContents}
-                read={(index, revision) => api.readProjectFile(ctx, { path: selectedPath!, cwd, textPage: { index, revision } })}
-                reload={() => void openFile(selectedPath!)}
-              />
-            {/key}
-          {:else if isSelectedMarkdown}
-            <MarkdownFileSurface
-              bind:this={markdownSurfaceRef}
-              {api}
-              {ctx}
-              cwd={root || cwd}
-              filePath={selectedPath}
-              displayPath={selectedPath}
-              line={selectedLine}
-              {revealEpoch}
-              contents={selectedContents}
-              isReadOnly={selectedReadOnly || !canWriteFiles}
-              {isDark}
-              mode={markdownViewMode}
-              onSaveStateChange={(state) => {
-                saveState = state;
-              }}
-            />
-          {:else}
-            {#if showsHtmlPreview}
-              <HtmlFilePreview contents={htmlContents} title={selectedPath} />
-            {/if}
-            {#if !isSelectedHtml || htmlViewMode === "source" || htmlSourceMounted}
-              <div class="flex min-h-0 flex-1 flex-col" style:display={showsHtmlPreview ? "none" : undefined}>
-                <FilePreviewStream
-                  bind:this={filePreviewRef}
-                  {api}
-                  {ctx}
-                  cwd={root || cwd}
-                  filePath={selectedPath}
-                  displayPath={selectedPath}
-                  line={selectedLine}
-                  {revealEpoch}
-                  contents={selectedContents}
-                  isReadOnly={selectedReadOnly || !canWriteFiles}
-                  {isDark}
-                  onSaveStateChange={(state) => {
-                    saveState = state;
-                  }}
-                  onSymbolHit={symbols.hit}
-                  symbolAvailability={symbols.availability}
-                  onContentsChange={(nextContents) => { htmlContents = nextContents; }}
-                />
-              </div>
-            {/if}
-          {/if}
-        {:else}
-          <div class="flex flex-1 items-center justify-center text-xs text-(--solus-text-tertiary)">
-            Select a file to edit.
-          </div>
-        {/if}
-      </section>
+      <FilesPreview
+        {api} {ctx} cwd={root || cwd} {serverId} {isDark}
+        showSkeleton={(loading && treePaths.length === 0) || (fileLoading && !hasShownFile)}
+        {fileLoading} {fileError}
+        {selectedPath} {selectedNonText} {selectedContents} {selectedPage} {selectedPositionKey} {selectedLine} {revealEpoch}
+        {isSelectedMarkdown} {markdownViewMode} {isSelectedHtml} {htmlViewMode} {htmlSourceMounted} {showsHtmlPreview}
+        {htmlContents} isReadOnly={selectedReadOnly || !canWriteFiles} {symbols}
+        readPage={(path, index, revision) => api.readProjectFile(ctx, { path, cwd, textPage: { index, revision } })}
+        reload={(path) => void openFile(path)}
+        onSaveStateChange={(state) => { saveState = state; }}
+        onContentsChange={(contents) => { htmlContents = contents; }}
+        bind:markdownSurfaceRef
+        bind:filePreviewRef
+      />
     </Resizable.Pane>
 
     <Resizable.Handle
@@ -957,7 +932,8 @@
 
 {#if contextMenu}
   {@const target = contextMenu}
-  {@const absolutePath = openRoute && fileOpenPath(openRoute, root || cwd, target.path, target.isFolder)}
+  {@const isLinked = isLinkedPath(target.path)}
+  {@const absolutePath = !isLinked && openRoute ? fileOpenPath(openRoute, root || cwd, target.path, target.isFolder) : null}
   {@const copyPath = root ? joinHostPath(root, target.isFolder ? target.path.slice(0, -1) : target.path) : null}
   {#if canWriteFiles || absolutePath || copyPath}
     <FilesTreeContextMenu
@@ -968,7 +944,8 @@
       {absolutePath}
       {copyPath}
       isFolder={target.isFolder}
-      canWrite={canWriteFiles}
+      onSave={canSaveFile && !target.isFolder ? () => saveFile(target.path) : undefined}
+      canWrite={canWriteFiles && !isLinked}
       onOpen={(action) => void openFileAction(action, {
         serverId, api, ctx, cwd: root || cwd, path: target.path, isFolder: target.isFolder,
         fallbackTerminalId: session.settings.fallbackTerminal ?? undefined,

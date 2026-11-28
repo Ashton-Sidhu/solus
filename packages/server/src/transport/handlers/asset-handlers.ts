@@ -21,7 +21,7 @@ export function registerAssetHandlers(server: SolusServer, resources?: ResourceA
       const refusal = await authorize(principal, 'read.files', { kind: 'session', id: sessionId }, { name: 'assetCreateUrl', resources })
       if (refusal) throw new Error(refusal.detail)
     }
-    assertPathInScope('readProjectFile', principal, ctx ? projectRootForRequest(ctx) : null)
+    assertPathInScope('readProjectFile', principal, ctx ? projectRootForRequest(ctx, request.cwd) : null)
     if (request.assetId) throw new Error('The download needs a session file path.')
     return createFileDownloadUrl(ctx, request, { scope: pathScopeOf(principal) })
   })

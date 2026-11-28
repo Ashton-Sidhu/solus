@@ -84,6 +84,7 @@ function FileHeader(props: {
     readonly icon: string;
     readonly inline: boolean;
     readonly onPress: () => unknown;
+    readonly disabled?: boolean;
   }>;
 }) {
   const { toggleAuxiliaryPane } = useAdaptiveWorkspaceLayout();
@@ -664,7 +665,21 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
           uri: previewUri,
         }
       : undefined;
-  const mediaActions = useMediaActions(mediaSource);
+  const checkoutFile = fileQuery.data && fileQuery.data.kind !== "directory" ? fileQuery.data : null;
+  const checkoutRelativePath = checkoutFile && resolveWorkspaceRelativeFilePath(cwd, checkoutFile.displayPath);
+  const saveSource: MediaActionsSource | undefined =
+    checkoutRelativePath && checkoutFile && cwd && environmentId
+      ? {
+          environmentId,
+          name: basename(checkoutRelativePath),
+          mimeType: checkoutFile.kind === "media" ? checkoutFile.media.mime
+            : checkoutFile.kind === "text" ? checkoutFile.mimeType ?? "text/plain"
+            : "application/octet-stream",
+          resource: { _tag: "draft-workspace-file", cwd, path: checkoutRelativePath, disposition: "attachment" },
+        }
+      : undefined;
+  const mediaActions = useMediaActions(saveSource ?? mediaSource);
+  const saveAction = saveSource ? mediaActions.actions.find(({ id }) => id === "save") : undefined;
   const videoSource: MediaVideoPreviewSource | null =
     isVideoFile && previewUri && relativePath
       ? {
@@ -784,9 +799,19 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
             onPress: () => setTextSelectionPath(selectingText ? null : relativePath),
           } as const)
         : null,
+      saveAction
+        ? ({
+            id: saveAction.id,
+            title: saveAction.title,
+            icon: "square.and.arrow.up",
+            inline: false,
+            onPress: saveAction.run,
+            disabled: saveAction.disabled,
+          } as const)
+        : null,
       ...(mediaSource
         ? mediaActions.actions
-            .filter(({ id }) => id !== "open-file")
+            .filter(({ id }) => id !== "open-file" && (!saveAction || id !== "save"))
             .map((action) => ({
               id: action.id,
               title: action.title,
@@ -794,6 +819,7 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
                 action.id === "save" ? ("square.and.arrow.up" as const) : ("doc.on.doc" as const),
               inline: false,
               onPress: action.run,
+              disabled: action.disabled,
             }))
         : [
             {

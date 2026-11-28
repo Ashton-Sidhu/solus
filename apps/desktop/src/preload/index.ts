@@ -85,6 +85,7 @@ const nativeApi: NativeSolusAPI = {
   rendererMounted: () => ipcRenderer.send('solus:renderer-mounted'),
   prepareFileDrag: (name: string, data: ArrayBuffer) => ipcRenderer.invoke('solus:prepare-file-drag', name, data),
   showLocalFileCopy: (name, data, action) => ipcRenderer.invoke('solus:show-local-file-copy', name, data, action),
+  downloadHostAsset: (url: string) => ipcRenderer.invoke('solus:download-host-asset', url),
   startFileDrag: (token: string) => ipcRenderer.invoke('solus:start-file-drag', token),
   getPathForFile: (file: File) => webUtils.getPathForFile(file),
   readAttachmentBytes: (path: string, mime: string) =>

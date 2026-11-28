@@ -42,6 +42,8 @@ export const listEntries = checkoutQuery(
     const result = await api.listDirectory(
       directoryPath ? resolveWorkspaceFilePath(cwd, directoryPath) : cwd,
       true,
+      false,
+      cwd,
     );
     if (result.error) throw new Error(result.error);
     return {

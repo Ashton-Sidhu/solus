@@ -9,6 +9,7 @@ export const NATIVE_ONLY_SOLUS_METHODS = [
   'readAttachmentBytes',
   'prepareFileDrag',
   'showLocalFileCopy',
+  'downloadHostAsset',
   'startFileDrag',
   'getLocalConnection',
   'setLocalHostEnabled',

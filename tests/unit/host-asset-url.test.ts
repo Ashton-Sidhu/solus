@@ -72,6 +72,30 @@ describe('signed URLs for host media files', () => {
     await expect(createFileDownloadUrl(ctx, { path: 'notes.md' }, { scope: restricted, secret, now })).rejects.toThrow('outside')
   })
 
+  test('signs a linked checkout file only when the caller can read outside the checkout', async () => {
+    const outside = join(sandbox, 'outside')
+    await mkdir(outside)
+    await writeFile(join(outside, 'external.txt'), 'linked contents')
+    await symlink(outside, join(projectRoot, 'linked'))
+    const path = 'linked/external.txt'
+    const { relativeUrl } = await createFileDownloadUrl(ctx, { path }, { scope: null, secret, now })
+    const response = await serve(relativeUrl)
+    expect(response.headers.get('content-disposition')).toContain('external.txt')
+    expect(await response.text()).toBe('linked contents')
+    await expect(createFileDownloadUrl(ctx, { path }, { scope: projectRoot, secret, now })).rejects.toThrow('outside')
+    await expect(createFileDownloadUrl(ctx, { path: join(outside, 'external.txt') }, { scope: null, secret, now })).rejects.toThrow('outside')
+  })
+
+  test('uses the current session worktree for a chat download', async () => {
+    const worktree = join(sandbox, 'worktree')
+    await mkdir(worktree)
+    await writeFile(join(projectRoot, 'notes.md'), 'main checkout')
+    await writeFile(join(worktree, 'notes.md'), 'session worktree')
+    ctx.session.workingDirectory = worktree
+    const { relativeUrl } = await createFileDownloadUrl(ctx, { path: 'notes.md' }, { scope: null, secret, now })
+    expect(await (await serve(relativeUrl)).text()).toBe('session worktree')
+  })
+
   test('serves a PDF and seeks a video by byte range', async () => {
     await writeFile(join(projectRoot, 'spec.pdf'), '%PDF-1.4')
     await writeFile(join(projectRoot, 'demo.mov'), Buffer.from([0, 1, 2, 3, 4, 5]))

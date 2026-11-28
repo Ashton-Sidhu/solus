@@ -48,6 +48,8 @@ export interface AssetCreateUrlRequest {
   assetId?: string
   /** Serve a file in the checkout or this draft/session’s upload folder as a download. */
   download?: boolean
+  /** Checkout root for a download from Files. */
+  cwd?: string
   /** Suggested download name for a stored attachment. */
   name?: string
 }
