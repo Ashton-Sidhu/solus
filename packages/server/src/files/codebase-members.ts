@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { CONTAINER_REPOSITORIES_MIN, type Codebase, type CodebaseFolderScan, type CodebaseFolderSuggestion, type CodebaseMember, type CodebaseMemberState } from '@solus/contracts/codebases'
 import { hostPathKey } from '@solus/contracts/host-path'
 import { repositoryKeyFromRemoteUrl } from '@solus/contracts/repository-key'
-import { runAsync } from '../git/exec'
+import { primaryRemoteUrlOf } from '../git/git-helpers'
 import { hasAnyCommit } from '../git/git-init'
 import { runBounded } from '../lib/concurrency'
 import { isInsideRoot } from '../paths'
@@ -19,7 +19,7 @@ import { readIgnoredRepositories } from '../project-config/project-config'
  * the host does not look inside it.
  *
  * The file system decides what a folder is. Git runs only for the facts of a
- * repository that was found (its origin and whether it has a commit), a small
+ * repository that was found (its primary remote and whether it has a commit), a small
  * number of processes at a time.
  */
 
@@ -155,8 +155,8 @@ async function readProject(rootPath: string, name: string): Promise<FolderRead> 
 /** Ask Git for the facts of each repository in `members`, in place. */
 async function readGitFacts(members: CodebaseMember[]): Promise<void> {
   await runBounded(members.filter((member) => member.state === 'git').map((member) => async () => {
-    const origin = await runAsync('git', ['remote', 'get-url', 'origin'], member.path).catch(() => null)
-    member.repositoryKey = origin ? repositoryKeyFromRemoteUrl(origin) : null
+    const remote = await primaryRemoteUrlOf(member.path)
+    member.repositoryKey = remote ? repositoryKeyFromRemoteUrl(remote) : null
     member.hasCommit = await hasAnyCommit(member.path)
     member.submodule = await isSubmodule(member.path)
   }), GIT_READS)

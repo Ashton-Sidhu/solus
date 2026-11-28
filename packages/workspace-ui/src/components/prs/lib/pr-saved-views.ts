@@ -5,14 +5,15 @@ import { prStateValue, prStatusKeysFor } from './pr-filter-menu'
 export function capturePrView(
   view: PrListView,
   hostId: string | null,
-  project: PrViewFilters['project']
+  project: PrViewFilters['project'],
+  codebaseId: string | null = null
 ): PrViewFilters {
   const selectedState = prStateValue(view.statusKeys)
   const state =
     selectedState === 'merged' || selectedState === 'closed' || selectedState === 'all'
       ? selectedState
       : 'open'
-  return {
+  const filters: PrViewFilters = {
     hostId,
     project,
     query: view.query,
@@ -39,6 +40,8 @@ export function capturePrView(
     guide: view.guide === 'has-guide',
     lens: view.lens === 'has-lens'
   }
+  if (codebaseId) filters.codebaseId = codebaseId
+  return filters
 }
 export function applyPrView(view: PrListView, filters: PrViewFilters): void {
   view.query = filters.query

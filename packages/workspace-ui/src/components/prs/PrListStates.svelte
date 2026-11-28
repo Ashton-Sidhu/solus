@@ -17,6 +17,8 @@
   interface Props {
     /** Every project is in view, rather than one. */
     allProjects: boolean;
+    isCodebase: boolean;
+    codebaseUnavailable: boolean;
     /** A project is scoped (always true across every project). */
     hasScope: boolean;
     /** The one project's read failure. */
@@ -40,6 +42,8 @@
   }
   let {
     allProjects,
+    isCodebase,
+    codebaseUnavailable,
     hasScope,
     scopeError,
     scopeLabel,
@@ -71,6 +75,8 @@
   </PageEmpty>
 {:else if loading && !hasItems}
   <PrListLoading />
+{:else if codebaseUnavailable}
+  <PageEmpty icon={GitPullRequestIcon} title={scopeLabel ? "No codebase hosts are connected." : "This codebase is unavailable."} actions={showAll} />
 {:else if !allProjects && scopeError?.kind === "github-auth"}
   <PageEmpty icon={GitPullRequestIcon} tone="muted" title="Connect GitHub to load pull requests.">
     {#if serverId}
@@ -110,7 +116,9 @@
   <PageEmpty icon={GitPullRequestIcon} title="No pull requests yet.">
     {allProjects
       ? "Open pull requests from any of your projects' remotes will show up here."
-      : "Open pull requests from this project's remote will show up here."}
+      : isCodebase
+        ? "Open pull requests from this codebase's repositories will show up here."
+        : "Open pull requests from this project's remote will show up here."}
     {#snippet actions()}
       <Button
         type="button"

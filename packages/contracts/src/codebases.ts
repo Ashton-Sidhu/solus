@@ -129,7 +129,7 @@ export interface CodebaseMember {
   path: string
   name: string
   state: CodebaseMemberState
-  /** `repositoryKeyFromRemoteUrl(origin)`, or null. */
+  /** The repository key of the primary remote, or null. */
   repositoryKey: string | null
   /** The root this member is, or was found in. */
   rootPath: string

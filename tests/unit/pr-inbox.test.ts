@@ -4,6 +4,8 @@ import { pullRequestFixture } from './__fixtures__/pull-request'
 import type { IpcContext } from '@solus/contracts/types'
 import { asHostApi, type HostApi } from '@solus/client-core/host-api'
 import type { PrProject } from '@solus/workspace-ui/contexts/prs/prs.store.svelte'
+import { codebaseRepositoryCheckouts } from '@solus/client-core/codebases'
+import type { CodebaseMember } from '@solus/contracts/codebases'
 import {
   flattenQualifiedProjects,
   prProjectTargets,
@@ -69,6 +71,42 @@ async function newStore() {
 }
 
 describe('PrsStore every-project read', () => {
+  test('lists codebase repositories once and routes equal PR numbers to their own checkout and host', async () => {
+    const store = await newStore()
+    const member = (path: string, repositoryKey: string | null, rootPath = path): CodebaseMember => ({
+      path, name: path, state: 'git', repositoryKey, rootPath,
+      discovered: path !== rootPath, hasCommit: true, submodule: false,
+    })
+    const apiCalls: { roots: string[] }[] = []
+    const remoteCalls: { roots: string[] }[] = []
+    const api = asHostApi(hostServing({ '/container/api': page([pr(7)]) }, apiCalls))
+    const remote = asHostApi(hostServing({ '/repo': page([pr(7)]) }, remoteCalls))
+    const localHost = {
+      serverId: 'local', api, roots: [{
+        member: { ...member('/container', null), state: 'plain' as const },
+        found: [member('/container/api', 'github.com/acme/api', '/container'), member('/container/unpushed', null, '/container')],
+      }],
+    }
+    const remoteHost = {
+      serverId: 'remote', api: remote, roots: [
+        { member: member('/api-copy', 'GitHub.com/Acme/API'), found: [] },
+        { member: member('/repo', 'github.example.com/acme/api'), found: [] },
+      ],
+    }
+    const checkouts = codebaseRepositoryCheckouts([localHost, remoteHost])
+    const targets = checkouts.map(({ host, path }) => target(host.serverId, path, host.api))
+
+    await store.listProjects(targets, { state: 'open' })
+    const rows = flattenQualifiedProjects(targets.map((project) => ({
+      ...project, items: store.at(project.serverId, project.projectRoot)?.items ?? [],
+    })))
+
+    expect(apiCalls).toEqual([{ roots: ['/container/api'] }])
+    expect(remoteCalls).toEqual([{ roots: ['/repo'] }])
+    expect(rows.byKey.get(qualifiedPrKey('local', '/container/api', 7))?.api).toBe(api)
+    expect(rows.byKey.get(qualifiedPrKey('remote', '/repo', 7))?.ctx.session.projectPath).toBe('/repo')
+    expect(codebaseRepositoryCheckouts([remoteHost]).map(({ path }) => path)).toEqual(['/api-copy', '/repo'])
+  })
   // WHY: the list used to ask for each project on its own and draw each answer
   // as it arrived, so rows came in project by project and the order moved under
   // the reader. One question per host means one answer to lay out per host.

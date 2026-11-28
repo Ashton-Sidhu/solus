@@ -681,3 +681,9 @@ A paste with 100 or more line breaks becomes a pasted-text attachment, also when
   a fallback reported by the Solus host.
 
 The Solus provider-agent transcript uses child activity from the parent conversation watch while it is available. It keeps the existing saved transcript loader and T3 read-only history view.
+
+Solus adds codebases to the existing Pull requests project filter. T3 Code
+[#44399](https://github.com/pingdotgg/t3code/pull/44399) uses tracked repository
+folders within a project. Solus supplies the reachable checkout paths from
+its codebase membership as T3's project IDs, and keeps the existing query,
+paging, filter, and detail routes.

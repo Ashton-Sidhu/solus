@@ -332,6 +332,46 @@ const quiet = { reportFailure: false };
 /** The pull request the calls name: the host's repository answer and the number. */
 const hostPr = { repo: { host: "github.com", owner: "Team", repo: "App" }, number: 7 };
 
+it("lists both scoped checkouts and opens an uncataloged checkout on the same Solus host", async () => {
+  const checkout = ProjectId.make("/workspace/api");
+  const apiRepo = { host: "github.com", owner: "team", repo: "api" };
+  const overview = {
+    ...pr, number: 7, title: "API update", url: "https://github.com/team/api/pull/7",
+    baseRepo: apiRepo, state: "open", draft: false, headRef: "fix", baseRef: "main",
+    additions: 1, deletions: 0, createdAt: "2026-11-20T00:00:00Z", updatedAt: "2026-11-21T00:00:00Z",
+    capabilities: { actions: [], mergeMethods: [] },
+    viewerPermissions: { actions: [] },
+  };
+  host.prRepository.mockResolvedValueOnce(apiRepo).mockResolvedValueOnce(apiRepo);
+  host.prListProjects.mockResolvedValueOnce([
+    { projectRoot: "/repo", page: { items: [{ ...overview, baseRepo: pr.baseRepo }], page: 1, hasMore: false } },
+    { projectRoot: checkout, page: { items: [overview], page: 1, hasMore: false } },
+  ]);
+  host.prGetOverview.mockResolvedValueOnce({ pullRequest: overview, reviewers: [] });
+  host.prChecks.mockResolvedValueOnce({ checks: [] });
+  const registry = AtomRegistry.make();
+  try {
+    const result = await executeAtomQuery(registry, solusPrList({
+      environmentId,
+      input: { state: "open", projectIds: [pullRequest.projectId, checkout] },
+    }));
+    expect(host.prListProjects.mock.lastCall?.[1]).toEqual(["/repo", checkout]);
+    expect(result).toMatchObject({ _tag: "Success", value: { entries: [
+      { projectId: "/repo", repository: "team/app", number: 7 },
+      { projectId: checkout, repository: "team/api", number: 7 },
+    ] } });
+    if (result._tag !== "Success") throw new Error("PR list failed");
+    const detail = await executeAtomQuery(registry, solusPrDetail({
+      environmentId,
+      input: result.value.entries[1]!,
+    }));
+    expect(detail).toMatchObject({ _tag: "Success", value: { title: "API update" } });
+    expect(host.prGetOverview).toHaveBeenLastCalledWith({ repo: apiRepo, number: 7 }, { includeCommits: false });
+  } finally {
+    registry.dispose();
+  }
+});
+
 it("loads the PR summary with reviewers and leaves commits to Activity", async () => {
   const registry = AtomRegistry.make();
   host.prGetOverview.mockResolvedValueOnce({

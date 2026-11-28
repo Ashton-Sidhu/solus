@@ -36,6 +36,7 @@ export type PullRequestFilterSearchParams = {
   readonly environmentId: string | null;
   /** The environments the list reads, which the host search covers as well. */
   readonly environmentIds: readonly string[];
+  readonly projectIdsByEnvironment?: Readonly<Record<string, readonly ProjectId[]>>;
   /** What the loaded rows already carry, offered before the host has answered. */
   readonly filterScope?: string;
   readonly suggestions: readonly string[];
@@ -72,14 +73,18 @@ export function PullRequestFilterSearchScreen({
   // Until the search catches up with the typing, the host's answers are for older text.
   const settled = sent === typed;
   const targets = useHostQueryTargets(
-    environmentIds.map((id) => ({
-      environmentId: EnvironmentId.make(id),
-      input: {
-        kind,
-        ...(controls.projectId ? { projectId: ProjectId.make(controls.projectId) } : {}),
-        ...(sent ? { query: sent } : {}),
-      },
-    })),
+    environmentIds.map((id) => {
+      const input: {
+        kind: PullRequestFilterOptionKind;
+        projectId?: ProjectId;
+        projectIds?: readonly ProjectId[];
+        query?: string;
+      } = { kind };
+      if (route.params.projectIdsByEnvironment) input.projectIds = route.params.projectIdsByEnvironment[id] ?? [];
+      else if (controls.projectId) input.projectId = ProjectId.make(controls.projectId);
+      if (sent) input.query = sent;
+      return { environmentId: EnvironmentId.make(id), input };
+    }),
   );
   const hosted = useAtomValue(optionsFamily(JSON.stringify(targets)));
   const selectedLabels = controls.filters.labels?.flat() ?? [];

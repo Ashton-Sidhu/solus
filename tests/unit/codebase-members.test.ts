@@ -58,6 +58,16 @@ const codebaseOf = (...roots: { path: string; installationId?: string; name?: st
   deletedAt: null,
 })
 
+test('identifies a fork checkout by the remote that serves its project pull requests', async () => {
+  const path = repository('fork-checkout')
+  git(path, 'remote', 'add', 'origin', 'git@github.com:person/app.git')
+  git(path, 'remote', 'add', 'upstream', 'https://github.com/Acme/App.git')
+
+  const scan = await scanFolder(path)
+
+  expect(scan.members[0]?.repositoryKey).toBe('github.com/acme/app')
+})
+
 /** A codebase of one container root: the host reads the repositories inside it. */
 const containerOf = (path: string, name?: string): Codebase => codebaseOf({ path, name, container: true })
 

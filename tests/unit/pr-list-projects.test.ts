@@ -88,6 +88,7 @@ mock.module('@solus/server/git/git-helpers', () => ({
   computeGitState: async () => null,
   resolveRepositoryKey: async () => null,
   resolvePushHead: async () => null,
+  isUnpublishedBranch: async () => false,
 }))
 const provider = { review: { getViewer: async () => 'octocat' } } as unknown as Provider
 mock.module('@solus/server/providers/registry', () => ({

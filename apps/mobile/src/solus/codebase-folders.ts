@@ -1,8 +1,11 @@
 import { keepEqual } from "@solus/client-core/keep-equal";
+import { codebaseIdFromScope, codebaseRepositoryCheckouts, codebaseScopeKey } from "@solus/client-core/codebases";
+import { useListened } from "@solus-mobile/app/app-context";
 import type { CodebaseHostMembers } from "@solus-mobile/features/codebases/codebases";
 import type { Codebase } from "@solus/contracts/codebases";
-import type { EnvironmentId, ProjectTrackedFolder } from "@t3tools/contracts";
+import { ProjectId, type EnvironmentId, type ProjectTrackedFolder } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
+import { useEffect, useMemo } from "react";
 import {
   codebaseFolderRows,
   codebaseMembersOf,
@@ -149,4 +152,46 @@ export function readProjectPageCodebases(
     JSON.stringify(checkouts.map((checkout) => [checkout.hostId, checkout.path])),
     () => projectPageCodebases(solus.codebases, checkouts),
   );
+}
+
+/** Project-filter options and checkout paths for T3's existing PR list query. */
+export function usePullRequestCodebase(
+  scope: string | undefined,
+  environmentId: string | null,
+  environments: readonly { environmentId: EnvironmentId; isEnabled: boolean }[],
+) {
+  const codebaseId = codebaseIdFromScope(scope);
+  const codebases = useListened(solus.codebases.changes, () => solus.codebases.codebases());
+  const revision = useListened(solus.codebases.changes, () => codebaseId ? solus.codebases.revision : 0);
+  useEffect(() => {
+    if (codebaseId) return solus.codebases.watchMembers(codebaseId);
+  }, [codebaseId]);
+  return useMemo(() => {
+    const hosts = codebaseId ? solus.codebases.membersOf(codebaseId).filter(
+      (host) => (!environmentId || host.hostId === environmentId) &&
+        environments.some((environment) => environment.isEnabled && environment.environmentId === host.hostId),
+    ) : [];
+    const reachable = hosts.flatMap((host) =>
+      host.presence === "ready" && host.hostId ? [{ ...host, hostId: host.hostId }] : [],
+    );
+    const pathsByHost = new Map<string, ProjectId[]>();
+    for (const { host, path } of codebaseRepositoryCheckouts(reachable)) {
+      const paths = pathsByHost.get(host.hostId) ?? [];
+      paths.push(ProjectId.make(path));
+      pathsByHost.set(host.hostId, paths);
+    }
+    return {
+      codebaseId,
+      exists: codebases.some((codebase) => codebase.id === codebaseId),
+      choices: codebases.map((codebase) => ({
+        id: codebaseScopeKey(codebase.id),
+        title: `${codebase.name} (codebase)`,
+        environmentId: "",
+      })),
+      pathsByHost,
+      hasReachableHost: reachable.length > 0,
+      loading: reachable.some((host) => host.state === "idle" || host.state === "loading"),
+      errors: reachable.flatMap((host) => host.error ? [{ hostId: host.hostId, message: host.error }] : []),
+    };
+  }, [codebaseId, codebases, environmentId, environments, revision]);
 }

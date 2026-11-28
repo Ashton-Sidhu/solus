@@ -36,6 +36,8 @@ import type { CheckItem } from "@solus/contracts/checks-types";
 import type { IssueComment as SolusIssueComment, IssueSummary } from "@solus/contracts/task-types";
 import { providerDataFromMetadata, type TaskProviderData, type TaskProviderEvent, type TaskProviderPullRequest } from "@solus/contracts/task-data";
 import type { ProjectEntry } from "@solus/contracts/types";
+import { hostPathBaseName } from "@solus/contracts/host-path";
+import { repositoryKeyOf } from "@solus/contracts/repository-key";
 import { githubIssueRow, githubPullRequestRow } from "./issue-pr-rows";
 import { solus } from "./runtime";
 
@@ -66,16 +68,36 @@ function prSearch(input: PullRequestListInput): string {
   return terms.filter(Boolean).join(" ");
 }
 
+/** Explicit checkout paths can come from a codebase's members, which the
+ * project catalog does not have to contain. Resolve them on the same host. */
+async function prProjects(
+  id: string,
+  api: ReturnType<typeof sourceControlApi>,
+  input: Pick<PullRequestListInput, "projectId" | "projectIds" | "host">,
+) {
+  const projects = await api.listProjects();
+  const byPath = new Map(projects.map((project) => [project.path, project]));
+  const candidates = input.projectIds
+    ? await Promise.all([...new Set(input.projectIds)].map(async (path) => {
+        const project = byPath.get(path);
+        if (project?.repositoryKey) return project;
+        const repo = await solus.pullRequests.repository(id, path).catch(() => null);
+        return repo && { path, folderName: hostPathBaseName(path) || path, repositoryKey: repositoryKeyOf(repo) };
+      }))
+    : projects;
+  return candidates.flatMap((project) =>
+    project?.repositoryKey &&
+    (!input.projectId || input.projectId === project.path) &&
+    (!input.host || project.repositoryKey.startsWith(input.host + "/"))
+      ? [{ path: project.path, folderName: project.folderName, repositoryKey: project.repositoryKey }]
+      : [],
+  );
+}
+
 export const solusPrList = hostQuery(
   async (id, input: PullRequestListInput): Promise<PullRequestListResult> => {
     const api = sourceControlApi(id);
-    const projects = (await api.listProjects()).filter(
-      (p) =>
-        p.repositoryKey &&
-        (!input.projectId || input.projectId === p.path) &&
-        (!input.projectIds || input.projectIds.some((path) => path === p.path)) &&
-        (!input.host || p.repositoryKey.split("/")[0] === input.host),
-    );
+    const projects = await prProjects(id, api, input);
     const after = projects.flatMap((p) => {
       const cursor = input.cursors?.[p.path];
       if (!cursor) return [];
@@ -84,7 +106,7 @@ export const solusPrList = hostQuery(
     });
     const ctx = (path: string) => solus.pullRequests.context(path);
     const query = prSearch(input);
-    const hosts = [...new Set(projects.map((p) => p.repositoryKey!.split("/")[0]!))];
+    const hosts = [...new Set(projects.map((p) => p.repositoryKey.split("/")[0]!))];
     const [listings, accounts] = await Promise.all([
       projects.length
         ? api.prListProjects(
@@ -105,7 +127,7 @@ export const solusPrList = hostQuery(
               (
                 await api
                   .providerViewer(
-                    ctx(projects.find((p) => p.repositoryKey!.startsWith(host + "/"))!.path),
+                    ctx(projects.find((p) => p.repositoryKey.startsWith(host + "/"))!.path),
                   )
                   .catch(() => null)
               )?.login,
@@ -116,8 +138,9 @@ export const solusPrList = hostQuery(
     const entries = [],
       errors = [];
     const nextCursors: Record<string, string> = {};
+    const byPath = new Map(projects.map((project) => [project.path, project]));
     for (const listing of listings) {
-      const p = projects.find((p) => p.path === listing.projectRoot);
+      const p = byPath.get(listing.projectRoot);
       if (!p) continue;
       if ("error" in listing)
         errors.push({
@@ -133,7 +156,7 @@ export const solusPrList = hostQuery(
         nextCursors[p.path] = JSON.stringify([listing.page.page + 1, listing.page.cursor]);
     }
     const providers = hosts.map((host) => {
-      const scoped = projects.filter((p) => p.repositoryKey!.startsWith(host + "/"));
+      const scoped = projects.filter((p) => p.repositoryKey.startsWith(host + "/"));
       return {
         host,
         kind: SourceControlProviderKind.make("github"),
@@ -761,13 +784,7 @@ export const solusIssueCandidates = hostQuery(
 export const solusPrFilterOptions = hostQuery(
   async (id, input: PullRequestFilterOptionsInput): Promise<PullRequestFilterOptions> => {
     const api = sourceControlApi(id);
-    const projects = (await api.listProjects()).filter(
-      (p) =>
-        p.repositoryKey &&
-        (!input.projectId || p.path === input.projectId) &&
-        (!input.projectIds || input.projectIds.some((path) => path === p.path)) &&
-        (!input.host || p.repositoryKey.startsWith(input.host + "/")),
-    );
+    const projects = await prProjects(id, api, input);
     const choices = (
       await Promise.all(
         projects.map((p) =>

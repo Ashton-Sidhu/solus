@@ -1,9 +1,8 @@
 /**
  * Which pull requests the page reads, and through which host.
  *
- * The page owns its scope (docs/plans/project-model.md §5): one project and the
- * one checkout its pull requests are read through, or every project. The tab in
- * focus never sets it. Both scopes are the same list.
+ * The page reads one project, the repositories in one codebase, or every
+ * project. The tab in focus never sets the scope.
  *
  * A project's pull requests are read through a host with its checkout. The
  * Solus API is never that host: it serves records, not repositories
@@ -12,18 +11,28 @@
  * Constructed during a component's setup; every answer is reactive.
  */
 import { hostKey } from '@solus/client-core/host-key'
+import { codebaseRepositoryCheckouts, codebaseScopeKey } from '@solus/client-core/codebases'
 import { serverConnections } from '@solus/client-core/server-connections'
 import type { IpcContext } from '@solus/contracts/types'
-import { serversStore, type SurfaceContext } from '../../../contexts'
+import { codebasesStore, serversStore, type SurfaceContext } from '../../../contexts'
+import { repositoryContext } from '../../../contexts/prs/linked-pr'
 import type { PrProject } from '../../../contexts/prs/prs.store.svelte'
-import { prProjectTargets } from './pr-cross-project'
+import { prProjectTargets, type PrProjectReach } from './pr-cross-project'
 import { isSolusApiId } from '@solus/contracts/uplink'
 
 export class PrPageScope {
-  constructor(private readonly session: SurfaceContext, private readonly hostFilter: () => string | null = () => null) {}
+  constructor(
+    private readonly session: SurfaceContext,
+    private readonly hostFilter: () => string | null = () => null,
+    private readonly selectedCodebase: () => string | null = () => null,
+  ) {}
 
-  /** The scoped project's key, or null across every project. */
+  readonly codebaseId = $derived.by(() => this.session.projectPageScope.kind === 'all' ? this.selectedCodebase() : null)
+  readonly aggregate = $derived.by(() => this.session.projectPageScope.kind === 'all')
+  readonly allProjects = $derived.by(() => this.aggregate && !this.codebaseId)
+  /** The selected filter key, or null across every project. */
   readonly pageKey = $derived.by(() => {
+    if (this.codebaseId) return codebaseScopeKey(this.codebaseId)
     const scope = this.session.projectPageScope
     return scope.kind === 'project' ? scope.key : null
   })
@@ -31,7 +40,6 @@ export class PrPageScope {
     const scope = this.session.projectPageScope
     return scope.kind === 'project' ? scope.checkout : null
   })
-  readonly allProjects = $derived.by(() => !this.pageKey)
   /** One row per project, never one per host. A local-only project has no
    *  pull requests, so it stays listed but inert and is never read. */
   readonly projectOptions = $derived.by(() =>
@@ -39,9 +47,19 @@ export class PrPageScope {
       option.localOnly ? { ...option, available: false, unavailableNote: 'no git remote' } : option,
     ),
   )
+  readonly scopeOptions = $derived.by(() => [
+    ...this.projectOptions,
+    ...codebasesStore.codebases.map((codebase) => ({
+      key: codebaseScopeKey(codebase.id),
+      projectKey: '',
+      serverId: '',
+      label: `${codebase.name} (codebase)`,
+      available: true,
+    })),
+  ])
   /** The one project's name, for a state that has to say which project. */
   readonly projectLabel = $derived.by(
-    () => this.projectOptions.find((option) => option.key === this.pageKey)?.label ?? null,
+    () => this.scopeOptions.find((option) => option.key === this.pageKey)?.label ?? null,
   )
 
   /** The one project's path on its checkout's host. */
@@ -59,18 +77,54 @@ export class PrPageScope {
     return this.projectPath ? this.session.ctxForDirectory(this.projectPath) : this.session.ctx
   }
 
-  /** Every project the every-project list can read right now. */
-  readonly projectTargets = $derived.by<PrProject[]>(() =>
-    prProjectTargets(this.projectOptions.filter((option) => !option.localOnly && (!this.hostFilter() || option.serverId === this.hostFilter())), {
-      isOnlineCheckout: (serverId) =>
-        !isSolusApiId(serverId) && serversStore.readinessFor(serverId).readiness === 'ready',
-      apiFor: (serverId) => serverConnections.apiFor(serverId),
-      ctxFor: (projectRoot) => this.session.ctxForDirectory(projectRoot),
-    }),
+  private readonly memberHosts = $derived.by(() => this.codebaseId ? codebasesStore.membersOf(this.codebaseId) : [])
+  private readonly scopedMemberHosts = $derived.by(() =>
+    this.memberHosts.filter(({ serverId }) => !this.hostFilter() || serverId === this.hostFilter()),
   )
+  readonly membershipLoading = $derived.by(() =>
+    this.scopedMemberHosts.some(({ presence, state, isStale }) =>
+      presence === 'ready' && (state === 'idle' || (state === 'loading' && !isStale)),
+    ),
+  )
+  readonly membershipRefreshing = $derived.by(() =>
+    this.scopedMemberHosts.some(({ presence, state }) => presence === 'ready' && state === 'loading'),
+  )
+  readonly membershipFailures = $derived.by(() =>
+    this.scopedMemberHosts.flatMap(({ serverId, label, presence, error }) =>
+      presence === 'ready' && serverId && error
+        ? [{ serverId, label: label ?? serverId, error: { kind: 'generic' as const, message: error } }]
+        : [],
+    ),
+  )
+  readonly codebaseUnavailable = $derived.by(() => !!this.codebaseId &&
+    !this.scopedMemberHosts.some(({ presence }) => presence === 'ready'),
+  )
+
+  /** Every repository the aggregate list can read right now. */
+  readonly projectTargets = $derived.by<(PrProject & { repositoryKey?: string })[]>(() => {
+    const reach = {
+      isOnlineCheckout: (serverId: string) =>
+        !isSolusApiId(serverId) && serversStore.readinessFor(serverId).readiness === 'ready' &&
+        (!this.hostFilter() || serverId === this.hostFilter()),
+      apiFor: (serverId) => serverConnections.apiFor(serverId),
+      ctxFor: (projectRoot: string) => this.session.ctxForDirectory(projectRoot),
+    } satisfies PrProjectReach
+    if (!this.codebaseId) return prProjectTargets(this.projectOptions.filter((option) => !option.localOnly), reach)
+    const online = this.scopedMemberHosts.flatMap((host) =>
+      host.serverId && reach.isOnlineCheckout(host.serverId) ? [{ ...host, serverId: host.serverId }] : [],
+    )
+    return codebaseRepositoryCheckouts(online).map(({ host, path, name, repositoryKey }) => ({
+      serverId: host.serverId,
+      projectRoot: path,
+      label: name,
+      repositoryKey,
+      api: reach.apiFor(host.serverId),
+      ctx: repositoryContext(this.session.ctx, path),
+    }))
+  })
   /** Which projects are reachable, as one key: hosts finish dialing and drop
    *  while the page is open, and the every-project read follows that set. */
   readonly reachableKey = $derived.by(() =>
-    this.projectTargets.map((project) => `${project.serverId}\0${project.projectRoot}`).join('\n'),
+    this.projectTargets.map((project) => `${project.serverId}\0${project.projectRoot}\0${project.repositoryKey ?? ''}`).join('\n'),
   )
 }
