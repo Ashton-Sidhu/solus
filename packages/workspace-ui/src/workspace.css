@@ -2514,8 +2514,9 @@ button.solus-token {
   color: var(--solus-text-primary);
   overflow-x: auto;
 }
-/* A fenced block carries its own chrome; its inner `code` is plain text. */
-.solus-code-block code {
+/* A fenced block carries its own chrome; its inner `code` is plain text. A
+   Markdown fence's preview keeps its own inline code. */
+.solus-code-body code {
   padding: 0;
   margin: 0;
   border: none;
