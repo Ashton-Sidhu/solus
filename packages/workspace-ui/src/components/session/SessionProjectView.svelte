@@ -38,7 +38,12 @@
       isCompletedOpen: input.isCompletedOpen,
       shelfRevealRowId: input.shelfRevealRowId,
       projects: sidebarStore.projectFilterChoices,
-      isFolderOpen: (folderKey) => isSearching || folders.isOpen(folderKey),
+      folderView: (folderKey) => {
+        if (isSearching) return "search";
+        if (!folders.isOpen(folderKey)) return "closed";
+        return folders.showsAllSessions(folderKey) ? "all" : "preview";
+      },
+      nestedSessionsFor: (row) => sidebarStore.nestedSessionsFor(row),
       sentAt: (row) => sidebarStore.sentAtFor(row),
     }),
   );
@@ -92,6 +97,7 @@
   {items}
   {folderHeader}
   onFolderOpenChange={(folderKey, isOpen) => folders.setOpen(folderKey, isOpen)}
+  onToggleSessionPreview={(folderKey) => folders.toggleSessionPreview(folderKey)}
 />
 
 {#if folderMenu}

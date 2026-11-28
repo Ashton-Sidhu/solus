@@ -48,6 +48,7 @@
     /** The project view's folder header. */
     folderHeader?: Snippet<[SidebarFolder]>;
     onFolderOpenChange?: (folderKey: string, isOpen: boolean) => void;
+    onToggleSessionPreview?: (folderKey: string) => void;
   }
   let {
     items,
@@ -64,6 +65,7 @@
     onCloseRow,
     onNestedOpenChange,
     onFolderOpenChange,
+    onToggleSessionPreview,
   }: Props = $props();
 
   let treeEl: HTMLDivElement | undefined = $state();
@@ -100,6 +102,7 @@
       parentIndex: parentIndex < 0 ? null : parentIndex,
       folderOpen: focused.dataset.folderKey === undefined ? undefined : isOpen,
       nestedOpen: focused.dataset.rowKey === undefined ? undefined : isOpen,
+      isFolderReveal: focused.hasAttribute("data-folder-reveal"),
     };
   }
 
@@ -168,6 +171,19 @@
         <div class="my-[0.3125rem] h-px bg-sidebar-border/50" aria-hidden="true"></div>
       {:else if item.kind === "folder"}
         {@render folderHeader?.(item.folder)}
+      {:else if item.kind === "folder-reveal"}
+        <button
+          type="button"
+          role="treeitem"
+          data-folder={item.folderKey}
+          data-folder-reveal
+          aria-expanded={item.showsAllSessions}
+          aria-selected="false"
+          class="flex h-8 cursor-pointer items-center rounded-lg pl-8 text-left text-workspace-chrome text-muted-foreground hover:bg-[color-mix(in_oklch,var(--foreground)_3.5%,transparent)] hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
+          onclick={() => onToggleSessionPreview?.(item.folderKey)}
+        >
+          {item.showsAllSessions ? "Show less" : `Show ${item.hiddenCount} more`}
+        </button>
       {:else if item.kind === "pinned"}
         <div data-sidebar-section="pinned" data-slot="session-row" class="-mx-2 px-2">
           {@render pinnedRow(item.pin)}

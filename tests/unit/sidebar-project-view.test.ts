@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import {
   buildProjectFolders,
   buildProjectListItems,
+  type ProjectFolderInput,
   type ProjectListInput,
 } from '@solus/workspace-ui/components/session/lib/sidebar-project-folders'
 import {
@@ -36,10 +37,22 @@ function project(key: string, label = key): ListProjectOption {
   return { key, projectKey: `/repos/${key}`, serverId: 'local', label, available: true }
 }
 
-function list(overrides: Partial<ProjectListInput> = {}) {
-  return buildProjectListItems({
+function folderInput(overrides: Partial<ProjectFolderInput> = {}): ProjectFolderInput {
+  return {
     drafts: [],
     sessions: [],
+    shelfRevealRowId: null,
+    projects: [],
+    folderView: () => 'preview',
+    nestedSessionsFor: () => [],
+    sentAt: () => 0,
+    ...overrides,
+  }
+}
+
+function list(overrides: Partial<ProjectListInput> = {}) {
+  return buildProjectListItems({
+    ...folderInput(),
     shared: [],
     pinned: [],
     snoozed: [],
@@ -47,15 +60,53 @@ function list(overrides: Partial<ProjectListInput> = {}) {
     isSharedOpen: true,
     isSnoozedOpen: true,
     isCompletedOpen: true,
-    shelfRevealRowId: null,
-    projects: [],
-    isFolderOpen: () => true,
-    sentAt: () => 0,
     ...overrides,
   })
 }
 
 describe('the sidebar project view', () => {
+  test('previews six sessions per folder, with the open session and hidden attention visible', () => {
+    const sessions = Array.from({ length: 9 }, (_, index) => row(`a${index}`, 'alpha'))
+    sessions[6].status = 'approval'
+    sessions[8].unread = true
+    const items = list({ sessions, shelfRevealRowId: 'a8', drafts: [draft('d1', 'alpha')] })
+
+    expect(items.map((item) => item.key)).toEqual([
+      'folder:alpha', 'draft:d1', 'a0:card', 'a1:card', 'a2:card', 'a3:card',
+      'a4:card', 'a5:card', 'a8:card', 'folder-reveal:alpha',
+    ])
+    expect(items[0]).toMatchObject({ folder: { count: 10, hasHiddenAttention: true } })
+    expect(items.at(-1)).toMatchObject({ hiddenCount: 2, showsAllSessions: false })
+
+    const sevenSessions = list({ sessions: [...sessions.slice(0, 6), sessions[8]], shelfRevealRowId: 'a8' })
+    expect(sevenSessions[0]).toMatchObject({ folder: { hasHiddenAttention: false } })
+    expect(sevenSessions.at(-1)?.key).toBe('a8:card')
+  })
+
+  test('reveals one folder at a time and keeps the Show less control in that folder', () => {
+    const sessions = ['alpha', 'beta'].flatMap((key) =>
+      Array.from({ length: 8 }, (_, index) => row(`${key}-${index}`, key)),
+    )
+    const items = list({
+      sessions,
+      shelfRevealRowId: 'alpha-7',
+      folderView: (key) => key === 'alpha' ? 'all' : 'preview',
+      nestedSessionsFor: (row) => row.id.endsWith('-6') ? [{ attention: 'awaiting', unread: false }] : [],
+    })
+
+    expect(items[0]).toMatchObject({ folder: { hasHiddenAttention: false } })
+    expect(items[9]).toMatchObject({ key: 'folder-reveal:alpha', hiddenCount: 1, showsAllSessions: true })
+    expect(items[10]).toMatchObject({ folder: { hasHiddenAttention: true } })
+    expect(items.at(-1)).toMatchObject({ key: 'folder-reveal:beta', hiddenCount: 2, showsAllSessions: false })
+  })
+
+  test('search lists every matching row without a reveal control', () => {
+    const sessions = Array.from({ length: 9 }, (_, index) => row(`match-${index}`, 'alpha', { unread: true }))
+    const items = list({ sessions, folderView: () => 'search' })
+    expect(items[0]).toMatchObject({ folder: { isOpen: true, hasHiddenAttention: false } })
+    expect(items.slice(1).map((item) => item.key)).toEqual(sessions.map((session) => `${session.key}:card`))
+  })
+
   test('puts each session in its project folder, in the column’s project order', () => {
     // WHY: the project view exists to answer "what is going on in this
     // project". Folders follow the order the project filter already shows, so
@@ -112,31 +163,24 @@ describe('the sidebar project view', () => {
     // WHY: the session you just talked to is the one you look for next. A
     // session you have not sent to here keeps its place by when it started.
     const sentAt = new Map([['old', 500]])
-    const [alpha] = buildProjectFolders({
-      drafts: [],
+    const [alpha] = buildProjectFolders(folderInput({
       sessions: [row('old', 'alpha', { createdAt: 100 }), row('new', 'alpha', { createdAt: 300 })],
       projects: [project('alpha')],
-      isFolderOpen: () => true,
       sentAt: (task) => sentAt.get(task.id) ?? 0,
-      shelfRevealRowId: null,
-    })
+    }))
     expect(alpha.rows.map((task) => task.id)).toEqual(['old', 'new'])
   })
 
   test('does not move a row for agent activity', () => {
     // WHY: an agent's reply, a wake, or an automation's prompt must not move
     // rows under the pointer. Only the person's own sends reorder a folder.
-    const [alpha] = buildProjectFolders({
-      drafts: [],
+    const [alpha] = buildProjectFolders(folderInput({
       sessions: [
         row('quiet', 'alpha', { createdAt: 200 }),
         row('busy', 'alpha', { createdAt: 100, status: 'running', runStartedAt: 9_000, unread: true }),
       ],
       projects: [project('alpha')],
-      isFolderOpen: () => true,
-      sentAt: () => 0,
-      shelfRevealRowId: null,
-    })
+    }))
     expect(alpha.rows.map((task) => task.id)).toEqual(['quiet', 'busy'])
   })
 
@@ -147,14 +191,12 @@ describe('the sidebar project view', () => {
       row('idle', 'alpha'),
     ]
     const closed = (shelfRevealRowId: string | null, rows = sessions) =>
-      buildProjectFolders({
-        drafts: [],
+      buildProjectFolders(folderInput({
         sessions: rows,
         projects: [project('alpha')],
-        isFolderOpen: () => false,
-        sentAt: () => 0,
+        folderView: () => 'closed',
         shelfRevealRowId,
-      })[0]
+      }))[0]
     const folder = closed('reading')
     expect(folder.folder).toMatchObject({ isOpen: false, count: 3, hasHiddenAttention: true })
     // The conversation you read never disappears into a folder.
@@ -189,27 +231,20 @@ describe('the sidebar project view', () => {
   test('a closed folder counts its drafts and hides them', () => {
     // WHY: a draft needs nobody, so a closed folder keeps it out of the way;
     // the count still says the folder holds it.
-    const [folder] = buildProjectFolders({
+    const [folder] = buildProjectFolders(folderInput({
       drafts: [draft('d1', 'alpha')],
       sessions: [row('a1', 'alpha')],
       projects: [project('alpha')],
-      isFolderOpen: () => false,
-      sentAt: () => 0,
-      shelfRevealRowId: null,
-    })
+      folderView: () => 'closed',
+    }))
     expect(folder.folder.count).toBe(2)
     expect(folder.drafts).toEqual([])
   })
 
   test('names a project the workspace does not know by its rows', () => {
-    const [folder] = buildProjectFolders({
-      drafts: [],
+    const [folder] = buildProjectFolders(folderInput({
       sessions: [row('x1', 'repo-key', { projectLabel: 'scratch' })],
-      projects: [],
-      isFolderOpen: () => true,
-      sentAt: () => 0,
-      shelfRevealRowId: null,
-    })
+    }))
     expect(folder.folder).toMatchObject({ key: 'repo-key', label: 'scratch', project: null })
   })
 
@@ -250,5 +285,19 @@ describe('folder open state', () => {
     const storage = memoryStorage()
     storage.setItem(CLOSED_FOLDERS_STORAGE_KEY, '{"not":"a list"}')
     expect(new SidebarFolderState(storage).isOpen('alpha')).toBe(true)
+  })
+
+  test('the reveal choice stays with its folder and resets on reload', () => {
+    const storage = memoryStorage()
+    const first = new SidebarFolderState(storage)
+    first.toggleSessionPreview('alpha')
+    expect(first.showsAllSessions('alpha')).toBe(true)
+    expect(first.showsAllSessions('beta')).toBe(false)
+    first.toggle('alpha')
+    first.toggle('alpha')
+    expect(first.showsAllSessions('alpha')).toBe(true)
+    expect(new SidebarFolderState(storage).showsAllSessions('alpha')).toBe(false)
+    first.toggleSessionPreview('alpha')
+    expect(first.showsAllSessions('alpha')).toBe(false)
   })
 })

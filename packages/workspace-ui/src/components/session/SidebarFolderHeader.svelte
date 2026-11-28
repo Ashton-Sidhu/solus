@@ -26,7 +26,7 @@
     aria-selected="false"
     aria-expanded={folder.isOpen}
     aria-label={folder.hasHiddenAttention
-      ? `${folder.label}, ${folder.count} sessions, one needs you`
+      ? `${folder.label}, ${folder.count} sessions, hidden sessions need attention`
       : `${folder.label}, ${folder.count} sessions`}
     title={folder.project?.projectKey}
     data-folder-key={folder.key}
@@ -43,6 +43,9 @@
     <span class="min-w-0 flex-1 truncate text-left text-workspace-chrome font-medium">{folder.label}</span>
     {#if !folder.isOpen}
       <span class="shrink-0 text-chrome-shelf text-muted-foreground tabular-nums">{folder.count}</span>
+    {/if}
+    {#if folder.hasHiddenAttention}
+      <span class="size-1.5 shrink-0 rounded-full bg-(--solus-status-unread)" aria-hidden="true" title="Hidden sessions need attention"></span>
     {/if}
     {#if onNewSession}
       <button
