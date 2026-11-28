@@ -3347,6 +3347,8 @@ export interface ProjectFilesRequest {
   cwd?: string
   /** The files pane also draws folders, so it needs the ones no file reveals. */
   includeEmptyDirectories?: boolean
+  /** Include read-only folders linked outside the checkout, where permitted. */
+  includeLinkedDirectories?: boolean
 }
 
 export type ProjectFilesResult =
@@ -3357,6 +3359,7 @@ export type ProjectFilesResult =
       /** Root-relative, trailing-slash directory paths holding no indexed file.
        *  Present only when the request asked for them. */
       emptyDirectories?: string[]
+      linkedDirectories?: string[]
       truncated: boolean
       source: 'index'
     }

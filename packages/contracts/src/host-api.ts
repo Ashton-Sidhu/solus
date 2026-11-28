@@ -372,7 +372,7 @@ export interface SolusAPI {
   /** Project-wide content search (live grep over the workspace index). */
   searchProjectContents(ctx: IpcContext, request: ProjectContentSearchRequest): Promise<ProjectContentSearchResult>
   /** `annotate` adds per-entry repo/branch/project marks — costs a stat per folder. */
-  listDirectory(path: string, showHidden?: boolean, annotate?: boolean): Promise<DirectoryListResult>
+  listDirectory(path: string, showHidden?: boolean, annotate?: boolean, checkoutRoot?: string): Promise<DirectoryListResult>
   createDirectory(path: string): Promise<CreateDirectoryResult>
   /** Rename, trash, or delete one path anywhere on the host (the directory picker). */
   mutateHostPath(mutation: HostPathMutation): Promise<HostPathMutationResult>
@@ -1718,6 +1718,7 @@ export interface GuestShortcut {
 }
 
 export interface NativeSolusAPI {
+  downloadHostAsset(url: string): Promise<boolean>
   showLocalFileCopy(name: string, data: ArrayBuffer, action: import('./local-file-copy').LocalFileCopyAction): Promise<import('./local-file-copy').LocalFileCopyResult>
   serverForwardStart(request: NativeServerForwardRequest): Promise<NativeServerForward>
   serverForwardStop(forwardId: string): Promise<void>

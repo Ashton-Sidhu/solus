@@ -1,7 +1,8 @@
 import { open, realpath, stat, type FileHandle } from 'fs/promises'
 import type { Stats } from 'fs'
 import { isAbsoluteHostPath, relativeHostPath } from '@solus/contracts/host-path'
-import { resolve } from 'path'
+import { relative, resolve } from 'path'
+import { resolveCheckoutLink } from './checkout-links'
 import type { FilePreviewRequest, FilePreviewResult, IpcContext } from '@solus/contracts/types'
 import { mediaTypeFor, mimeTypeFor } from '@solus/contracts/media-types'
 import { isInsideRoot } from '../paths'
@@ -66,13 +67,13 @@ async function canonicalTarget(
   resolved: string,
   root: string | undefined,
   requestedPath: string,
-): Promise<string> {
+) {
   try {
-    return await realpath(resolved)
+    return { target: await realpath(resolved), literal: true }
   } catch (missing) {
     const completed = root ? await resolveProjectPathBySuffix(root, requestedPath) : null
     if (!completed) throw missing
-    return realpath(completed)
+    return { target: await realpath(completed), literal: false }
   }
 }
 
@@ -161,6 +162,22 @@ async function readTextPreview(
   }
 }
 
+async function externalPreviewPath(
+  rawRoot: string | undefined,
+  root: string | undefined,
+  resolved: string,
+  canonical: Awaited<ReturnType<typeof canonicalTarget>>,
+  scope: string | null,
+): Promise<string | null> {
+  if (!rawRoot || !root || !canonical.literal) return null
+  const { target } = canonical
+  const path = isInsideRoot(rawRoot, resolved) ? resolve(root, relative(rawRoot, resolved)) : resolved
+  if (path === target || !isInsideRoot(root, path)) return null
+  const linked = await resolveCheckoutLink(root, path, scope)
+  if (linked.target !== target) throw new Error('The file changed. Reload the preview.')
+  return linked.hasExternalParent ? path : null
+}
+
 export async function readFilePreview(
   ctx: IpcContext,
   request: FilePreviewRequest,
@@ -168,32 +185,33 @@ export async function readFilePreview(
 ): Promise<FilePreviewResult> {
   const rawRoot = projectRootForRequest(ctx, request.cwd) ?? undefined
   const resolved = resolvePreviewPath(request.path, rawRoot)
-  let root: string | undefined
   let target = resolved
 
   try {
-    if (rawRoot) {
-      try {
-        root = await realpath(rawRoot)
-      } catch {
-        root = undefined
-      }
-    }
-    target = await canonicalTarget(resolved, root, request.path)
+    const root = rawRoot ? await realpath(rawRoot).catch(() => undefined) : undefined
+    const canonical = await canonicalTarget(resolved, root, request.path)
+    target = canonical.target
     if (scope !== null && (!scope || !isInsideRoot(await realpath(scope), target))) {
       return { ok: false, path: request.path, isDirectory: false, error: 'The file is outside the shared checkout.' }
     }
 
+    const linkedPath = await externalPreviewPath(rawRoot, root, resolved, canonical, scope)
     const fileStat = await stat(target)
     if (!fileStat.isFile()) {
       return { ok: false, path: target, isDirectory: fileStat.isDirectory(), error: 'Only files can be previewed.' }
     }
-    const displayPath = (root && isInsideRoot(root, target) ? relativeHostPath(root, target) : null) ?? target
+    const previewPath = linkedPath ?? target
+    const displayPath = (root && isInsideRoot(root, previewPath) ? relativeHostPath(root, previewPath) : null) ?? target
     // Media is named, not sent: the client loads it from a signed asset URL.
     const media = mediaTypeFor(target)
-    if (media) return { ok: true, kind: 'media', path: target, displayPath, size: fileStat.size, media }
+    if (media) return { ok: true, kind: 'media', path: previewPath, displayPath, size: fileStat.size, media }
 
-    return await readTextPreview(target, displayPath, fileStat, request.textPage)
+    const result = await readTextPreview(target, displayPath, fileStat, request.textPage)
+    if (result.ok && linkedPath) {
+      result.path = previewPath
+      if (result.kind === 'text') result.isReadOnly = true
+    }
+    return result
   } catch (error) {
     return {
       ok: false,

@@ -581,3 +581,7 @@ A paste with 100 or more line breaks becomes a pasted-text attachment, also when
   a fallback reported by the Solus host.
 
 The Solus provider-agent transcript uses child activity from the parent conversation watch while it is available. It keeps the existing saved transcript loader and T3 read-only history view.
+
+## Checkout file downloads and folder links
+
+The Files menu and chat file links use the existing T3 native share action. For checkout files, the Solus asset adapter requests an attachment URL from the selected host. This applies to source and binary files as well as media. The T3 file tree uses the existing shallow directory query. The Solus host uses the checkout root to check folder links and exclude cycles. See [T3 Code #33827](https://github.com/pingdotgg/t3code/pull/33827) and [#44381](https://github.com/pingdotgg/t3code/pull/44381).

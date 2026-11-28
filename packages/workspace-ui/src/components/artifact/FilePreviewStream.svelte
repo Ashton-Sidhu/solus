@@ -1,5 +1,6 @@
 <script lang="ts">
   import { mount, onMount, unmount, untrack } from "svelte";
+  import { rememberReadingPosition } from "../files/lib/reading-position";
   import {
     File as PierreFile,
     type FileContents,
@@ -260,6 +261,7 @@
     cwd: string;
     filePath: string;
     displayPath: string;
+    positionKey?: string;
     contents: string;
     isDark: boolean;
     isReadOnly?: boolean;
@@ -286,6 +288,7 @@
     cwd,
     filePath,
     displayPath,
+    positionKey,
     contents,
     isDark,
     isReadOnly = false,
@@ -325,6 +328,7 @@
   );
   const draft = new InlineCommentDraft();
 
+  let readingPosition: ReturnType<typeof rememberReadingPosition> | undefined;
   let rootEl: HTMLDivElement | null = $state(null);
   let draftFormWrapper: HTMLDivElement | null = $state(null);
   let draftForm: ReturnType<typeof CommentComposer> | null = $state(null);
@@ -372,7 +376,10 @@
       enableLineSelection: true,
       unsafeCSS: `${DIFFS_THEME_CSS}\n${LINKED_LINE_CSS}\n${CODE_SYMBOL_HOVER_CSS}`,
       onPostRender: (_container, _instance, phase) => {
-        if (phase !== "unmount") requestAnimationFrame(markLinkedLine);
+        if (phase !== "unmount") requestAnimationFrame(() => {
+          readingPosition?.restore();
+          markLinkedLine();
+        });
       },
       renderAnnotation: (annotation) => {
         if (annotation.metadata.kind === "draft") {
@@ -688,6 +695,10 @@
   onMount(() => {
     if (!rootEl) return;
     let disposed = false;
+    const position = positionKey;
+    if (position) readingPosition = rememberReadingPosition(rootEl, position, line !== undefined);
+    const visibilityObserver = readingPosition ? new ResizeObserver(() => readingPosition?.restore()) : null;
+    visibilityObserver?.observe(rootEl);
     rootEl.addEventListener("pointerdown", dismissLinkedLine);
     rootEl.addEventListener("mousedown", preserveFileFindNavigationFocus);
     rootEl.addEventListener("keydown", isolateFileFindEvents);
@@ -755,6 +766,9 @@
 
     return () => {
       disposed = true;
+      visibilityObserver?.disconnect();
+      readingPosition?.destroy();
+      readingPosition = undefined;
       rootEl?.removeEventListener("pointerdown", dismissLinkedLine);
       rootEl?.removeEventListener("mousedown", preserveFileFindNavigationFocus);
       rootEl?.removeEventListener("keydown", isolateFileFindEvents);

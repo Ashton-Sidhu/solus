@@ -34,6 +34,8 @@ export interface GitExecOptions {
   timeout?: number
   /** Max stdout bytes. Defaults to 64 MiB; raise for whole-repo diffs. */
   maxBuffer?: number
+  /** Input for Git commands that read from stdin. */
+  input?: string
   /** Return stdout verbatim. Defaults to trimming — which is wrong whenever the
    *  output is file content, where trailing blank lines are meaningful. */
   raw?: boolean
@@ -63,7 +65,7 @@ const projectGit: SyncGitPolicy = {
 }
 
 function projectRun(cwd: string, opts: GitExecOptions): GitRun {
-  return { cwd, env: opts.env, signal: opts.signal, timeout: opts.timeout ?? DEFAULT_TIMEOUT, outputLimit: opts.maxBuffer ?? DEFAULT_MAX_BUFFER }
+  return { cwd, env: opts.env, input: opts.input, signal: opts.signal, timeout: opts.timeout ?? DEFAULT_TIMEOUT, outputLimit: opts.maxBuffer ?? DEFAULT_MAX_BUFFER }
 }
 
 export function git(args: string[], cwd: string, opts: GitExecOptions = {}): string {

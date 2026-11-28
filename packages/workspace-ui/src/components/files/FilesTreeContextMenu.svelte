@@ -1,6 +1,7 @@
 <script lang="ts">
   import {
     Copy as CopyIcon,
+    Download as DownloadIcon,
     FilePlus as FilePlusIcon,
     FolderPlus as FolderPlusIcon,
     Pen as PencilSimpleIcon,
@@ -23,6 +24,7 @@
     copyPath: string | null;
     isFolder: boolean;
     onOpen: (action: FileOpenAction) => void;
+    onSave?: () => void;
     canWrite: boolean;
     onCreate: (kind: FileTreeEntryKind) => void;
     onRename: () => void;
@@ -30,7 +32,7 @@
     onClose: () => void;
   }
 
-  let { x, y, name, openRoute, absolutePath, copyPath, isFolder, onOpen, canWrite, onCreate, onRename, onDelete, onClose }: Props = $props();
+  let { x, y, name, openRoute, absolutePath, copyPath, isFolder, onOpen, onSave, canWrite, onCreate, onRename, onDelete, onClose }: Props = $props();
 
   function select(action: () => void) {
     action();
@@ -60,6 +62,12 @@
     {#if openRoute && absolutePath}
       <FileOpenMenuItems route={openRoute} path={absolutePath} {isFolder} onSelect={(action) => select(() => onOpen(action))} />
     {/if}
+    {#if onSave}
+      <ContextMenu.Item onSelect={() => select(onSave)}>
+        <DownloadIcon />
+        Save file
+      </ContextMenu.Item>
+    {/if}
     {#if copyPath}
       <ContextMenu.Item onSelect={copyPathToClipboard}>
         <CopyIcon />
@@ -67,7 +75,7 @@
       </ContextMenu.Item>
     {/if}
     {#if canWrite}
-      {#if copyPath || (openRoute && absolutePath)}<ContextMenu.Separator />{/if}
+      {#if copyPath || onSave || (openRoute && absolutePath)}<ContextMenu.Separator />{/if}
       <ContextMenu.Item onSelect={() => select(() => onCreate("file"))}>
         <FilePlusIcon />
         New file

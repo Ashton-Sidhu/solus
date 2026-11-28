@@ -16,6 +16,7 @@ import { readFileSync, statSync } from 'fs'
 import { importLoginShellEnv, warmCliPath } from '@solus/server/cli-env'
 import { createLogger, flushLogs } from '@solus/server/logger'
 import type { AppGlobalShortcuts, AppShortcutCombo } from '@solus/contracts/types'
+import { isSignedAssetPath } from '@solus/contracts/signed-asset-path'
 import { clampZoomFactor } from '@solus/contracts/zoom'
 import { comboToAccelerator } from '@solus/workspace-ui/lib/keybindings/match'
 import { registerUpdateIpc } from '@solus/desktop-main/updates/ipc'
@@ -619,6 +620,15 @@ ipcMain.handle('solus:server-forward-stop', (_event, forwardId) => serverForward
 ipcMain.handle('solus:server-forward-list', () => serverForwards.list())
 app.on('will-quit', () => serverForwards.close())
 const attachmentReadSchema = z.tuple([z.string(), z.string()])
+
+ipcMain.handle('solus:download-host-asset', (event, input) => {
+  const parsed = externalUrlSchema.safeParse(input)
+  const url = parsed.success ? URL.parse(parsed.data) : null
+  if (!url || !/^https?:$/.test(url.protocol) || url.username || url.password ||
+      url.search || url.hash || !isSignedAssetPath(url.pathname)) return false
+  event.sender.downloadURL(url.href)
+  return true
+})
 
 ipcMain.handle('solus:open-external', async (_event, input, options?: { hideAppAfterOpen?: boolean }) => {
   const parsedUrl = externalUrlSchema.safeParse(input)

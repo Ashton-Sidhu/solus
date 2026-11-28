@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
+  import { rememberMarkdownPosition } from "./lib/reading-position";
   import type { IpcContext } from "@solus/contracts/types";
   import type { HostApi } from "@solus/client-core/host-api";
   import FilePreviewStream, {
@@ -17,6 +18,7 @@
     ctx: IpcContext;
     cwd: string;
     filePath: string;
+    positionKey?: string;
     displayPath: string;
     contents: string;
     isDark: boolean;
@@ -32,6 +34,7 @@
     ctx,
     cwd,
     filePath,
+    positionKey,
     displayPath,
     contents,
     isDark,
@@ -152,6 +155,7 @@
       class="relative h-full min-h-0 min-w-0 flex-1"
       style:display={mode === "rendered" ? undefined : "none"}
       aria-hidden={mode !== "rendered"}
+      use:rememberMarkdownPosition={positionKey}
       onkeydown={openFindOnShortcut}
     >
       {#if isFindOpen}
@@ -191,6 +195,7 @@
         {ctx}
         {cwd}
         {filePath}
+        {positionKey}
         {displayPath}
         {contents}
         {line}

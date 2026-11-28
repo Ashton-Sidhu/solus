@@ -21,6 +21,8 @@ import { isRasterImage, mediaTypeFor } from '@solus/contracts/media-types'
 import { dataDir } from '../../platform/paths'
 import { ASSET_ID, storedAssetPath } from './asset-paths'
 import { parseByteRange } from './byte-range'
+import { resolveCheckoutLink } from '../../files/checkout-links'
+import { resolveProjectPathBySuffix } from '../../files/path-suffix-match'
 import { projectRootForRequest, resolvePreviewPath } from '../../files/file-preview'
 import { getAssetSigningSecret, readSignedToken, signToken } from '../../admission/signed-token'
 
@@ -303,30 +305,55 @@ export function createPageAssetUrl(
  *  page's own document limits what it loads. */
 const PAGE_SECURITY_POLICY = 'sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox'
 
+async function mayDownloadFile(
+  target: string, path: string, root: string | null, checkout: string | null, scope: string | null, sessionId: string | undefined,
+): Promise<boolean> {
+  const linkRoot = checkout && isInsideRoot(checkout, path) ? checkout : root
+  if (scope !== null) {
+    if (!root || !scope || !isInsideRoot(root, target) || !isInsideRoot(scope, target)) return false
+    if (!linkRoot || !isInsideRoot(linkRoot, path)) return true
+    const link = await resolveCheckoutLink(linkRoot, path, scope).catch(() => null)
+    return link?.target === target
+  }
+  if (root && isInsideRoot(root, target)) return true
+  if (linkRoot && isInsideRoot(linkRoot, path)) {
+    const link = await resolveCheckoutLink(linkRoot, path, null).catch(() => null)
+    if (link?.hasExternalParent && link.target === target) return true
+  }
+  const uploadRoot = sessionId ? await realpath(attachmentsRoot()).catch(() => null) : null
+  return !!sessionId && !!uploadRoot && target.startsWith(join(uploadRoot, uploadFolderName(sessionId)) + sep)
+}
+
 /** Mint an attachment URL for a checked-out file or a file already uploaded
  * to the originating draft/session. Use the canonical path and bind the token
  * to its inode, as with uploaded attachments. */
 export async function createFileDownloadUrl(
   ctx: IpcContext | undefined,
-  request: Pick<AssetCreateUrlRequest, 'path' | 'name'>,
+  request: Pick<AssetCreateUrlRequest, 'path' | 'name' | 'cwd'>,
   options: { scope: string | null; secret?: Buffer; now?: number },
 ): Promise<AssetCreateUrlResult> {
-  if (!request.path || !ctx) throw new Error('The download needs a session file path.')
-  const checkout = projectRootForRequest(ctx)
-  const target = await realpath(resolvePreviewPath(request.path, checkout ?? undefined))
+  const requestedPath = request.path
+  if (!requestedPath || !ctx) throw new Error('The download needs a session file path.')
+  const checkout = projectRootForRequest(ctx, request.cwd)
   const root = checkout ? await realpath(checkout).catch(() => null) : null
-  const sessionId = ctx.session.sessionId || ctx.session.draftId
-  const uploadRoot = sessionId ? await realpath(attachmentsRoot()).catch(() => null) : null
+  const path = resolvePreviewPath(requestedPath, checkout ?? undefined)
+  const target = await realpath(path).catch(async (error) => {
+    const match = root && checkout && isInsideRoot(checkout, path)
+      ? await resolveProjectPathBySuffix(root, requestedPath) : null
+    if (!match) throw error
+    return realpath(match)
+  })
   const scope = options.scope ? await realpath(options.scope).catch(() => '') : options.scope
-  const inCheckout = root && isInsideRoot(root, target) && (scope === null || (!!scope && isInsideRoot(scope, target)))
-  const inUploads = scope === null && sessionId && uploadRoot && target.startsWith(join(uploadRoot, uploadFolderName(sessionId)) + sep)
-  if (!inCheckout && !inUploads) throw new Error('This file is outside the checkout and session uploads.')
+  const sessionId = ctx.session.sessionId || ctx.session.draftId
+  if (!await mayDownloadFile(target, path, root, checkout, scope, sessionId)) {
+    throw new Error('This file is outside the checkout and session uploads.')
+  }
   const file = await stat(target)
   if (!file.isFile()) throw new Error('Only files can be downloaded.')
   const expiresAt = (options.now ?? Date.now()) + ASSET_URL_TTL_MS
   const token = signToken({
     path: target, expiresAt, mime: 'application/octet-stream',
-    downloadName: request.name, uploadFile: { dev: file.dev, ino: file.ino },
+    downloadName: request.name ?? basename(path), uploadFile: { dev: file.dev, ino: file.ino },
   } satisfies AssetTokenPayload, options.secret ?? getAssetSigningSecret())
   return { relativeUrl: `/api/assets/${token}`, expiresAt }
 }
@@ -397,7 +424,7 @@ export async function serveAssetToken(
     'X-Content-Type-Options': 'nosniff',
   }
   if ((isStoredAsset && !isInline) || mime === 'application/octet-stream') {
-    const safeName = (payload.downloadName || basename(payload.path)).replace(/["\\\r\n]/g, '_')
+    const safeName = (payload.downloadName || basename(payload.path)).replace(/["/\\\r\n]/g, '_')
     const asciiName = safeName.replace(/[^ -~]/g, '_')
     Object.assign(headers, {
       'Content-Disposition': `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(safeName.toWellFormed())}`,

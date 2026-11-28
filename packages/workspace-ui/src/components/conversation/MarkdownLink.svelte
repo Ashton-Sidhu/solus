@@ -9,6 +9,10 @@
 <script lang="ts">
   import Icon from "@iconify/svelte";
   import { webLinkIcon } from "@solus/client-core/web-link-icon";
+  import type { ComponentProps } from "svelte";
+  import * as ContextMenu from "../ui/context-menu";
+  import { Download } from "@lucide/svelte";
+  import { canSaveCheckoutFile, saveCheckoutFile } from "../files/lib/save-checkout-file";
   import { fileDrag } from "../../lib/file-drag";
   import { localApi } from "@solus/client-core/local-api";
   import { serverConnections } from "@solus/client-core/server-connections";
@@ -153,6 +157,21 @@
   const webIcon = $derived(webLinkIcon(href));
   const faviconUrl = $derived(webIcon?.kind === "favicon" ? webIcon.url : null);
 
+  const canSaveFile = $derived.by(() => {
+    const serverId = assetContext?.serverId();
+    const cwd = assetContext?.cwd();
+    return !!fileRef && !/[\\/]$/.test(fileRef.path) && !!cwd && cwd !== "~" && !!serverId && canSaveCheckoutFile(serverId);
+  });
+
+  function saveFile() {
+    const serverId = assetContext?.serverId();
+    const ctx = assetContext?.ctx();
+    const api = assetContext?.api();
+    if (serverId && ctx && api && fileRef) {
+      void saveCheckoutFile({ serverId, api, ctx, cwd: assetContext?.cwd(), path: fileRef.path });
+    }
+  }
+
   function openHost() {
     if (!session || !knownHost) return;
     connectionsNav.open(knownHost.id);
@@ -287,7 +306,9 @@
     <span title={hostFacts} class={tokenClassName('host')} data-solus-reference={reference}>{@render hostChip()}</span>
   {/if}
 {:else if fileRef}
+  {#snippet fileButton(path: string, trigger?: Parameters<NonNullable<ComponentProps<typeof ContextMenu.Trigger>["child"]>>[0]["props"])}
   <button
+    {...trigger}
     type="button"
     class={tokenClassName("file")}
     use:fileDrag={() => {
@@ -297,13 +318,28 @@
         : null;
     }}
     data-solus-reference={fileReference}
-    title={fileLinkTooltip(fileRef.path, fileRef.line, fileLinkWorkingDirectory)}
+    title={fileLinkTooltip(path, fileRef?.line, fileLinkWorkingDirectory)}
     onclick={handleClick}
   ><span class="solus-token__icon">
       <!-- Only trusted package SVG and static local symbols enter this markup. -->
-      <FileIcon path={fileRef.path} size={12} />
+      <FileIcon {path} size={12} />
 </span><span>{#if fileCopyParts}<span class="solus-token__copy-only">{fileCopyParts.open}</span><span class={fileCopyParts.isLabelCopied ? undefined : "solus-token__shown-only"}>{@render fileLabel()}</span><span class="solus-token__copy-only">{fileCopyParts.close}</span>{/if}</span>
   </button>
+  {/snippet}
+  {#if canSaveFile}
+    <ContextMenu.Root>
+      <ContextMenu.Trigger>
+        {#snippet child({ props })}
+          {@render fileButton(fileRef?.path ?? "", props)}
+        {/snippet}
+      </ContextMenu.Trigger>
+      <ContextMenu.Content>
+        <ContextMenu.Item onSelect={saveFile}><Download /> Save file</ContextMenu.Item>
+      </ContextMenu.Content>
+    </ContextMenu.Root>
+  {:else}
+    {@render fileButton(fileRef.path)}
+  {/if}
 {:else}
   {#snippet linkContents()}
     {#if webIcon}<span class="mr-[0.3em] inline-flex size-[0.85em] items-center justify-center align-[-0.125em] text-(--solus-text-primary) [&>svg]:block [&>svg]:size-full" aria-hidden="true">

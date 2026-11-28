@@ -13,6 +13,10 @@
   const pane = paneActions(() => paneId);
   const isUnderStrip = underStrip();
   const api = $derived(serverConnections.apiFor(params.serverId));
+  const positionScope = $derived(JSON.stringify([
+    params.serverId, params.cwd,
+    session.sessionFor(session.activeTabId)?.id ?? session.activeTabId,
+  ]));
   const ctx = $derived(session.ctxForEnvironment(params.cwd, null));
 </script>
 
@@ -24,6 +28,7 @@
     serverId={params.serverId}
     {api}
     {ctx}
+    {positionScope}
     cwd={params.cwd}
     requestedFile={params}
     isDark={session.settings.isDark}

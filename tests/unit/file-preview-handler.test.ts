@@ -156,6 +156,18 @@ describe('file preview paths', () => {
     })
   })
 
+  test('keeps the alias and read-only state for files in an external linked folder', async () => {
+    const file = join(externalRoot, 'notes.txt')
+    await writeFile(file, 'external notes')
+    await symlink(externalRoot, join(projectRoot, 'linked'))
+    await symlink(projectRoot, join(externalRoot, 'back'))
+    expect(await readFilePreview(ctx, { path: 'linked/notes.txt' })).toMatchObject({
+      ok: true, kind: 'text', displayPath: 'linked/notes.txt', isReadOnly: true, contents: 'external notes',
+    })
+    expect(await readFilePreview(ctx, { path: 'linked/notes.txt' }, projectRoot)).toMatchObject({ ok: false })
+    expect(await readFilePreview(ctx, { path: 'linked/back' })).toMatchObject({ ok: false, isDirectory: false })
+  })
+
   test('edits a project symlink at the external file it points to', async () => {
     const externalPath = join(externalRoot, 'linked.txt')
     const linkedPath = join(projectRoot, 'linked.txt')

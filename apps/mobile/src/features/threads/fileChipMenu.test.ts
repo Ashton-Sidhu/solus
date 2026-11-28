@@ -76,12 +76,23 @@ describe("file chip downloads", () => {
     expect(fileChipShareSource(target, threadId)).toEqual({
       name: path.split("/").at(-1),
       mimeType,
-      resource: { _tag: "media-file", threadId, path },
+      resource: target.relativePath
+        ? { _tag: "media-file", threadId, path: target.relativePath, disposition: "attachment" }
+        : { _tag: "media-file", threadId, path },
     });
   });
 
-  it("does not offer downloads the host asset endpoint cannot serve", () => {
-    for (const href of ["src/app.ts", "/tmp/archive.7z", "/tmp/clip.mp4.txt"]) {
+  it("saves checkout text through an attachment URL", () => {
+    const target = resolveFileChipTarget("src/app.ts:12", "/repo")!;
+    expect(fileChipShareSource(target, threadId)).toEqual({
+      name: "app.ts",
+      mimeType: "application/octet-stream",
+      resource: { _tag: "media-file", threadId, path: "src/app.ts", disposition: "attachment" },
+    });
+  });
+
+  it("does not offer unknown file types outside the checkout", () => {
+    for (const href of ["/tmp/archive.7z", "/tmp/clip.mp4.txt"]) {
       const target = resolveFileChipTarget(href, "/repo")!;
       expect(fileChipShareSource(target, threadId)).toBeNull();
       expect(fileChipMenu(target).actions.some(({ id }) => id === "save")).toBe(false);

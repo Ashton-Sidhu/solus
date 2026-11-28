@@ -55,7 +55,9 @@ function fileChipMetadata(target: FileChipTarget) {
   const name = fileBasename(path);
   const dot = name.lastIndexOf(".");
   const mimeType = dot < 0 ? null : hostPreviewMimeTypeFromExtension(name.slice(dot));
-  return mimeType ? { path, name, mimeType } : null;
+  return mimeType || target.relativePath
+    ? { path, name, mimeType: mimeType ?? "application/octet-stream" }
+    : null;
 }
 
 /** Use literal resolved paths so encoded filename characters are not decoded twice. */
@@ -65,7 +67,12 @@ export function fileChipShareSource(target: FileChipTarget, threadId: ThreadId) 
     ? {
         name: metadata.name,
         mimeType: metadata.mimeType,
-        resource: { _tag: "media-file" as const, threadId, path: metadata.path },
+        resource: {
+          _tag: "media-file" as const,
+          threadId,
+          path: target.relativePath ?? metadata.path,
+          ...(target.relativePath && { disposition: "attachment" as const }),
+        },
       }
     : null;
 }
