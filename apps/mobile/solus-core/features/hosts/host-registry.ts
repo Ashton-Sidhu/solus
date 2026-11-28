@@ -117,6 +117,14 @@ export class HostRegistry {
     return this.catalog.find(hostId)
   }
 
+  canRename(hostId: string): boolean {
+    return this.catalog.canRename(hostId)
+  }
+
+  rename(hostId: string, label: string): Promise<void> {
+    return this.catalog.rename(hostId, label)
+  }
+
   /** The session token for a paired host; empty for a host dialed with a grant. */
   credential(hostId: string): string {
     return this.catalog.find(hostId)?.sessionToken ?? ''

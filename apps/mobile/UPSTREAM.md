@@ -19,6 +19,12 @@ For an upstream update, compare the new T3 revision with the previous import ove
 
 The native checkout tree adds **Copy path** to the row's long-press menu. It uses the existing native menu and clipboard controls. Upstream [#43360](https://github.com/pingdotgg/t3code/pull/43360) adds the same action to the web file tree.
 
+The host details screen uses the native text prompt to rename a saved
+environment. T3 Code [#31948](https://github.com/pingdotgg/t3code/pull/31948)
+describes the existing mobile bearer connection form. Solus stores the label in
+its host list so it can rename hosts with any saved route. The name of an
+organization cloud host opens its Solus Cloud settings.
+
 The fork import through T3 Code revision `620cf4770d992d642f822a13dc2539c2605a3500` uses the saved Solus candidate `c64d1f0ab74698d6d03006cf255e995cb0159176`. Its changes were applied to the promoted app with a three-way merge. Composer file links with punctuation also include the separate T3 Code fix `0d2d6a0233ff8e84c2ee287d4a9533633d7acff3`. Password-protected ZIP archive unlocking and Android PDF password entry follow T3 Code PR #44008 (`@zip.js/zip.js@2.25.0` with the Hermes codec-import patch, `FilePasswordPrompt`, `ZipArchiveView`, and `PdfPreview.android.tsx`).
 
 

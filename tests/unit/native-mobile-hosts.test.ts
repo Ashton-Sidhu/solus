@@ -39,6 +39,13 @@ function accountList(listings: HostListing[] = []) {
       writes.push(`put ${listing.id} ${JSON.stringify(listing)}`)
       held.set(listing.id, listing)
     },
+    rename: async (id, label) => {
+      const before = held.get(id)
+      if (!before) throw new Error('missing host')
+      const renamed = { ...before, label, hasUserLabel: true }
+      held.set(id, renamed)
+      return renamed
+    },
     remove: async (id) => {
       writes.push(`remove ${id}`)
       held.delete(id)
@@ -50,6 +57,24 @@ function accountList(listings: HostListing[] = []) {
 const theirs: HostListing = { id: 'theirs', label: 'Theirs', installationId: 'theirs', lastConnected: 1, routes: [{ url: 'http://theirs:1', kind: 'lan', source: 'pairing', seenAt: 1 }] }
 
 describe('native host registry', () => {
+  test('renaming a saved environment keeps its existing native connection and survives restart', async () => {
+    const { registry, storage, secrets, connections, transports } = createHostWorld()
+    await registry.load()
+    await registry.useListSource(deviceHostListSource(storage))
+    await registry.savePaired({ id: 'mine', label: 'Mine', url: 'https://mine.test' }, 'tm')
+    const connection = connections.connection('mine')
+    expect(connection).toBeDefined()
+
+    await registry.rename('mine', '  Build host  ')
+    expect(connections.connection('mine')).toBe(connection)
+    expect(transports).toHaveLength(1)
+    const restarted = await restartedRegistry(storage, secrets)
+    expect(restarted.host('mine')).toMatchObject({
+      id: 'mine', label: 'Build host', sessionToken: 'tm', routes: registry.host('mine')!.routes,
+    })
+    connections.dispose('mine')
+  })
+
   test('a refused host listed before client pairing dials with the paired token on its live connection, without a restart', async () => {
     const { registry, connections, transports, secrets } = createHostWorld()
     await registry.load()
@@ -241,7 +266,7 @@ describe('the person\'s host list on the phone (plans/031 D7, plans/033)', () =>
     let answer: HostListing[] | null = null
     let release!: () => void
     const gate = new Promise<void>((resolve) => { release = resolve })
-    const reading = registry.useListSource({ key: 'account', read: async () => { await gate; return answer }, put: async () => {}, remove: async () => {} })
+    const reading = registry.useListSource({ ...accountList().source, read: async () => { await gate; return answer } })
     expect(registry.listState()).toBe('loading')
     release()
     await reading

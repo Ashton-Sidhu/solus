@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { hostListingSchema } from '@solus/contracts/host-list'
+import { hostListingSchema, hostListWriteModeSchema } from '@solus/contracts/host-list'
 import type { HostEventMap } from '@solus/contracts/host-events'
 import { isHostOwner } from '../../admission/principal'
 import { putHostListing, readHostList, removeHostListing, onHostRecordsChanged } from '../../host/host-list'
@@ -19,9 +19,9 @@ export function registerHostListHandlers(server: SolusServer, deps: { broadcast:
     return readHostList()
   })
 
-  server.register('hostListPut', ([listing], ctx) => {
+  server.register('hostListPut', ([listing, mode], ctx) => {
     ownerOnly(ctx)
-    putHostListing(hostListingSchema.parse(listing))
+    return putHostListing(hostListingSchema.parse(listing), hostListWriteModeSchema.optional().parse(mode))
   })
 
   server.register('hostListRemove', ([id], ctx) => {

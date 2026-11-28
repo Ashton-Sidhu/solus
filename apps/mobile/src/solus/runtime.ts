@@ -108,7 +108,11 @@ export function startSolus() {
   let presumedScope: string | null = presumedHosts.length ? solus.sessionCache.scope() : null;
   for (const host of presumedHosts) restoreShellCache(host.id, host);
   function refresh() {
-    if (loaded) void nearby.scan();
+    if (loaded) {
+      void nearby.scan();
+      void solus.registry.refreshList();
+      if (solus.account.isSignedIn) void solus.registry.refreshDirectory();
+    }
     for (const host of solus.registry.hosts()) {
       // A host that follows its session shell opens it again (`ThreadDirectory.load`).
       if (solus.threads.stateOf(host.id).kind === "error") void solus.threads.load(host.id);

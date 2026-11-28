@@ -204,6 +204,15 @@ class ServersStore {
     void (answer === 'list' ? hostCatalog.refreshList() : this.refreshDirectory())
   }
 
+  canRename(serverId: string): boolean {
+    void this.knownHosts
+    return hostCatalog.canRename(serverId)
+  }
+
+  rename(serverId: string, label: string): Promise<void> {
+    return hostCatalog.rename(serverId, label)
+  }
+
   /**
    * The machines: every host a person can see, pick, or open. The
    * organization's workspace service is not one of them — it is the cloud

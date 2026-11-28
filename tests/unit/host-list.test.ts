@@ -67,6 +67,20 @@ describe('the host list', () => {
     expect(JSON.stringify(await call('hostListRead', []))).not.toContain('secret')
   })
 
+  test('a rename keeps routes refreshed after the form opened and reconnect keeps the saved label', async () => {
+    const original = listing('rename', 5)
+    const latest = { ...original, lastConnected: 9, routes: [{ ...original.routes[0]!, url: 'https://current.example' }] }
+    await call('hostListPut', [original])
+    await call('hostListPut', [latest])
+    const renamed = { ...latest, label: 'Workroom', hasUserLabel: true }
+    expect(await call('hostListPut', [{ ...original, label: '  Workroom  ' }, 'rename'])).toEqual(renamed)
+    expect(await call('hostListPut', [{ ...latest, lastConnected: 11 }, 'keep-label'])).toEqual({
+      ...renamed, lastConnected: 11,
+    })
+    await call('hostListRemove', [original.id])
+    await expect(call('hostListPut', [{ ...original, label: 'Workroom' }, 'rename'])).rejects.toThrow('no longer')
+  })
+
   test('an organization owner who administers the machine does not read the owner\'s list', async () => {
     await expect(call('hostListRead', [], ADMIN)).rejects.toThrow()
     await expect(call('hostListPut', [listing('d', 1)], ADMIN)).rejects.toThrow()

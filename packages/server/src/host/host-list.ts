@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { mergeRoutes } from '@solus/contracts/host-routes'
-import { HOST_LIST_MAX_ENTRIES, hostListingSchema, type HostListing } from '@solus/contracts/host-list'
+import { HOST_LIST_MAX_ENTRIES, hostListingSchema, type HostListing, type HostListWriteMode } from '@solus/contracts/host-list'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { getDb } from '../db'
@@ -152,8 +152,22 @@ export class HostListFullError extends Error {
 }
 
 /** A client refresh changes only the listing; connection settings stay with the record. */
-export function putHostListing(listing: HostListing): void {
+export function putHostListing(listing: HostListing, mode?: HostListWriteMode): HostListing | void {
   const record = findHostRecord(listing.installationId)
+  if (mode === 'rename') {
+    if (!record || record.forgotten) throw new Error('This host is no longer on your saved list.')
+    const label = listing.label.trim()
+    if (!label) throw new Error('Enter a host name.')
+    const renamed = { ...record.listing, label, hasUserLabel: true }
+    saveHostRecord({ ...record, listing: renamed })
+    return renamed
+  }
+  if (mode === 'keep-label' && record?.listing.hasUserLabel &&
+      (record.listing.label !== listing.label || !listing.hasUserLabel)) {
+    const updated = { ...listing, label: record.listing.label, hasUserLabel: true }
+    saveHostRecord({ ...record, listing: updated, forgotten: false })
+    return updated
+  }
   saveHostRecord({ ...record, listing, forgotten: false })
 }
 
