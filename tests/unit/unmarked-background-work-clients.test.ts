@@ -1,8 +1,27 @@
 import { describe, expect, test } from 'bun:test'
 import type { Session } from '@solus/contracts/types'
+import { projectSessionEvent } from '@solus/server/data/sessions/result-projection'
 import { backgroundWorkIsServers, showsBackgroundWork } from '@solus/client-core/background-work'
 import { SessionEventReducer, type SessionEventReducerDeps } from '@solus/workspace-ui/contexts/workspace/session-event-reducer.svelte'
 import { TranscriptModel } from '../../apps/mobile/solus-core/features/conversation/lib/transcript-model'
+
+test('late ACP results update the original command card on desktop, web, and mobile', () => {
+  const row = { role: 'tool', toolId: 'command-1', toolName: 'Bash', toolStatus: 'running', content: '', timestamp: 1 } as const
+  const session = { status: 'completed', messages: [{ ...row, id: 'row-1' }] } as unknown as Session
+  const reducer = new SessionEventReducer({
+    sessions: { byId: { session } },
+    workStreamTracker: { failArtifact: () => {} },
+  } as unknown as SessionEventReducerDeps)
+  const mobile = TranscriptModel.fromHistory('session', { messages: [row], before: null })
+  mobile.setStatus('completed')
+  const event = projectSessionEvent({ type: 'tool_result', toolUseId: row.toolId, content: 'Command failed', isError: true })!
+
+  reducer.apply('session', event)
+  mobile.apply(event)
+
+  expect(session.messages).toEqual([expect.objectContaining({ toolId: row.toolId, toolStatus: 'error' })])
+  expect([...mobile.items.values()]).toEqual([expect.objectContaining({ toolId: row.toolId, status: 'error' })])
+})
 
 // A Claude turn that leaves a dev server or its Monitor running, unmarked,
 // completes (docs/background-work.md). The status no longer says that work

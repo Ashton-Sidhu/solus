@@ -24,36 +24,33 @@ export function hasOpenBackgroundQuery(session: BackendSession): boolean {
 export interface AwaitedTasksResult {
   matched: string[]
   unmatched: string[]
+  running?: Array<{ id: string; command: string }>
 }
 
 /** Mark or unmark the tasks the agent waits on. An id that is not in flight
  *  comes back unmatched and changes nothing. */
-export function markAwaitedTasks(session: BackendSession, taskIds: readonly string[], waiting: boolean, backend?: Pick<AgentBackend, 'setBackgroundCommandWaiting'>): AwaitedTasksResult {
+export function markAwaitedTasks(session: BackendSession, taskIds: readonly string[], waiting: boolean, backend?: Pick<AgentBackend, 'setBackgroundCommandWaiting' | 'backgroundCommandsForWait'>): AwaitedTasksResult {
   const result: AwaitedTasksResult = { matched: [], unmatched: [] }
+  const threadId = session.agentSessionId
+  const setCommandWaiting = threadId && backend?.setBackgroundCommandWaiting?.bind(backend, threadId)
   for (const taskId of new Set(taskIds)) {
-    if (backend?.setBackgroundCommandWaiting && session.agentSessionId) {
-      const commandId = backend.setBackgroundCommandWaiting(session.agentSessionId, taskId, waiting)
-      if (!commandId) {
-        result.unmatched.push(taskId)
-        continue
-      }
+    const commandId = setCommandWaiting
+      ? setCommandWaiting(taskId, waiting)
+      : session.backgroundTaskIds?.has(taskId) ? taskId : null
+    if (!commandId) result.unmatched.push(taskId)
+    else {
       // Commands are announced as background tasks only when the turn ends.
       // A command from an older turn already has state to update here.
       if (session.backgroundTaskIds?.has(commandId)) {
-        (session.awaitableTaskIds ??= new Set()).add(commandId)
+        if (setCommandWaiting) (session.awaitableTaskIds ??= new Set()).add(commandId)
         if (waiting) (session.awaitedTaskIds ??= new Set()).add(commandId)
         else session.awaitedTaskIds?.delete(commandId)
       }
       result.matched.push(taskId)
-      continue
     }
-    if (!session.backgroundTaskIds?.has(taskId)) {
-      result.unmatched.push(taskId)
-      continue
-    }
-    if (waiting) (session.awaitedTaskIds ??= new Set()).add(taskId)
-    else session.awaitedTaskIds?.delete(taskId)
-    result.matched.push(taskId)
+  }
+  if (backend?.backgroundCommandsForWait && result.unmatched.length && threadId) {
+    result.running = backend.backgroundCommandsForWait(threadId)
   }
   return result
 }

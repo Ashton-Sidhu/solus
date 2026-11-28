@@ -36,7 +36,7 @@ On a shared host, each member signs in with their own account in Settings → Pr
 - Antigravity's questions show as question cards. A form question shows as a form; you can answer or decline it.
 - When Google's API fails during a turn, the turn shows the error, not a success. When you reach your quota or a rate limit, the session waits for the reset, as it does for Claude and Codex.
 - A message you send while a turn runs joins that turn (Antigravity 1.5 and later). With an older Antigravity, it waits for the turn to end.
-- A background command or a one-time `/schedule` keeps the turn open until it ends. A recurring schedule ends the turn, and each later reply from Antigravity opens a turn of its own in the session.
+- A background command can keep the turn open after Antigravity answers the prompt. Antigravity can use Solus `background_wait` with `waiting=false` to finish the turn while the command continues. The command's result updates its original card. A one-time `/schedule` can keep the turn open, and a recurring schedule opens a new turn for each later reply.
 - The slash menu lists Antigravity's own commands, such as `/plan` and `/compact`, after the host has opened its first Antigravity session.
 - The slash menu lists your Antigravity skills: the project's (`.gemini/skills`, `.agents/skills`, `.agent/skills`) and your own. A skill you install in Settings → Skills is installed for Antigravity too, and skills in your agent profile reach your Antigravity seat on every host.
 - Solus keeps the session's history, so it shows after a restart and on every client. Session search finds the session's messages.

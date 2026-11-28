@@ -22,8 +22,13 @@ export class AcpAgentWork {
   /** Holds an update that arrived with no turn; true when it is the first, and the session must be woken. */
   hold(update: AcpSessionUpdate, now = Date.now()): boolean {
     if (!WORK_UPDATES.has(update.sessionUpdate)) return false
-    this.lastUpdateAt = now
     if (this.held.length < MAX_HELD_UPDATES) this.held.push(update)
+    return this.wake(now)
+  }
+
+  /** Request one turn after a detached command ends, without replaying its tool card. */
+  wake(now = Date.now()): boolean {
+    this.lastUpdateAt = now
     if (this.woken) return false
     this.woken = true
     return true

@@ -25,8 +25,10 @@ const rowSchema = z.object({
   ).optional(),
   planContent: z.string().optional(),
   planToolUseId: z.string().optional(),
+  updatesTool: z.literal(true).optional(),
 })
 const historySchema = z.array(rowSchema)
+type KeptHistoryRow = SessionLoadMessage & { updatesTool?: true }
 
 /**
  * The transcript rows that Solus keeps for a provider whose own history it
@@ -69,11 +71,27 @@ export class KeptHistory {
   /** A line that does not parse, such as one a crash cut short, is left out; the others still read. */
   private readLines(file: string): SessionLoadMessage[] {
     const rows: SessionLoadMessage[] = []
+    const runningTools = new Map<string, SessionLoadMessage>()
     for (const line of readFileSync(file, 'utf8').split('\n')) {
       if (!line.trim()) continue
       try {
         const row = rowSchema.safeParse(JSON.parse(line))
-        if (row.success) rows.push(row.data)
+        if (!row.success) continue
+        const { updatesTool, ...message } = row.data
+        if (updatesTool && message.toolId) {
+          const key = `${message.timestamp}:${message.toolId}`
+          const earlier = runningTools.get(key)
+          if (earlier) {
+            earlier.content = message.content
+            earlier.toolStatus = message.toolStatus
+          }
+          runningTools.delete(key)
+        } else {
+          rows.push(message)
+          if (message.toolStatus === 'running' && message.toolId) {
+            runningTools.set(`${message.timestamp}:${message.toolId}`, message)
+          }
+        }
       } catch {
         log.warn('kept_history_line_unreadable', { file })
       }
@@ -81,7 +99,7 @@ export class KeptHistory {
     return rows
   }
 
-  append(threadId: string, rows: SessionLoadMessage[]): void {
+  append(threadId: string, rows: KeptHistoryRow[]): void {
     try {
       mkdirSync(this.directory, { recursive: true })
       const file = this.file(threadId)
@@ -94,6 +112,11 @@ export class KeptHistory {
     } catch (error) {
       log.warn('kept_history_write_failed', { error: error instanceof Error ? error.message : String(error) })
     }
+  }
+
+  /** Keep the update in the append-only file and apply it at the original row on read. */
+  appendToolUpdate(threadId: string, row: SessionLoadMessage): void {
+    this.append(threadId, [{ ...row, role: 'tool_result', updatesTool: true }])
   }
 
   load(threadId: string, limit?: number): SessionLoadMessage[] {
@@ -233,9 +256,11 @@ export class TurnHistory {
     if (event.type === 'tool_call_complete' && event.outcome) row.toolStatus = event.outcome.status === 'failed' ? 'error' : 'completed'
   }
 
-  rows(): SessionLoadMessage[] {
+  rows(keepRunning?: ReadonlySet<string>): SessionLoadMessage[] {
     // A tool the turn never finished reads as finished once the turn is over.
-    for (const row of this.tools.values()) if (row.toolStatus === 'running') row.toolStatus = 'completed'
+    for (const [toolId, row] of this.tools) {
+      if (row.toolStatus === 'running' && !keepRunning?.has(toolId)) row.toolStatus = 'completed'
+    }
     return this.messages
   }
 }

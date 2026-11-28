@@ -205,6 +205,9 @@ export const antigravityAgent: AcpAgent = {
   hasThread: (profile, agentSessionId) => /^[\w-]+$/.test(agentSessionId) && managedPath(profile, [ANTIGRAVITY_APP_DATA_DIR, 'conversations', `${agentSessionId}.db`], 'file') !== null,
   // A recurring `schedule`, or a command, that agy keeps running after the prompt answers.
   startsDaemon: (toolCall) => daemonInputSchema.safeParse(toolCall.rawInput).success,
+  isBackgroundCommand: (toolCall) => toolCall.kind === 'execute' &&
+    toolCall.title !== 'Run schedule' && toolCall.title !== 'Running schedule' &&
+    !daemonInputSchema.safeParse(toolCall.rawInput).success,
   childCalls: (request, threadId) => {
     const launch = request.seat?.launch
     // The host places a member's durable agy folders in their home and links

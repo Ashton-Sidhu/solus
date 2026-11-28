@@ -10,7 +10,7 @@ import type { AgentId } from '@solus/contracts/types'
  */
 
 const DESCRIPTION =
-  "Set whether a running command keeps this session in background after your turn ends. For Claude shells and Monitors, call with waiting=true before ending your turn to wait for their result; unmarked work does not hold. Codex commands hold by default: use waiting=false only for a dev server, watcher, or other service you intend to leave running. Use waiting=true to restore the wait. For Codex task_ids, use the terminal session ID returned by exec_command or the command item ID. This does not stop the command. Sub-agents always hold and cannot be unmarked. IDs that are not running come back as unmatched."
+  "Set whether a running command holds this session after the prompt ends. For Claude shells and Monitors, call with waiting=true to wait for the result. Codex and Antigravity wait by default. Use waiting=false for a service you intend to leave running. Use waiting=true to restore the wait before the turn ends. For Codex, use the exec_command terminal session ID or command item ID. For Antigravity, use the ACP tool call ID. If an Antigravity ID does not match, the result lists running commands and their IDs for a retry. This does not stop the command. Sub-agents always hold. IDs that do not match come back as unmatched."
 
 const fields = {
   task_ids: z.array(z.string().trim().min(1)).min(1).max(20).describe('The IDs of the background tasks, as shown when each one started.'),
@@ -19,7 +19,7 @@ const fields = {
 const inputSchema = z.object(fields)
 
 export function awaitBackgroundTasks(input: z.output<typeof inputSchema>, provider: AgentId, sessionId: string | undefined): AgentToolResult {
-  if (provider !== 'claude-code' && provider !== 'codex') return { ok: false, text: 'background_wait is unsupported for this provider. Claude and Codex sessions support it.' }
+  if (provider !== 'claude-code' && provider !== 'codex' && provider !== 'antigravity') return { ok: false, text: 'background_wait is unsupported for this provider.' }
   if (!sessionId) return { ok: false, text: 'background_wait needs a calling session, and this session has no id yet.' }
   const result = getSessionController()?.awaitBackgroundTasks?.(sessionId, input.task_ids, input.waiting ?? true)
   if (!result) return { ok: false, text: 'background_wait needs a live session. This run is not one.' }
