@@ -101,6 +101,7 @@
     getCtx,
     getApi: getApiProp,
     projectPath,
+    workingTreePreviewRoot,
     worktreePath,
     worktreeBranch,
     targetBranch,
@@ -149,6 +150,7 @@
     getCtx?: () => IpcContext;
     getApi?: () => HostApi;
     projectPath: string;
+    workingTreePreviewRoot?: string;
     worktreePath?: string;
     worktreeBranch: string;
     targetBranch: string;
@@ -349,6 +351,15 @@
     selectedScope.kind === "turn" ? selectedScope.index : null,
   );
   const isWorkingTreeScope = $derived(selectedScope.kind === "working-tree");
+  const workingTreePreview = $derived(
+    patchOverride === null && workingTreePreviewRoot && (isWorkingTreeScope || selectedScope.kind === "branch")
+      ? {
+          scope: selectedScope.kind,
+          root: workingTreePreviewRoot,
+          serverId: editorServerId,
+        }
+      : undefined,
+  );
   const startsNewFeedbackSession = $derived(
     isWorkingTreeScope || feedbackToNewSession,
   );
@@ -1421,6 +1432,7 @@
           fileDiffs={orderedFiles}
           loadDiffFiles={patchOverride === null ? diffState.loadDiffFiles : patchOverrideFileLoader}
           isBinaryFile={(path) => diffState.isBinaryFile(path)}
+          {workingTreePreview}
           isDark={theme.isDark}
           diffStyle={effectiveDiffStyle}
           tokenHighlight={diffViewPreferences.tokenHighlight}

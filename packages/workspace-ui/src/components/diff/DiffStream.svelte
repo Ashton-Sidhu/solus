@@ -31,7 +31,9 @@
   import { resolveFileIcon } from "@solus/client-core/file-icons";
   import { isMarkdownFile } from "../files/lib/markdown-file";
   import { CommentComposer } from "../ui/comment-composer";
-  import { DiffAnnotations, type AnnotationMeta } from "./lib/diff-annotations.svelte";
+  import { DiffAnnotations, type AnnotationMeta, type DiffImageAnnotation } from "./lib/diff-annotations.svelte";
+  import type { DiffScope } from "@solus/contracts/types";
+  import { workingTreeImagePath } from "./lib/working-tree-image";
   import { structuralItemVersion } from "./lib/diff-stream-items";
   import { getInlineCommentDraft } from "./diff-comment-draft.store.svelte";
   import {
@@ -82,6 +84,7 @@
     fileDiffs: FileDiffMetadata[];
     loadDiffFiles?: FileDiffContentsLoader;
     isBinaryFile: (path: string) => boolean;
+    workingTreePreview?: { scope: DiffScope["kind"]; root: string; serverId: string };
     isDark: boolean;
     diffStyle: "unified" | "split";
     tokenHighlight: boolean;
@@ -135,6 +138,7 @@
     fileDiffs,
     loadDiffFiles,
     isBinaryFile,
+    workingTreePreview,
     isDark,
     diffStyle,
     tokenHighlight,
@@ -229,6 +233,24 @@
   // the FileDiffMetadata returned directly from parsePatchFiles.
   type PlaceholderKind = "binary" | "empty";
   let placeholderByPath = new Map<string, PlaceholderKind>();
+  let imageAnnotations = new Map<string, DiffImageAnnotation>();
+
+  function collectImageAnnotations() {
+    const images = new Map<string, DiffImageAnnotation>();
+    if (workingTreePreview) {
+      const { scope, root, serverId } = workingTreePreview;
+      for (const file of fileDiffs) {
+        const path = workingTreeImagePath(scope, root, file);
+        if (!path) continue;
+        const previous = imageAnnotations.get(file.name);
+        const image = previous?.file === file && previous.request.path === path && previous.request.serverId === serverId
+          ? previous
+          : { kind: "image" as const, file, request: { serverId, path } };
+        images.set(file.name, image);
+      }
+    }
+    imageAnnotations = images;
+  }
 
   // Build structural items (no annotations — those are applied separately).
   function buildStructuralItems(): CodeViewDiffItem<AnnotationMeta>[] {
@@ -681,10 +703,10 @@
   $effect(() => {
     if (!codeView) return;
     void moveAnalysis;
+    collectImageAnnotations();
     codeView.setItems(buildStructuralItems());
     untrack(() => {
-      annotations.resetFiles();
-      void annotations.sync(codeView!, fileDiffs.map((file) => file.name), comments, reviewThreads, draft);
+      void annotations.sync(codeView!, fileDiffs.map((file) => file.name), comments, reviewThreads, draft, imageAnnotations);
     });
     untrack(() => syncStickyContainerBackground());
     untrack(() => {
@@ -714,7 +736,7 @@
     void commentsSendWith;
     if (!codeView) return;
     untrack(() => {
-      void annotations.sync(codeView!, fileDiffs.map((file) => file.name), comments, reviewThreads, draft);
+      void annotations.sync(codeView!, fileDiffs.map((file) => file.name), comments, reviewThreads, draft, imageAnnotations);
     });
     untrack(() => syncStickyContainerBackground());
   });
