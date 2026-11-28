@@ -7,6 +7,7 @@ import { executeAtomQuery } from "@t3tools/client-runtime/state/runtime";
 import { visibleLinkedThreads } from "@t3tools/client-runtime/state/threads";
 import type {
   IssueComment,
+  IssueCommentAudience,
   IssueReaction,
   IssueState,
   IssueSummary,
@@ -380,22 +381,37 @@ function IssueCommentCard(props: {
   readonly params: IssueParams;
   readonly comment: IssueComment;
   readonly canReact: boolean;
+  readonly onSettle?: (commentId: string, action: "retry" | "discard") => void;
 }) {
   const gt = useGT();
   const messages = useMessages();
   const { comment } = props;
   return (
-    <View className="gap-3 rounded-2xl bg-grouped-card p-3">
+    <View className={comment.internal ? "gap-3 rounded-2xl bg-warning/15 p-3" : "gap-3 rounded-2xl bg-grouped-card p-3"}>
       <View accessible accessibilityRole="header" className="flex-row items-center gap-2">
         <PullRequestAvatar actor={comment.author} size={22} />
         <Text className="min-w-0 flex-1 text-sm font-t3-medium" numberOfLines={1}>
           {comment.author?.login ?? gt("Unknown author")}
         </Text>
+        {comment.internal ? (
+          <Text className="text-2xs font-t3-medium text-warning-foreground">{gt("Internal note")}</Text>
+        ) : null}
         <Text className="text-2xs text-foreground-tertiary">
           {relativeTime(comment.createdAt, undefined, messages)}
         </Text>
       </View>
       <PullRequestMarkdown markdown={comment.body} />
+      {comment.sendError !== undefined ? (
+        <View className="gap-1">
+          <Text className="text-xs text-foreground-muted">{gt("Comment not sent.")} {comment.sendError}</Text>
+          {props.onSettle ? (
+            <View className="flex-row gap-2">
+              <Button label={gt("Try again")} size="compact" onPress={() => props.onSettle?.(comment.id, "retry")} />
+              <Button label={gt("Discard")} size="compact" onPress={() => props.onSettle?.(comment.id, "discard")} />
+            </View>
+          ) : null}
+        </View>
+      ) : null}
       {comment.reactions !== undefined ? (
         <IssueReactions
           params={props.params}
@@ -552,10 +568,15 @@ function IssueRoute({ params }: { readonly params: IssueParams }) {
   const loadComments = useAtomCommand(issueEnvironment.comments, { reportFailure: false });
   const postComment = useAtomCommand(issueEnvironment.comment, { reportFailure: false });
   const setState = useAtomCommand(issueEnvironment.setState, { reportFailure: false });
+  const settleComment = useAtomCommand(issueEnvironment.settleComment, { reportFailure: false });
   const [busy, setBusy] = useState<"comment" | "state" | null>(null);
   const [mutationError, setMutationError] = useState<string | null>(null);
   const [olderCommentsError, setOlderCommentsError] = useState<string | null>(null);
   const [composerHeight, setComposerHeight] = useState(0);
+
+  const settle = (commentId: string, action: "retry" | "discard") => {
+    void run("comment", () => settleComment({ ...target, input: { ...target.input, commentId, action } }));
+  };
 
   const timeline = detail
     ? [
@@ -563,7 +584,12 @@ function IssueRoute({ params }: { readonly params: IssueParams }) {
           key: `c:${comment.id}`,
           at: comment.createdAt,
           content: (
-            <IssueCommentCard params={params} comment={comment} canReact={access?.react === true} />
+            <IssueCommentCard
+              params={params}
+              comment={comment}
+              canReact={access?.react === true}
+              onSettle={access?.comment && busy === null ? settle : undefined}
+            />
           ),
         })),
         ...(activityPage?.events ?? detail.events).map((event) => ({
@@ -596,9 +622,9 @@ function IssueRoute({ params }: { readonly params: IssueParams }) {
     });
     if (failure) setOlderCommentsError(gt("Older comments could not be read."));
   };
-  const submitComment = (body: string) =>
+  const submitComment = (body: string, audience?: IssueCommentAudience) =>
     access?.comment === true
-      ? run("comment", () => postComment({ ...target, input: { ...target.input, body } }))
+      ? run("comment", () => postComment({ ...target, input: { ...target.input, body, audience } }))
       : Promise.resolve(false);
   const moveTo = (state: string) =>
     void run("state", () => setState({ ...target, input: { ...target.input, state } }));
@@ -843,6 +869,8 @@ function IssueRoute({ params }: { readonly params: IssueParams }) {
                 }}
               >
                 <IssueCommentComposer
+                  key={scopeOfHost}
+                  audiences={detail?.capabilities.commentAudiences === true}
                   ownerKey={`issue-comment:${issueParamsKey(params)}`}
                   label={issue?.displayKey ?? params.issueKey}
                   blocked={commentBlocked}

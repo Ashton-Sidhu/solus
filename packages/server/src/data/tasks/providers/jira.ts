@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import type { IssueRef, IssueStatusCategory } from '@solus/contracts/task-sources'
-import type { IssueAssigneeCandidate, IssueEpic, IssueUpdatePatch } from '@solus/contracts/task-types'
+import type { IssueAssigneeCandidate, IssueCommentAudience, IssueEpic, IssueUpdatePatch } from '@solus/contracts/task-types'
 import { adfToMarkdown, markdownToAdf } from '../../../atlassian/adf'
 import { createLogger } from '../../../logger'
 import { storedAssetPath } from '../../assets/asset-paths'
@@ -18,11 +18,13 @@ import {
   ISSUE_DETAIL_EXPAND,
   ISSUE_FIELDS,
   issueDetailSchema,
+  issueProjectSchema,
   issueToTask,
   JIRA_PROVIDER_CAPABILITIES,
   issueTypesSchema,
   parentEpic,
   PRIORITY_TO_JIRA,
+  serviceDeskCommentSchema,
   transitionsSchema,
   type JiraFieldUpdate,
   type JiraIssue,
@@ -105,7 +107,7 @@ export async function readJiraTask(jira: JiraTransport, cloudId: string, idOrKey
       ...task,
       epic: await readEpic(jira, cloudId, issue, siteUrl),
       home: {
-        provider: 'jira', cloudId, key: issue.key,
+        ...jiraHome(task.home),
         ...(issue.transitions && { transitions: issue.transitions.map(({ id, to }) => ({ id, to })) }),
       },
     },
@@ -133,7 +135,10 @@ export function movedJiraTask(current: ProviderTask, to: JiraTransition['to']): 
   task.state = { name: to.name, category: jiraStatusCategory(to.statusCategory.key) }
   task.stateId = to.id
   const home = jiraHome(task.home)
-  task.home = { provider: 'jira', cloudId: home.cloudId, key: home.key }
+  task.home = {
+    provider: 'jira', cloudId: home.cloudId, key: home.key,
+    ...(home.commentAudiences !== undefined && { commentAudiences: home.commentAudiences }),
+  }
   task.updatedAt = Date.now()
   return task
 }
@@ -281,10 +286,42 @@ export class JiraTaskProvider implements TaskProviderAdapter {
     return movedJiraTask(current, to)
   }
 
-  async comment(home: TaskHome, body: string): Promise<ProviderComment> {
-    const { cloudId, key } = jiraHome(home)
+  async comment(home: TaskHome, body: string, audience?: IssueCommentAudience): Promise<ProviderComment> {
+    const target = jiraHome(home)
+    const { cloudId, key } = target
+    // The issue may have moved since the client read it. Confirm its current project before any write.
+    const issue = await this.jira.request(
+      { cloudId, path: issuePath(key), query: { fields: 'project' } },
+      issueProjectSchema,
+    )
+    const projectType = issue.fields.project?.projectTypeKey
+    if (!projectType) throw new Error('Jira did not report the project type. Open the issue in Jira to comment.')
+    if (projectType === 'service_desk') {
+      if (audience !== 'internal' && audience !== 'public') {
+        throw new Error('Choose Internal note or Reply to customer before posting to Jira Service Management.')
+      }
+      if (assetReferencesIn(body).length) {
+        throw new Error('Remove the Solus attachment, or add it to the comment in Jira Service Management.')
+      }
+      const comment = await this.jira.request(
+        {
+          cloudId, method: 'POST', path: `/rest/servicedeskapi/request/${encodeURIComponent(issue.key)}/comment`,
+          body: { body, public: audience === 'public' },
+        },
+        serviceDeskCommentSchema,
+      )
+      return {
+        id: comment.id,
+        author: comment.author?.displayName ?? null,
+        body: comment.body,
+        createdAt: Date.parse(comment.created.iso8601) || 0,
+        audience: comment.public ? 'public' : 'internal',
+      }
+    }
+    if (audience !== undefined) throw new Error('This Jira issue does not support comment audiences.')
+    const published = await this.publishAssets({ ...target, key: issue.key }, body)
     const comment = await this.jira.request(
-      { cloudId, method: 'POST', path: `${issuePath(key)}/comment`, body: { body: markdownToAdf(body) } },
+      { cloudId, method: 'POST', path: `${issuePath(issue.key)}/comment`, body: { body: markdownToAdf(published) } },
       commentSchema,
     )
     return commentFromJira(comment)

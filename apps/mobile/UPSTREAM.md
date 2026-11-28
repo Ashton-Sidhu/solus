@@ -581,3 +581,8 @@ A paste with 100 or more line breaks becomes a pasted-text attachment, also when
   a fallback reported by the Solus host.
 
 The Solus provider-agent transcript uses child activity from the parent conversation watch while it is available. It keeps the existing saved transcript loader and T3 read-only history view.
+
+The Jira Service Management issue composer follows T3 Code PR #39942's
+two-line composer, audience menu, and internal note label. Solus starts each
+comment with an empty audience. The selected host posts it with Solus task
+RPCs and retains any unsent comment and its audience for retry or discard.

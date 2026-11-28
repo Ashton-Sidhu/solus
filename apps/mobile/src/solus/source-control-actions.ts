@@ -1,5 +1,6 @@
 import type {
   IssueRef,
+  IssueCommentInput,
   PullRequestRef,
   PullRequestActionInput,
   IssueUpdateInput,
@@ -66,6 +67,33 @@ export const updateIssue = hostCommand(
     registry.refresh(
       solusIssueDetail({ environmentId: id, input: { ...reference, taskId: task.id } }),
     );
+  },
+);
+
+export const commentOnIssue = hostCommand(
+  "issues.comment",
+  "host.use",
+  async (id, input: IssueCommentInput & { taskId?: string }, registry, check) => {
+    const { api, detail } = await readIssueRecord(id, input, { cached: true });
+    check();
+    await api.issuesComment(detail.task.id, input.audience ? { body: input.body, audience: input.audience } : input.body);
+    check();
+    const { projectId, tracker, host, scope, key, taskId } = input;
+    registry.refresh(solusIssueDetail({ environmentId: id, input: { projectId, tracker, host, scope, key, taskId } }));
+  },
+);
+
+export const settleIssueComment = hostCommand(
+  "issues.settleComment",
+  "host.use",
+  async (id, input: IssueRef & { taskId?: string; commentId: string; action: "retry" | "discard" }, registry, check) => {
+    const { api, detail } = await readIssueRecord(id, input, { cached: true });
+    check();
+    if (input.action === "retry") await api.issuesRetryComment(detail.task.id, input.commentId);
+    else await api.issuesDeleteComment(detail.task.id, input.commentId);
+    check();
+    const { projectId, tracker, host, scope, key, taskId } = input;
+    registry.refresh(solusIssueDetail({ environmentId: id, input: { projectId, tracker, host, scope, key, taskId } }));
   },
 );
 

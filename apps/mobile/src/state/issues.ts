@@ -1,4 +1,4 @@
-import { moveIssue, taskEditCandidates, updateIssue } from "../solus/source-control-actions";
+import { commentOnIssue, moveIssue, settleIssueComment, taskEditCandidates, updateIssue } from "../solus/source-control-actions";
 import { hostQueryScope, useHostQueryTargets } from "./host-query-scope";
 import { useEffect } from "react";
 import { solus } from "../solus/runtime";
@@ -24,6 +24,8 @@ export const issueEnvironment = {
   candidates: solusIssueCandidates,
   editCandidates: taskEditCandidates,
   update: updateIssue,
+  comment: commentOnIssue,
+  settleComment: settleIssueComment,
   setState: moveIssue,
 };
 

@@ -336,20 +336,25 @@ export const solusIssueDetail = hostQuery(
     if (!row) throw new Error("The issue is unavailable.");
     const writableFields = external ? [] : detail.task.writableFields;
     const statusOptions = external ? undefined : detail.statusOptions;
+    const canComment = !external && detail.task.providerId === "jira" && detail.commentAudiences !== undefined;
     return {
       ...row,
       body: detail.task.body,
       commentCount: detail.comments.length,
       writableFields,
-      writable: writableFields.length > 0 || statusOptions?.canSetStatus === true,
+      writable: canComment || writableFields.length > 0 || statusOptions?.canSetStatus === true,
       capabilities: external
         ? { ...issueCapabilities, events: true }
-        : { ...issueCapabilities, edit: true, labels: true, assignees: true },
+        : {
+            ...issueCapabilities, edit: true, labels: true, assignees: true,
+            comment: canComment,
+            ...(detail.commentAudiences && { commentAudiences: true }),
+          },
       viewerPermissions: {
         edit:
           writableFields.includes("title") || writableFields.includes("body"),
         setState: statusOptions?.canSetStatus === true,
-        comment: false,
+        comment: canComment,
         labels: writableFields.includes("labels"),
         assignees: writableFields.includes("assignee"),
       },
@@ -388,6 +393,8 @@ function issueComment(comment: SolusIssueComment): IssueComment {
     id: comment.providerCommentId ?? comment.id,
     author: comment.externalAuthor ? { login: comment.externalAuthor, name: null, avatarUrl: null } : null,
     body: comment.body,
+    ...(comment.audience === "internal" && { internal: true }),
+    ...(comment.unsent && { sendError: comment.sendError ?? "" }),
     createdAt: new Date(comment.createdAt).toISOString(),
     url: null,
   };

@@ -353,6 +353,9 @@
                 </span>
                 {/if}
                 <span class="truncate font-medium text-foreground">{commentAuthorName(comment, currentUserId)}</span>
+                {#if comment.audience === "internal"}
+                  <span class="shrink-0 rounded bg-(--warning)/10 px-1.5 font-medium text-(--warning)">Internal note</span>
+                {/if}
                 <span class="shrink-0 text-muted-foreground">{relativeTime(comment.createdAt)}</span>
               </h3>
               {#if comment.providerCommentId}

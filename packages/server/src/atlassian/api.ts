@@ -165,6 +165,16 @@ export async function atlassianRequest<Schema extends z.ZodType>(
     throw fail(403, `The connected Atlassian site (${credential.siteUrl}) does not grant ${request.product} access.`)
   }
 
+  if (request.product === 'jira' && request.method === 'POST' &&
+      request.path.startsWith('/rest/servicedeskapi/request/') && credential.kind !== 'apiToken') {
+    const scopes = credential.scopes
+    const hasGranularScopes = ['read:request.comment:jira-service-management', 'write:request.comment:jira-service-management', 'read:user:jira']
+      .every((scope) => scopes.includes(scope))
+    if (!scopes.includes('write:servicedesk-request') && !hasGranularScopes) {
+      throw fail(401, 'Reconnect Atlassian to let Solus post Jira Service Management comments.')
+    }
+  }
+
   const url = new URL(`${productBaseUrl(credential, request.product)}${request.path}`)
   for (const [key, value] of Object.entries(request.query ?? {})) url.searchParams.set(key, value)
 
@@ -238,6 +248,7 @@ export async function atlassianRequest<Schema extends z.ZodType>(
  */
 const jiraErrorPayloadSchema = z.object({
   errorMessages: z.array(z.string()).optional(),
+  errorMessage: z.string().optional(),
   /** Jira's per-field rejections, e.g. `{ priority: "Field 'priority' cannot be set" }`. */
   errors: z.record(z.string(), z.string()).optional(),
 })
@@ -293,6 +304,7 @@ async function describeFailure(response: Response, request: AtlassianRequest): P
 
   const messages = [
     ...(jira.data.errorMessages ?? []),
+    ...(jira.data.errorMessage ? [jira.data.errorMessage] : []),
     ...Object.entries(jira.data.errors ?? {}).map(([field, message]) => `${field}: ${message}`),
   ]
   return messages.length ? messages.join('; ') : fallback

@@ -3,7 +3,7 @@ import { inspectTask, reactToTask, taskTemplates, resolveTaskUrl } from '../../d
 import { z } from 'zod'
 import { createHash } from 'node:crypto'
 import type { IssueSourceState, PrepareSessionIssueResult } from '@solus/contracts/task-types'
-import { MAX_SIDEBAR_ISSUE_IDS } from '@solus/contracts/task-types'
+import { ISSUE_COMMENT_AUDIENCES, MAX_SIDEBAR_ISSUE_IDS } from '@solus/contracts/task-types'
 import { MAX_ISSUE_SOURCES, issueSourceKey, issueSourceSchema } from '@solus/contracts/task-sources'
 import { permissionsAllow } from '@solus/contracts/permissions'
 import { permissionsFor } from '../../admission/access-policy'
@@ -165,8 +165,11 @@ export function registerTasksHandlers(server: SolusServer, deps: { attachmentsOn
   })
 
   server.register('issuesComment', (args, ctx) => {
-    const [id, body] = args
-    return commentOnTask(recordScopeOf(ctx.principal), id, { body, by: attributionOf(ctx.actor) })
+    const [id, input] = args
+    const comment = typeof input === 'string'
+      ? { body: input }
+      : z.object({ body: z.string(), audience: z.enum(ISSUE_COMMENT_AUDIENCES) }).parse(input)
+    return commentOnTask(recordScopeOf(ctx.principal), id, { ...comment, by: attributionOf(ctx.actor) })
   })
 
   server.register('issuesRetryComment', (args, ctx) => {

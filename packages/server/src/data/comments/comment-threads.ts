@@ -3,6 +3,7 @@ import { z } from 'zod'
 import type { CommentPin, CommentReadMark, PlanComment, PlanCommentReply } from '@solus/contracts/types'
 import { attributionSchema, sameUser, userKey, type Attribution } from '@solus/contracts/user'
 import { applyCommentCommand, CommentCommandError, type CommentActor, type WorkCommentCommand } from '@solus/contracts/comment-commands'
+import { ISSUE_COMMENT_AUDIENCES } from '@solus/contracts/task-types'
 import type { Db } from '../../db/database'
 import { hostUserKey } from '../../host/host-user'
 import { planAnnotations } from '../../plans/schema'
@@ -74,6 +75,7 @@ const threadReviewSchema = z.object({
   readBy: z.array(readMarkSchema).optional(),
   /** A task comment the provider did not take: why the last send failed. */
   sendError: z.string().optional(),
+  issueCommentAudience: z.enum(ISSUE_COMMENT_AUDIENCES).optional(),
 })
 export type ThreadReview = z.infer<typeof threadReviewSchema>
 

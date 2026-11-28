@@ -5,6 +5,7 @@ import { parseIssueKey, issueKey, issueSourceKey, type IssueRef, type IssueSourc
 import type {
   Issue,
   IssueAssigneeCandidate,
+  IssueCommentAudience,
   IssueCreateInput,
   IssueDetails,
   IssueField,
@@ -95,7 +96,13 @@ async function writableTask(taskId: string): Promise<{ task: Issue; home: TaskHo
 export async function taskDetails(scope: RecordScope, taskId: string): Promise<IssueDetails> {
   const task = await loadTask(taskId)
   if (!task) throw new Error(`Task ${taskId} not found.`)
-  return { task, comments: await commentsForTask(taskId), ...await taskAttachments(scope, taskId) }
+  const home = task.providerId === 'jira' ? await taskHomeOf(taskId) : null
+  return {
+    task,
+    ...(home?.provider === 'jira' && home.commentAudiences !== undefined && { commentAudiences: home.commentAudiences }),
+    comments: await commentsForTask(taskId),
+    ...await taskAttachments(scope, taskId),
+  }
 }
 
 /**
@@ -396,9 +403,12 @@ export async function markTaskRead(taskId: string, read: boolean): Promise<Issue
 }
 
 /** Send one comment to the provider. Throws when the provider does not take it. */
-async function sendComment(home: TaskHome, body: string) {
-  const published = await publishedBody(home, body)
-  return taskAdapters().provider(home.provider).comment(home, published)
+async function sendComment(home: TaskHome, body: string, audience?: IssueCommentAudience) {
+  const provider = taskAdapters().provider(home.provider)
+  // Jira checks the audience before any attachment can be published to the issue.
+  if (home.provider === 'jira') return provider.comment(home, body, audience)
+  if (audience !== undefined) throw new Error('This issue does not support comment audiences.')
+  return provider.comment(home, await publishedBody(home, body))
 }
 
 /**
@@ -417,7 +427,7 @@ async function commentOnTaskNow(scope: RecordScope, taskId: string, input: NewTa
   if (input.id && await hasComment(taskId, input.id)) return taskDetails(scope, taskId)
   assertPublishable(home, body)
   try {
-    await storeSentComment(taskId, { ...input, body }, await sendComment(home, body))
+    await storeSentComment(taskId, { ...input, body }, await sendComment(home, body, input.audience))
   } catch (error) {
     const sendError = taskWriteError(error).message
     log.warn('task_comment_not_sent', { taskId, error: sendError })
@@ -436,7 +446,7 @@ async function retryTaskCommentNow(scope: RecordScope, taskId: string, commentId
   const { home } = await writableTask(taskId)
   const thread = await requireUnsentComment(taskId, commentId)
   try {
-    await markCommentSent(taskId, thread, await sendComment(home, thread.body))
+    await markCommentSent(taskId, thread, await sendComment(home, thread.body, thread.review.issueCommentAudience))
   } catch (error) {
     const sendError = taskWriteError(error).message
     log.warn('task_comment_not_sent', { taskId, commentId, error: sendError })

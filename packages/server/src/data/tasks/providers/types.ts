@@ -4,6 +4,7 @@ import type { IssueRef, IssueSource, IssueStatusCategory } from '@solus/contract
 import type {
   IssueAssigneeCandidate,
   IssueColumn,
+  IssueCommentAudience,
   IssueEpic,
   IssueField,
   IssueKind,
@@ -54,7 +55,7 @@ export type TaskHome =
   /** A draft item has no repository: it is addressed by its Project and its item. */
   | { provider: 'github'; kind: 'draft'; projectId: string; itemId: string }
   /** `transitions` are the legal moves from the status of the read that gave them. */
-  | { provider: 'jira'; cloudId: string; key: string; transitions?: JiraTransition[] }
+  | { provider: 'jira'; cloudId: string; key: string; transitions?: JiraTransition[]; commentAudiences?: boolean }
   | { provider: 'linear'; workspaceId: string; issueId: string; teamId: string }
 
 /** One task as a provider read gives it. */
@@ -84,6 +85,7 @@ export interface ProviderTask {
 }
 
 export interface ProviderComment {
+  audience?: IssueCommentAudience
   /** The provider's id of the comment (a GitHub node id, a Jira comment id). */
   id: string
   /** The provider's name or login of the author. */
@@ -205,7 +207,7 @@ export interface TaskProviderAdapter {
    */
   setState(home: TaskHome, category: IssueStatusCategory, current: ProviderTask): Promise<ProviderTask>
   setNamedStatus?(home: TaskHome, statusId: string, current: ProviderTask): Promise<ProviderTask>
-  comment(home: TaskHome, body: string): Promise<ProviderComment>
+  comment(home: TaskHome, body: string, audience?: IssueCommentAudience): Promise<ProviderComment>
   assignees(home: TaskHome): Promise<IssueAssigneeCandidate[]>
   /** Upload the local assets that `body` references and answer the body to send. */
   publishAssets(home: TaskHome, body: string): Promise<string>

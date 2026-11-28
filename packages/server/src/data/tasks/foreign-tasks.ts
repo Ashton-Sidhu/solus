@@ -6,7 +6,7 @@ import type {
   WorkCreateOpPayload,
   WorkUpdateOpPayload,
 } from '@solus/contracts/outbox-types'
-import type { IssueLink, IssueLinkedItemSnapshot, IssueSnapshot } from '@solus/contracts/task-types'
+import { ISSUE_COMMENT_AUDIENCES, type IssueLink, type IssueLinkedItemSnapshot, type IssueSnapshot } from '@solus/contracts/task-types'
 import { z } from 'zod'
 import { attributionSchema } from '@solus/contracts/user'
 
@@ -28,6 +28,7 @@ const workUpdatePayloadSchema = z.object({
 })
 
 const taskCommentPayloadSchema = z.object({
+  audience: z.enum(ISSUE_COMMENT_AUDIENCES).optional(),
   body: z.string(),
   author: attributionSchema,
   originSessionId: z.string().optional(),
@@ -180,7 +181,7 @@ export function applyOpToForeignTask(sessionId: string | undefined, op: OutboxOp
 }
 
 function applyOpToSnapshot(snapshot: IssueSnapshot, op: OutboxOp): void {
-  if (op.name === 'comment') {
+  if (op.name === 'comment' || op.name === 'comment-with-audience') {
     const parsed = taskCommentPayloadSchema.safeParse(op.payload)
     if (!parsed.success) return
     const payload: TaskCommentOpPayload = parsed.data
@@ -190,6 +191,7 @@ function applyOpToSnapshot(snapshot: IssueSnapshot, op: OutboxOp): void {
       author: payload.author,
       originSessionId: payload.originSessionId ?? op.sessionId ?? null,
       body: payload.body,
+      ...(payload.audience && { audience: payload.audience }),
       createdAt: op.recordedAt,
     })
     return

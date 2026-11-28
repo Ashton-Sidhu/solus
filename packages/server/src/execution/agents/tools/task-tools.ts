@@ -17,11 +17,12 @@ import type { TaskCommentOpPayload, TaskSetStatusOpPayload } from '@solus/contra
 import { inferIssueSourceKey, issueSourceKey, type IssueSource, type IssueSourceHints } from '@solus/contracts/task-sources'
 import { resolvePrimaryRepoRef } from '../../../git/git-helpers'
 import { resolveHomePath } from '../../../platform/paths'
-import type {
-  IssueSessionLink,
-  Issue as TaskRecord,
-  IssueLink as TaskLinkRecord,
-  IssueSummary,
+import {
+  ISSUE_COMMENT_AUDIENCES,
+  type IssueSessionLink,
+  type Issue as TaskRecord,
+  type IssueLink as TaskLinkRecord,
+  type IssueSummary,
 } from '@solus/contracts/task-types'
 import type { AgentId } from '@solus/contracts/types'
 import { attributionLabel } from '@solus/contracts/user'
@@ -81,6 +82,9 @@ const createTaskFields = {
 
 const commentTaskFields = {
   issue_id: z.string().describe(TASK_KEY_DESC),
+  audience: z.enum(ISSUE_COMMENT_AUDIENCES).optional().describe(
+    'Required on Jira Service Management requests. Use internal for Internal note or public for Reply to customer. Ask the user which audience to use if they did not say. Omit on other issues.',
+  ),
   body: z
     .string()
     .describe(
@@ -186,11 +190,12 @@ async function readTaskTool({ args, deps }: TaskToolCall): Promise<TaskToolResul
   const details = foreign ? foreign.details : await getTask(scope, id)
   return {
     ok: true,
-    text: formatTaskForAgent(details.task, await columnNamesOf(details.task), details.comments.map((comment) => ({
+    text: (details.commentAudiences ? 'Jira Service Management: choose internal or public when posting a comment.\n\n' : '') + formatTaskForAgent(details.task, await columnNamesOf(details.task), details.comments.map((comment) => ({
       author: comment.author ? attributionLabel(comment.author) : comment.externalAuthor ?? 'unknown',
       // A mention reads as `@Name`, as read_work shows it (plan 004 item 13).
       body: mentionsAsText(comment.body),
       unsent: comment.unsent === true,
+      internal: comment.audience === 'internal',
     })), details.links, foreign?.sessions ?? (await taskSessions(scope, id))[id] ?? [], details.fromCache === true),
   }
 }
@@ -293,13 +298,19 @@ async function commentTaskTool({ args, deps }: TaskToolCall): Promise<TaskToolRe
   const body = input.body.trim()
   if (!body) return { ok: false, text: 'comment_issue requires a non-empty body.' }
   const author = await toolAgentAttribution(deps.ctx)
-  if (foreignTaskFor(deps.ctx.sessionId, id)) {
-    const payload: TaskCommentOpPayload = { body, author, originSessionId: deps.ctx.sessionId }
-    const op = recordOutboxOp({ domain: 'tasks', resourceId: id, name: 'comment', payload, sessionId: deps.ctx.sessionId })
+  const foreign = foreignTaskFor(deps.ctx.sessionId, id)
+  if (foreign) {
+    if (foreign.details.task.providerId === 'jira' && foreign.details.commentAudiences !== false && !input.audience) {
+      return { ok: false, text: 'Choose Internal note or Reply to customer for this Jira request, or verify the project type on its host.' }
+    }
+    const payload: TaskCommentOpPayload = { body, author, originSessionId: deps.ctx.sessionId, audience: input.audience }
+    // Older hosts must refuse this verb instead of dropping the audience.
+    const name = input.audience ? 'comment-with-audience' : 'comment'
+    const op = recordOutboxOp({ domain: 'tasks', resourceId: id, name, payload, sessionId: deps.ctx.sessionId })
     applyOpToForeignTask(deps.ctx.sessionId, op)
     return { ok: true, text: `Comment sent for issue ${id}. The host that reads the issue posts it on the provider.` }
   }
-  const details = await commentOnTask(scope, id, { body, by: author, originSessionId: deps.ctx.sessionId })
+  const details = await commentOnTask(scope, id, { body, audience: input.audience, by: author, originSessionId: deps.ctx.sessionId })
   const unsent = details.comments.findLast((comment) => comment.unsent && comment.body === body)
   if (unsent) {
     return { ok: false, text: `${providerName(details.task)} did not take the comment (${unsent.sendError ?? 'unknown reason'}). Solus holds it as unsent on the issue; a person can send it again from the issue page.` }
@@ -361,7 +372,7 @@ function taskFactLines(task: TaskRecord, columns: string[]): string[] {
 function formatTaskForAgent(
   task: TaskRecord,
   columns: string[] = [],
-  comments: Array<{ author: string; body: string; unsent: boolean }> = [],
+  comments: Array<{ author: string; body: string; unsent: boolean; internal: boolean }> = [],
   links: TaskLinkRecord[] = [],
   sessions: Pick<IssueSessionLink, 'sessionId' | 'sessionTitle' | 'role'>[] = [],
   fromCache = false,
@@ -383,7 +394,7 @@ function formatTaskForAgent(
   lines.push('', task.body.trim() || '(no description)')
   if (comments.length) {
     lines.push('', 'Comments:')
-    for (const comment of comments) lines.push(`- ${comment.author}${comment.unsent ? ' (not sent yet)' : ''}: ${comment.body.trim()}`)
+    for (const comment of comments) lines.push(`- ${comment.author}${comment.internal ? ' (internal note)' : ''}${comment.unsent ? ' (not sent yet)' : ''}: ${comment.body.trim()}`)
   }
   return lines.join('\n')
 }
