@@ -49,6 +49,10 @@
 
   let previewImageId = $state<string | null>(null)
   const previewImage = $derived(attachments.find((attachment) => attachment.id === previewImageId))
+  // The preview steps through the draft's images in strip order.
+  const previewImages = $derived(attachments.filter((attachment) =>
+    attachment.type === 'image' && !attachment.needsReattach && !!imageSource(attachment)))
+  const previewIndex = $derived(previewImages.findIndex((attachment) => attachment.id === previewImageId))
   let previewVideo = $state<{ request: HostMediaRequest; label: string } | null>(null)
 
   $effect(() => {
@@ -303,6 +307,12 @@
       <DraftImagePreview
         {src}
         label={attachmentLabel(attachment)}
+        position={previewIndex >= 0 ? { index: previewIndex, count: previewImages.length } : undefined}
+        onNavigate={(direction) => {
+          const count = previewImages.length
+          if (previewIndex < 0 || count < 2) return
+          previewImageId = previewImages[(previewIndex + direction + count) % count].id
+        }}
         onSave={editImage ? (render) => editImage(attachment, render) : undefined}
         onClose={() => {
           previewImageId = null
