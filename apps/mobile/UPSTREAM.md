@@ -651,6 +651,10 @@ is not used at another (`plans/034-one-cloud-machine-kind.md` §7,
 
 The conversation feed uses T3's subagent rows and groups from revision `a7a6126a7d9b364c0fbef3f7fe1a087c4b004393` for provider agents and sessions started from the conversation. The Solus adapter supplies agent status, reports, and local or linked child thread targets. Provider-managed transcripts are available from the Agents sheet.
 
+Solus uses its state marks in the subagent rows and group header. The group
+shows active work first, then failure or completion. Screen readers still
+read the individual status and the group status counts.
+
 The conversation adapter passes the recorded sender of each delivered prompt to the T3 feed. Agent follow-ups and scheduled runs use the upstream folded rows. Text-only pull request and resource watch notices use the upstream monitor activity in live and saved conversations. Notices with attachments keep their message row so the attachments can be opened.
 
 Claude follow-up calls use the collapsed T3 work log checked at `c6df984916017c3e0bc4423b23be57f91433f299`. The host uses the provider task ID to associate resumed work with the original agent. A call with an unlinked text report or child transcript keeps that output in its disclosure. Calls with interactive host resources expose the result from the work-log row.

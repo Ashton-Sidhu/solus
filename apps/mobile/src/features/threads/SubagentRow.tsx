@@ -20,7 +20,7 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { ProviderIcon, ProviderInstanceIcon } from "../../components/ProviderIcon";
 import { cn } from "../../lib/cn";
 import { useEnvironmentServerConfig, useProject, useThreadShell } from "../../state/entities";
-import { SUBAGENT_TONE_TEXT_CLASS, SubagentStatusDot } from "./SubagentStatusDot";
+import { SUBAGENT_TONE_TEXT_CLASS, SubagentStatusMark } from "./SubagentStatusMark";
 import { resolveSubagentRowPresentation } from "./threadAgentsPresentation";
 
 type SubagentRowSubagent = Pick<
@@ -56,32 +56,18 @@ export function SubagentRow(props: {
   const detail = subagentCardDetail(presentation.detail);
   return (
     <View className="flex-row gap-3">
-      <View className="h-5 justify-center">
-        <SubagentStatusDot tone={presentation.tone} placement="sheet" />
+      <View className="h-5 w-4 items-center justify-center">
+        <SubagentStatusMark environmentId={props.environmentId} status={props.subagent.status} />
       </View>
       <View className="min-w-0 flex-1 gap-1">
         <View className="min-h-5 flex-row items-center gap-2">
           <View className="min-w-0 flex-1 flex-row items-baseline gap-1.5">
             <Text
+              accessibilityLabel={`${presentation.title}, ${presentation.statusLabel}`}
               numberOfLines={1}
               className="min-w-0 shrink font-t3-medium text-sm text-foreground"
             >
               {presentation.title}
-            </Text>
-            <Text
-              accessibilityElementsHidden
-              importantForAccessibility="no"
-              className="shrink-0 text-xs text-foreground-muted"
-            >
-              ·
-            </Text>
-            <Text
-              className={cn(
-                "shrink-0 text-xs font-t3-medium",
-                SUBAGENT_TONE_TEXT_CLASS[presentation.tone],
-              )}
-            >
-              {presentation.statusLabel}
             </Text>
             {presentation.runsOn !== null ? (
               <Text numberOfLines={1} className="shrink text-xs text-foreground-muted">

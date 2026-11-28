@@ -19,13 +19,13 @@ import { Pressable, View, type ColorValue } from "react-native";
 import { AppText as Text } from "../../components/ui/AppText";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { ProviderIcon, ProviderInstanceIcon } from "../../components/ProviderIcon";
-import { cn } from "../../lib/cn";
 import type { ThreadFeedActivity } from "../../lib/threadActivity";
 import { serverEnvironment } from "../../state/server";
 import { environmentThreadDetails } from "../../state/threads";
 import { subagentCardElapsed } from "./subagent-card-presentation";
 import { useServerConfigs } from "../../state/entities";
 import { SubagentRow } from "./SubagentRow";
+import { SubagentStatusMark } from "./SubagentStatusMark";
 import { useVisibleSecondClock } from "./use-visible-second-clock";
 import { subagentThreadTarget } from "./threadAgentsPresentation";
 import { useLinkedThreadReach } from "../../state/linkedThread";
@@ -145,6 +145,11 @@ export function ThreadSubagentGroup(props: {
     agents.map((agent) => agent.status),
     messages,
   );
+  const summaryStatus =
+    agents.find((agent) => agent.status === "running" || agent.status === "waiting")?.status ??
+    agents.find((agent) => agent.status === "pending")?.status ??
+    agents.find((agent) => agent.status === "failed")?.status ??
+    agents.find((agent) => agent.status === "completed" || agent.status === "interrupted")?.status;
   const expanded = props.expandedRows[props.anchorKey] ?? false;
   const serverConfigs = useServerConfigs();
   // A task in a linked environment runs a provider instance of that environment.
@@ -172,24 +177,13 @@ export function ThreadSubagentGroup(props: {
               </View>
             ) : null}
           </View>
-          <View className="min-w-0 flex-1 gap-0.5">
-            <Text numberOfLines={1} className="font-t3-medium text-sm text-foreground">
-              {label}
-            </Text>
-            <Text
-              numberOfLines={1}
-              className={cn(
-                "text-2xs text-foreground-muted",
-                agents.some((agent) => isActiveSubagentStatus(agent.status))
-                  ? "text-adaptive-sky-600-400"
-                  : agents.some((agent) => agent.status === "failed") &&
-                      "text-adaptive-rose-600-400",
-              )}
-            >
-              {summary}
-            </Text>
-          </View>
+          <Text numberOfLines={1} className="min-w-0 flex-1 font-t3-medium text-sm text-foreground">
+            {label}
+          </Text>
           <SubagentElapsed agents={agents} />
+          {summaryStatus === undefined ? null : (
+            <SubagentStatusMark environmentId={props.environmentId} status={summaryStatus} />
+          )}
           <SymbolView
             name={expanded ? "chevron.up" : "chevron.down"}
             size={11}

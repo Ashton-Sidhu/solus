@@ -65,7 +65,8 @@ vi.mock("react-native", () => ({
 }));
 vi.mock("../components/ui/AppText", () => ({
   AppTextInput: () => <input />,
-  AppText: ({ children }: { children: ReactNode }) => <span>{children}</span>,
+  AppText: ({ children, accessibilityLabel }: { children: ReactNode; accessibilityLabel?: string }) =>
+    <span aria-label={accessibilityLabel}>{children}</span>,
 }));
 vi.mock("@solus-mobile/components/AppText", () => ({
   AppText: ({ children }: { children: ReactNode }) => <span>{children}</span>,
@@ -102,9 +103,13 @@ vi.mock("./runtime", () => ({
 }));
 // The dots read app state and screen focus; these tests are about what a card opens.
 vi.mock("../components/ProviderIcon", () => ({ ProviderIcon: () => null }));
-vi.mock("../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
+vi.mock("../components/ui/AppSymbol", () => ({
+  SymbolView: ({ name }: { name: string }) => <span data-symbol={name} />,
+}));
 vi.mock("../features/threads/use-visible-second-clock", () => ({ useVisibleSecondClock: () => 0 }));
-vi.mock("../components/ui/DotMatrix", () => ({ DotMatrix: () => null }));
+vi.mock("../components/ui/DotMatrix", () => ({
+  DotMatrix: ({ mark }: { mark: string }) => <span data-mark={mark} />,
+}));
 vi.mock("../features/threads/LinkRequestCard", () => ({
   LinkRequestCard: ({
     sessionHostId,
@@ -143,7 +148,6 @@ vi.mock("../native/SelectableMarkdownText", () => ({
 vi.mock("./ConversationMedia", () => ({
   ConversationMedia: ({ label }: { label: string }) => <span>{label}</span>,
 }));
-vi.mock("../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
 vi.mock("react-native-safe-area-context", () => ({
   SafeAreaView: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 }));
@@ -520,6 +524,7 @@ it("expands an upstream group to one row per provider agent and collapses it aga
     model.apply({ type: "tool_call", toolName: "Agent", toolId, index, isSubagent: true });
     model.apply({ type: "tool_call_complete", toolId, index, toolInput: JSON.stringify({ description }) });
   }
+  model.apply({ type: "tool_result", toolUseId: "call-0", status: "ok", contentBytes: 0 });
   const reader = conversationFeed(store, "session", () => null, async path => path, async key => key,
     { provider: "claude-code", child: remoteAgentChild("host") })(model.order);
   const group = reader.get()[0];
@@ -530,11 +535,21 @@ it("expands an upstream group to one row per provider agent and collapses it aga
     iconSubtleColor="gray" onToggleRow={() => renderGroup(!expanded)} />);
   await act(async () => renderGroup(false));
   const header = container.querySelector("button")!;
+  expect(header.textContent).not.toContain("working");
+  expect(header.getAttribute("aria-label")).toMatch(/^2 subagents, .* working · .* done$/);
+  expect(header.querySelector('[data-mark="working"]')).not.toBeNull();
   expect(container.textContent).not.toContain("Read policy");
   await act(async () => header.click());
   expect(container.textContent).toContain("Read policy");
   expect(container.textContent).toContain("Check clients");
+  const completed = Array.from(container.querySelectorAll("button")).find(row => row.textContent?.includes("Read policy"))!;
+  expect(completed.querySelector('[data-symbol="checkmark.circle"]')).not.toBeNull();
+  expect(completed.querySelector('[aria-label="Read policy, Completed"]')).not.toBeNull();
+  expect(completed.textContent).not.toContain("Completed");
   const agent = Array.from(container.querySelectorAll("button")).find(row => row.textContent?.includes("Check clients"))!;
+  expect(agent.querySelector('[data-mark="working"]')).not.toBeNull();
+  expect(agent.querySelector('[aria-label="Check clients, Working"]')).not.toBeNull();
+  expect(agent.textContent).not.toContain("Working");
   await act(async () => agent.click());
   expect(host.navigate).toHaveBeenCalledWith("ProviderAgentTranscript", {
     environmentId: "host", threadId: "session", toolId: "call-1", title: "Check clients",
