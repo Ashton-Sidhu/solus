@@ -30,6 +30,96 @@ its native paste context event for rich paste and text drop. The iOS and Android
 editors continue to handle images and copied context through their existing
 paths. Rich link recovery needs one native item with both HTML and plain text.
 
+## Public T3 Code partial import through 2026-11-28
+
+This import compares public main `53e2d9f168dc0de47a9853e7df33b06856021946`
+with full import `620cf4770d992d642f822a13dc2539c2605a3500` over all 1,041
+changed paths in `SOURCE_PATHS`. It applies selected changes to Solus main
+`4344447c6b0d7d0b942d22730ec4d629a5604d61`. The full base stays at
+`620cf4770d992d642f822a13dc2539c2605a3500`. The comparison includes the PR
+diff import below, the separate composer punctuation fix, the ZIP and PDF
+password import, and later Solus main fixes. The expanded lockfile, workspace
+catalog and native patches were reviewed as part of the comparison. This
+partial import needs no dependency changes.
+
+- **Chats.** The phone Home and tablet sidebar use the shared session row.
+  After a provider handoff it shows the current provider only (#42014).
+  The Solus session shell still supplies the row and its live updates. The
+  Android phone undo notice sits above the New thread button (#44687).
+  It uses the same list-action state as the tablet sidebar. Undo still sends
+  the original scoped list action to the host. Archive restore keeps
+  `listActions.unarchiveThread` and the personal `setArchived` operation.
+- **Thread and draft.** The registered `ThreadRouteScreen` uses
+  `ThreadDetailScreen` for phone and tablet. `FloatingWorkingControl` now
+  scrolls on release, so the next tap can reach the composer (#44939).
+  Completed replies have a system share action (#30661). The same `ThreadFeed`
+  still uses the recorded host fork point for Fork. Work-log labels use T3's
+  parser for saved and live commands, including shell guards that skip
+  commands (#44797, #44828, #44904). Composer thread mentions exclude only
+  the active thread on its own host (#44803). The scoped session history and
+  composer admission operations continue to supply those screens. The iOS
+  Live Activity centers its working glyph (#44660).
+- **Attachments and files.** The composer editor and transcript both open
+  `ComposerContextSheet`. Its image or PDF source stays stable until that chip
+  closes or another chip opens (#44937). Draft and sent attachments still use
+  the shared preview reader and the Solus asset signer. Attachment sizes and
+  review line ranges use the app language (#44588, #44544). Backticked routing
+  filenames retain their path and line number (#44523, #44767). The registered
+  checkout file route still reads via `readProjectFile` and signs on the host.
+  ZIP file previews enforce the XML size limit for uppercase names, including
+  password-protected files (#44492). Inline HTML keeps its existing Solus
+  WebView and uses the last measured height at wider sizes (#44639, #44674).
+- **Pull requests and issues.** The PR overview and activity use
+  `splitPullRequestBody` for Markdown and media. The parser reads balanced
+  link destinations, uses the video tag's own source field, handles lone
+  carriage returns, and keeps examples and comments out of the media gallery
+  (#44620, #44658, #44726, #44798, #44821, #44887). The existing PR viewer
+  and project scope still gate the signed resource. PR search preserves
+  whole characters at the request limit (#44485). Issues uses T3's query
+  bound and `useIssueList` on both layouts (#44608). `issuePages` reads the
+  selected host through `issuesList` or `issuesSearch`, and the shared list
+  retains paging and updates. Git still opens `CheckoutBranches` and `GitCommitSheet`. Their
+  checkout and write checks still belong to the selected host.
+
+Remaining route and adapter work:
+
+- The existing branch pager, draft handoff, archive replay, workflow,
+  feedback, voice, browser auth, and linked-thread gaps below still apply.
+  Upstream indefinite snooze (#39122) also needs a value distinct from a
+  timestamp or clear in the scoped snooze command used by `listActions`.
+- `usePullRequestMediaUrl` still lacks a scoped content-type result for an
+  extensionless `SOURCE_CONTROL_MEDIA_ASSET` (#44042). The imported parser
+  keeps the existing GitHub recording classification. The preview needs a
+  reply with the signed URL and media type for the same account, repository,
+  and connection before the T3 content-type handler can classify the asset.
+- `IssueRouteScreen` and `IssueCommentComposer` need `commentAudiences` in
+  the Solus issue detail and an audience field in the comment write for
+  Jira Service Management (#39942). Jira assignee lookup also needs a cursor
+  or search input from the selected credential scope (#39944).
+- T3's `HostPressureBanner` and `ThreadHostPressureIcon` need the scoped
+  `subscribeServerConfig` snapshot's `hostPressure` and the subsequent
+  `hostPressureUpdated` event (#44713). The active Solus Usage settings
+  use `usageWatch` and `usageLimits`. `UsageAccessCard` would need a scoped
+  access request per provider instance and a typed consent write (#43948).
+- The upstream connection supervisor heartbeat and pairing diagnostics
+  (#44784, #44764) need to map to Solus's trusted pairing and transport path.
+  The T3 reconnecting row change (#25471) needs the corresponding phase
+  from the Solus connection and shell, including the last saved row state.
+- The native font and diff dependency work (#43840), later locale additions,
+  and package and native patch updates remain pending. HTML image taps
+  (#44315) need to merge with the local Solus full-screen reader and keep
+  its signed media route. The primary checkout has edits in that reader.
+
+Frozen Bun and pnpm installs passed. The focused mobile suites passed 475
+cases with the iOS configuration and 411 with the Android configuration.
+The shared runtime and utility suites passed 426 cases, and the host suites
+passed 123 cases. Fixtures checked first and saved reads, a scope change,
+a stale checkout, a refused update, and a preview close during a draft
+refresh. Mobile type checking reported the same 62 errors as clean captured
+main. The final Expo export produced Hermes bundles for iOS and Android.
+Both production identifiers were `sh.solus.mobile`. Native interaction on
+physical devices was outside this verification.
+
 ## Pull request diff sync through 2026-11-28
 
 This partial import compares T3 Code `38aaacd480fe4dba82d71fa7fe565cce15a7858f`

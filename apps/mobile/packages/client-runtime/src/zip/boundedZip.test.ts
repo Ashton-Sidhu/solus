@@ -3,6 +3,18 @@ import * as DateTime from "effect/DateTime";
 import { expect, it } from "vite-plus/test";
 import { boundedZip } from "./boundedZip.ts";
 
+it.each([undefined, "open me"])("enforces the XML limit regardless of case (password: %s)", async (password) => {
+  const { Uint8ArrayWriter, TextReader, ZipWriter } =
+    await import("@zip.js/zip.js/index-native.js");
+  const writer = new ZipWriter(new Uint8ArrayWriter(), { useWebWorkers: false });
+  await writer.add("word/document.XML", new TextReader("x".repeat(200)),
+    password === undefined ? {} : { password },
+  );
+  const bytes = (await writer.close()).buffer;
+  await expect(boundedZip(bytes, 1000, { xmlLimit: 100, ...(password && { password }) }))
+    .rejects.toMatchObject({ code: "archive-expanded-too-large" });
+});
+
 it.each([false, true])("opens a password-protected ZIP (ZipCrypto: %s)", async (zipCrypto) => {
   const { Uint8ArrayWriter, TextReader, ZipWriter } =
     await import("@zip.js/zip.js/index-native.js");

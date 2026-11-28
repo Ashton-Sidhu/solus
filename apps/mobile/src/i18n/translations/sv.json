@@ -5622,5 +5622,7 @@
   "ad70bb0e647d4f2a": "Förhandsvisningen kan inte öppna filer med den här krypteringen.",
   "541090660afda71b": "Filens lösenord",
   "8db7663daebcd333": "Lås upp",
-  "153f20058cfb8da1": "PDF-filen kunde inte visas. Den kan vara skadad."
+  "153f20058cfb8da1": "PDF-filen kunde inte visas. Den kan vara skadad.",
+  "15e5597f8f93ce12": "{start} till {end}",
+  "ae3b63552e352863": "Dela svar"
 }

@@ -5616,5 +5616,7 @@
   "ad70bb0e647d4f2a": "La vista previa no puede abrir archivos con este tipo de cifrado.",
   "541090660afda71b": "Contraseña del archivo",
   "8db7663daebcd333": "Desbloquear",
-  "153f20058cfb8da1": "No se pudo mostrar el PDF. Puede estar dañado."
+  "153f20058cfb8da1": "No se pudo mostrar el PDF. Puede estar dañado.",
+  "15e5597f8f93ce12": "{start} a {end}",
+  "ae3b63552e352863": "Compartir respuesta"
 }
