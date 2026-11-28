@@ -908,8 +908,8 @@ export interface Attachment {
   type: 'image' | 'file' | 'design-selection'
   name: string
   path: string
-  /** Absolute path written by the session's host after a byte upload. The
-   *  client-local `path` remains available only for local preview/readback. */
+  /** Absolute path owned by the session's host, such as an uploaded file or a
+   *  folder picked on that host. */
   hostPath?: string
   /** Host that owns `hostPath`; prevents a later run-host change from sending
    *  a valid path to the wrong machine. */

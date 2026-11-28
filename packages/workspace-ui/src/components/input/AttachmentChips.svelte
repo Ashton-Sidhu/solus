@@ -6,6 +6,7 @@
     X as XIcon,
     RotateCw as RotateCwIcon,
     LoaderCircle as LoaderCircleIcon,
+    Folder as FolderIcon,
   } from "@lucide/svelte";
   import { portal } from '../portal'
   import { useKeybinding, useScope } from '../../lib/keybindings/use-keybinding.svelte'
@@ -19,6 +20,7 @@
   import { browserMarkChips } from '../../lib/browser-annotation'
   import MarkChip from '../browser/MarkChip.svelte'
   import VideoAttachmentChip from './VideoAttachmentChip.svelte'
+  import DraftImagePreview from './DraftImagePreview.svelte'
   import { HostVideoPlayer } from '../ui/video-player'
   import { isVideoAttachment } from '../../lib/video-attachment'
   import type { HostMediaRequest } from '../../lib/host-media-url.svelte'
@@ -35,23 +37,34 @@
      *  needs a way to remove a mark that is not "remove everything I marked". */
     onRemoveMark?: (attachmentId: string, markId: string) => void
     onOpen?: (id: string) => void
+    onEditImage?: (attachment: Attachment, render: () => Promise<Blob>) => Promise<void>
+    onCloseImage?: () => void
+    localImagePaths?: boolean
+    showImagePreview?: boolean
     /** The composer's host for media bytes that are stored there. */
     host?: Pick<HostMediaRequest, 'serverId' | 'ctx'>
   }
 
-  let { attachments, tabId, onRemove, onRemoveMark, onOpen, host }: Props = $props()
+  let { attachments, tabId, onRemove, onRemoveMark, onOpen, onEditImage, onCloseImage, localImagePaths = false, showImagePreview = true, host }: Props = $props()
 
-  let previewSrc = $state<string | null>(null)
+  let previewImageId = $state<string | null>(null)
+  const previewImage = $derived(attachments.find((attachment) => attachment.id === previewImageId))
   let previewVideo = $state<{ request: HostMediaRequest; label: string } | null>(null)
+
+  $effect(() => {
+    if (!showImagePreview || !previewImage) previewImageId = null
+  })
 
   $effect(() => {
     if (!host) return
     for (const attachment of attachments) {
       if (attachment.needsReattach) continue
-      if (attachment.type !== 'image' || attachment.dataUrl || !attachment.hostPath) continue
+      if (attachment.type !== 'image' || attachment.dataUrl) continue
+      const path = imagePath(attachment)
+      if (!path) continue
       const serverId = attachment.hostServerId ?? host.serverId
       hostImageSources.request({
-        hostPath: attachment.hostPath,
+        hostPath: path,
         serverId,
         origin: serverConnections.httpOriginFor(serverId),
         api: serverConnections.apiFor(serverId),
@@ -71,13 +84,18 @@
 
   function imageSource(attachment: Attachment): string | undefined {
     if (attachment.dataUrl) return attachment.dataUrl
-    if (attachment.type !== 'image' || !attachment.hostPath || !host) return undefined
-    const state = hostImageSources.stateFor(attachment.hostServerId ?? host.serverId, attachment.hostPath)
+    if (attachment.type !== 'image' || !host) return undefined
+    const path = imagePath(attachment)
+    if (!path) return undefined
+    const state = hostImageSources.stateFor(attachment.hostServerId ?? host.serverId, path)
     return state.status === 'ready' ? state.url : undefined
   }
 
+  function imagePath(attachment: Attachment): string | undefined {
+    return attachment.hostPath ?? (localImagePaths && !attachment.hostServerId ? attachment.path : undefined)
+  }
+
   function closePreview() {
-    previewSrc = null
     previewVideo = null
   }
 
@@ -86,8 +104,8 @@
     onRemove(attachmentId)
   }
 
-  useScope('attachment-preview', { exclusive: true, active: () => !!previewSrc || !!previewVideo });
-  useKeybinding('attachment.close-preview', closePreview, { enabled: () => !!previewSrc || !!previewVideo });
+  useScope('attachment-preview', { exclusive: true, active: () => (showImagePreview && !!previewImage) || !!previewVideo });
+  useKeybinding('attachment.close-preview', closePreview, { enabled: () => !!previewVideo });
 
 
 </script>
@@ -103,6 +121,7 @@
       {@const imageSrc = a.needsReattach ? undefined : imageSource(a)}
       {@const isAnnotation = a.type === 'design-selection'}
       {@const isVideo = !a.needsReattach && !!host && isVideoAttachment(a)}
+      {@const isFolder = a.mimeType === 'inode/directory'}
       {@const marks = isAnnotation ? browserMarkChips(a) : []}
       {@const resourceIcon = resourceAttachments.chipIcon(a.id)}
       <!-- One animated root per item (Svelte requires the `animate:` element to
@@ -165,6 +184,10 @@
             onPlay={(request) => (previewVideo = { request, label })}
           />
         {:else}
+          {#if isFolder}
+            <FolderIcon size={14} class="shrink-0 text-(--solus-text-tertiary)" />
+            <span class="min-w-0 flex-1 truncate" title={a.path}>{label}</span>
+          {:else}
           <button
             type="button"
             aria-label={upload?.status === 'failed'
@@ -186,7 +209,7 @@
             onclick={() => {
               if (upload?.status === 'failed') attachmentUploads.retry(a.id)
               else if (upload) return
-              else if (imageSrc) previewSrc = imageSrc
+              else if (imageSrc) previewImageId = a.id
               else if (onOpen) onOpen(a.id)
               else requestFilePreview({ path: a.hostPath ?? a.path, tabId })
             }}
@@ -221,6 +244,7 @@
               {/if}
             {/if}
           </button>
+          {/if}
 
           <button
             type="button"
@@ -271,32 +295,20 @@
     </div>
   {/if}
 
-  {#if previewSrc}
-    <div
-      data-solus-ui
-      use:portal={document.body}
-      onclick={() => previewSrc = null}
-      onkeydown={(e) => { if (e.key === 'Escape' || e.key === 'Enter') previewSrc = null; }}
-      role="dialog"
-      aria-modal="true"
-      tabindex="-1"
-      class="media-backdrop"
-      style="position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;cursor:zoom-out"
-      transition:fly={{ duration: 150 }}
-    >
-      <button
-        onclick={(e) => { e.stopPropagation(); previewSrc = null }}
-        style="position:absolute;top:1rem;right:1rem;width:2.25rem;height:2.25rem;border-radius:50%;background:rgba(255,255,255,0.15);border:none;display:flex;align-items:center;justify-content:center;cursor:pointer;color:#fff;backdrop-filter:blur(0.25rem)"
-        title="Close (Esc)"
-        aria-label="Close preview"
-      >
-        <XIcon size={18} weight="bold" />
-      </button>
-      <img
-        src={previewSrc}
-        style="max-width:90vw;max-height:90vh;border-radius:0.625rem;object-fit:contain;cursor:default;box-shadow:0 0.5rem 2.5rem rgba(0,0,0,0.6)"
-        alt="preview"
+  {#if showImagePreview && previewImage}
+    {@const attachment = previewImage}
+    {@const src = imageSource(attachment)}
+    {@const editImage = onEditImage}
+    {#if src}
+      <DraftImagePreview
+        {src}
+        label={attachmentLabel(attachment)}
+        onSave={editImage ? (render) => editImage(attachment, render) : undefined}
+        onClose={() => {
+          previewImageId = null
+          if (showImagePreview) onCloseImage?.()
+        }}
       />
-    </div>
+    {/if}
   {/if}
 {/if}

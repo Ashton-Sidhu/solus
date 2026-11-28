@@ -1,4 +1,6 @@
-# Rich text in the chat composer
+# Chat composer
+
+## Rich text
 
 Paste or drop linked text into the chat composer to keep the link label and
 destination as a Markdown link. This works for HTTP, HTTPS, and email links
@@ -16,3 +18,16 @@ On desktop and web, drag a draft from the session sidebar into the composer
 to insert a session chip. Click the chip to open the draft. When you send a
 message with the chip, the agent gets the draft text if the draft is still
 unsent. After the draft starts, the chip points to its conversation.
+
+## Attachments
+
+On desktop and web, open an image in your draft and select **Draw on image**.
+Draw, erase, or undo marks. Select **Done** to save the edited PNG to the
+draft. Press Escape or select **Cancel drawing** to keep the original. If the
+edit cannot be saved, the original stays in the draft and you can try again.
+
+In the desktop composer, select **Add → Attach folder…** when the session
+runs on this machine. The attachment shares the folder path with the agent.
+The folder and its files stay on disk. Remove the folder chip to omit the
+path. Remote sessions and clients without a shared filesystem use **Attach
+files** to upload individual files.

@@ -2,6 +2,7 @@
   import type { Snippet } from "svelte";
   import {
     getWorkspaceContext,
+    getClientShellContext,
     hosts,
     serversStore,
   } from "../../contexts";
@@ -15,6 +16,9 @@
   import { LOCAL_SERVER_ID } from "@solus/client-core/known-host";
   import { unsupportedOnHost } from "@solus/client-core/host-capabilities";
   import { serverConnections } from "@solus/client-core/server-connections";
+  import { hostPolicy } from "@solus/client-core/host-policy";
+  import { requestInputFocus } from "../../lib/inputFocus";
+  import { toasts } from "../../lib/toasts";
   import { runHost } from "../../contexts/workspace/run-location";
 
   interface Props {
@@ -67,6 +71,7 @@
   }: Props = $props();
 
   const session = getWorkspaceContext();
+  const clientShell = getClientShellContext();
   const sess = $derived(tabId ? session.sessionFor(tabId) : undefined);
   const isRunning = $derived(
     sess?.status === "running" || sess?.status === "connecting",
@@ -78,6 +83,12 @@
       "this host",
   );
   const hostCapabilities = $derived(hosts.get(serverId)?.capabilityRecord);
+  const folderSourceId = $derived(tabId ?? draftId);
+  const canPickFolder = $derived(
+    !!folderSourceId && clientShell.supportsLocalAttachments &&
+      hostPolicy.isClientMachine(serverId) && hostCapabilities?.desktopHandlers === true &&
+      hosts.get(serverId).me.may("host.local.window"),
+  );
   const canAttachFiles = $derived(hostCapabilities?.attachUpload === true);
   const attachNote = $derived(
     hostCapabilities === undefined
@@ -113,6 +124,24 @@
   /** The chat's project list lives in its header, which has no strip to click. */
   function addProject(anchor: HTMLElement) {
     window.dispatchEvent(new CustomEvent("solus:add-project", { detail: { sourceId: chatSourceId, anchor } }));
+  }
+
+  async function attachFolder() {
+    const sourceId = folderSourceId;
+    const folderHostId = serverId;
+    const api = serverConnections.localHostApi();
+    if (!sourceId || !canPickFolder || !api || readOnly || !active || isRunning) return;
+    const ctx = session.ctxFor(sourceId);
+    try {
+      const folder = await api.pickAttachmentFolder(ctx.session.workingDirectory);
+      const currentRun = session.runFor(sourceId);
+      if (!folder || !currentRun || !hostPolicy.isClientMachine(runHost(currentRun))) return;
+      session.addAttachments([{ ...folder, hostPath: folder.path, hostServerId: folderHostId }], sourceId);
+    } catch (error) {
+      toasts.error(error instanceof Error ? error.message : "Could not attach the folder.");
+    } finally {
+      if (active && folderSourceId === sourceId) requestInputFocus({ tabId });
+    }
   }
 
 </script>
@@ -164,6 +193,7 @@
 >
   <ComposerAddMenu
     {onAttachFile}
+    onAttachFolder={canPickFolder ? attachFolder : null}
     {onScreenshot}
     onAddProject={chatSourceId && (hosts.get(chatHostId)?.me.may("host.projects.read") ?? true) ? addProject : null}
     onRunOn={chatOffersHosts ? openRunOn : null}

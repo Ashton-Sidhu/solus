@@ -13,6 +13,7 @@
 
   interface Props {
     onAttachFile: () => void;
+    onAttachFolder?: (() => void) | null;
     onScreenshot?: (() => void) | null;
     /** Only a chat that has not started offers this: a chat has no project
      *  strip, so its project list opens from here, anchored to this button. */
@@ -30,6 +31,7 @@
   }
   let {
     onAttachFile,
+    onAttachFolder,
     onScreenshot,
     onAddProject,
     onRunOn,
@@ -127,6 +129,15 @@
       </span>
       <DropdownMenu.Shortcut>{comboHint("global.attach-file")}</DropdownMenu.Shortcut>
     </DropdownMenu.Item>
+    {#if onAttachFolder}
+      <DropdownMenu.Item onSelect={() => choose(onAttachFolder)}>
+        <FolderPlusIcon class="size-4 text-(--solus-text-tertiary)" />
+        <span class="flex min-w-0 flex-1 flex-col">
+          <span>Attach folder…</span>
+          <span class="text-xs text-(--solus-text-tertiary)">Share its path on this machine</span>
+        </span>
+      </DropdownMenu.Item>
+    {/if}
     {#if onScreenshot}
       <DropdownMenu.Item onSelect={() => choose(onScreenshot)}>
         <CameraIcon class="size-4 text-(--solus-text-tertiary)" />
