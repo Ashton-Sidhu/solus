@@ -5,7 +5,7 @@ import { buildHandoff } from '../agents/session-handoff'
 import { getIndexedSession } from '../../db/session-indexer'
 import { withAsyncTx } from '../../db'
 import { beginSessionHandoff, cancelProvisionalSessionHandoff, resolveSessionLineageById } from '../../data/sessions/session-lineage'
-import type { AgentId, SessionProviderSwitchResult, SessionRunInput, SessionStatus } from '@solus/contracts/types'
+import type { AgentId, BackendSession, SessionProviderSwitchResult, SessionRunInput, SessionStatus } from '@solus/contracts/types'
 import { isSessionBusyStatus } from '@solus/contracts/types'
 import { DEFAULT_EXECUTION_PREFERENCES } from '@solus/contracts/settings'
 import { AUTO_MODEL_ID } from '@solus/contracts/model-routing'
@@ -25,6 +25,10 @@ export interface PendingSessionHandoff {
 export class ProviderHandoffs {
   /** Sessions whose durable lineage showed no provisional handoff. Only this plane begins one, and it records it in `pendingHandoffs` first. */
   private sessionsWithoutPendingHandoff = new Set<string>()
+  // Lineage keeps the old thread's identity. It can still emit events, even
+  // after its last task settles, but no longer owns the session's turn.
+  readonly previousThreads = new Set<string>()
+  readonly previousWork = new Map<string, Map<string, BackendSession>>()
   readonly handoffCarry: HandoffCarryStore
   pendingHandoffs = new Map<string, PendingSessionHandoff>()
   readonly handoffBuilder: typeof buildHandoff
@@ -32,6 +36,29 @@ export class ProviderHandoffs {
   constructor(private readonly rt: SessionRuntime, handoffBuilder: typeof buildHandoff, carryDirectory: string | undefined) {
     this.handoffBuilder = handoffBuilder
     this.handoffCarry = new HandoffCarryStore(carryDirectory)
+  }
+
+  *backgroundSessions(sessionId: string): Iterable<BackendSession> {
+    const current = this.rt.activeSessions.get(sessionId)
+    if (current) yield current
+    yield* this.previousWork.get(sessionId)?.values() ?? []
+  }
+
+  hasBackgroundWork(sessionId: string): boolean {
+    for (const session of this.backgroundSessions(sessionId)) {
+      if (session.backgroundTaskIds?.size) return true
+      const threadId = session.agentSessionId
+      if (threadId && this.rt.backendFor(session.backendId).hasBackgroundTasks?.(threadId)) return true
+    }
+    return false
+  }
+
+  stopPreviousWork(sessionId: string): boolean {
+    let stopped = false
+    for (const [threadId, session] of this.previousWork.get(sessionId) ?? []) {
+      stopped = this.rt.backendFor(session.backendId).cancelSession(threadId) || stopped
+    }
+    return stopped
   }
 
   /** Restore a provisional handoff after a server restart. The SQLite chain is
@@ -62,12 +89,12 @@ export class ProviderHandoffs {
    * the thread provider, a model change inside one provider, a fork, and a
    * session with no provider thread change nothing here.
    */
-  async handOffForPrompt(request: SessionRunRequest, actor: Actor): Promise<void> {
+  async handOffForPrompt(request: SessionRunRequest, actor: Actor, signal: AbortSignal): Promise<void> {
     const { sessionId, input } = request
     // Auto selects a model only for a new session; a fork has its own source check.
     if (input.forked || input.preferredModel === AUTO_MODEL_ID) return
     const pending = this.pendingHandoffFor(sessionId)
-    if (pending) return this.continueProvisionalHandoff(request, pending, actor)
+    if (pending) return this.continueProvisionalHandoff(request, pending, actor, signal)
     const thread = this.threadOf(sessionId, input.agentSessionId)
     if (!thread || thread.provider === input.provider) return
     const { threadId } = thread
@@ -75,7 +102,7 @@ export class ProviderHandoffs {
     // A session record write still open on the connection (its status just
     // changed) would refuse the lineage's own transaction. Let it finish first.
     await withAsyncTx(async () => {})
-    await this.switchSessionProvider(sessionId, input.provider, threadId, actor, { atSend: true, model: input.model || undefined })
+    await this.switchSessionProvider(sessionId, input.provider, threadId, actor, { atSend: true, model: input.model || undefined, signal })
   }
 
   /** The session's provider thread and its provider: the live one, else the lineage's, else the one the sender knew. */
@@ -93,11 +120,11 @@ export class ProviderHandoffs {
    * on its provider starts it as before; a prompt on the provider it left takes
    * the session back. Any other provider is refused at launch.
    */
-  private async continueProvisionalHandoff(request: SessionRunRequest, pending: PendingSessionHandoff, actor: Actor): Promise<void> {
+  private async continueProvisionalHandoff(request: SessionRunRequest, pending: PendingSessionHandoff, actor: Actor, signal: AbortSignal): Promise<void> {
     const { sessionId, input } = request
     if (input.provider !== pending.fromProvider) return
     await withAsyncTx(async () => {})
-    const restored = await this.switchSessionProvider(sessionId, input.provider, pending.fromSessionId, actor, { atSend: true })
+    const restored = await this.switchSessionProvider(sessionId, input.provider, pending.fromSessionId, actor, { atSend: true, signal })
     // The prompt continues the thread it was handed back, even when its sender knew no thread.
     request.input = { ...input, agentSessionId: restored.restoredSessionId ?? pending.fromSessionId }
     request.target = { kind: 'session', sessionId }
@@ -124,13 +151,20 @@ export class ProviderHandoffs {
    *  `atSend` is the send-time handoff: the prompt that asks for it is already
    *  past the queue, and on a rate-limited session it abandons the parked prompt. */
   async switchSessionProvider(sessionId: string, newProvider: AgentId, knownAgentSessionId: string | null | undefined, actor: Actor,
-    options: { atSend?: boolean; model?: string } = {}): Promise<SessionProviderSwitchResult> {
+    options: { atSend?: boolean; model?: string; signal?: AbortSignal } = {}): Promise<SessionProviderSwitchResult> {
     // A switch, a plan accepted on another provider, or a prompt on another provider: the policies must allow it (plans/030 §6.5).
     enforce(hostPolicies().forWork(await organizationOfSession(sessionId)).selectionDenial(newProvider, options.model))
+    options.signal?.throwIfAborted()
+    if (!options.atSend && this.rt.turns.stoppable(sessionId)?.phase.phase === 'starting') {
+      throw new Error('Wait for the current turn to finish before switching providers.')
+    }
     const session = this.rt.activeSessions.get(sessionId)
 
     const pendingHandoff = this.pendingHandoffFor(sessionId)
     if (pendingHandoff && newProvider === pendingHandoff.fromProvider) {
+      if (this.previousWork.get(sessionId)?.has(pendingHandoff.fromSessionId)) {
+        throw new Error('Stop the previous provider’s background work before resuming its session.')
+      }
       const fromProvider = session?.backendId ?? newProvider
       cancelProvisionalSessionHandoff(sessionId)
       this.pendingHandoffs.delete(sessionId)
@@ -138,8 +172,9 @@ export class ProviderHandoffs {
         session.backendId = newProvider
         session.agentSessionId = pendingHandoff.fromSessionId
       }
+      this.previousThreads.delete(pendingHandoff.fromSessionId)
       this.rt.agentSessionToSession.set(pendingHandoff.fromSessionId, sessionId)
-      this.rt.statuses.clearTurn(sessionId)
+      if (!options.atSend) this.rt.statuses.clearTurn(sessionId)
       const result: SessionProviderSwitchResult = {
         fromProvider,
         fromSessionId: pendingHandoff.fromSessionId,
@@ -195,7 +230,7 @@ export class ProviderHandoffs {
       }
       this.rt.activeRunRequests.delete(sessionId)
       this.rt.rateLimitPark.broadcastRateLimitResolved(sessionId, 'stop')
-      this.rt.statuses.clearTurn(sessionId)
+      if (!options.atSend) this.rt.statuses.clearTurn(sessionId)
     }
 
     // Swap the session over immediately — the actual transcript/summary handoff
@@ -209,6 +244,18 @@ export class ProviderHandoffs {
       cwd: session?.runInput?.workingDirectory ?? indexedSession?.cwd ?? '~',
     })
     this.pendingHandoffs.set(sessionId, { fromProvider, fromSessionId: oldAgentSessionId })
+    this.previousThreads.add(oldAgentSessionId)
+    // The next provider owns the conversation. A previous provider's task
+    // result no longer wakes that conversation to answer its old exchanges.
+    this.rt.orchestration?.senderTurnEnded(sessionId)
+    this.rt.orchestration?.backgroundEnded(sessionId)
+    const backend = this.rt.backendFor(fromProvider)
+    if (session && (session.backgroundTaskIds?.size || backend.hasBackgroundTasks?.(oldAgentSessionId)
+      || backend.isSessionRunning(oldAgentSessionId))) {
+      const previous = this.previousWork.get(sessionId) ?? new Map()
+      previous.set(oldAgentSessionId, session)
+      this.previousWork.set(sessionId, previous)
+    }
     // Clear the sidebar's view of the old thread before replacing the provider endpoint.
     this.rt.emit('session-status', {
       sessionId,
@@ -217,9 +264,12 @@ export class ProviderHandoffs {
       at: Date.now(),
     })
     if (session) {
-      this.rt.statuses.clearTurn(sessionId)
-      session.backendId = newProvider
-      session.agentSessionId = null
+      this.rt.activeSessions.set(sessionId, {
+        sessionId, backendId: newProvider, agentSessionId: null,
+        status: session.status, pendingInputEvents: [], runInput: session.runInput,
+        gitContext: session.gitContext, lastActivityAt: session.lastActivityAt, promptCount: session.promptCount,
+      })
+      if (!options.atSend) this.rt.statuses.clearTurn(sessionId)
     }
     const switched: Extract<ActivityKind, { kind: 'agent_switched' }> = { kind: 'agent_switched', provider: newProvider, fromProvider }
     if (options.model) switched.model = options.model

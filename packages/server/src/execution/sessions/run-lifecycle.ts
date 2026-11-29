@@ -215,6 +215,7 @@ function observeRun(
   // turn normally and Claude with an error, so both endings ask. A limit that
   // defers to the next send leaves this turn to finish, like the exit handler.
   const isParkedRateLimit = (): boolean => {
+    if (handle.agentSessionId && rt.handoffs.previousThreads.has(handle.agentSessionId)) return false
     const limit = rt.rateLimitPark.currentRateLimitEvent(settledSessionId)
     return !!limit && limit.deferCurrentRun !== true
       && (request.input.rateLimitBehavior === 'ask' || request.input.rateLimitBehavior === 'queue')

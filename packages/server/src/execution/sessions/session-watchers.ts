@@ -65,7 +65,7 @@ export class SessionWatchers {
     // Same order a separate bind would follow: drained, joined, then replayed.
     const runtime = setupRuntime ?? (agentSessionId || this.rt.activeSessions.get(sessionId)?.status === 'connecting'
       ? this.attachRuntime(sessionId, agentSessionId ?? null, clientId, undefined, after)
-      : null)
+      : null) ?? (after === undefined ? this.previousWorkRuntime(sessionId) : null)
     if (after !== undefined && !runtime) this.dropWatch(sessionId, clientId)
     // A replay from the start names its turn, so the history read beside it leaves that turn out.
     const runningTurnStartedAt = runtime && after === undefined ? this.rt.promptTimeIn(this.rt.turnLog.get(sessionId) ?? []) : undefined
@@ -172,9 +172,10 @@ export class SessionWatchers {
     const agentSessionId = ctx.session.agentSessionId
     const restoredQueue = this.rt.scheduler.queuedPromptsForSession(ctx.session.sessionId)
     if (restoredQueue.length && !this.rt.activeSessions.has(ctx.session.sessionId)) {
-      return { modelConfig: null, permissionMode: null, status: 'idle', queuedPrompts: restoredQueue, rateLimitInfo: null }
+      return this.previousWorkRuntime(ctx.session.sessionId)
+        ?? { modelConfig: null, permissionMode: null, status: 'idle', queuedPrompts: restoredQueue, rateLimitInfo: null }
     }
-    if (!agentSessionId) return null
+    if (!agentSessionId) return this.previousWorkRuntime(ctx.session.sessionId)
 
     const sessionId = ctx.session.sessionId
     if (!sessionId) return null
@@ -182,6 +183,33 @@ export class SessionWatchers {
     // on it. Opening a headless session's card is watching it.
     if (!this.watches.get(sessionId)?.has(clientId)) this.watchSession({ sessionId }, clientId)
     return this.attachRuntime(sessionId, agentSessionId, clientId, actingPreferences(ctx.session.organizationId).rateLimitBehavior ?? DEFAULT_EXECUTION_PREFERENCES.rateLimitBehavior)
+      ?? this.previousWorkRuntime(sessionId)
+  }
+
+  private backgroundSnapshot(sessionId: string): Pick<RuntimeSessionInfo, 'backgroundWorkRunning' | 'backgroundTaskIds' | 'backgroundTasks'> {
+    const sessions = [...this.rt.handoffs.backgroundSessions(sessionId)]
+    const backgroundWorkRunning = this.rt.handoffs.hasBackgroundWork(sessionId)
+    return {
+      backgroundWorkRunning,
+      ...(backgroundWorkRunning && {
+        backgroundTaskIds: sessions.flatMap((session) => [...(session.backgroundTaskIds ?? [])]),
+        backgroundTasks: sessions.flatMap((session) => [...(session.backgroundTasks?.values() ?? [])]),
+      }),
+    }
+  }
+
+  private previousWorkRuntime(sessionId: string): RuntimeSessionInfo | null {
+    if (!this.rt.handoffs.previousWork.has(sessionId)) return null
+    const background = this.backgroundSnapshot(sessionId)
+    if (!background.backgroundWorkRunning) return null
+    return {
+      modelConfig: null,
+      permissionMode: null,
+      status: this.rt.statuses.derive(sessionId),
+      queuedPrompts: this.rt.scheduler.queuedPromptsForSession(sessionId),
+      rateLimitInfo: null,
+      ...background,
+    }
   }
 
   /** Join a watching client to a session's live runtime: replay the turn so far
@@ -238,14 +266,14 @@ export class SessionWatchers {
 
     // The stored status is the one the facts give (plans/037 D5).
     this.rt.statuses.refresh(sessionId)
-    const backgroundWorkRunning = !!session.backgroundTaskIds?.size
+    const background = this.backgroundSnapshot(sessionId)
     // `completed` can arrive just before the runtime exits; only the reattaching
     // client needs the live-runtime override. Background work the agent did not
     // mark keeps the runtime open after a turn that really completed, so it is
     // no sign of a running turn.
     const status = pendingRateLimitEvent
       ? 'rate_limited'
-      : isRuntimeRunning && session.status === 'completed' && !backgroundWorkRunning
+      : isRuntimeRunning && session.status === 'completed' && !session.backgroundTaskIds?.size
         ? 'running'
         : session.status
 
@@ -271,11 +299,7 @@ export class SessionWatchers {
       queuedPrompts: this.rt.scheduler.queuedPromptsForSession(sessionId),
       rateLimitInfo,
       handoffFrom: session.handoffFrom,
-      backgroundWorkRunning,
-      ...(backgroundWorkRunning && {
-        backgroundTaskIds: Array.from(session.backgroundTaskIds ?? []),
-        backgroundTasks: Array.from(session.backgroundTasks?.values() ?? []),
-      }),
+      ...background,
     }
   }
 
