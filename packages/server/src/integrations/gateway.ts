@@ -6,6 +6,7 @@ import { createLogger } from '../logger'
 import { currentPersonKey } from '../vault/acting-scope'
 import type { AgentToolContext, AgentToolResult } from '../execution/agents/tools/agent-tool'
 import type { IntegrationCredentials } from './connections'
+import { protectHostCredentials, resolveHostCredentials } from './host-credentials'
 import type { IntegrationStore } from './integration-store'
 import { toolSummary } from './integration-tools'
 import { agentResultOf, mergedAccountResults, outputSchemaRefusal } from './result-content'
@@ -29,6 +30,7 @@ import {
   firstAccount,
   isAuthFailure,
   isLostResponse,
+  httpCredentialFor,
   promptNames,
   promptsKept,
   refusedInFirstCall,
@@ -113,7 +115,7 @@ export class IntegrationGateway {
    * integrations (§7.5); without it a command is checked at each start.
    */
   constructor(
-    readonly store: Pick<IntegrationStore, 'get' | 'list'>,
+    readonly store: Pick<IntegrationStore, 'get' | 'list'> & Partial<Pick<IntegrationStore, 'hostCredentialReferences'>>,
     private readonly callClock: CallClock = SYSTEM_CALL_CLOCK,
     private readonly options: { clock?: GatewayClock; savedFacts?: ServerFactsStore; icons?: Pick<IntegrationIcons, 'refresh' | 'remove'> } = {},
   ) {}
@@ -491,6 +493,14 @@ export class IntegrationGateway {
     if (!integration || integration.auth.kind === 'none') return { status: 'connected', label: null, signInRequired: false }
     const personKey = currentPersonKey()
     if (personKey === null) return { status: 'not-connected', label: null, signInRequired: true }
+    if (integration.auth.kind === 'headers' && integration.usesHostCredentials && personKey === integration.ownerKey) {
+      try {
+        await httpCredentialFor(integration, firstAccount(integrationId, personKey), this.credentials, this.store)
+        return { status: 'connected', label: null, signInRequired: false }
+      } catch {
+        return { status: 'not-connected', label: null, signInRequired: false }
+      }
+    }
     if (this.credentials?.statusFor) {
       const connection = this.credentials.statusFor(integrationId, personKey)
       if (!connection) return { status: 'not-connected', label: null, signInRequired: true }
@@ -679,14 +689,16 @@ export class IntegrationGateway {
     if (!integration) throw new Error('This integration was removed.')
     if (integration.kind === 'stdio') return this.openStdio(integration, address, starter)
     // The host's own work (null) has no connection: it lists anonymously.
-    const credential = personKey === null ? null : await this.credentialFor(integration, personKey, accountId)
+    const { credential, hostCredential } = await httpCredentialFor(integration, address, this.credentials, this.store)
     const key = sessionKey(address)
     this.retire(key)
     if (integration.auth.kind !== 'none' && !credential && !allowAnonymous) throw new ConnectionRequiredError()
     const session = this.newSession(address, !!credential)
     const client = session.client
     const prior = this.priorFor(integrationId)
-    session.connected = client.connect(upstreamTransport(integration, personKey, credential, accountId, [], this.credentials), prior ? { prior } : undefined)
+    const transport = upstreamTransport(integration, personKey, credential, accountId, [], this.credentials)
+    protectHostCredentials(transport, hostCredential?.redact)
+    session.connected = client.connect(transport, prior ? { prior } : undefined)
     this.sessions.set(key, session)
     try {
       await session.connected
@@ -695,6 +707,10 @@ export class IntegrationGateway {
     } catch (error) {
       if (this.sessions.get(key) === session) this.sessions.delete(key)
       void client.close().catch(() => undefined)
+      if (hostCredential) {
+        log.warn('integration_host_credential_session_failed', { integrationId })
+        throw new Error(`${integration.name} could not connect with credentials from the Solus host environment.`)
+      }
       log.warn('integration_session_failed', { integrationId, personKey, authorized: !!credential, error: errorText(error) })
       if (credential && personKey !== null && isAuthFailure(error)) {
         this.credentials?.markNeedsSignIn(integrationId, personKey, refusedMessage(integration, error))
@@ -707,14 +723,6 @@ export class IntegrationGateway {
     // The list cached before an idle close may be old: read it again in the background.
     if (this.knownServers.get(key)?.stale) void this.list(integrationId, personKey, allowAnonymous).catch((error) => log.warn('integration_relist_failed', { integrationId, error: errorText(error) }))
     return session
-  }
-
-  /** The headers a person's session sends: a `headers` server's own, else the `Authorization` header; null with none. */
-  private async credentialFor(integration: Integration, personKey: string, accountId: string): Promise<Record<string, string> | null> {
-    if (integration.auth.kind === 'none') return null
-    if (integration.auth.kind === 'headers') return this.credentials?.headersFor?.(integration.id, personKey, accountId) ?? null
-    const authorization = await this.credentials?.authorizationFor(integration.id, personKey, accountId)
-    return authorization ? { Authorization: authorization } : null
   }
 
   /** A session and its client, not yet connected. */
@@ -769,6 +777,8 @@ export class IntegrationGateway {
     if (personKey === null) throw new Error(`${integration.name} is a command, and the host's own work starts no command.`)
     const refusal = this.known(integration.id, personKey).process.refusal()
     if (refusal) throw new Error(refusal)
+    const references = this.store.hostCredentialReferences?.(integration.id, integration.organizationId) ?? []
+    const hostCredential = references.length ? await resolveHostCredentials(references) : null
     const environment = integration.auth.kind === 'env' ? this.credentials?.environmentFor?.(integration.id, personKey, accountId) ?? null : []
     if (!environment) throw new ConnectionRequiredError()
     const address: ServerFactsKey = { integrationId: integration.id, personKey, accountId }
@@ -776,13 +786,13 @@ export class IntegrationGateway {
     this.stdioStarting++
     try {
       await this.makeRoomForStdio()
-      return await this.connectStdio(integration, address, environment, false)
+      return await this.connectStdio(integration, address, [...environment, ...(hostCredential?.values ?? [])], false, hostCredential?.redact)
     } finally {
       this.stdioStarting--
     }
   }
 
-  private async connectStdio(integration: Integration, address: ServerFactsKey, environment: IntegrationEnvValue[], retried: boolean): Promise<UpstreamSession> {
+  private async connectStdio(integration: Integration, address: ServerFactsKey, environment: IntegrationEnvValue[], retried: boolean, redact?: (text: string) => string): Promise<UpstreamSession> {
     const { personKey, accountId } = address
     const prior = retried ? undefined : this.savedPrior(address)
     // The saved list is the one a new list is compared with.
@@ -790,7 +800,8 @@ export class IntegrationGateway {
     const session = this.newSession(address, false)
     const transport = upstreamTransport(integration, personKey, null, accountId, environment, this.credentials)
     const stdio = transport instanceof StdioClientTransport ? transport : null
-    const stderr = new StderrTail(stdio?.stderr ?? null, STDERR_TAIL_BYTES)
+    const stderr = new StderrTail(stdio?.stderr ?? null, redact ? 0 : STDERR_TAIL_BYTES)
+    protectHostCredentials(transport, redact)
     const startedAt = this.clock.now()
     session.connected = session.client.connect(transport, prior ? { prior, timeout: STDIO_START_TIMEOUT_MS } : { timeout: STDIO_START_TIMEOUT_MS })
     this.sessions.set(session.key, session)
@@ -801,7 +812,7 @@ export class IntegrationGateway {
       void session.client.close().catch(() => undefined)
       if (prior && error instanceof SdkError && error.code === SdkErrorCode.EraNegotiationFailed) {
         this.options.savedFacts?.dropVerdict(address)
-        return this.connectStdio(integration, address, environment, true)
+        return this.connectStdio(integration, address, environment, true, redact)
       }
       const failure = this.known(integration.id, personKey).process.startFailed(integration, startedAt, stderr, error)
       this.factsChanged(integration.id)

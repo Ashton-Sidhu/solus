@@ -8,7 +8,7 @@ import { resolveHomePath } from '../platform/paths'
 import { resolveProjectKey, resolveProjectRoot } from '../project-config/project-config'
 import type { HostEventPublisher } from '../transport/events/host-event-publisher'
 import { cliSkipLog } from './cli-skips'
-import { COMMAND_CHANGE_REFUSAL, mayRunCommands } from './command-admission'
+import { COMMAND_CHANGE_REFUSAL, HOST_REFERENCE_REFUSAL, mayRunCommands } from './command-admission'
 import type { IntegrationConnections } from './connections'
 import type { IntegrationGateway } from './gateway'
 import type { IntegrationCreateInput, IntegrationPatch, IntegrationStore } from './integration-store'
@@ -16,6 +16,7 @@ import type { IntegrationOAuth } from './oauth'
 import { probeMcpServer } from './probe'
 import { probeSolusServer } from './solus-servers'
 import { stdioServerAddress } from './stdio-process'
+import type { HostCredentialReference } from './host-credentials'
 
 const log = createLogger('integrations', 'integration-create.ts')
 
@@ -50,8 +51,12 @@ export function probeAddress(url: string): Promise<IntegrationProbeResult> {
 }
 
 /** Probe an address before it is stored; an undetermined answer refuses the write. */
-export async function probeForWrite(url: string) {
+export async function probeForWrite(url: string, headers?: Extract<IntegrationAuth, { kind: 'headers' }>) {
   const probe = await probeAddress(url)
+  if (headers) {
+    foundAuth(headers, probe)
+    return { auth: headers }
+  }
   if (probe.outcome === 'undetermined') throw new IntegrationProbeRefusedError(probe.reason)
   return probe
 }
@@ -145,12 +150,13 @@ export class IntegrationWrites {
     void this.deps.events.broadcast('integration.changed', { integrationId: integration.id, change: 'updated' })
   }
 
-  async addServer(principal: Principal, owner: string, request: IntegrationUrlCreateRequest, projectRoot?: string): Promise<Integration> {
+  async addServer(principal: Principal, owner: string, request: IntegrationUrlCreateRequest, projectRoot?: string, hostReferences?: HostCredentialReference[]): Promise<Integration> {
+    if (hostReferences?.length && !mayRunCommands(principal)) throw new Error(HOST_REFERENCE_REFUSAL)
     const choice = request.auth ?? { kind: 'automatic' }
     const auth = await chosenAuth(request.url, choice, this.deps.oauth)
     const oauthChoice = choice.kind === 'automatic' || choice.kind === 'oauth' ? choice : null
     if (auth.kind === 'oauth' && oauthChoice?.scopes) auth.scopes = oauthChoice.scopes
-    const input: IntegrationCreateInput = { name: request.name, url: request.url, slug: integrationSlug(request.slug ?? request.name), auth }
+    const input: IntegrationCreateInput = { name: request.name, url: request.url, slug: integrationSlug(request.slug ?? request.name), auth, hostReferences }
     if (projectRoot) Object.assign(input, projectOf(projectRoot))
     let integration = this.deps.store.create(input, organizationForNew(principal), owner)
     const client = auth.kind === 'oauth' ? oauthChoice?.client : undefined
@@ -190,12 +196,13 @@ export class IntegrationWrites {
    * joins only that project's runs, and runs in the project's root when it
    * names no folder (§8.4).
    */
-  addCommand(principal: Principal, owner: string, request: IntegrationCommandCreateRequest): Integration {
+  addCommand(principal: Principal, owner: string, request: IntegrationCommandCreateRequest, hostReferences?: HostCredentialReference[]): Integration {
+    if (hostReferences?.length && !mayRunCommands(principal)) throw new Error(HOST_REFERENCE_REFUSAL)
     const launch: IntegrationLaunch = { ...launchOfRequest(request) }
     const projectRoot = request.projectPath ? resolveProjectRoot(resolveHomePath(request.projectPath)) : null
     launch.cwd ??= projectRoot ?? undefined
     if (launch.cwd === undefined) delete launch.cwd
-    const input: IntegrationCreateInput = { name: request.name, url: stdioServerAddress(launch), slug: integrationSlug(request.slug ?? request.name), auth: commandAuth(request.envNames), launch }
+    const input: IntegrationCreateInput = { name: request.name, url: stdioServerAddress(launch), slug: integrationSlug(request.slug ?? request.name), auth: commandAuth(request.envNames), launch, hostReferences }
     if (projectRoot) Object.assign(input, projectOf(projectRoot))
     const integration = this.deps.store.create(input, organizationForNew(principal), owner)
     // Neither the command nor its arguments are logged: an argument can hold a secret.
@@ -209,9 +216,9 @@ export class IntegrationWrites {
    * only. The verdict and the facts belonged to the old command (§7.5), so they
    * go and the process stops; every person gives values for new names again.
    */
-  changeCommand(existing: Integration, request: Pick<IntegrationUpdateRequest, 'name' | 'disabledTools' | 'launch' | 'envNames'>, principal: Principal): Integration {
+  changeCommand(existing: Integration, request: Pick<IntegrationUpdateRequest, 'name' | 'disabledTools' | 'launch' | 'envNames'>, principal: Principal, hostReferences?: HostCredentialReference[]): Integration {
     if (!mayRunCommands(principal)) throw new Error(COMMAND_CHANGE_REFUSAL)
-    const patch: IntegrationPatch = { name: request.name, disabledTools: request.disabledTools }
+    const patch: IntegrationPatch = { name: request.name, disabledTools: request.disabledTools, hostReferences }
     if (request.launch) {
       patch.launch = request.launch
       patch.url = stdioServerAddress(request.launch)
@@ -229,7 +236,8 @@ export class IntegrationWrites {
    * address. New header names drop every person's values, as new names of a
    * command do: each person gives values for the new names again.
    */
-  changeServer(existing: Integration, patch: Pick<IntegrationPatch, 'name' | 'url' | 'auth' | 'disabledTools'>, principal: Principal): Integration {
+  changeServer(existing: Integration, patch: Pick<IntegrationPatch, 'name' | 'url' | 'auth' | 'disabledTools' | 'hostReferences'>, principal: Principal): Integration {
+    if (patch.hostReferences?.length && !mayRunCommands(principal)) throw new Error(HOST_REFERENCE_REFUSAL)
     const integration = this.updated(existing, patch, principal)
     // Turning tools on or off keeps the upstream session: the filter is on the record.
     if (patch.name !== undefined || patch.url !== undefined || patch.auth !== undefined) this.deps.gateway.invalidate(existing.id)

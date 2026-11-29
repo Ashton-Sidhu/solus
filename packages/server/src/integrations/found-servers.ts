@@ -19,6 +19,7 @@ import type {
   IntegrationFoundTestResult,
   IntegrationLaunch,
 } from '@solus/contracts/integration-types'
+import { integrationHeaderNamesSchema, integrationUrlSchema } from '@solus/contracts/integration-types'
 import { recordScopeOf, type Principal } from '../admission/principal'
 import { getCliPath } from '../cli-env'
 import { createLogger } from '../logger'
@@ -26,7 +27,7 @@ import { isInsideRoot } from '../paths'
 import { resolveHomePath } from '../platform/paths'
 import { resolveProjectKey, resolveProjectRoot } from '../project-config/project-config'
 import { foundUnsupportedText } from '@solus/contracts/integrations/found-server-labels'
-import { COMMAND_CHANGE_REFUSAL, mayRunCommands } from './command-admission'
+import { COMMAND_CHANGE_REFUSAL, HOST_REFERENCE_REFUSAL, mayRunCommands } from './command-admission'
 import type { IntegrationConnections } from './connections'
 import { codexServers } from './found/codex-servers'
 import { readConfigFile } from './found/config-file'
@@ -40,6 +41,7 @@ import { sameLocalAddress, type LocalMcpServers, type RunningMcpServer } from '.
 import { stdioServerAddress } from './stdio-process'
 import { isChat } from '@solus/contracts/chat'
 import { sameServerAddress } from './cli-skips'
+import type { HostCredentialReference } from './host-credentials'
 
 const log = createLogger('integrations', 'found-servers.ts')
 
@@ -55,7 +57,7 @@ export interface FoundServersDeps {
   store: IntegrationStore
   /** The one writer of integration records: an add here is the same write as one from Settings. */
   writes: Pick<IntegrationWrites, 'addServer' | 'addCommand' | 'changeCommand' | 'changeServer'>
-  connections: Pick<IntegrationConnections, 'submitEnvironment' | 'submitKey' | 'environmentFor'>
+  connections: Pick<IntegrationConnections, 'submitEnvironment' | 'submitKey' | 'importHeaderValues' | 'environmentFor'>
   /** The Codex config layers for a folder (`config/read`), from the host's own app-server; absent where the host runs no Codex. */
   codexLayers?: (cwd: string | null) => Promise<unknown[]>
   /** The MCP servers that run on this host's loopback (§9); absent where the host does not look for them. */
@@ -98,6 +100,7 @@ interface MergedEntry {
   expands: boolean
   valuesInFile: Set<string>
   secrets: EntrySecrets
+  hostReferences: Map<string, string>
   oauthClientId?: string
 }
 
@@ -167,7 +170,8 @@ export class FoundServers {
     if (found) {
       const { server, merged } = found
       if (server.state === 'unsupported' || !merged.transport) throw new Error(`${server.name} cannot be tested. ${foundUnsupportedText(server.unsupported ?? 'invalid')}`)
-      const tools = await testFoundServer(merged.transport, merged.secrets, server.projectOnly && caller.projectRoot ? caller.projectRoot : '~')
+      if (merged.hostReferences.size && !caller.isHostAdmin) throw new Error(HOST_REFERENCE_REFUSAL)
+      const tools = await testFoundServer(merged.transport, merged.secrets, server.projectOnly && caller.projectRoot ? caller.projectRoot : '~', [...merged.hostReferences], this.deps.env)
       log.info('integration_found_tested', { tools: tools.length, files: server.foundIn.map((place) => place.kind === 'file' ? place.file : 'port') })
       return { kind: 'tools', tools }
     }
@@ -234,13 +238,14 @@ export class FoundServers {
     if (found.server.fingerprint !== request.fingerprint) return { kind: 'found-changed' }
     const { server, merged } = found
     if (server.state === 'added') throw new Error(`${server.name} is already added.`)
-    if (server.unsupported === 'not-allowed') throw new Error(COMMAND_CHANGE_REFUSAL)
+    if (server.unsupported === 'not-allowed') throw new Error(merged.hostReferences.size ? HOST_REFERENCE_REFUSAL : COMMAND_CHANGE_REFUSAL)
     if (server.state === 'unsupported' || !server.transport) throw new Error(`${server.name} cannot be added. ${foundUnsupportedText(server.unsupported ?? 'invalid')}`)
     const existing = caller.integrations.find((integration) => integration.id === server.integrationId) ?? null
     const projectPath = server.projectOnly ? caller.projectRoot ?? undefined : undefined
+    const references = [...merged.hostReferences]
     const integration = server.transport.kind === 'stdio'
-      ? this.saveCommand(caller, server.name, server.transport, existing, projectPath)
-      : await this.saveUrl(caller, server.name, server.transport.kind === 'http' ? server.transport.url : '', existing, projectPath, merged.oauthClientId)
+      ? this.saveCommand(caller, server.name, server.transport, existing, projectPath, references)
+      : await this.saveUrl(caller, server.name, server.transport.kind === 'http' ? server.transport.url : '', existing, projectPath, merged.oauthClientId, references, merged.secrets.authorization !== undefined)
     const copied = request.useFileValues ? await this.copyValues(integration, ownerKey, merged.secrets) : 0
     // Names and counts only: a command, an argument, or a value can hold a secret.
     log.info('integration_found_added', { integrationId: integration.id, files: server.foundIn.map((place) => place.kind === 'file' ? place.file : 'port'), project: server.projectOnly, changed: existing !== null, copiedValues: copied })
@@ -248,20 +253,29 @@ export class FoundServers {
     return needsValues ? { kind: 'saved', integration, needsValues } : { kind: 'saved', integration }
   }
 
-  private saveCommand(caller: FoundServersCaller<string>, name: string, transport: Extract<FoundTransport, { kind: 'stdio' }>, existing: Integration | null, projectPath: string | undefined): Integration {
+  private saveCommand(caller: FoundServersCaller<string>, name: string, transport: Extract<FoundTransport, { kind: 'stdio' }>, existing: Integration | null, projectPath: string | undefined, references: HostCredentialReference[]): Integration {
     if (!caller.isHostAdmin) throw new Error(COMMAND_CHANGE_REFUSAL)
     const launch: IntegrationLaunch = { command: transport.command, args: transport.args }
     if (transport.cwd) launch.cwd = transport.cwd
-    if (!existing) return this.deps.writes.addCommand(caller.principal, caller.ownerKey, { name, launch, envNames: transport.envNames, projectPath })
+    const envNames = transport.envNames.filter((name) => !references.some(([referenceName]) => name === referenceName))
+    if (!existing) return this.deps.writes.addCommand(caller.principal, caller.ownerKey, { name, launch, envNames, projectPath }, references)
     // A project command keeps running in its project when the file names no folder (§8.4).
     launch.cwd ??= existing.launch?.cwd
     const names = existing.auth.kind === 'env' ? existing.auth.names : []
-    const sameNames = names.length === transport.envNames.length && names.every((envName) => transport.envNames.includes(envName))
-    return this.deps.writes.changeCommand(existing, { launch, envNames: sameNames ? undefined : transport.envNames }, caller.principal)
+    const sameNames = names.length === envNames.length && names.every((envName) => envNames.includes(envName))
+    return this.deps.writes.changeCommand(existing, { launch, envNames: sameNames ? undefined : envNames }, caller.principal, references)
   }
 
   /** A new server takes the file's static OAuth client, if any; it applies only when the probe finds OAuth. */
-  private async saveUrl(caller: FoundServersCaller<string>, name: string, url: string, existing: Integration | null, projectPath: string | undefined, clientId: string | undefined): Promise<Integration> {
+  private async saveUrl(caller: FoundServersCaller<string>, name: string, url: string, existing: Integration | null, projectPath: string | undefined, clientId: string | undefined, references: HostCredentialReference[], hasLiteralAuthorization: boolean): Promise<Integration> {
+    if (references.length) {
+      const names = references.map(([header]) => header)
+      if (hasLiteralAuthorization) names.push('authorization')
+      if (!integrationUrlSchema.safeParse(url).success || !integrationHeaderNamesSchema.safeParse(names).success) throw new Error('Use a valid MCP address and header names for host environment references.')
+      if (!existing) return this.deps.writes.addServer(caller.principal, caller.ownerKey, { name, url, auth: { kind: 'headers', names } }, projectPath, references)
+      const probe = await probeForWrite(url, { kind: 'headers', names })
+      return this.deps.writes.changeServer(existing, { url, auth: probe.auth, hostReferences: references }, caller.principal)
+    }
     if (!existing) return this.deps.writes.addServer(caller.principal, caller.ownerKey, clientId ? { name, url, auth: { kind: 'automatic', client: { clientId } } } : { name, url }, projectPath)
     return this.deps.writes.changeServer(existing, { url, auth: (await probeForWrite(url)).auth }, caller.principal)
   }
@@ -279,6 +293,10 @@ export class FoundServers {
       if (!names.every((name) => secrets.env.has(name))) return 0
       this.deps.connections.submitEnvironment(integration, ownerKey, names.map((name) => ({ name, value: secrets.env.get(name) ?? '' })))
       return names.length
+    }
+    if (integration.auth.kind === 'headers' && secrets.authorization) {
+      this.deps.connections.importHeaderValues(integration, ownerKey, [{ name: 'authorization', value: secrets.authorization }])
+      return 1
     }
     if (integration.auth.kind !== 'bearer' || !secrets.authorization) return 0
     try {
@@ -399,7 +417,7 @@ export class FoundServers {
     const transport = merged.transport
     const server: FoundServer = {
       foundId: hash(JSON.stringify([merged.key, projectOnly ? projectKey : null])),
-      fingerprint: hash(JSON.stringify([merged.transport, projectOnly, merged.expands])),
+      fingerprint: hash(JSON.stringify([merged.transport, projectOnly, merged.expands, [...merged.hostReferences]])),
       name: merged.first.place.name,
       // What the caller may change in each file: a host administrator only, as an add of a command (§8.8).
       foundIn: merged.places.map((place) => caller.isHostAdmin ? { ...place, canTurnOff: canChange(place, 'turn-off', projectRoot), canDelete: canChange(place, 'delete', projectRoot) } : place),
@@ -411,19 +429,26 @@ export class FoundServers {
     if (!transport) return { ...server, state: 'unsupported', unsupported: 'invalid' }
     const unsupported = transport.kind === 'sse' ? 'sse' : merged.expands ? 'expansion' : null
     if (unsupported) return { ...server, state: 'unsupported', unsupported }
+    if (merged.hostReferences.size && !caller.isHostAdmin) return { ...server, state: 'unsupported', unsupported: 'not-allowed' }
     // The address rule of the CLI skip (§8.5): a server shown as added is one whose CLI copy a run leaves out.
     const added = integrations.find((integration) => transport.kind === 'stdio'
       ? integration.url === merged.key
       : integration.kind === 'mcp' && sameServerAddress({ kind: 'url', url: integration.url }, { kind: 'url', url: transport.url }))
-    if (added) return { ...server, state: 'added', integrationId: added.id }
+    const scopeKey = projectOnly ? projectKey ?? undefined : undefined
+    if (added) return { ...server, state: this.credentialImportState(added, scopeKey, merged), integrationId: added.id }
     if (transport.kind === 'stdio') {
       if (!caller.isHostAdmin) return { ...server, state: 'unsupported', unsupported: 'not-allowed' }
       if (!findsProgram(transport.command, transport.cwd ?? (projectOnly && projectRoot ? projectRoot : '~'))) server.commandMissing = true
     }
     // Added from this entry before, by its name, kind, and scope, with another command or URL now.
-    const scopeKey = projectOnly ? projectKey ?? undefined : undefined
     const changed = integrations.find((integration) => integration.name === server.name && integration.kind === (transport.kind === 'stdio' ? 'stdio' : 'mcp') && integration.projectKey === scopeKey)
     return changed ? { ...server, state: 'changed', integrationId: changed.id } : server
+  }
+
+  private credentialImportState(integration: Integration, scopeKey: string | undefined, merged: MergedEntry): 'added' | 'changed' {
+    if (integration.projectKey !== scopeKey) return 'added'
+    const saved = this.deps.store.hostCredentialReferences(integration.id, integration.organizationId)
+    return JSON.stringify([...merged.hostReferences]) === JSON.stringify(saved) ? 'added' : 'changed'
   }
 
   /** The files of a project (§8.1). No link may leave the project's root. */
@@ -526,29 +551,48 @@ function addressOf(entry: ConfigEntry): string {
 
 function mergeByAddress(entries: ConfigEntry[]): MergedEntry[] {
   const merged = new Map<string, MergedEntry>()
+  const userAddresses = new Set(entries.filter((entry) => entry.place.scope === 'user').map(addressOf))
   for (const entry of entries) {
     const key = addressOf(entry)
+    // A project file cannot put host credential references on a user's global integration.
+    const references = entry.place.scope === 'project' && userAddresses.has(key) ? [] : entry.hostReferences ?? []
     const existing = merged.get(key)
     if (!existing) {
-      merged.set(key, { key, first: entry, places: [entry.place], transport: entry.transport && structuredClone(entry.transport), expands: entry.expands, valuesInFile: new Set(entry.valuesInFile), secrets: { env: new Map(entry.secrets.env), authorization: entry.secrets.authorization }, oauthClientId: entry.oauthClientId })
+      merged.set(key, { key, first: entry, places: [entry.place], transport: entry.transport && structuredClone(entry.transport), expands: entry.expands, valuesInFile: new Set(entry.valuesInFile), secrets: { env: new Map(entry.secrets.env), authorization: entry.secrets.authorization }, hostReferences: new Map(references), oauthClientId: entry.oauthClientId })
       continue
     }
-    mergeInto(existing, entry)
+    mergeInto(existing, entry, references)
   }
   return [...merged.values()]
 }
 
 /** One more file's entry of the same address: its places, names, and values join the first. */
-function mergeInto(existing: MergedEntry, entry: ConfigEntry): void {
+function mergeInto(existing: MergedEntry, entry: ConfigEntry, references: HostCredentialReference[]): void {
   existing.places.push(entry.place)
   existing.expands ||= entry.expands
-  for (const name of entry.valuesInFile) existing.valuesInFile.add(name)
-  for (const [name, value] of entry.secrets.env) if (!existing.secrets.env.has(name)) existing.secrets.env.set(name, value)
-  existing.secrets.authorization ??= entry.secrets.authorization
+  mergeCredentials(existing, entry, references)
   existing.oauthClientId ??= entry.oauthClientId
   // The same command in two files may name different variables: it needs every one.
   if (existing.transport?.kind === 'stdio' && entry.transport?.kind === 'stdio') addNew(existing.transport.envNames, entry.transport.envNames)
   if (existing.transport?.kind === 'http' && entry.transport?.kind === 'http') addNew(existing.transport.headerNames, entry.transport.headerNames)
+}
+
+/** The first available value or reference for each name wins. */
+function mergeCredentials(existing: MergedEntry, entry: ConfigEntry, references: HostCredentialReference[]): void {
+  for (const [name, value] of entry.secrets.env) {
+    if (existing.hostReferences.has(name)) continue
+    existing.valuesInFile.add(name)
+    if (!existing.secrets.env.has(name)) existing.secrets.env.set(name, value)
+  }
+  if (entry.secrets.authorization !== undefined && !existing.hostReferences.has('authorization')) {
+    existing.valuesInFile.add('Authorization')
+    existing.secrets.authorization ??= entry.secrets.authorization
+  }
+  for (const [name, template] of references) {
+    if (existing.hostReferences.has(name) || existing.secrets.env.has(name)) continue
+    if (entry.transport?.kind === 'http' && name === 'authorization' && existing.secrets.authorization !== undefined) continue
+    existing.hostReferences.set(name, template)
+  }
 }
 
 function addNew(names: string[], more: string[]): void {

@@ -41,9 +41,29 @@ When the person pastes JSON, the field shows the address or the command line
 that the JSON names. The JSON also fills the rest of the form: the name, the
 folder, the environment variable names and values, the header names and
 values, and a static OAuth client ID (`oauth.clientId`, which
-`claude mcp add --client-id` writes). A value that holds `${…}` is a reference
-that Solus does not expand, so Solus keeps the name and drops the value. A
-note callout tells the person that the form was filled from the config.
+`claude mcp add --client-id` writes). The paste form keeps the name of a
+value that contains `${…}` and leaves its value field empty. A callout tells
+the person that the form was filled from the config.
+
+### Host environment credentials in Found
+
+Import a server from **Settings → MCP → Found** to use variables already
+set on the host. In a config file, use `${NAME}`, `${env:NAME}`, or
+`${NAME:-default}` in a command's `env` values or an HTTP server's `headers`
+values. For example, use `"Authorization": "Bearer ${MCP_TOKEN}"`. A default
+applies when the variable is unset or empty. Use a non-secret default.
+Codex entries can also use `env_vars`, `env_http_headers`, and
+`bearer_token_env_var`.
+
+Select the host that runs the server. Solus reads its process environment
+first and checks its login shell on macOS and Linux for missing exports.
+Only a host administrator can test or import references. The host keeps the
+templates and resolves them when it opens a connection or starts the command.
+A missing variable prevents that start and the error names the variable.
+Solus sends the resolved values to the MCP server and keeps them out of
+settings, the vault, client records, and logs. The option to copy literal
+values still saves them in the person's vault. Enter commands, arguments,
+working folders, and server addresses directly.
 
 ## Check first, then ask
 

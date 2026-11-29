@@ -18,6 +18,8 @@ import type { Principal } from '../admission/principal'
  */
 export type CommandStarter = Principal | null
 
+export const HOST_REFERENCE_REFUSAL = 'Only an administrator of this host can use its environment variables for an MCP server.'
+
 export const COMMAND_CHANGE_REFUSAL = 'Only an administrator of this host can add or change a command.'
 
 /** The person holds `host.admin` on this host. */

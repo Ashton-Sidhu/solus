@@ -123,6 +123,7 @@ export async function reportIntegrationConnection(
   if (report.status === 'connected') {
     return { ok: true, text: JSON.stringify(report.signInRequired ? { ...base, label: report.label } : { ...base, note: `${integration.name} needs no sign-in.` }) }
   }
+  if (!report.signInRequired) return { ok: false, text: `Check the environment variables on the Solus host that runs ${integration.name}.` }
   if (sessionId) gateway.askToConnect(integration, sessionId)
   // A server the person cannot sign in to yet: the agent can find what to set up (§13.4).
   const handoff = new IntegrationSignIn(integration).setupHandoffFor(null, { name: integration.name })
