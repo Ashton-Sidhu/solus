@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { DropdownMenu as DropdownMenuPrimitive } from "bits-ui";
-	import { ChevronRight as CaretRightIcon } from "@lucide/svelte";
+	import CaretRightIcon from "@lucide/svelte/icons/chevron-right";
 	import { cn } from "@solus/workspace-ui/lib/utils.js";
 	import { menuRowVariants } from "../menu/menu-row";
 
