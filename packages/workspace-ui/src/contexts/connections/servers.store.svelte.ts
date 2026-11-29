@@ -439,7 +439,13 @@ class ServersStore {
     // pushes the directory. The account store mirrors main's sign-in state
     // and has no other subscriber until a sign-in surface lands, so it starts here.
     accountStore.start()
-    void this.refreshDirectory()
+    if (hostCatalog.directoryState() === 'ready') {
+      // Web boot already read the directory before mounting this store.
+      this.lastDirectoryReadAt = Date.now()
+      this.scheduleDirectoryRefresh()
+    } else {
+      void this.refreshDirectory()
+    }
     this.followAccountForHostList()
     onWakeSignal(() => {
       void this.refreshDirectory()

@@ -18,6 +18,51 @@ const pairedHost = (id: string, overrides: Partial<KnownHost> = {}): KnownHost =
 
 const ids = (catalog: HostCatalog) => catalog.hosts().map((host) => host.id)
 
+test('overlapping host-list refreshes share one read and a later refresh reads again', async () => {
+  const list = fakeList([], 'account', [listingFor('a')])
+  const catalog = catalogOf({ credentials: memoryCredentials([]) })
+  await catalog.useListSource(list.source)
+  const answer = Promise.withResolvers<ReturnType<typeof listingFor>[]>()
+  let reads = 0
+  list.source.read = () => {
+    reads += 1
+    return answer.promise
+  }
+
+  const first = catalog.refreshList()
+  const second = catalog.refreshList()
+  answer.resolve([listingFor('b')])
+  await Promise.all([first, second])
+  expect(reads).toBe(1)
+  expect(ids(catalog)).toEqual(['b'])
+  await catalog.refreshList()
+  expect(reads).toBe(2)
+})
+
+test('a change notification needs a newer read than the one already in flight', async () => {
+  const list = fakeList([], 'account', [listingFor('a')])
+  const catalog = catalogOf({ credentials: memoryCredentials([]) })
+  let notify = () => {}
+  list.source.subscribe = (listener) => {
+    notify = listener
+    return () => {}
+  }
+  await catalog.useListSource(list.source)
+
+  const stale = Promise.withResolvers<ReturnType<typeof listingFor>[]>()
+  let reads = 0
+  list.source.read = () => ++reads === 1 ? stale.promise : Promise.resolve([listingFor('b')])
+  const earlier = catalog.refreshList()
+  await Promise.resolve()
+  notify()
+  await catalog.refreshList()
+  stale.resolve([listingFor('a')])
+  await earlier
+
+  expect(reads).toBe(2)
+  expect(ids(catalog)).toEqual(['b'])
+})
+
 describe('saved host names', () => {
   test('a rename changes only the saved label, including after a reconnect writes the listing', async () => {
     const journal: Journal = []

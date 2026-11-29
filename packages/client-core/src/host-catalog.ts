@@ -64,6 +64,7 @@ export class HostCatalog {
   private readonly listingWrites = new Map<string, Promise<unknown>>()
   private listStateValue: AnswerState = 'loading'
   private listGeneration = 0
+  private listRead: { source: HostListSource; generation: number; promise: Promise<void> } | null = null
   private directory: DirectoryAnswer | null = null
   private directoryStateValue: AnswerState = 'loading'
   private directorySignedInValue: boolean | null = null
@@ -202,7 +203,11 @@ export class HostCatalog {
     this.rejoin()
     if (!next) return Promise.resolve()
     // Another client of the same list changed it: read it again.
-    this.stopSourceEvents = next.subscribe?.(() => void this.refreshList()) ?? null
+    this.stopSourceEvents = next.subscribe?.(() => {
+      if (this.source?.key !== next.key) return
+      this.listGeneration += 1
+      void this.refreshList()
+    }) ?? null
     return this.refreshList()
   }
 
@@ -234,14 +239,25 @@ export class HostCatalog {
 
   /**
    * Reads the person's list. A failed read keeps the last answer; before any answer
-   * the list is `failed` (§3 Q2). A read that a newer read or another source
-   * overtook is dropped.
+   * the list is `failed` (§3 Q2). Concurrent refreshes share a read until a
+   * change to the list or its source makes that answer stale.
    */
   async refreshList(): Promise<void> {
     await this.load()
     const source = this.source
     if (!source) return
+    if (this.listRead?.source === source && this.listRead.generation === this.listGeneration) {
+      return this.listRead.promise
+    }
     const generation = ++this.listGeneration
+    const promise = this.readList(source, generation).finally(() => {
+      if (this.listRead?.generation === generation) this.listRead = null
+    })
+    this.listRead = { source, generation, promise }
+    return promise
+  }
+
+  private async readList(source: HostListSource, generation: number): Promise<void> {
     const listed = await source.read()
     if (generation !== this.listGeneration || source !== this.source) return
     if (!listed) {
@@ -367,6 +383,7 @@ export class HostCatalog {
       if (source !== this.source) return
       if (mayBeListed) await source?.remove(id)
       if (source !== this.source) return
+      this.listGeneration += 1
       this.unconfirmed.delete(id)
       this.listings?.delete(id)
       this.learned.delete(id)
