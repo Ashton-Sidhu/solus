@@ -31,13 +31,14 @@ const integrationRowSchema = z.object({
   launch: z.string().nullable(),
   project_key: z.string().nullable(),
   project_name: z.string().nullable(),
+  off_in_projects: z.string(),
   created_at: z.string(),
   updated_at: z.string(),
 })
 
 type IntegrationRow = z.infer<typeof integrationRowSchema>
 
-const INTEGRATION_COLUMNS = sql.raw('id, organization_id, created_by, kind, slug, name, url, auth, disabled_tools, launch, project_key, project_name, created_at, updated_at')
+const INTEGRATION_COLUMNS = sql.raw('id, organization_id, created_by, kind, slug, name, url, auth, disabled_tools, launch, project_key, project_name, off_in_projects, created_at, updated_at')
 
 /**
  * `slug` is the wanted slug; the store adds a suffix when the owner already has
@@ -92,6 +93,8 @@ function integrationFromRow(row: IntegrationRow): Integration {
   if (row.launch !== null) integration.launch = integrationLaunchSchema.parse(JSON.parse(row.launch))
   if (row.project_key !== null) integration.projectKey = row.project_key
   if (row.project_name !== null) integration.projectName = row.project_name
+  const offInProjects = z.array(z.string()).parse(JSON.parse(row.off_in_projects))
+  if (offInProjects.length) integration.offInProjects = offInProjects
   return integration
 }
 
@@ -181,6 +184,20 @@ export class IntegrationStore {
       UPDATE integration SET name = ${name}, url = ${url}, auth = ${auth}, disabled_tools = ${disabledTools}, launch = ${launch}, updated_at = ${new Date().toISOString()}
       WHERE ${scopeClause(scope)} AND id = ${id}
     `)
+    return this.get(id, scope)
+  }
+
+  /**
+   * The record with `projectKey` turned off or on again, or null when it is not
+   * in `scope`. Its other fields and the other projects keep their state.
+   */
+  setOffInProject(id: string, projectKey: string, off: boolean, scope: RecordScope): Integration | null {
+    const existing = this.get(id, scope)
+    if (!existing) return null
+    const keys = new Set(existing.offInProjects ?? [])
+    if (off) keys.add(projectKey)
+    else keys.delete(projectKey)
+    runSql(sql`UPDATE integration SET off_in_projects = ${JSON.stringify([...keys].sort())}, updated_at = ${new Date().toISOString()} WHERE ${scopeClause(scope)} AND id = ${id}`)
     return this.get(id, scope)
   }
 

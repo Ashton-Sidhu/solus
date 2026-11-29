@@ -350,6 +350,8 @@ export const integration = defineTable('integration', {
   project_key: text(),
   /** The folder name of that project when the integration was added, for the row's "Only in <project>" (§8.4). */
   project_name: text(),
+  /** The project keys where its owner turned it off: it joins no run of those projects (docs/plans/project-mcp-servers.md). */
+  off_in_projects: json({ notNull: true, default: '[]' }),
   created_at: text({ notNull: true }),
   updated_at: text({ notNull: true }),
 }, {

@@ -123,6 +123,9 @@ export const TOOL_ACCESS = {
   connection_status: { permission: 'host.connect' },
   connect_integration: hostUse,
   add_mcp_server: hostUse,
+  // A project's servers are the person's own records; the tools also check that the person reaches the project.
+  read_project_mcp_servers: hostUse,
+  update_project_mcp_server: hostUse,
   query_insights: hostUse,
   // Config: a person's own settings, as personalSettingsPatch. The host sections also need host.admin (config-tools.ts).
   read_config: { permission: 'host.connect' },
