@@ -96,7 +96,10 @@ it("opens a nested file citation and preserves the path and line on a round trip
   const navigation = createRequire(createRequire(import.meta.url).resolve("@react-navigation/native/package.json"));
   const { getStateFromPath, getPathFromState } = navigation("@react-navigation/core") as
     Pick<typeof import("@react-navigation/native"), "getStateFromPath" | "getPathFromState">;
-  const config = { screens: { File: fileRouteLinking("files") } };
+  const config = { screens: { Files: "files", File: fileRouteLinking("files") } };
+  expect(getStateFromPath("/files", config)?.routes[0]?.name).toBe("Files");
+  expect(getStateFromPath("/files/docs/report%23draft%3F.pdf", config)?.routes[0]?.params)
+    .toEqual({ path: ["docs", "report#draft?.pdf"] });
   const state = getStateFromPath("/files/docs/some%20file.txt?line=1001", config);
   expect(state?.routes[0]?.params).toEqual({ path: ["docs", "some file.txt"], line: "1001" });
   expect(getStateFromPath(getPathFromState(state!, config), config)?.routes[0]?.params)

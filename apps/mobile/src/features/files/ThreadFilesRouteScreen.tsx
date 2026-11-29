@@ -32,7 +32,7 @@ import { EmptyState } from "../../components/ui/EmptyState";
 import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
 import { LoadingScreen } from "../../components/LoadingScreen";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
-import { isPdfFile } from "../../lib/filePreview";
+import { filePreviewKind } from "@t3tools/shared/filePreview";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import type { MediaVideoPreviewSource } from "../../lib/videoPreviewSource";
 import { useMediaActions } from "../../state/mediaActions";
@@ -289,7 +289,7 @@ function FileContent(props: {
     return (
       <WorkspaceFileWebPreview
         uri={props.previewUri}
-        pdf={isPdfFile({ name: props.relativePath })}
+        pdf={filePreviewKind({ name: props.relativePath }) === "pdf"}
       />
     );
   }
@@ -845,7 +845,7 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
             onPress: () => copyTextWithHaptic(fileContents),
           } as const)
         : null,
-      isPdfFile({ name: relativePath }) && previewUri !== null
+      filePreviewKind({ name: relativePath }) === "pdf" && previewUri !== null
         ? ({
             id: "open-pdf",
             title: gt("Open PDF"),

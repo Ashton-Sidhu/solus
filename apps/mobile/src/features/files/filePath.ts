@@ -152,7 +152,7 @@ export function fileHeaderSubtitle(projectName: string, relativePath: string): s
 /** A file route captures all remaining path segments, including a nested citation. */
 export function fileRouteLinking(prefix: string) {
   return {
-    path: prefix + "/:path(.*)",
+    path: prefix + "/:path(.+)",
     parse: { path: (value: string) => value.split("/") },
     stringify: { path: (value: string | readonly string[]) => typeof value === "string" ? value : value.join("/") },
   };

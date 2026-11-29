@@ -72,6 +72,8 @@ export function GitBranchesForm({
   checkout,
   create,
   createWorktree,
+  loadNext,
+  loadingNext,
 }: {
   currentBranch: string | null;
   currentWorktreePath: string | null;
@@ -87,6 +89,8 @@ export function GitBranchesForm({
   checkout: (name: string) => Promise<unknown>;
   create: (name: string) => Promise<unknown>;
   createWorktree?: (input: { baseBranch: string; newBranch: string }) => Promise<unknown>;
+  loadNext?: () => void;
+  loadingNext?: boolean;
 }) {
   const gt = useGT();
   const navigation = useNavigation();
@@ -214,6 +218,14 @@ export function GitBranchesForm({
           );
         })}
       </ListSection>
+      {loadNext && (
+        <SheetActionButton
+          icon="arrow.down.circle"
+          label={gt("Load more")}
+          disabled={loadingNext ?? false}
+          onPress={loadNext}
+        />
+      )}
     </FitSheet>
   );
 }

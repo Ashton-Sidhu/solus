@@ -19,6 +19,8 @@ describe("shouldHandleAppLink", () => {
 
   it.each([
     "t3code://threads/env-1/thread-1",
+    "solus-dev://threads/env-1/thread-1/files/packages/expo-development-client.ts",
+    "solus://new/draft/files/packages/a%23b%3Fc.pdf",
     "t3code://pair?pairingUrl=x",
     "t3code-dev://settings/usage?tab=limits",
     "https://app.t3.codes/threads/env/thread?prompt=Fix%20expo-development-client%20and%20t3code://expo-sharing",

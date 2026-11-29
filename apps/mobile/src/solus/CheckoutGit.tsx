@@ -1,5 +1,6 @@
 import { resolveAutoFeatureBranchName } from "@t3tools/shared/git";
-import { hostQueryScope } from "../state/host-query-scope";
+import { hostQueryScope, useHostQueryScope } from "../state/host-query-scope";
+import { usePaginatedBranches } from "../state/queries";
 import { useSessionController } from "./use-session-controller";
 import { GitBranchesForm } from "../features/threads/git/GitBranchesSheet";
 import { useRef, useCallback, useState } from "react";
@@ -213,13 +214,11 @@ export function useCheckoutGitControls(
 function useCheckoutBranches(controller: ConversationController) {
   const cwd = controller.run.workingDirectory;
   const git = useCheckoutGit(controller, cwd);
-  const branches = useHostSettingsRead(
-    controller.hostId,
-    useCallback(
-      (api: HostApi) => api.worktreeBranches(controller.context(), { skipFetch: true }),
-      [controller, cwd],
-    ),
-  );
+  const scope = useHostQueryScope(controller.hostId);
+  const branches = usePaginatedBranches({
+    environmentId: EnvironmentId.make(controller.hostId),
+    cwd,
+  });
   const lock = useRef(false);
   const [switching, setSwitching] = useState(false);
   const checkout = async (name: string, create = false) => {
@@ -228,12 +227,13 @@ function useCheckoutBranches(controller: ConversationController) {
       !controller.mayDrive ||
       !controller.canChooseStart ||
       controller.run.workingDirectory !== cwd ||
+      hostQueryScope(controller.hostId) !== scope ||
       !solus.connections.may(controller.hostId, "host.git.write")
     )
       return null;
     const branch = create
-      ? { name, remoteOnly: false }
-      : branches.data?.find((entry) => entry.name === name);
+      ? { name, isRemote: false }
+      : branches.refs.find((entry) => entry.name === name);
     if (
       !branch ||
       (!create && "worktreePath" in branch && branch.worktreePath && branch.worktreePath !== cwd)
@@ -242,7 +242,10 @@ function useCheckoutBranches(controller: ConversationController) {
     lock.current = true;
     setSwitching(true);
     try {
-      const error = await controller.chooseCheckoutBranch(branch, { create, cwd });
+      const error = await controller.chooseCheckoutBranch(
+        { name: branch.name, remoteOnly: branch.isRemote ?? false },
+        { create, cwd },
+      );
       if (error) throw new Error(error);
       branches.refresh();
       git.refresh();
@@ -309,11 +312,10 @@ function Branches({ controller }: { controller: ConversationController }) {
     <GitBranchesForm
       currentBranch={git.repositoryStatus?.refName ?? null}
       currentWorktreePath={controller.run.workingDirectory}
-      availableBranches={(branches.data ?? []).map((branch) => ({
-        ...branch,
-        current: branch.current ?? branch.name === git.repositoryStatus?.refName,
-      }))}
-      branchesLoading={!branches.data}
+      availableBranches={branches.refs}
+      branchesLoading={branches.data === null && branches.isPending}
+      loadNext={branches.data?.nextCursor != null ? branches.loadNext : undefined}
+      loadingNext={branches.isFetchingNextPage}
       busy={switching || git.busy}
       canChangeThreadBranch={controller.canChooseStart && git.canWrite}
       checkout={(name) => checkout(name)}

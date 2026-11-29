@@ -10,7 +10,7 @@ export function shouldHandleAppLink(url: string, cloudConfigured: boolean): bool
   // Only the route: a thread link's ?prompt= may mention either lifecycle URL.
   const route = url.split(/[?#]/)[0] ?? "";
   return (
-    !route.includes("expo-development-client") &&
+    !route.includes("://expo-development-client") &&
     !route.includes("://expo-sharing") &&
     !/^(?:solus|t3code)(-dev|-preview)?:\/*$/.test(url) &&
     (cloudConfigured || !CLOUD_ONLY_LINK_PATH.test(route))

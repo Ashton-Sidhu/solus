@@ -36,6 +36,39 @@ its native paste context event for rich paste and text drop. The iOS and Android
 editors continue to handle images and copied context through their existing
 paths. Rich link recovery needs one native item with both HTML and plain text.
 
+## Public T3 Code partial import through 2026-11-29
+
+This import uses selected fixes from public T3 Code
+`219c7bed330c6bb759d9a78cb46c8d4b52c6ff2b`, prepared against Solus main
+`e76b4ae7b97be92be0b08e52f40ae37771942fa9`. The full comparison base stays
+at `620cf4770d992d642f822a13dc2539c2605a3500`.
+
+- Phone and tablet Issues use the shared `useIssueList` and
+  `continueIssuePage` state. A continuation failure waits for **Try again**
+  (#42298). The Solus `issuePages` adapter still reads the selected host
+  through `issuesList` or `issuesSearch`.
+- Draft and saved thread file links reach the registered `ThreadFileScreen`
+  even if a file name contains `expo-development-client` (#45403). PDF
+  detection treats `#` and `?` as part of the file name (#45455).
+  `readProjectFile` and `assetCreateUrl` still check the selected host and
+  account. The Android image viewer uses T3's single-tap toolbar patch
+  (#45191) for the shared `FilePreviewModal`.
+- The draft and registered `CheckoutBranches` route use
+  `usePaginatedBranches`. A new search keeps the last refs only for the
+  same checkout, account, and connection (#45343). The Solus route keeps
+  `chooseCheckoutBranch` and the host's `gitCheckoutBranch` checks. T3's
+  `vcs.listRefs` accepts a query, limit, and cursor. Solus
+  `HostApi.worktreeBranches` supplies a full branch snapshot to
+  `listCheckoutRefs`, which supplies the cursor to the shared picker.
+  Host-side filtering and continuation therefore remain pending.
+
+Frozen root and mobile installs passed. Focused mobile tests passed 104
+cases with each platform configuration. The shared issue pager passed eight
+cases, and three focused host test files passed on SQLite. The mobile type
+check reported the same 63 diagnostics as clean captured main. Production
+Expo exports contain iOS and Android Hermes bundles. Both app identifiers
+are `sh.solus.mobile`. Native interaction on a device was outside this check.
+
 ## Public T3 Code partial import through 2026-11-28
 
 This import compares public main `53e2d9f168dc0de47a9853e7df33b06856021946`

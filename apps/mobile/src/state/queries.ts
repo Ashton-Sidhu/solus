@@ -35,7 +35,7 @@ import * as Cause from "effect/Cause";
 import { turnItemDetailRevision } from "@t3tools/client-runtime/work-log/item-detail";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { appAtomRegistry } from "./atom-registry";
 import { orchestrationEnvironment } from "./orchestration";
@@ -44,6 +44,7 @@ import { projectEnvironment } from "./projects";
 import { useEnvironmentQuery } from "./query";
 import { msg, useMessages } from "gt-react-native";
 import { vcsEnvironment } from "./vcs";
+import { useHostQueryScope } from "./host-query-scope";
 import { composerPullRequests } from "./pull-requests";
 import {
   buildCheckpointDiffTargets,
@@ -308,10 +309,12 @@ export function useBranches(input: {
 export function usePaginatedBranches(target: VcsRefTarget) {
   const resolve = useMessages();
   const query = target.query?.trim() ?? "";
-  const targetKey =
+  const scope = useHostQueryScope(target.environmentId ?? "");
+  const sourceKey =
     target.environmentId !== null && target.cwd !== null
-      ? JSON.stringify([target.environmentId, target.cwd, query])
+      ? JSON.stringify([scope, target.environmentId, target.cwd])
       : null;
+  const targetKey = sourceKey === null ? null : JSON.stringify([sourceKey, query]);
   const [pagination, setPagination] = useState<{
     readonly targetKey: string | null;
     readonly cursors: ReadonlyArray<number | undefined>;
@@ -345,34 +348,48 @@ export function usePaginatedBranches(target: VcsRefTarget) {
     [pageAtoms, targetKey],
   );
   const results = useAtomValue(pagesAtom);
-  const values = results.flatMap((result) => {
-    const value = AsyncResult.getOrElse(result, () => null);
-    return value === null ? [] : [value];
-  });
-  const refs = new Map<string, VcsRef>();
-  for (const value of values) {
-    for (const ref of value.refs) {
-      refs.set(ref.name, ref);
+  const data = useMemo((): VcsListRefsResult | null => {
+    const values = results.flatMap((result) => {
+      const value = AsyncResult.getOrElse(result, () => null);
+      return value === null ? [] : [value];
+    });
+    const refs = new Map<string, VcsRef>();
+    for (const value of values) {
+      for (const ref of value.refs) {
+        refs.set(ref.name, ref);
+      }
     }
-  }
-  const first = values[0] ?? null;
-  const last = values.at(-1) ?? null;
-  const data: VcsListRefsResult | null =
-    first === null || last === null
-      ? null
-      : {
-          refs: [...refs.values()],
-          isRepo: first.isRepo,
-          hasPrimaryRemote: first.hasPrimaryRemote,
-          nextCursor: last.nextCursor,
-          totalCount: Math.max(...values.map((value) => value.totalCount)),
-        };
+    const first = values[0] ?? null;
+    const last = values.at(-1) ?? null;
+    return first === null || last === null
+        ? null
+        : {
+            refs: [...refs.values()],
+            isRepo: first.isRepo,
+            hasPrimaryRemote: first.hasPrimaryRemote,
+            nextCursor: last.nextCursor,
+            totalCount: Math.max(...values.map((value) => value.totalCount)),
+          };
+  }, [results]);
   const lastResult = results.at(-1);
   const isFetchingNextPage =
     results.length > 1 &&
     lastResult?.waiting === true &&
     Option.isNone(AsyncResult.value(lastResult));
   const failed = results.find((result) => result._tag === "Failure");
+  const isPending = results.some((result) => result.waiting);
+  const [settled, setSettled] = useState<{
+    readonly sourceKey: string;
+    readonly results: typeof results;
+    readonly data: VcsListRefsResult;
+  } | null>(null);
+  if (data !== null && sourceKey !== null && settled?.results !== results) {
+    setSettled({ sourceKey, results, data });
+  }
+  const shownData =
+    data === null && isPending && failed === undefined && settled !== null && settled.sourceKey === sourceKey
+      ? settled.data
+      : data;
   const error =
     failed?._tag === "Failure"
       ? (() => {
@@ -382,31 +399,28 @@ export function usePaginatedBranches(target: VcsRefTarget) {
             : resolve(msg("Failed to load refs."));
         })()
       : null;
-  const refresh = () => {
+  const refresh = useCallback(() => {
     const firstPage = pageAtoms[0];
     setPagination({ targetKey, cursors: INITIAL_BRANCH_CURSORS });
-    if (firstPage !== undefined) {
-      appAtomRegistry.refresh(firstPage);
-    }
-  };
-  const loadNext = () => {
-    if (targetKey === null || data?.nextCursor === null || data?.nextCursor === undefined) {
-      return;
-    }
+    if (firstPage !== undefined) appAtomRegistry.refresh(firstPage);
+  }, [pageAtoms, targetKey]);
+  const nextCursor = data?.nextCursor;
+  const loadNext = useCallback(() => {
+    if (targetKey === null || nextCursor == null) return;
     setPagination((current) => {
       const currentCursors =
         current.targetKey === targetKey ? current.cursors : INITIAL_BRANCH_CURSORS;
-      return currentCursors.includes(data.nextCursor!)
-        ? { targetKey, cursors: currentCursors }
-        : { targetKey, cursors: [...currentCursors, data.nextCursor!] };
+      return currentCursors.includes(nextCursor)
+        ? current
+        : { targetKey, cursors: [...currentCursors, nextCursor] };
     });
-  };
+  }, [nextCursor, targetKey]);
 
   return {
-    data,
-    refs: data?.refs ?? EMPTY_REFS,
+    data: shownData,
+    refs: shownData?.refs ?? EMPTY_REFS,
     error,
-    isPending: results.some((result) => result.waiting),
+    isPending,
     isFetchingNextPage,
     refresh,
     loadNext,

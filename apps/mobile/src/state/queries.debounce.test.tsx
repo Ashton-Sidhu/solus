@@ -1,6 +1,7 @@
 import { AuthFilesystemReadScope, EnvironmentId } from "@t3tools/contracts";
 import { RegistryContext } from "@effect/atom-react";
 import type { VcsRefTarget } from "@t3tools/client-runtime/state/vcs";
+import type { VcsListRefsResult } from "@t3tools/contracts";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { act, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
@@ -12,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   searchEntries: vi.fn((): unknown => mocks.searchEntriesAtom),
   listRefs: vi.fn(),
   refresh: vi.fn(),
+  scope: "account:initial-connection",
 }));
 
 vi.mock("./session", () => ({
@@ -29,6 +31,7 @@ vi.mock("./projects", () => ({
 }));
 vi.mock("./atom-registry", () => ({ appAtomRegistry: { refresh: mocks.refresh } }));
 vi.mock("./orchestration", () => ({ orchestrationEnvironment: {} }));
+vi.mock("./host-query-scope", () => ({ useHostQueryScope: () => mocks.scope }));
 vi.mock("./vcs", () => ({ vcsEnvironment: { listRefs: mocks.listRefs } }));
 vi.mock("./threads", () => ({ olderSettledThreads: {}, threadFamilies: {} }));
 vi.mock("./query", () => ({
@@ -154,9 +157,9 @@ it("keeps compiled branch results stable and resets pagination for a new target 
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   const registry = AtomRegistry.make();
   const pages = Atom.family((key: string) => {
-    const [, cwd, cursor] = JSON.parse(key) as [string, string, number | null];
-    return Atom.make(
-      AsyncResult.success({
+    const [, cwd, cursor, query] = JSON.parse(key) as [string, string, number | null, string?];
+    return Atom.make<AsyncResult.AsyncResult<VcsListRefsResult, Error>>(
+      query === "pending" ? AsyncResult.initial(true) : AsyncResult.success({
         refs: [
           { name: `${cwd}-${cursor ?? 0}`, current: false, isDefault: false, worktreePath: null },
         ],
@@ -173,8 +176,13 @@ it("keeps compiled branch results stable and resets pagination for a new target 
       input,
     }: {
       environmentId: EnvironmentId;
-      input: { cwd: string; cursor?: number };
-    }) => pages(JSON.stringify([environmentId, input.cwd, input.cursor ?? null])),
+      input: { cwd: string; cursor?: number; query?: string };
+    }) => pages(JSON.stringify([
+      environmentId,
+      input.cwd,
+      input.cursor ?? null,
+      ...(input.query === "pending" ? [input.query] : []),
+    ])),
   );
   mocks.refresh.mockClear();
   const root = createRoot(document.createElement("div"));
@@ -233,6 +241,14 @@ it("keeps compiled branch results stable and resets pagination for a new target 
   act(() => current!.loadNext());
   render("/other", { environmentId: EnvironmentId.make("other-environment"), query: "feature" });
   expect(current!.refs).toHaveLength(1);
+  render("/repo");
+  render("/repo", { query: "pending" });
+  expect(current!.isPending).toBe(true);
+  expect(current!.refs.map((ref) => ref.name)).toEqual(["/repo-0"]);
+  mocks.scope = "different-account-or-connection";
+  render("/repo", { query: "pending" });
+  expect(current!.refs).toEqual([]);
+  mocks.scope = "account:initial-connection";
   render(null);
   expect(current!.data).toBeNull();
   expect(current!.refs).toEqual([]);
