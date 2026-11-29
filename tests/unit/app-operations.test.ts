@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
-import { operationCallersText, operationFields, operationInputTemplate, operationKindLabel, operationTimeLimitText } from '@solus/client-core/app-operations'
+import { operationCallersText, operationFields, operationInputTemplate, operationKindLabel, operationSchemaNode, operationTimeLimitText } from '@solus/client-core/app-operations'
+import { jsonSchemaProblems } from '@solus/workspace-ui/components/code-editor/lib/json-schema'
 
 // A schema as the build writes it from zod: draft-07, with $schema and additionalProperties.
 const SYNC_OUTPUT = {
@@ -40,6 +41,49 @@ describe('an operation as the Operations section names it', () => {
     const template = operationInputTemplate({ type: 'object', properties: { title: { type: 'string' }, limit: { type: 'integer' }, mode: { enum: ['fast', 'full'] }, tags: { type: 'array' } } })
     expect(JSON.parse(template)).toEqual({ title: '', limit: 0, mode: 'fast', tags: [] })
     expect(operationInputTemplate({})).toBe('{}')
+  })
+
+  test('the run form template passes schema validation for unions, defaults, constants, and nested objects', () => {
+    // WHY: Manage -> Operations pre-fills the editor with operationInputTemplate and immediately validates it
+    // with jsonSchemaProblems. A starter template that fails its own schema shows false errors before the user types.
+    const reviewSchema = {
+      type: 'object',
+      properties: {
+        hours: { anyOf: [{ type: 'number', const: 1 }, { type: 'number', const: 6 }, { type: 'number', const: 24 }] },
+        source: {
+          type: 'object',
+          properties: {
+            organization: { type: 'string' },
+            database: { type: 'string' },
+            branch: { type: 'string' },
+          },
+          required: ['organization', 'database', 'branch'],
+        },
+      },
+      required: ['hours'],
+    }
+    const reviewTemplate = operationInputTemplate(reviewSchema)
+    expect(JSON.parse(reviewTemplate)).toEqual({ hours: 1 })
+    expect(jsonSchemaProblems(reviewTemplate, operationSchemaNode(reviewSchema))).toEqual([])
+
+    const nestedRequiredSchema = {
+      type: 'object',
+      properties: {
+        hours: { default: 6, anyOf: [{ type: 'number', const: 1 }, { type: 'number', const: 6 }] },
+        target: {
+          type: 'object',
+          properties: {
+            organization: { type: 'string' },
+            branch: { type: 'string' },
+          },
+          required: ['organization', 'branch'],
+        },
+      },
+      required: ['hours', 'target'],
+    }
+    const nestedTemplate = operationInputTemplate(nestedRequiredSchema)
+    expect(JSON.parse(nestedTemplate)).toEqual({ hours: 6, target: { organization: '', branch: '' } })
+    expect(jsonSchemaProblems(nestedTemplate, operationSchemaNode(nestedRequiredSchema))).toEqual([])
   })
 
   test('the time limit is the host default when the operation declares none', () => {

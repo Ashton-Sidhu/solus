@@ -78,9 +78,13 @@ export function operationFields(schema: AppJsonSchema | undefined): OperationFie
   }))
 }
 
-/** The input a form starts from: each field the operation takes, with an empty value of its type. */
+/** The input a form starts from: each field the operation takes, with a schema-valid starter value. */
 export function operationInputTemplate(schema: AppJsonSchema): string {
-  const entries = Object.entries(operationSchemaNode(schema).properties ?? {}).map(([name, property]) => [name, emptyValue(property)])
+  const root = operationSchemaNode(schema)
+  const required = new Set(root.required ?? [])
+  const entries = Object.entries(root.properties ?? {})
+    .filter(([name, property]) => required.has(name) || !hasRequiredSubfields(property))
+    .map(([name, property]) => [name, emptyValue(property, 0)] as const)
   return entries.length === 0 ? '{}' : JSON.stringify(Object.fromEntries(entries), null, 2)
 }
 
@@ -112,16 +116,54 @@ function typeText(node: OperationSchemaNode): string {
   return node.type.map((type) => (type === 'array' ? `list of ${typeText(node.items ?? {})}` : isNamedType(type) ? TYPE_NAMES[type] : type)).join(' or ')
 }
 
-type EmptyValue = SchemaValue | [] | { [key: string]: never }
+type EmptyValue = SchemaValue | EmptyValue[] | { [key: string]: EmptyValue }
 
-function emptyValue(node: OperationSchemaNode): EmptyValue {
-  if (node.enum && node.enum.length > 0) return node.enum[0]
+const MAX_TEMPLATE_DEPTH = 4
+
+function isNullOnly(node: OperationSchemaNode): boolean {
+  return node.const === null || (node.type?.length === 1 && node.type[0] === 'null')
+}
+
+function hasRequiredSubfields(node: OperationSchemaNode): boolean {
+  if (node.properties && (node.required?.length ?? 0) > 0) return true
+  const options = node.anyOf ?? node.oneOf
+  if (!options) return false
+  return options.some((option) => !isNullOnly(option) && hasRequiredSubfields(option))
+}
+
+function emptyObject(node: OperationSchemaNode, depth: number): { [key: string]: EmptyValue } {
+  const { properties, required } = node
+  if (!properties || !required?.length || depth >= MAX_TEMPLATE_DEPTH) return {}
+  return Object.fromEntries(
+    required
+      .filter((name) => name in properties)
+      .map((name) => [name, emptyValue(properties[name], depth + 1)] as const),
+  )
+}
+
+const SCALAR_DEFAULTS = {
+  string: '',
+  number: 0,
+  integer: 0,
+  boolean: false,
+} satisfies { [type: string]: EmptyValue }
+
+function isScalarType(type: string): type is keyof typeof SCALAR_DEFAULTS {
+  return type in SCALAR_DEFAULTS
+}
+
+function emptyValue(node: OperationSchemaNode, depth: number): EmptyValue {
+  if (node.default !== undefined) return node.default
+  if (node.const !== undefined) return node.const
+  if (node.enum?.length) return node.enum[0]
+  const options = node.anyOf ?? node.oneOf
+  if (options?.length && depth < MAX_TEMPLATE_DEPTH) {
+    return emptyValue(options.find((option) => !isNullOnly(option)) ?? options[0], depth + 1)
+  }
   const type = node.type?.find((entry) => entry !== 'null')
-  if (type === 'string') return ''
-  if (type === 'number' || type === 'integer') return 0
-  if (type === 'boolean') return false
+  if (type && isScalarType(type)) return SCALAR_DEFAULTS[type]
   if (type === 'array') return []
-  if (type === 'object') return {}
+  if (type === 'object' || node.properties) return emptyObject(node, depth)
   return null
 }
 
