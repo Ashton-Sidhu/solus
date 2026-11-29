@@ -11,6 +11,9 @@ import type { Principal } from '@solus/server/admission/principal'
 
 mock.module('node:sqlite', () => ({ DatabaseSync }))
 
+const { withActingScope } = await import('@solus/server/vault/acting-scope')
+const { HOST_IDENTITY } = await import('@solus/server/execution/seats/acting-identity')
+const { IntegrationGateway } = await import('@solus/server/integrations/gateway')
 const { FoundServers } = await import('@solus/server/integrations/found-servers')
 const { IntegrationWrites } = await import('@solus/server/integrations/integration-create')
 const { IntegrationStore } = await import('@solus/server/integrations/integration-store')
@@ -34,6 +37,7 @@ const ADMIN: Principal = TEST_HANDLER_CTX.principal
 const MEMBER: Principal = { kind: 'org-member', userId: 'member-1', organizationId: 'org1', organizationRole: 'member', teamIds: [], hostKind: 'personal', displayName: 'Member', deviceId: 'member-device', deviceLabel: 'Browser', expiresAt: Date.now() + 300_000 }
 const SECRET = 's3cret-value-7f1c'
 const NODE = process.execPath
+const FAKE_STDIO = join(import.meta.dir, '..', '..', 'fixtures', 'fake-stdio-mcp-server.mjs')
 
 const store = new IntegrationStore()
 let root: string
@@ -77,14 +81,14 @@ function write(path: string, value: unknown): void {
   writeFileSync(path, typeof value === 'string' ? value : JSON.stringify(value))
 }
 
-function found(configWrites?: InstanceType<typeof ConfigWrites>) {
+function found(configWrites?: InstanceType<typeof ConfigWrites>, env: NodeJS.ProcessEnv = { NODE_ENV: 'test' }) {
   return new FoundServers({
     configWrites,
     store,
     writes: new IntegrationWrites({
       store,
       events: { broadcast: () => 1 } as never,
-      profile: { saved: async (_principal, integration: Integration) => { profileSaves.push(integration.name) } },
+      profile: { saved: async (_principal, integration: Integration) => { profileSaves.push(integration.name) }, removing: async () => undefined },
       gateway: { forget: () => undefined, invalidate: () => undefined },
       connections: { removeAllFor: () => undefined },
       oauth: {
@@ -101,10 +105,11 @@ function found(configWrites?: InstanceType<typeof ConfigWrites>) {
       },
       environmentFor: (integrationId) => submitted.find((entry) => entry.integrationId === integrationId)?.values ?? null,
       submitKey: async () => ({}) as never,
+      importHeaderValues: (integration, _person, values) => { submitted.push({ integrationId: integration.id, values }) },
     },
     codexLayers: async () => codexLayers,
     home,
-    env: { NODE_ENV: 'test' },
+    env,
     platform: 'linux',
   })
 }
@@ -235,6 +240,127 @@ describe('reading the files (§8.1)', () => {
 })
 
 describe('adding (§8.3, §8.4)', () => {
+  test('imports templates without vault writes and resolves the remote host credential when the gateway connects', async () => {
+    const path = join(project, '.mcp.json')
+    const writeTemplate = (template: string) => write(path, { mcpServers: { keyed: { type: 'http', url: fake.keyedMcpUrl, headers: { 'X-Api-Key': template } } } })
+    const tokenName = 'SOLUS_MCP_TEST_HOST_TOKEN'
+    const template = '${' + tokenName + '}'
+    writeTemplate(template)
+    const foundServers = found(undefined, { [tokenName]: 'other-host-value' })
+    const list = await foundServers.list(ADMIN, OWNER, { projectPath: project })
+    const server = byName(list.servers, 'keyed')
+    expect(JSON.stringify(list)).not.toContain(tokenName)
+    expect(server.valuesInFile).toEqual([])
+    const memberRow = byName((await foundServers.list(MEMBER, 'member-1', { projectPath: project })).servers, 'keyed')
+    expect(memberRow.unsupported).toBe('not-allowed')
+    await expect(foundServers.add(MEMBER, 'member-1', { ...memberRow, projectPath: project })).rejects.toThrow('administrator')
+    writeTemplate('${env:' + tokenName + '}')
+    expect(await foundServers.add(ADMIN, OWNER, { ...server, projectPath: project })).toEqual({ kind: 'found-changed' })
+    writeTemplate(template)
+    const result = await foundServers.add(ADMIN, OWNER, { ...server, projectPath: project, useFileValues: true })
+    expect(result.kind).toBe('saved')
+    if (result.kind !== 'saved') throw new Error('The integration was not saved.')
+    expect(JSON.stringify(result)).not.toContain(tokenName)
+    expect(submitted).toEqual([])
+    const { id } = result.integration
+    const gateway = new IntegrationGateway(store)
+    const previous = process.env[tokenName]
+    fake.acceptedKeys.add(SECRET)
+    try {
+      delete process.env[tokenName]
+      await expect(gateway.toolsFor(id, OWNER)).rejects.toThrow(`Set ${tokenName} in the environment`)
+      const requestsBefore = fake.keyedHeaders.length
+      process.env[tokenName] = SECRET
+      expect(await gateway.toolsFor(id, 'member-1')).toEqual([])
+      expect(fake.keyedHeaders.length).toBe(requestsBefore)
+      expect((await gateway.toolsFor(id, OWNER)).map((tool) => tool.name)).toEqual(['echo'])
+      expect(fake.keyedHeaders.slice(requestsBefore)).toContain(SECRET)
+      const echoed = await withActingScope({ identity: HOST_IDENTITY, personKey: OWNER }, () => gateway.call(id, 'echo', { text: SECRET }, {
+        provider: 'codex', cwd: project, sessionId: () => 'test', abortSignal: new AbortController().signal,
+        parentToolUseId: () => undefined, emit: () => undefined,
+      }, ADMIN))
+      expect(echoed.ok).toBe(true)
+      expect(echoed.text).toContain('[redacted]')
+      expect(echoed.text).not.toContain(SECRET)
+    } finally {
+      await gateway.close()
+      fake.acceptedKeys.delete(SECRET)
+      if (previous === undefined) delete process.env[tokenName]
+      else process.env[tokenName] = previous
+    }
+    writeTemplate('${env:' + tokenName + '}')
+    expect(byName((await foundServers.list(ADMIN, OWNER, { projectPath: project, refresh: true })).servers, 'keyed').state).toBe('changed')
+  })
+
+  test('a command import copies only literal values and resolves references when starting the process', async () => {
+    const name = 'SOLUS_MCP_TEST_STDIO_TOKEN'
+    const reference = '${' + name + '}'
+    write(join(project, '.mcp.json'), { mcpServers: { cmd: { command: NODE, args: [FAKE_STDIO, '--stderr-env', 'TOKEN'], env: { TOKEN: reference, OTHER: SECRET } } } })
+    const importer = found()
+    const [row] = (await importer.list(ADMIN, OWNER, { projectPath: project })).servers
+    const result = await importer.add(ADMIN, OWNER, { ...row!, projectPath: project, useFileValues: true })
+    expect(result.kind).toBe('saved')
+    expect(submitted.map(({ values }) => values)).toEqual([[{ name: 'OTHER', value: SECRET }]])
+    expect(JSON.stringify(result)).not.toContain(name)
+    expect(JSON.stringify(result)).not.toContain(SECRET)
+    if (result.kind !== 'saved') throw new Error('The integration was not saved.')
+    const { id } = result.integration
+    const gateway = new IntegrationGateway(store)
+    gateway.useCredentials({
+      authorizationFor: async () => null, markNeedsSignIn: () => undefined,
+      environmentFor: (integrationId) => submitted.find((entry) => entry.integrationId === integrationId)?.values ?? null,
+    })
+    const previous = process.env[name]
+    const asOwner = <T>(action: () => T) => withActingScope({ identity: HOST_IDENTITY, personKey: OWNER }, action)
+    try {
+      delete process.env[name]
+      await expect(asOwner(() => gateway.startProcess(id, ADMIN))).rejects.toThrow(`Set ${name} in the environment`)
+      const credential = 'host-stdio-token'
+      process.env[name] = credential
+      expect((await asOwner(() => gateway.startProcess(id, ADMIN))).process?.state).toBe('running')
+      const context = { provider: 'codex' as const, cwd: project, sessionId: () => 'test', abortSignal: new AbortController().signal, parentToolUseId: () => undefined, emit: () => undefined }
+      const referenced = await asOwner(() => gateway.call(id, 'env', { name: 'TOKEN' }, context, ADMIN))
+      expect(referenced.text).toContain('[redacted]')
+      const literal = await asOwner(() => gateway.call(id, 'env', { name: 'OTHER' }, context, ADMIN))
+      expect(literal.text).toContain(SECRET)
+      await asOwner(() => gateway.call(id, 'crash', {}, context, ADMIN))
+      expect(JSON.stringify(await gateway.factsFor(id, OWNER))).not.toContain(credential)
+    } finally {
+      await gateway.close()
+      if (previous === undefined) delete process.env[name]
+      else process.env[name] = previous
+    }
+  })
+
+  test('a Codex bearer variable and a named environment header become host references', async () => {
+    const config = join(home, '.codex', 'config.toml')
+    codexLayers = [{ name: { type: 'user', file: config }, config: { mcp_servers: {
+      remote: { url: fake.mcpUrl, bearer_token_env_var: 'CODEX_BEARER', env_http_headers: { 'X-Region': 'CODEX_REGION' } },
+    } } }]
+    const importer = found()
+    const [row] = (await importer.list(ADMIN, OWNER, {})).servers
+    const result = await importer.add(ADMIN, OWNER, { ...row!, useFileValues: true })
+    expect(result.kind).toBe('saved')
+    if (result.kind !== 'saved') throw new Error('The integration was not saved.')
+    expect(result.integration.usesHostCredentials).toBe(true)
+    expect(store.hostCredentialReferences(result.integration.id, result.integration.organizationId)).toEqual([
+      ['x-region', '${CODEX_REGION}'], ['authorization', 'Bearer ${CODEX_BEARER}'],
+    ])
+    expect(submitted).toEqual([])
+  })
+
+  test('a project entry cannot add a host reference to a global copy of the same server', async () => {
+    write(join(home, '.cursor', 'mcp.json'), { mcpServers: { keyed: { url: fake.modernMcpUrl } } })
+    write(join(project, '.mcp.json'), { mcpServers: { keyed: { type: 'http', url: fake.modernMcpUrl, headers: { 'X-Api-Key': '${PROJECT_TOKEN}' } } } })
+    const importer = found()
+    const [row] = (await importer.list(ADMIN, OWNER, { projectPath: project })).servers
+    const result = await importer.add(ADMIN, OWNER, { ...row!, projectPath: project })
+    expect(result.kind).toBe('saved')
+    if (result.kind !== 'saved') throw new Error('The integration was not saved.')
+    expect(store.hostCredentialReferences(result.integration.id, result.integration.organizationId)).toEqual([])
+    expect(result.integration.projectKey).toBeUndefined()
+  })
+
   test('a project command becomes a stdio integration of that project, with the file values copied on the host', async () => {
     write(join(project, '.mcp.json'), { mcpServers: { repo: { command: NODE, args: ['repo.js'], env: { API_KEY: SECRET } } } })
     const finder = found()
@@ -361,7 +487,6 @@ describe('adding (§8.3, §8.4)', () => {
 })
 
 describe('the lifecycle of a found server in its file (§8.8)', () => {
-  const FAKE_STDIO = join(import.meta.dir, '..', '..', 'fixtures', 'fake-stdio-mcp-server.mjs')
   const readJson = (path: string) => JSON.parse(readFileSync(path, 'utf8'))
 
   test('Claude Code\'s list for the project marks a server it does not load, and an administrator may change it', async () => {

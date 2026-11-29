@@ -1,13 +1,13 @@
 import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from 'bun:test'
 import { HOST_ACTOR } from '@solus/server/admission/actor'
-import { EventEmitter } from 'node:events'
+import { EventEmitter, once } from 'node:events'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from './helpers/bun-sqlite'
 import type { AgentBackend, PermissionResponder, RunHandle } from '@solus/server/execution/agents/agent-backend'
 import type { AgentRunRequest, AgentRunSessionState } from '@solus/server/execution/agents/agent-runner'
-import type { AgentMetadata, NormalizedEvent, SessionRunInput } from '@solus/contracts/types'
+import type { AgentId, AgentMetadata, IpcContext, NormalizedEvent, SessionRunInput } from '@solus/contracts/types'
 import { markAwaitedTasks } from '@solus/server/execution/sessions/background-work'
 
 mock.module('node:sqlite', () => ({ DatabaseSync }))
@@ -55,8 +55,12 @@ const THREAD_ID = 'thread-background'
 /** One Claude query that stays open, as the SDK keeps it while a background
  *  task runs: every later prompt must arrive through `steerSession`. */
 class Backend extends EventEmitter implements AgentBackend {
-  readonly id = 'claude-code' as const
-  readonly metadata: AgentMetadata = { id: 'claude-code', label: 'Claude', models: [], defaultModel: 'claude-test' }
+  readonly metadata: AgentMetadata
+
+  constructor(readonly id: AgentId = 'claude-code', readonly threadId = THREAD_ID) {
+    super()
+    this.metadata = { id, label: id, models: [], defaultModel: 'claude-test' }
+  }
   readonly permissions = new Permissions()
   readonly handles = new Map<string, RunHandle>()
   starts = 0
@@ -68,7 +72,7 @@ class Backend extends EventEmitter implements AgentBackend {
     let resolve!: () => void
     let reject!: (error: Error) => void
     const handle: RunHandle = {
-      agentSessionId: THREAD_ID,
+      agentSessionId: this.threadId,
       sessionId: sessionState?.sessionId,
       persistence: 'session',
       startedAt: Date.now(),
@@ -81,28 +85,28 @@ class Backend extends EventEmitter implements AgentBackend {
       _rejectRun: reject,
     }
     this.starts++
-    this.handles.set(THREAD_ID, handle)
+    this.handles.set(this.threadId, handle)
     queueMicrotask(() => this.init())
     return handle
   }
 
   init(): void {
-    this.emit('normalized', THREAD_ID, {
-      type: 'session_init', sessionId: THREAD_ID, model: 'claude-test', skills: [],
+    this.emit('normalized', this.threadId, {
+      type: 'session_init', sessionId: this.threadId, model: 'claude-test', skills: [],
     } satisfies NormalizedEvent)
   }
 
   startTask(taskId: string, awaitable?: boolean): void {
-    this.emit('normalized', THREAD_ID, { type: 'background_task_started', taskId, awaitable } satisfies NormalizedEvent)
+    this.emit('normalized', this.threadId, { type: 'background_task_started', taskId, awaitable } satisfies NormalizedEvent)
   }
 
   settleTask(taskId: string): void {
-    this.emit('normalized', THREAD_ID, { type: 'background_task_settled', taskId, status: 'completed' } satisfies NormalizedEvent)
+    this.emit('normalized', this.threadId, { type: 'background_task_settled', taskId, status: 'completed' } satisfies NormalizedEvent)
   }
 
   result(): void {
-    this.emit('normalized', THREAD_ID, {
-      type: 'task_complete', result: 'done', costUsd: 0, durationMs: 1, numTurns: 1, usage: {}, sessionId: THREAD_ID,
+    this.emit('normalized', this.threadId, {
+      type: 'task_complete', result: 'done', costUsd: 0, durationMs: 1, numTurns: 1, usage: {}, sessionId: this.threadId,
     } satisfies NormalizedEvent)
   }
 
@@ -269,13 +273,13 @@ class TurnEndingBackend extends Backend {
     this.liveTasks.add(taskId)
     this.startTask(taskId, awaitable)
     this.result()
-    this.handles.delete(THREAD_ID)
-    this.emit('exit', THREAD_ID, 0, null)
+    this.handles.delete(this.threadId)
+    this.emit('exit', this.threadId, 0, null)
   }
 
   settle(taskId: string, status: 'completed' | 'stopped' | 'killed'): void {
     this.liveTasks.delete(taskId)
-    this.emit('normalized', THREAD_ID, { type: 'background_task_settled', taskId, status } satisfies NormalizedEvent)
+    this.emit('normalized', this.threadId, { type: 'background_task_settled', taskId, status } satisfies NormalizedEvent)
   }
 
   override async stopBackgroundTask(_sessionId: string, taskId: string): Promise<boolean | 'missing'> {
@@ -636,5 +640,115 @@ describe.serial('SessionRuntime background status for Claude shells and Monitors
     const result = awaitBackgroundTasks({ task_ids: ['b1'] }, 'codex', undefined)
     expect(result.ok).toBe(false)
     expect(result.text).toContain('needs a calling session')
+  })
+})
+
+describe.serial('provider handoff with background work', () => {
+  test.each([
+    { provider: 'claude-code', queued: false },
+    { provider: 'codex', queued: false },
+    { provider: 'claude-code', queued: true },
+  ] as const)('$provider keeps its old work and isolates its events (queued: $queued)', async ({ provider, queued: isQueued }) => {
+    const old = provider === 'codex' ? new TurnEndingBackend(provider, 'old-codex') : new Backend(provider, isQueued ? 'old-claude-queued' : 'old-claude')
+    const next = new Backend(provider === 'codex' ? 'claude-code' : 'codex', `next-from-${old.threadId}`)
+    const sessionId = `handoff-from-${provider}-${isQueued ? "queued" : "direct"}`
+    const plane = new sessionRuntimeModule.SessionRuntime(new Map([[old.id, old], [next.id, next]]), {
+      buildHandoff: async () => ({ transcriptFilePath: null, reasoningFilePath: null }),
+    })
+    plane.on('error', () => {})
+    const events: NormalizedEvent[] = []
+    plane.on('event', (_sessionId: string, event: NormalizedEvent, to?: { only?: string }) => { if (!to?.only) events.push(event) })
+    try {
+      const first = await plane.runTurn({
+        target: { kind: 'new-session' }, sessionId, input: { ...input(), provider }, tools: [],
+        options: { prompt: 'start a background task', promptSource: 'typed' },
+      })
+      await first.agentSessionId
+      const oldHandle = old.handles.get(old.threadId)!
+      const endForeground = () => {
+        if (old instanceof TurnEndingBackend) old.endTurnWithTask('old-task')
+        else {
+          old.startTask('old-task', true)
+          old.result()
+        }
+      }
+      const request = {
+        target: { kind: 'session' as const, sessionId }, sessionId,
+        input: { ...input(), provider: next.id, agentSessionId: old.threadId }, tools: [],
+        options: { prompt: 'continue on the next provider', promptSource: 'typed' as const },
+      }
+      if (isQueued) {
+        expect((await plane.runTurn(request)).disposition).toBe('queued')
+        expect(next.starts).toBe(0)
+        const initialized = once(next, 'normalized')
+        endForeground()
+        await initialized
+      } else {
+        endForeground()
+        await flush()
+        expect(plane.activeSessions.get(sessionId)?.status).toBe(provider === 'codex' ? 'background' : 'completed')
+        await expect(plane.resetSession({ session: { sessionId } } as IpcContext)).rejects.toThrow('background work')
+        const switched = await plane.runTurn(request)
+        expect(switched.disposition).toBe('started')
+        expect(await switched.agentSessionId).toEqual({ agentSessionId: next.threadId })
+      }
+      const currentTurn = plane.turns.current(sessionId)
+      expect(currentTurn?.phase.phase).toBe('running')
+      expect(old.cancelled).toEqual([])
+      expect(plane.watchers.watchSession({ sessionId, attachRuntime: true }, 'late-client').runtime?.backgroundTaskIds).toEqual(['old-task'])
+
+      if (isQueued) {
+        const nextHandle = next.handles.get(next.threadId)!
+        next.result()
+        next.handles.delete(next.threadId)
+        next.emit('exit', next.threadId, 0, null, nextHandle)
+        nextHandle._resolveRun()
+        await flush()
+        expect(plane.activeSessions.has(sessionId)).toBe(false)
+        expect(plane.watchers.watchSession({ sessionId, attachRuntime: true }, 'after-exit').runtime).toMatchObject({
+          status: 'completed', backgroundWorkRunning: true, backgroundTaskIds: ['old-task'],
+        })
+        expect(plane.stopSession(sessionId, HOST_ACTOR)).toBe(true)
+        expect(old.cancelled).toEqual([old.threadId])
+        expect(next.cancelled).toEqual([])
+        old.handles.delete(old.threadId)
+        old.emit('exit', old.threadId, null, 'SIGINT', oldHandle)
+        expect(plane.statuses.derive(sessionId)).toBe('completed')
+        expect(plane.watchers.watchSession({ sessionId, attachRuntime: true }, 'after-stop').runtime).toBeNull()
+        return
+      }
+
+      const queued = await plane.runTurn({ ...request, options: { ...request.options, delivery: 'queue' } })
+      expect(queued.disposition).toBe('queued')
+      expect(await plane.stopBackgroundTasks(sessionId)).toBe(true)
+      expect(old.stoppedTasks).toEqual(['old-task'])
+      expect(next.cancelled).toEqual([])
+
+      const firstLateEvent = events.length
+      old.init()
+      old.emit('normalized', old.threadId, { type: 'text_chunk', text: 'old output' } satisfies NormalizedEvent)
+      old.result()
+      if (old instanceof TurnEndingBackend) {
+        old.settle('old-task', 'completed')
+        old.emit('background-task-completed', old.threadId, 'old wake', undefined)
+      } else {
+        old.settleTask('old-task')
+        old.handles.delete(old.threadId)
+        old.emit('exit', old.threadId, 0, null, oldHandle)
+      }
+      old.emit('error', old.threadId, new Error('old provider error'))
+      old.emit('exit', null, 1, null, oldHandle)
+      await flush()
+      expect(plane.turns.current(sessionId)).toBe(currentTurn)
+      expect(plane.activeSessions.get(sessionId)?.agentSessionId).toBe(next.threadId)
+      expect(plane.activeSessions.get(sessionId)?.status).toBe('running')
+      expect(plane.scheduler.queuedPromptsForSession(sessionId).map((prompt) => prompt.text)).toEqual([request.options.prompt])
+      expect(events.slice(firstLateEvent).map((event) => event.type)).toEqual(['background_task_settled', 'background_work'])
+      expect(await plane.stopBackgroundTasks(sessionId)).toBe(false)
+      expect(plane.stopSession(sessionId, HOST_ACTOR)).toBe(true)
+      expect(next.cancelled).toEqual([next.threadId])
+    } finally {
+      plane.shutdown()
+    }
   })
 })

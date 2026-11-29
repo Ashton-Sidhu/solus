@@ -56,7 +56,7 @@ function setup(pending: RunHandle[], sessions: BackendSession[] = []) {
     inputRequests: { expirePendingInput: () => {} },
     sessionEmitter: { recordTerminal: () => {} },
     rateLimitPark: { currentRateLimitEvent: () => null },
-    handoffs: { handoffCarry: { settle: () => {} } },
+    handoffs: { previousThreads: new Set<string>(), handoffCarry: { settle: () => {} }, hasBackgroundWork: () => false },
     scheduler: { hasReadyQueuedRequest: () => false, processQueueForSession: () => {} },
     flushPendingSession: () => {},
     emitError: () => {},

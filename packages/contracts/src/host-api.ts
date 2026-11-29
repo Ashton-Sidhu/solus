@@ -14,7 +14,7 @@ import type { ProviderInstancesSnapshot, ProviderInstancesWrite, ProviderInstanc
 import type { SessionSuggestion, SessionSuggestRequest, SuggestionDecision } from './session-suggestions'
 import type { SessionQueueMutation, SessionQueueSnapshot } from './session-queue'
 import type { CheckoutSnapshot } from './checkout'
-import type { HostResources, HostTelemetry } from './host-resources'
+import type { HostLoad, HostResources, HostTelemetry } from './host-resources'
 import type { WorktreeOfferResolution } from './activity'
 import type { BrowserRuntimeStatus } from './browser-runtime'
 import type { ExternalCommentCommand, WorkExternalComments } from './work-comments'
@@ -1132,6 +1132,10 @@ export interface SolusAPI {
 
   /** This machine's load, read on demand and cached for 5 s. */
   hostResources(): Promise<HostResources>
+  /** Whether work on this machine stalls now, and keep it sampled until this
+   *  client unwatches or disconnects; changes arrive as `host.loadChanged`. */
+  hostLoadWatch(): Promise<HostLoad>
+  hostLoadUnwatch(): Promise<void>
   /** Web and API servers discovered on this host, independent of browser pages. */
   runningServersList(): Promise<RunningServer[]>
   /** Renew the connection's lease and return its current list. */

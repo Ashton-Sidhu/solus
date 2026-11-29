@@ -89,6 +89,8 @@ export const SOLUS_TOOL_GROUPS = [
     'connection_status',
     'connect_integration',
     'add_mcp_server',
+    'read_project_mcp_servers',
+    'update_project_mcp_server',
   ] },
   { id: 'organization', label: 'Organization', tools: [
     'list_organization_members',

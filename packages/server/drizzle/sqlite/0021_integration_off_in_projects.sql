@@ -1,0 +1,1 @@
+ALTER TABLE `integration` ADD `off_in_projects` text DEFAULT '[]' NOT NULL;

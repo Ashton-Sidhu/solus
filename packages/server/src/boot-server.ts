@@ -132,6 +132,7 @@ import { IntegrationStore } from './integrations/integration-store'
 import { IntegrationCatalog } from './integrations/catalog'
 import { installAddMcpServerTool } from './integrations/add-mcp-server-tool'
 import { installConnectIntegrationTool } from './integrations/connect-integration-tool'
+import { installProjectMcpTools } from './integrations/project-mcp-tools'
 import { IntegrationWrites } from './integrations/integration-create'
 import { FoundServers } from './integrations/found-servers'
 import { ConfigWrites } from './integrations/found/config-writes'
@@ -293,6 +294,7 @@ import { registerHostResourceHandlers } from './transport/handlers/host-resource
 import { HostResourceReader } from './host/host-resources'
 import { ResourceMonitor, resolveResourceMonitorPath } from './host/resource-monitor'
 import { ResourceTelemetry } from './host/resource-telemetry'
+import { HostLoadWatch } from './host/host-load'
 import { registerSkillsHandlers } from './transport/handlers/skills-handlers'
 import { registerPinnedSessionsHandlers } from './transport/handlers/pinned-sessions-handlers'
 import { registerHostListHandlers } from './transport/handlers/host-list-handlers'
@@ -1255,6 +1257,8 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     catalog: integrationCatalog,
     create: (principal, owner, request) => integrationWrites.addServer(principal, owner, request),
   })
+  // The agent changes one project's servers through the same writer (docs/plans/project-mcp-servers.md).
+  installProjectMcpTools({ store: integrations, writes: integrationWrites, askToConnect: (integration, sessionId) => reportIntegrationConnection(integration, sessionId) })
   // The MCP servers on this host's loopback follow the running-servers list once it exists (mcp-first-class.md §9).
   const localMcpServers = new LocalMcpServers({
     integrations: () => integrations.listAnyOwner(ANY_ORGANIZATION),
@@ -1400,7 +1404,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     connections: integrationConnections,
     oauth: integrationOAuth,
     getServerInfo: () => ({ host, port: actualPort }),
-    profile: integrationProfile,
     writes: integrationWrites,
     found: foundServers,
     // The other hosts an MCP discovery asks for the caller (mcp-first-class.md §8.9).
@@ -1612,7 +1615,8 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     rootPid: process.pid,
     now: Date.now,
   })
-  registerHostResourceHandlers(server, { reader: new HostResourceReader(), telemetry: resourceTelemetry })
+  const hostLoad = new HostLoadWatch({ publish: (clientIds, load) => { events.publish(clientIds, 'host.loadChanged', load) } })
+  registerHostResourceHandlers(server, { reader: new HostResourceReader(), telemetry: resourceTelemetry, load: hostLoad })
   registerSkillsHandlers(server, { sessionRuntime: opts.sessionRuntime, seats })
   registerPinnedSessionsHandlers(server)
   domainEventUnsubscribes.push(registerHostListHandlers(server, { broadcast: (topic, payload) => events.broadcast(topic, payload) }))
@@ -2397,6 +2401,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       handlePresenceDisconnected(clientId)
       workLive.disconnected(clientId)
       resourceTelemetry.unsubscribe(clientId)
+      hostLoad.unwatch(clientId)
       serverRegistry.unwatch(clientId)
       usageWatches.clientDisconnected(clientId)
       serverTunnels.disconnect(clientId)
@@ -2598,6 +2603,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
         handlePresenceDisconnected(clientId)
         workLive.disconnected(clientId)
         resourceTelemetry.unsubscribe(clientId)
+        hostLoad.unwatch(clientId)
         serverRegistry.unwatch(clientId)
         usageWatches.clientDisconnected(clientId)
         serverTunnels.disconnect(clientId)

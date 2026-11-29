@@ -360,7 +360,8 @@ export class RunScheduler {
       }
       const result = sourceProvider === target.provider
         ? null : await this.rt.handoffs.switchSessionProvider(sessionId, target.provider, threadId, entry.run.actor ?? HOST_ACTOR)
-      if (session) session.runInput = { ...target, agentSessionId: result ? result.restoredSessionId ?? null : threadId ?? null }
+      const active = this.rt.activeSessions.get(sessionId)
+      if (active) active.runInput = { ...target, agentSessionId: result ? result.restoredSessionId ?? null : threadId ?? null }
       this.requestQueue.settle(entry)
       this.requestQueue.rebind(sessionId, { ...target, agentSessionId: result ? result.restoredSessionId ?? null : threadId ?? null })
       this.rt.publish(sessionId, { type: 'provider_switch_applied', provider: target.provider,
@@ -450,18 +451,15 @@ export class RunScheduler {
   private isQueuedRequestReady(req: QueuedRequest): boolean {
     if (req.held || this.applyingQueuedSwitch.has(req.sessionId)) return false
     if (this.rt.statuses.isStoppingProviderRun(req.sessionId)) return false
-    if (req.kind === 'provider_switch') {
-      const session = this.rt.activeSessions.get(req.sessionId)
-      if (session && (isSessionBusyStatus(session.status) || (!!session.agentSessionId && this.rt.backendFor(session.backendId).isSessionRunning(session.agentSessionId)))) return false
-    }
-    // An open query uses the current model options. A prompt with a new choice
-    // waits for the query to close before it can start with its own settings.
-    if (req.hasEditedModel) {
-      const session = this.rt.activeSessions.get(req.sessionId)
-      if (session?.agentSessionId && session.backendId === req.run.input.provider
-        && hasOpenBackgroundQuery(session) && !usesActiveModel(req.run.input, session.runInput)
-        && this.rt.backendFor(session.backendId).isSessionRunning(session.agentSessionId)) return false
-    }
+    if (this.rt.turns.stoppable(req.sessionId)?.phase.phase === 'starting') return false
+    const isProviderSwitch = req.kind === 'provider_switch'
+    if (isProviderSwitch && this.rt.statuses.isSessionBusy(req.sessionId)) return false
+    // A change on the same provider must wait if it needs a new query with
+    // different settings. A handoff starts a different provider thread.
+    const session = this.rt.activeSessions.get(req.sessionId)
+    if (session?.agentSessionId && session.backendId === req.run.input.provider
+      && (isProviderSwitch || (req.hasEditedModel && hasOpenBackgroundQuery(session) && !usesActiveModel(req.run.input, session.runInput)))
+      && this.rt.backendFor(session.backendId).isSessionRunning(session.agentSessionId)) return false
     if (req.reason !== 'rate_limit') return true
     if (!req.rateLimitSessionId) return true
     const event = this.rt.rateLimitPark.rateLimits.current(req.rateLimitSessionId, Date.now() / 1000)

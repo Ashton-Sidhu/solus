@@ -225,6 +225,8 @@ const PERMISSION_OF_METHOD = {
   usageWatch: 'host.usage.read',
   usageUnwatch: 'host.usage.read',
   hostResources: HOST_USE,
+  hostLoadWatch: HOST_USE,
+  hostLoadUnwatch: HOST_USE,
   runningServersList: HOST_USE,
   runningServersWatch: HOST_USE,
   runningServersUnwatch: HOST_USE,

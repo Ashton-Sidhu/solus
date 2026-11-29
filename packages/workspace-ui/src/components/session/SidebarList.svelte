@@ -10,6 +10,9 @@
   export interface SidebarListShared {
     scrollEl: HTMLElement | undefined;
     motionMs: number;
+    /** The height of a full row on the person's row layout, in px, for a row
+     *  the list has not painted yet. */
+    rowHeightHint: number;
     isLoading: boolean;
     /** Draws a row; the flag says it sits in a project folder. */
     taskRow: Snippet<[SidebarSession, boolean]>;
@@ -54,6 +57,7 @@
     items,
     scrollEl,
     motionMs,
+    rowHeightHint,
     isLoading,
     taskRow,
     pinnedRow,
@@ -202,11 +206,12 @@
           data-folder={item.folderKey}
           data-sidebar-row-key={item.session.key}
           data-sidebar-section={scrollsWithinShelf ? undefined : item.section}
-          class="-mx-2 px-2 [content-visibility:auto] [overflow-clip-margin:0.5rem] {item.folderKey === undefined && (item.section === 'sessions' ||
+          class="-mx-2 px-2 [content-visibility:auto] [overflow-clip-margin:0.5rem] {item.section === 'completed' ? 'opacity-80' : ''}"
+          style:contain-intrinsic-size={item.folderKey === undefined && (item.section === 'sessions' ||
           item.section === 'shared' ||
           item.section === 'working')
-            ? '[contain-intrinsic-size:auto_62px]'
-            : '[contain-intrinsic-size:auto_36px]'} {item.section === 'completed' ? 'opacity-80' : ''}"
+            ? `auto ${rowHeightHint}px`
+            : 'auto 36px'}
         >
           {@render taskRow(item.session, item.folderKey !== undefined)}
         </div>

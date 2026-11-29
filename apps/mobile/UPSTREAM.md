@@ -159,6 +159,21 @@ main. The final Expo export produced Hermes bundles for iOS and Android.
 Both production identifiers were `sh.solus.mobile`. Native interaction on
 physical devices was outside this verification.
 
+## Machine load warnings (T3 Code #45273)
+
+The bottom notice slot of the session list shows the machine load pill when no
+undo notice is up (`ThreadUndoNotice`, `HostLoadPill`). `Toast` takes the
+upstream `warning` tone and the expandable details region from #45273
+unchanged. Hides stay in the mobile preferences (`hostLoadDismissals`) and use
+the shared rules in `@solus/client-core/host-load-notice`.
+
+Upstream reads `hostPressure` from its server config. The Solus host sends the
+load as the `load` host fact instead, so `src/solus/host-loads.ts` reads that
+fact for each ready host. The pill shows one host at a time, because Solus
+notices are per host. It does not list the heaviest agents or offer a force
+stop, because the Solus host does not send them. See
+`docs/host-load-warnings.md`.
+
 ## Pull request diff sync through 2026-11-28
 
 This partial import compares T3 Code `38aaacd480fe4dba82d71fa7fe565cce15a7858f`
@@ -733,3 +748,31 @@ RPCs and retains any unsent comment and its audience for retry or discard.
 ## Checkout file downloads and folder links
 
 The Files menu and chat file links use the existing T3 native share action. For checkout files, the Solus asset adapter requests an attachment URL from the selected host. This applies to source and binary files as well as media. The T3 file tree uses the existing shallow directory query. The Solus host uses the checkout root to check folder links and exclude cycles. See [T3 Code #33827](https://github.com/pingdotgg/t3code/pull/33827) and [#44381](https://github.com/pingdotgg/t3code/pull/44381).
+
+## Session row layout through T3 Code PR #42576
+
+This partial import applies T3 Code PR #42576 (head
+`22572271ffdf606d9bd76ffc12597e45f57d9afa`) to the mobile session list:
+`packages/client-runtime/src/threadRowLayout.ts` with its tests, the device
+preference `threadRowLayout`, `features/threads/thread-row-layout.ts`,
+`ThreadRowLines` and `threadRowItemNode` in `thread-list-v2-items.tsx`, the
+**Settings → Session rows** route (`SettingsThreadRowsRouteScreen`,
+`ThreadRowLayoutLanes`), and the upstream translations of its strings. With no
+saved layout the card is unchanged.
+
+Solus differences, kept small:
+
+- The page is named **Session rows**, as Solus names threads sessions.
+- `ThreadRowStatus` draws the Solus state marks (dot marks with the elapsed
+  time, line glyphs, and Woke), not T3's status labels. The list and the
+  preview share it.
+- The project icon item carries the session's codebase badge. The Provider
+  item shows the current provider.
+- The automation mark stays in the top line's trailing slot with the queued
+  message mark.
+- The web sidebar is the Svelte workspace UI, not T3's web client. Desktop and
+  web keep their own synced setting, `sidebarRowLayout`
+  (`docs/plans/sidebar-row-layout.md`).
+
+The same PR's thread details card block ordering is in T3's web client only,
+so it is not part of this import.

@@ -1,5 +1,6 @@
 import type { ConnectionsServerInfo } from '@solus/contracts/host-api'
 import { HostPolicies } from '@solus/contracts/host-policies'
+import type { HostLoad } from '@solus/contracts/host-resources'
 import type {
   AgentUsageLimits,
   DetectedEditor,
@@ -39,6 +40,9 @@ export interface HostFactValues {
   tools: DetectedTools
   /** The policies that govern work on this host, as a summary (plans/030 §7). */
   policy: HostPolicies
+  /** Whether work on the machine stalls now. Reading it watches it: the host
+   *  samples while this connection is open and pushes `host.loadChanged`. */
+  load: HostLoad
 }
 
 export type HostFactKey = keyof HostFactValues
@@ -62,7 +66,7 @@ export interface HostFactsSource {
 const LOADING: HostFact<never> = { state: 'loading' }
 /** Facts a dropped connection clears: an absent record hides actions; it never
  *  shows the last host's answer as current. The others keep their last value. */
-const SESSION_FACTS: readonly HostFactKey[] = ['capabilities', 'serverInfo']
+const SESSION_FACTS: readonly HostFactKey[] = ['capabilities', 'serverInfo', 'load']
 
 type AnyFact = HostFact<HostFactValues[HostFactKey]>
 
@@ -105,6 +109,7 @@ export class HostFacts {
       source.events.subscribe('usage.limitsChanged', ({ snapshots }) => this.set('usage', snapshots)),
       source.events.subscribe('voice.modelStatusChanged', (status) => this.set('voiceModel', status)),
       source.events.subscribe('host.policyChanged', (policy) => this.set('policy', new HostPolicies(policy))),
+      source.events.subscribe('host.loadChanged', (load) => this.set('load', load)),
       // The host made this member's Linux user: its server info no longer says `preparing` (docs/plans/member-isolation.md §8.1).
       source.events.subscribe('connection.memberWorkspaceReady', () => void this.refresh('serverInfo')),
     ]
@@ -293,6 +298,12 @@ export class HostFacts {
           return { state: 'ready', value: await this.readUsage(api, force) }
         case 'policy':
           return { state: 'ready', value: new HostPolicies(await api.hostPolicy()) }
+        case 'load': {
+          // The host ends the watch when the connection closes; a reconnect reads, and so watches, again.
+          const capabilities = await this.when('capabilities')
+          if (capabilities.hostLoad !== true) return { state: 'error', message: 'Machine load is not supported on this host.' }
+          return { state: 'ready', value: await api.hostLoadWatch() }
+        }
         case 'voiceModel': {
           const capabilities = await this.when('capabilities')
           // Only the desktop main process transcribes; a server without it never will.

@@ -73,14 +73,13 @@ function codexEntry(place: FoundPlace, entry: CodexEntry): ConfigEntry {
   if (entry.command !== undefined) {
     const env: NamedValue[] = Object.entries(entry.env ?? {})
     const names = new Set(env.map(([name]) => name))
-    for (const name of entry.env_vars ?? []) if (!names.has(name)) env.push([name, undefined])
+    for (const name of entry.env_vars ?? []) if (!names.has(name)) env.push([name, `\${${name}}`])
     return stdioEntry(place, { command: entry.command, args: entry.args ?? [], env, cwd: entry.cwd })
   }
   if (entry.url !== undefined) {
     const headers: NamedValue[] = Object.entries(entry.http_headers ?? {})
-    // A header from a variable: its name is known, its value is not in the file.
-    for (const name of Object.keys(entry.env_http_headers ?? {})) headers.push([name, undefined])
-    if (entry.bearer_token_env_var !== undefined) headers.push(['Authorization', undefined])
+    for (const [name, variable] of Object.entries(entry.env_http_headers ?? {})) headers.push([name, `\${${variable}}`])
+    if (entry.bearer_token_env_var !== undefined) headers.push(['Authorization', `Bearer \${${entry.bearer_token_env_var}}`])
     return urlEntry(place, 'http', { url: entry.url, headers: dedupeHeaders(headers) })
   }
   return invalidEntry(place)

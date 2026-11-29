@@ -153,6 +153,10 @@ export const settingsDefinitions = {
     label: "Sidebar places",
     description: "The places and pinned apps in the column at the left of the sidebar, and their order. Right-click the column to change them there.",
   },
+  "appearance.sidebar-rows": {
+    label: "Session rows",
+    description: "The items each session row in the sidebar shows, on which line and in which order, and whether the title wraps. Pins, folder rows, and the Snoozed and Completed shelves keep one line.",
+  },
   "appearance.sidebar-motion": {
     label: "Sidebar animation",
     description: "Sidebar animation length. 0 turns it off.",

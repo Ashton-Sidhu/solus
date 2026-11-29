@@ -94,6 +94,12 @@ describe('readable labels for the Solus tools of the MCP program', () => {
     expect(integrationAgentToolLabel('mcp__solus__connect_integration', '{"service":"Notion"}')).toBe('Connect Notion')
     expect(integrationAgentToolLabel('connect_integration', '{"custom":true}')).toBe('Connect a server')
     expect(integrationAgentToolLabel('mcp__solus__add_mcp_server', '{"name":"opensearch"}')).toBe('Add opensearch for every agent')
+    expect(integrationAgentToolLabel('mcp__solus__read_project_mcp_servers', '{}')).toBe('Read the MCP servers of the project')
+    expect(integrationAgentToolLabel('update_project_mcp_server', '{"name":"docs","server":{"enabled":false}}')).toBe('Turn docs off in the project')
+    expect(integrationAgentToolLabel('update_project_mcp_server', '{"name":"docs","server":null}')).toBe('Remove docs from the project')
+    expect(integrationAgentToolLabel('update_project_mcp_server', '{"name":"docs","server":{"command":"docs-mcp"}}')).toBe('Set docs for the project')
+    // A running call has no input yet.
+    expect(integrationAgentToolLabel('update_project_mcp_server')).toBe('Change an MCP server of the project')
     expect(integrationAgentToolLabel('mcp__linear__create_issue')).toBeNull()
   })
 

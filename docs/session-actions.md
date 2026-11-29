@@ -10,6 +10,15 @@ On desktop and web, **Shared with you**, **Working**, **Snoozed**, and **Complet
 
 In the desktop and web sidebar's project view, each expanded folder shows up to six sessions, plus the session you are reading if it is farther down. Select **Show more** to see the other sessions, or **Show less** to return to the preview. A dot on the folder marks hidden sessions that need your attention. Sidebar search shows all matching sessions. The mobile Threads list uses a project filter.
 
+## Switch providers during background work
+
+After the current reply ends, select a different provider and send a prompt.
+The new provider starts while the previous provider's background tasks continue.
+Use **Stop** in the background work row to stop those tasks. On desktop and web,
+this row is available after the new reply ends. A prompt sent during an active
+reply waits in the queue. Stop the current provider's background tasks before
+you reset its session.
+
 ## Child agent transcripts
 
 Open a subagent card to see its commands and replies while it runs. This includes Claude skills that use `context: fork`. The final report stays with the card when you reopen the session.

@@ -38,6 +38,14 @@ const SETTINGS_SEARCH_TERMS = {
     msg("live activity", { $context: "settings search keyword" }),
     msg("agent activity", { $context: "settings search keyword" }),
   ],
+  SettingsThreadRows: [
+    msg("thread list", { $context: "settings search keyword" }),
+    msg("layout", { $context: "settings search keyword" }),
+    msg("branch", { $context: "settings search keyword" }),
+    msg("project name", { $context: "settings search keyword" }),
+    msg("environment", { $context: "settings search keyword" }),
+    msg("row height", { $context: "settings search keyword" }),
+  ],
   SettingsAppearance: [
     msg("theme", { $context: "settings search keyword" }),
     msg("dark mode", { $context: "settings search keyword" }),

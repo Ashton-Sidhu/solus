@@ -175,6 +175,11 @@ export const appearanceSettings: SettingItem[] = [
     keywords: ["places", "column", "pin", "apps", "hide", "order", "reorder", "workspace", "automations", "insights", "tasks"],
   },
   {
+    id: "sidebar-rows",
+    ...settingsDefinitions["appearance.sidebar-rows"],
+    keywords: ["row", "rows", "layout", "card", "line", "lines", "title", "wrap", "branch", "host", "project", "status", "pull request", "hide", "order", "reorder"],
+  },
+  {
     id: "sidebar-motion",
     ...settingsDefinitions["appearance.sidebar-motion"],
     keywords: ["motion", "speed", "duration", "slide", "fade", "ms"],

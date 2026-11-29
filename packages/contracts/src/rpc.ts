@@ -788,6 +788,8 @@ export const RPC_INVOKE_METHODS = [
   'usageWatch',
   'usageUnwatch',
   'hostResources',
+  'hostLoadWatch',
+  'hostLoadUnwatch',
   'runningServersList',
   'runningServersWatch',
   'runningServersCheckoutRoots',

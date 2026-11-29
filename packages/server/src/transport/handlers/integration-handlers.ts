@@ -36,7 +36,7 @@ import type { IntegrationConnections } from '../../integrations/connections'
 import type { IntegrationGateway } from '../../integrations/gateway'
 import type { IntegrationStore } from '../../integrations/integration-store'
 import type { IntegrationOAuth } from '../../integrations/oauth'
-import { chosenAuth, probeAddress, probeForWrite, type IntegrationWrites, type IntegrationWritesDeps } from '../../integrations/integration-create'
+import { authAtNewAddress, probeAddress, type IntegrationWrites, type IntegrationWritesDeps } from '../../integrations/integration-create'
 import { integrationPromptList, integrationPromptText } from '../../integrations/integration-prompts'
 import { COMMAND_CHANGE_REFUSAL, mayRunCommands } from '../../integrations/command-admission'
 import type { FoundServers } from '../../integrations/found-servers'
@@ -87,10 +87,7 @@ function requireHostAdmin(principal: Principal): void {
 async function serverAuthAfter(existing: Integration, request: Pick<IntegrationUpdateRequest, 'url' | 'scopes' | 'headerNames'>, oauth: IntegrationWritesDeps['oauth']): Promise<IntegrationAuth | undefined> {
   const { url, scopes, headerNames } = request
   let auth: IntegrationAuth | undefined
-  if (url !== undefined && url !== existing.url) {
-    auth = existing.auth.kind === 'headers' ? await chosenAuth(url, existing.auth, oauth) : (await probeForWrite(url)).auth
-    if (auth.kind === 'oauth' && existing.auth.kind === 'oauth' && existing.auth.scopes) auth.scopes = existing.auth.scopes
-  }
+  if (url !== undefined && url !== existing.url) auth = await authAtNewAddress(existing, url, oauth)
   if (scopes !== undefined) {
     const current = auth ?? existing.auth
     if (current.kind !== 'oauth') throw new Error(`${existing.name} does not sign in with OAuth, so it takes no scopes.`)
@@ -135,12 +132,6 @@ export function registerIntegrationHandlers(server: SolusServer, deps: {
   hostLabel?(): string
   /** Whether a server on this host's loopback runs (§9.3). Absent where the host does not follow its running servers. */
   local?: Pick<LocalMcpServers, 'reachable'>
-  /**
-   * The caller's agent profile (plans/020-agent-profile.md): signed in, the
-   * caller's own servers are part of it, so a removal here leaves their account
-   * and every host follows. `writes` tells it of a save. Absent where no profile applies.
-   */
-  profile?: { removing(principal: Principal, integration: Integration): Promise<void> }
 }): void {
   const { store, catalog, gateway, events, connectionStore, connections, oauth, writes } = deps
   /** The caller's connection to another of their hosts, reached as `start_sessions` reaches it. */
@@ -200,15 +191,7 @@ export function registerIntegrationHandlers(server: SolusServer, deps: {
     const scope = recordScopeOf(ctx.principal)
     const integration = store.getOwned(id, scope, ownerKeyOf(ctx.actor))
     if (!integration) return { removed: false }
-    // It leaves the caller's profile first, so no host's next pull brings it back.
-    await deps.profile?.removing(ctx.principal, integration)
-    // A command's process stops, and its saved facts go (§7.7). The next run gives the CLI its copy back (§8.5).
-    gateway.forget(id)
-    cliSkipLog.forget(id)
-    const removed = store.remove(id, scope)
-    if (removed) connections.removeAllFor(integration)
-    if (removed) void events.broadcast('integration.changed', { integrationId: id, change: 'removed' })
-    return { removed }
+    return { removed: await writes.remove(integration, ctx.principal) }
   })
 
   server.register('integrationTools', (args, ctx) => {

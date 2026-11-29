@@ -11,6 +11,8 @@ import { solusMcpServer } from './solus-servers/solus-server'
 import type { AgentToolContext, AgentToolResult } from '../execution/agents/tools/agent-tool'
 import type { IntegrationCredentials } from './connections'
 import { cancellableFetch } from './cancellable-fetch'
+import { resolveHostCredentials } from './host-credentials'
+import type { IntegrationStore } from './integration-store'
 import { stdioTransport, type StdioChild } from './stdio-process'
 import type { TaskAwareClient } from './mcp-task-requests'
 
@@ -116,6 +118,34 @@ export function firstAccount(integrationId: string, personKey: string | null): U
 
 export function sameUpstream(a: UpstreamAddress, b: UpstreamAddress): boolean {
   return a.integrationId === b.integrationId && a.personKey === b.personKey && a.accountId === b.accountId
+}
+
+/** The connection's private headers and any values it read from this host. */
+export async function httpCredentialFor(
+  integration: Integration,
+  { personKey, accountId }: UpstreamAddress,
+  credentials: IntegrationCredentials | null,
+  store: Partial<Pick<IntegrationStore, 'hostCredentialReferences'>>,
+) {
+  const { auth } = integration
+  if (auth.kind !== 'headers') {
+    const authorization = personKey === null || auth.kind === 'none' ? null : await credentials?.authorizationFor(integration.id, personKey, accountId)
+    return { credential: authorization ? { Authorization: authorization } : null, hostCredential: null }
+  }
+  const saved = personKey === null ? null : credentials?.headersFor?.(integration.id, personKey, accountId) ?? null
+  const references = store.hostCredentialReferences?.(integration.id, integration.organizationId) ?? []
+  const unresolved = references.filter(([header]) => !Object.hasOwn(saved ?? {}, header))
+  if (!unresolved.length) return { credential: saved, hostCredential: null }
+  if (personKey !== integration.ownerKey || accountId !== DEFAULT_INTEGRATION_ACCOUNT) throw new ConnectionRequiredError()
+  if (auth.names.some((name) => !Object.hasOwn(saved ?? {}, name) && !unresolved.some(([header]) => header === name))) throw new ConnectionRequiredError()
+  const hostCredential = await resolveHostCredentials(unresolved)
+  const credential = { ...saved, ...Object.fromEntries(hostCredential.values.map(({ name, value }) => [name, value])) }
+  try {
+    new Headers(credential)
+  } catch {
+    throw new Error('A host environment value could not be used as an HTTP header.')
+  }
+  return { credential, hostCredential }
 }
 
 /**

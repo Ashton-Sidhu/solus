@@ -489,7 +489,7 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
     const warmPath =
       sessionRuntime.sessionCheckouts.getGitContext(ctx.session.sessionId)?.worktreePath ?? ctx.session.workingDirectory
     if (warmPath && warmPath !== '~') warmFinder(warmPath)
-    sessionRuntime.resetSession(ctx)
+    return sessionRuntime.resetSession(ctx)
   })
 
   server.register('switchSessionAgent', (args, handlerCtx) => {

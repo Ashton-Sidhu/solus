@@ -1,0 +1,95 @@
+# Machine load warnings
+
+A host tells its clients when work on the machine stalls. Each client shows a
+notice for that host. The person can hide the notice on their device.
+
+This feature follows T3 Code PR #45273 ("machine load warnings can be hidden").
+
+## What counts as load
+
+Only a severe cause gets a notice. A busy machine works as intended, so it gets
+no notice. The host checks three causes. The most actionable cause is first:
+
+| Cause    | Severe when                                                                                   | Leaves when            |
+| -------- | --------------------------------------------------------------------------------------------- | ---------------------- |
+| `memory` | Linux PSI `memory full avg10` ≥ 10 %, or macOS `kern.memorystatus_vm_pressure_level` is 4      | PSI < 4 %, or level < 4 |
+| `disk`   | Free space on the disk of the Solus data folder < the smaller of 5 GiB and 5 % of the disk    | Free space ≥ 1.25 × that |
+| `cpu`    | Linux PSI `cpu some avg60` ≥ 60 %, else the one-minute load average per CPU ≥ 3               | 40 % of the threshold   |
+
+A cause that the host cannot read keeps its last state. A failed read is not
+evidence that the problem ended. Windows has no PSI and no load average, so on
+Windows only the disk cause applies.
+
+The code is `packages/server/src/host/host-load.ts`.
+
+## How a client gets it
+
+- `hostLoadWatch` returns the current `HostLoad` and keeps the host sampling
+  every 5 s. `hostLoadUnwatch` ends the watch. A disconnect also ends it.
+- `host.loadChanged` goes only to the clients that watch, and only when the
+  load changes. The disk space in it is coarse, so a disk that fills slowly
+  does not send an event at each sample.
+- With no watcher, the host reads nothing.
+- The `hostLoad` capability tells a client that the host has the watch. A
+  client does not watch an older host, and shows no notice for it.
+
+In `HostFacts` (`packages/client-core/src/host-facts.ts`), `load` is a fact.
+Reading it starts the watch. A dropped connection clears it, so a client never
+shows an old reading as current. A reconnect reads the fact again, and that
+read starts a new watch.
+
+## Episodes
+
+`HostLoad.severeSince` gives, for each severe cause, the time it became severe
+on the host's clock. One time is one episode. A new episode starts when:
+
+- a cause clears and then becomes severe again, or
+- no client watched for more than 30 s, because the problem can have cleared
+  and come back while nobody watched. A host restart also starts a new episode.
+
+A quick reconnect keeps the episode.
+
+## Hiding a notice
+
+The person can hide one host's notice in three ways:
+
+- **Until it clears** hides the current episode of each cause that the notice
+  showed. A new episode shows the notice again.
+- **For 1 hour** hides the notice for one hour from the press, also if a new
+  episode starts.
+- **Until tomorrow** hides the notice until 9:00 the next local day.
+
+A hide applies to one host and one cause. A different cause on the same host
+shows a new notice. The shared rules are in
+`packages/client-core/src/host-load-notice.ts`.
+
+Hides stay on the device. They do not sync to the account or to a host:
+
+- Desktop and web keep them in `localStorage` (`solus.hostLoadDismissals`).
+  The windows of one origin share them.
+- Mobile keeps them in its preferences (`hostLoadDismissals`).
+
+When a timed hide ends, the notice shows again on time. A client does not wait
+for the next load event.
+
+## Where it shows
+
+- **Desktop and web.** At the bottom of the session sidebar, one notice for each
+  strained host. The notice opens a popover with the explanation and the hide
+  options. After a hide, focus returns to the prompt.
+- **Mobile.** In the bottom notice slot of the session list, as in T3 Code. An
+  undo notice takes the slot while it shows. The slot shows one host's notice
+  at a time. When that notice is hidden, the next strained host's notice shows.
+  A chevron expands the pill to show the explanation and the hide options. A
+  swipe hides the notice until it clears.
+
+The notice names the host when the person has more than one host.
+
+## Differences from T3 Code
+
+- Solus does not list the heaviest agents or offer a force stop in the notice.
+- Solus does not read I/O pressure.
+- Every Solus host that has the capability sends `severeSince`, so "until it
+  clears" is always offered.
+- T3 Code shows one combined notice for all machines. Solus shows a notice for
+  each host.

@@ -180,6 +180,8 @@ export const integrationSchema = z.object({
   name: z.string().min(1),
   url: z.string().min(1),
   auth: integrationAuthSchema,
+  /** Every credential value comes from this host. The templates and values stay on the host. */
+  usesHostCredentials: z.literal(true).optional(),
   /** The command of a `stdio` integration (§7.1); absent for the other kinds. */
   launch: integrationLaunchSchema.optional(),
   /**
@@ -190,6 +192,11 @@ export const integrationSchema = z.object({
   projectKey: z.string().min(1).optional(),
   /** The folder name of that project when the integration was added: the row says "Only in <projectName>" (§8.4). */
   projectName: z.string().min(1).optional(),
+  /**
+   * The project keys where the owner turned it off (docs/plans/project-mcp-servers.md):
+   * it joins no run of those projects, a worktree of one included. Absent: on in every project it joins.
+   */
+  offInProjects: z.array(z.string().min(1)).optional(),
   /**
    * The upstream tools the owner turned off: agents do not see them and the
    * gateway refuses a call to one. A tool the server adds later is on.

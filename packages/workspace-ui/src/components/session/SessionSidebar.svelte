@@ -37,6 +37,7 @@
   import SessionContextMenu from "./SessionContextMenu.svelte";
   import SidebarActionBar from "./SidebarActionBar.svelte";
   import SidebarRow from "./SidebarRow.svelte";
+  import { sidebarRowHeightHint, sidebarRowLayoutOf } from "./lib/sidebar-row-layout";
   import PinnedSessionRow from "./PinnedSessionRow.svelte";
   import SessionStatusView from "./SessionStatusView.svelte";
   import SessionProjectView from "./SessionProjectView.svelte";
@@ -44,6 +45,7 @@
   import SidebarBrand from "./SidebarBrand.svelte";
   import SidebarPlaces from "./SidebarPlaces.svelte";
   import SidebarSky from "./SidebarSky.svelte";
+  import HostLoadNotices from "./HostLoadNotices.svelte";
   import { SKY_HEADER_DROP_REM } from "./lib/sidebar-sky";
   import SnoozeTaskMenu from "./SnoozeTaskMenu.svelte";
   import type { SnoozeAnchor } from "./lib/snooze";
@@ -281,9 +283,12 @@
     isCompletedOpen: isCompletedShelfExpanded,
     shelfRevealRowId: sidebarStore.shelfRevealRowId,
   });
+  // One layout object for every row: it changes only when the setting does.
+  const rowLayout = $derived(sidebarRowLayoutOf(theme.sidebarRowLayout));
   const listShared: SidebarListShared = $derived({
     scrollEl,
     motionMs: theme.sidebarMotionMs,
+    rowHeightHint: sidebarRowHeightHint(rowLayout),
     isLoading: !session.issuesStore.loaded,
     taskRow,
     pinnedRow,
@@ -881,6 +886,7 @@
     shareOwner={task.share ? (memberByKey(sharesStore.directory, task.share.ownerKey) ?? null) : null}
     prChip={prChipForChoices(prChoices)}
     {prChoices}
+    layout={rowLayout}
     onPath={sidebarStore.onScreenRowId === task.id}
     bulkSelected={selectedTaskIds.has(task.id)}
     sessions={sidebarStore.sessionsFor(task)}
@@ -1094,6 +1100,7 @@
       <SessionStatusView input={listInput} list={listShared} />
     {/if}
   </div>
+  <HostLoadNotices />
 
   </div>
   </div>

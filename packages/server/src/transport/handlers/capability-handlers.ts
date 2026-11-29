@@ -50,6 +50,7 @@ export function registerCapabilityHandlers(
       skillsManage: server.hasHandler('skillsList') && server.hasHandler('skillsRemove'),
       checkoutStatus: server.hasHandler('gitRepositoryStatus'),
       voiceModel: server.hasHandler('voiceModelStatus'),
+      hostLoad: server.hasHandler('hostLoadWatch'),
       voiceStreaming: server.hasHandler('voiceStreamStart'),
       automations: server.hasHandler('automationList'),
       githubProvider: server.hasHandler('providerStatus'),
