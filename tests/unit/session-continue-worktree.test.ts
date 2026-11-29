@@ -17,7 +17,9 @@ const previousLocalStorage = globalThis.localStorage
 const previousState = (globalThis as unknown as { $state?: unknown }).$state
 const previousWindow = globalThis.window
 const previousDocument = Object.getOwnPropertyDescriptor(globalThis, 'document')
-let continueInWorktree: (this: ContinueInWorktreeContext, tabId: string) => Promise<void>
+let SessionOpeningClass: typeof import('@solus/workspace-ui/contexts/workspace/session-opening').SessionOpening
+let folderLocationFn: typeof import('@solus/workspace-ui/contexts/workspace/run-location').folderLocation
+let checkoutGitFn: typeof import('@solus/workspace-ui/contexts/workspace/run-location').checkoutGit
 
 interface ContinueInWorktreeContext {
   ui: {
@@ -95,8 +97,11 @@ beforeAll(async () => {
       removeEventListener() {},
     },
   })
-  const { WorkspaceContext } = await import('@solus/workspace-ui/contexts/workspace/workspace.context.svelte')
-  continueInWorktree = WorkspaceContext.prototype.continueInWorktree
+  const { SessionOpening } = await import('@solus/workspace-ui/contexts/workspace/session-opening')
+  const { folderLocation, checkoutGit } = await import('@solus/workspace-ui/contexts/workspace/run-location')
+  SessionOpeningClass = SessionOpening
+  folderLocationFn = folderLocation
+  checkoutGitFn = checkoutGit
 })
 
 afterAll(() => {
@@ -126,10 +131,13 @@ describe('continue session in worktree', () => {
     // name and status until another user action causes a refresh.
     const session = {
       agentSessionId: 'provider-session',
+      forked: false,
+      forkedFromSessionId: null,
       run: {
-        workingDirectory: '/repo',
-        gitContext: { repoRoot: '/repo', branch: 'main', targetBranch: 'main' },
-        worktree: null,
+        location: folderLocationFn(
+          { serverId: 'local', path: '/repo' },
+          { git: { repoRoot: '/repo', branch: 'main', targetBranch: 'main' } },
+        ),
       },
       messages: [{ id: 'user-1', role: 'user', content: 'Fix environment refresh', timestamp: 1 }],
       statusCard: null,
@@ -157,10 +165,16 @@ describe('continue session in worktree', () => {
       },
     }
 
-    await continueInWorktree.call(context, 'tab-1')
+    const opening = new SessionOpeningClass(context as unknown as ConstructorParameters<typeof SessionOpeningClass>[0])
+    await opening.continueInWorktree('tab-1')
 
-    expect(session.run.gitContext).toBe(gitContext)
+    expect(checkoutGitFn(session.run)).toBe(gitContext)
     expect(refreshes).toEqual([{ sourceId: 'tab-1', level: 'full', force: true }])
+    // WHY: the host decides whether the moved session resumes in place (ACP /
+    // Antigravity) or forks (Claude / Codex). Setting forked=true on the client
+    // broke Antigravity because ACP cannot fork a conversation.
+    expect(session.forked).toBe(false)
+    expect(session.forkedFromSessionId).toBeNull()
     // WHY: the host records the move; its activity row is the one divider every
     // reader sees, so the client writes none of its own (plans/012 §5).
     expect(session.messages).toHaveLength(1)

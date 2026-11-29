@@ -97,19 +97,60 @@ export class SessionCheckouts {
 
   /** The first turn after a move continues the active thread in the new
    *  checkout: it resumes there when its backend can, else it forks there.
-   *  A client that already asked for the fork keeps its own request. */
+   *  A client that already asked for the fork keeps its own request unless
+   *  the backend resumes in another directory instead of forking. */
   continueInMovedCheckout(request: SessionRunRequest): SessionRunRequest {
     const { sessionId, input } = request
-    if (!this.movedCheckouts.delete(sessionId) || input.forked) return request
+    const moved = this.movedCheckouts.delete(sessionId)
     const active = resolveSessionLineageById(sessionId)?.active
-    const checkout = this.getGitContext(sessionId)
-    const directory = this.sessionCheckoutPaths.get(sessionId)
-    if (!active?.providerSessionId || !checkout || !directory) return request
-    if (this.rt.backends.get(active.provider)?.resumesInAnotherDirectory) {
+    const backend = active ? this.rt.backends.get(active.provider) : undefined
+    if (moved) {
+      const checkout = this.getGitContext(sessionId)
+      const directory = this.sessionCheckoutPaths.get(sessionId)
+      if (!active?.providerSessionId || !checkout || !directory) return request
+      if (backend?.resumesInAnotherDirectory) {
+        log.info('moved_checkout_resume', { sessionId, directory })
+        moveSessionLineageThread({ sessionId, providerSessionId: active.providerSessionId, cwd: directory })
+        return {
+          ...request,
+          target: { kind: 'session', sessionId },
+          input: {
+            ...input,
+            provider: active.provider,
+            agentSessionId: active.providerSessionId,
+            forked: false,
+            gitContext: checkout,
+            workingDirectory: directory,
+          },
+        }
+      }
+      if (input.forked) return request
+      log.info('moved_checkout_fork', { sessionId, directory })
+      return {
+        ...request,
+        target: { kind: 'new-session' },
+        input: {
+          ...input,
+          provider: active.provider,
+          agentSessionId: active.providerSessionId,
+          forked: true,
+          forkExcludeLatestTurn: false,
+          gitContext: checkout,
+          workingDirectory: directory,
+        },
+      }
+    }
+    // An older client or saved tab can still send forked=true for a session's
+    // own active thread after a worktree move. A backend that resumes in
+    // another directory cannot fork, so continue its thread in place.
+    if (input.forked && active?.providerSessionId && active.providerSessionId === input.agentSessionId && backend?.resumesInAnotherDirectory) {
+      const directory = this.sessionCheckoutPaths.get(sessionId) ?? input.workingDirectory
+      const checkout = this.getGitContext(sessionId) ?? input.gitContext
       log.info('moved_checkout_resume', { sessionId, directory })
       moveSessionLineageThread({ sessionId, providerSessionId: active.providerSessionId, cwd: directory })
       return {
         ...request,
+        target: { kind: 'session', sessionId },
         input: {
           ...input,
           provider: active.provider,
@@ -120,20 +161,7 @@ export class SessionCheckouts {
         },
       }
     }
-    log.info('moved_checkout_fork', { sessionId, directory })
-    return {
-      ...request,
-      target: { kind: 'new-session' },
-      input: {
-        ...input,
-        provider: active.provider,
-        agentSessionId: active.providerSessionId,
-        forked: true,
-        forkExcludeLatestTurn: false,
-        gitContext: checkout,
-        workingDirectory: directory,
-      },
-    }
+    return request
   }
 
   setSessionGitEnvironment(sessionId: string, cwd: string, gitContext: GitCheckout | null): void {

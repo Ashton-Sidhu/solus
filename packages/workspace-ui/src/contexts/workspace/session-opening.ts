@@ -319,9 +319,9 @@ export class SessionOpening {
   }
 
   /** Move a live session into a fresh git worktree. Creates the worktree now (so
-   *  the branch name and git panel update immediately), then flags the session to
-   *  fork on its next prompt — that fork re-homes the conversation's transcript
-   *  under the worktree, so the session truly lives there. Same tab, same history. */
+   *  the branch name and git panel update immediately); the host continues the
+   *  active thread in the new checkout on the next prompt (resuming in place
+   *  when the backend can, else forking). Same tab, same history. */
   async continueInWorktree(tabId: string, via: Via = 'click'): Promise<void> {
     void via
     const session = this.workspace.sessionFor(tabId)
@@ -352,8 +352,6 @@ export class SessionOpening {
         return
       }
 
-      // Keep agentSessionId as the fork source; forked=true makes the next run resume
-      // it with --fork-session in the worktree cwd (see control-plane dispatch).
       session.run.location = chooseStart(session.run.location, {
         kind: 'worktree',
         path: result.gitContext.worktreePath ?? workingPlace(session.run).path,
@@ -368,9 +366,8 @@ export class SessionOpening {
         level: 'full',
         force: true,
       }).catch(() => null)
-      // The host recorded the move; its activity row draws the divider.
-      session.forkedFromSessionId = session.agentSessionId
-      session.forked = true
+      // The host recorded the move; its activity row draws the divider, and
+      // SessionCheckouts.continueInMovedCheckout resumes or forks on the next turn.
       requestInputFocus()
     } finally {
       // Clear the setup card whether we succeeded (the host's "moved this

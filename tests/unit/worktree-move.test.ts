@@ -628,6 +628,37 @@ describe('Stop and a move in progress', () => {
       expect(next.input).toMatchObject({ forked: false, agentSessionId: 'agy-thread', workingDirectory: worktree })
       // The session's folder is the new checkout; its thread is the same.
       expect(resolveSessionLineageById('moved-agy-session')?.active).toMatchObject({ providerSessionId: 'agy-thread', cwd: worktree })
+
+      // Even if a client sends forked=true for the moved session's own thread
+      // (older client or persisted tab), Antigravity still resumes in place.
+      sessionRuntime.sessionCheckouts.moveSessionCheckout('moved-agy-session', repo, { repoRoot: repo, branch: 'main', targetBranch: 'main' })
+      const olderClientRequest = {
+        sessionId: 'moved-agy-session',
+        target: { kind: 'new-session' as const },
+        input: { provider: 'antigravity' as const, agentSessionId: 'agy-thread', forked: true, workingDirectory: repo },
+      } as unknown as SessionRunRequest
+      const resumedFromFork = sessionRuntime.sessionCheckouts.continueInMovedCheckout(olderClientRequest)
+      expect(resumedFromFork.target).toEqual({ kind: 'session', sessionId: 'moved-agy-session' })
+      expect(resumedFromFork.input).toMatchObject({ forked: false, agentSessionId: 'agy-thread', workingDirectory: repo })
+
+      // Retrying a persisted fork flag after movedCheckouts was already cleared
+      // also resumes the session's own Antigravity thread in its bound checkout.
+      const retryRequest = {
+        sessionId: 'moved-agy-session',
+        target: { kind: 'new-session' as const },
+        input: { provider: 'antigravity' as const, agentSessionId: 'agy-thread', forked: true, workingDirectory: repo },
+      } as unknown as SessionRunRequest
+      const retried = sessionRuntime.sessionCheckouts.continueInMovedCheckout(retryRequest)
+      expect(retried.target).toEqual({ kind: 'session', sessionId: 'moved-agy-session' })
+      expect(retried.input).toMatchObject({ forked: false, agentSessionId: 'agy-thread', workingDirectory: repo })
+
+      // A real fork into a new session keeps forked=true so ACP rejects it.
+      const realForkRequest = {
+        sessionId: 'brand-new-fork-session',
+        target: { kind: 'new-session' as const },
+        input: { provider: 'antigravity' as const, agentSessionId: 'agy-thread', forked: true, workingDirectory: repo },
+      } as unknown as SessionRunRequest
+      expect(sessionRuntime.sessionCheckouts.continueInMovedCheckout(realForkRequest)).toBe(realForkRequest)
     } finally {
       sessionRuntime.backends.delete('antigravity')
       sessionRuntime.shutdown()
