@@ -581,3 +581,31 @@ A paste with 100 or more line breaks becomes a pasted-text attachment, also when
   a fallback reported by the Solus host.
 
 The Solus provider-agent transcript uses child activity from the parent conversation watch while it is available. It keeps the existing saved transcript loader and T3 read-only history view.
+
+## Session row layout through T3 Code PR #42576
+
+This partial import applies T3 Code PR #42576 (head
+`22572271ffdf606d9bd76ffc12597e45f57d9afa`) to the mobile session list:
+`packages/client-runtime/src/threadRowLayout.ts` with its tests, the device
+preference `threadRowLayout`, `features/threads/thread-row-layout.ts`,
+`ThreadRowLines` and `threadRowItemNode` in `thread-list-v2-items.tsx`, the
+**Settings → Session rows** route (`SettingsThreadRowsRouteScreen`,
+`ThreadRowLayoutLanes`), and the upstream translations of its strings. With no
+saved layout the card is unchanged.
+
+Solus differences, kept small:
+
+- The page is named **Session rows**, as Solus names threads sessions.
+- `ThreadRowStatus` draws the Solus state marks (dot marks with the elapsed
+  time, line glyphs, and Woke), not T3's status labels. The list and the
+  preview share it.
+- The project icon item carries the session's codebase badge, and the Provider
+  item keeps the faint earlier providers before the current one.
+- The automation mark stays in the top line's trailing slot with the queued
+  message mark.
+- The web sidebar is the Svelte workspace UI, not T3's web client. Desktop and
+  web keep their own synced setting, `sidebarRowLayout`
+  (`docs/plans/sidebar-row-layout.md`).
+
+The same PR's thread details card block ordering is in T3's web client only,
+so it is not part of this import.

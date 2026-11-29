@@ -41,6 +41,7 @@
   import { isDefaultPanelHiddenItems } from "../project-panel/lib/panel-items";
   import ProjectPanelItemsMenu from "../project-panel/ProjectPanelItemsMenu.svelte";
   import SidebarPlacesMenu from "../session/SidebarPlacesMenu.svelte";
+  import SidebarRowLayoutEditor from "../session/SidebarRowLayoutEditor.svelte";
   import { isPlacesLayoutChanged } from "../../lib/sidebar-places";
   import FontSizeSelect from "./FontSizeSelect.svelte";
 
@@ -71,6 +72,7 @@
   let panelItemsTrigger = $state<HTMLElement | null>(null);
   let placesMenuOpen = $state(false);
   let placesTrigger = $state<HTMLElement | null>(null);
+  let isRowLayoutOpen = $state(false);
 
   const conversationWidths: ReadonlyArray<{ value: ConversationWidth; label: string }> = [
     { value: "narrow", label: "Narrow" },
@@ -136,7 +138,7 @@
   </SettingsRow>
 </SettingsSection>
 
-<SettingsSection {...settingsDefinitions["appearance.section-layout"]} visible={["conversation-width", "sidebar-view", "sidebar-places", "sidebar-motion", "project-panel-items"].some(isVisible)}>
+<SettingsSection {...settingsDefinitions["appearance.section-layout"]} visible={["conversation-width", "sidebar-view", "sidebar-places", "sidebar-rows", "sidebar-motion", "project-panel-items"].some(isVisible)}>
   <SettingsRow
     {...settingsDefinitions["appearance.conversation-width"]}
     visible={isVisible("conversation-width")}
@@ -193,6 +195,35 @@
         align="end"
         focusOnClose="anchor"
       />
+    {/snippet}
+  </SettingsRow>
+
+  <SettingsRow
+    {...settingsDefinitions["appearance.sidebar-rows"]}
+    visible={isVisible("sidebar-rows")}
+    bodyVisible={isRowLayoutOpen}
+  >
+    {#snippet control()}
+      {#if Object.keys(theme.sidebarRowLayout).length > 0}
+        <Button variant="outline" size="sm" class="pointer-coarse:min-h-11" onclick={() => theme.setPersonal("sidebarRowLayout", {})}>
+          Reset
+        </Button>
+      {/if}
+      <Button
+        variant="outline"
+        size="sm"
+        class="pointer-coarse:min-h-11"
+        aria-expanded={isRowLayoutOpen}
+        aria-controls="sidebar-row-layout-editor"
+        onclick={() => (isRowLayoutOpen = !isRowLayoutOpen)}
+      >
+        {isRowLayoutOpen ? "Done" : "Customize…"}
+      </Button>
+    {/snippet}
+    {#snippet body()}
+      <div id="sidebar-row-layout-editor">
+        <SidebarRowLayoutEditor />
+      </div>
     {/snippet}
   </SettingsRow>
 
