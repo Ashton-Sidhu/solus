@@ -4,6 +4,7 @@
     AlarmClock as AlarmIcon,
     Check as CheckIcon,
     ChevronRight as ChevronRightIcon,
+    GitBranch as GitBranchIcon,
     Workflow as AutomationIcon,
     Moon as MoonIcon,
     Pin as PinIcon,
@@ -38,6 +39,14 @@
     type SidebarSession,
   } from "./lib/sidebar-rows";
   import { nestedRequestMark, nestedStateMarks, visibleNestedSessions } from "./lib/session-tree";
+  import {
+    isSidebarRowItemShown,
+    resolveSidebarRowLines,
+    sidebarRowTokenOf,
+    type SidebarRowCell,
+    type SidebarRowItemId,
+    type SidebarRowLayout,
+  } from "./lib/sidebar-row-layout";
   import UserAvatar from "../users/UserAvatar.svelte";
   import type { User } from "@solus/contracts/user";
   import { shareRoleText } from "../../contexts/workspace/shared-sessions";
@@ -50,6 +59,9 @@
     shareOwner?: User | null;
     prChip: PrChipModel | null;
     prChoices: PrChoice[];
+    /** Which items the row draws on which line (`sidebarRowLayout`). A slim
+     *  row keeps its one line and leaves out the hidden items. */
+    layout: SidebarRowLayout;
     /** True while the session you are reading is this row's session or one it
      *  delegated. That row leads with full ink and weight; the rest rest at a
      *  legible tone. */
@@ -117,6 +129,7 @@
     shareOwner = null,
     prChip,
     prChoices,
+    layout,
     onPath,
     bulkSelected = false,
     sessions,
@@ -225,6 +238,25 @@
   const recedes = $derived(
     shouldRecedeRow(task.status, task.unread, task.woke, isCurrentSession),
   );
+
+  // The pull request menu lists the sessions the row started, so their own
+  // chip shows only while the pull request chip does not.
+  const showsPr = $derived(!!prChip && isSidebarRowItemShown(layout, "pullRequest"));
+  const showsStartedSessions = $derived(hasStartedSessions && !showsPr);
+  function hasContent(id: SidebarRowItemId): boolean {
+    switch (id) {
+      case "owner": return !!task.share;
+      case "host": return showsHost;
+      case "branch": return !!branchName;
+      case "pullRequest": return showsPr;
+      case "startedSessions": return showsStartedSessions;
+      default: return true;
+    }
+  }
+  const rowLines = $derived(isSlim ? [] : resolveSidebarRowLines(layout, hasContent));
+  const titleToken = $derived(sidebarRowTokenOf(layout, "title"));
+  const wrapsTitle = $derived(titleToken?.form === "wrap");
+  const hostServerId = $derived(lastRunServerId ?? tooltipSession?.serverId ?? task.serverId);
 
   const runningSessionCount = $derived(
     sessions.filter((session) => session.attention === "running").length,
@@ -400,13 +432,13 @@
   right-0, which paints it above the in-flow actions that replaced it, and an
   invisible box still answers a click.
 -->
-{#snippet trailingSlot()}
+{#snippet trailingSlot(pushesToEnd: boolean)}
   <!-- The slot reserves its column only while it holds a mark. Reserved-when-
        empty, it would take 28px and a gap out of the project line on every
        quiet row — and the actions cost nothing at rest, because they are out of
        flow until the pointer arrives. -->
   <span
-    class="relative ml-auto flex h-5 shrink-0 items-center justify-end {mark || nestedMarks.length > 0
+    class="relative flex h-5 shrink-0 items-center justify-end {pushesToEnd ? 'ml-auto' : ''} {mark || nestedMarks.length > 0
       ? 'min-w-[1.75rem]'
       : ''}"
   >
@@ -506,7 +538,7 @@
      The sessions appear and go at once: a height that animates lays out the
      whole column every frame, on top of the conversation switch. -->
 {#snippet startedSessionsChip()}
-  {#if hasStartedSessions && !prChip}
+  {#if showsStartedSessions}
     <button
       type="button"
       class="relative flex shrink-0 cursor-pointer items-center gap-1.5 text-chrome-shelf font-normal text-muted-foreground transition-[color,scale] duration-150 before:absolute before:-inset-x-2 before:-inset-y-1 before:content-[''] hover:text-foreground active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
@@ -528,6 +560,80 @@
   {/if}
 {/snippet}
 
+<!-- The pull request is navigation rather than state: by default it shares
+     the title's line. -->
+{#snippet prChipCell()}
+  <span
+    class="flex shrink-0 items-center transition-opacity duration-150 {recedes
+      ? 'opacity-75 group-hover/row:opacity-100'
+      : ''}"
+  >
+    <PrChip chip={prChip!} choices={prChoices} onOpen={onOpenPr} onWarm={onWarmPr} onUnlink={onUnlinkPr} onLink={onLinkPr} startedSessions={hasStartedSessions ? nestedSessions : []} onOpenSession={onSelectSession} />
+  </span>
+{/snippet}
+
+<!-- One item of a full row's line. The context items (the project, its
+     owner, the host, the branch) carry their own step down in ink, so they
+     stay supporting detail on a row at full strength and recede twice over
+     on a row that is already quiet. The status slot does not: a mark that
+     dimmed with the row could not be the one thing the row still says at
+     full strength. -->
+{#snippet rowCell(cell: SidebarRowCell)}
+  {#if cell.separated}
+    <span class="shrink-0 text-chrome-dense opacity-70" aria-hidden="true">·</span>
+  {/if}
+  {#if cell.token.id === "spacer"}
+    <span class="mx-[calc(var(--row-gap)/-2)] min-w-0 flex-1" aria-hidden="true"></span>
+  {:else if cell.token.id === "title"}
+    {@render rowTitle()}
+  {:else if cell.token.id === "status"}
+    {@render trailingSlot(false)}
+  {:else if cell.token.id === "projectIcon"}
+    <!-- The project's own mark identifies it faster than its name does. -->
+    <ProjectFavicon
+      projectKey={task.groupKey}
+      codebaseId={task.codebaseId}
+      class="size-4 shrink-0 opacity-70 pointer-fine:[&_.lucide-icon]:size-[82%]"
+    />
+  {:else if cell.token.id === "projectName"}
+    <span class="min-w-0 overflow-hidden text-chrome-dense text-ellipsis whitespace-nowrap opacity-70">{task.projectLabel}</span>
+  {:else if cell.token.id === "owner" && task.share}
+    <!-- Whose session it is. The owner's face stands in for their name; the
+         role shows only on hover. -->
+    <span
+      class="flex min-w-0 shrink items-center gap-1 opacity-70"
+      title={shareOwner ? `${shareOwner.displayName} · ${shareRoleText(task.share.role)}` : shareRoleText(task.share.role)}
+    >
+      {#if shareOwner}
+        <UserAvatar user={shareOwner} size={14} />
+      {:else}
+        <span
+          class="flex size-3.5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_oklch,var(--foreground)_10%,transparent)] text-muted-foreground"
+          aria-hidden="true"
+        >
+          <UserIcon size={10} />
+        </span>
+      {/if}
+    </span>
+  {:else if cell.token.id === "host"}
+    <SessionRowHost serverId={hostServerId} lastRun={!!lastRunServerId} compact={cell.token.form === "compact"} class="opacity-70" />
+  {:else if cell.token.id === "branch" && branchName}
+    <span
+      class="flex min-w-0 max-w-[45%] items-center gap-1 text-chrome-dense text-muted-foreground opacity-70 {cell.token.form === 'compact' ? 'shrink-0' : ''}"
+      title={branchName}
+    >
+      <GitBranchIcon size={12} class="size-3 shrink-0" aria-hidden="true" />
+      {#if cell.token.form !== "compact"}
+        <span class="min-w-0 truncate">{branchName}</span>
+      {/if}
+    </span>
+  {:else if cell.token.id === "pullRequest"}
+    {@render prChipCell()}
+  {:else if cell.token.id === "startedSessions"}
+    {@render startedSessionsChip()}
+  {/if}
+{/snippet}
+
 <!-- The one thing the eye scans. The title truncates; nothing else does, and
      the automation mark and PR token stay visible beside it.
      Colour is inherited from the row, so a receding row's title recedes
@@ -545,7 +651,9 @@
       <AutomationIcon class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
     {/if}
     <span
-      class="min-w-0 flex-1 overflow-hidden text-workspace-chrome text-ellipsis whitespace-nowrap transition-[font-weight] duration-150 {titleIsEmphasized
+      class="min-w-0 flex-1 overflow-hidden text-workspace-chrome transition-[font-weight] duration-150 {wrapsTitle && !isSlim
+        ? 'line-clamp-2 leading-[1.1875rem] break-words'
+        : 'text-ellipsis whitespace-nowrap'} {titleIsEmphasized
         ? 'font-medium'
         : ''}">{task.automationName ?? task.title}</span
     >
@@ -612,7 +720,7 @@
  ? 'supports-[overflow-clip-margin:0.5rem]:bg-card supports-[overflow-clip-margin:0.5rem]:shadow-[0_0_0_0.5px_color-mix(in_oklch,var(--foreground)_10%,transparent),0_2px_6px_color-mix(in_oklch,var(--foreground)_8%,transparent)] dark:supports-[overflow-clip-margin:0.5rem]:bg-[color-mix(in_oklch,var(--card)_94%,white)]'
  : ''} {bulkSelected
  ? 'bg-[color-mix(in_oklch,var(--primary)_9%,transparent)]'
- : ''} {isSlim ? 'h-[2.25rem]' : 'h-[3.875rem]'} {recedes
+ : ''} {isSlim ? 'h-[2.25rem]' : 'py-2'} {recedes
  ? 'text-[color-mix(in_oklch,var(--solus-text-secondary)_75%,transparent)] hover:text-foreground'
  : 'text-foreground'}"
     role="treeitem"
@@ -645,10 +753,12 @@
       <!-- One line, and the project mark stands in for the project name it no
            longer has room to spell. Shelved history recedes further than a live
            row does: the mark greys out at rest and comes back on hover, so the
-           tail stays scannable when you are hunting through it. -->
+           tail stays scannable when you are hunting through it. The slim row
+           keeps this order whatever the layout; it leaves out what the layout
+           hides. -->
       <!-- A folder row has no mark: the folder above it names the project, and
            its title lines up under the folder's name. -->
-      {#if !inFolder}
+      {#if !inFolder && isSidebarRowItemShown(layout, "projectIcon")}
         <span
           class="flex size-4 shrink-0 items-center justify-center transition-[filter,opacity] duration-150 {onPath
             ? ''
@@ -663,109 +773,53 @@
         </span>
       {/if}
       {@render rowTitle()}
-      {#if showsHost}
-        <SessionRowHost serverId={lastRunServerId ?? tooltipSession?.serverId ?? task.serverId} lastRun={!!lastRunServerId} />
+      {#if showsHost && isSidebarRowItemShown(layout, "host")}
+        <SessionRowHost serverId={hostServerId} lastRun={!!lastRunServerId} compact={sidebarRowTokenOf(layout, "host")?.form === "compact"} />
       {/if}
-      {@render startedSessionsChip()}
-      {#if prChip}
-        <span
-          class="flex shrink-0 items-center transition-opacity duration-150 {recedes
-            ? 'opacity-75 group-hover/row:opacity-100'
-            : ''}"
-        >
-          <PrChip chip={prChip} choices={prChoices} onOpen={onOpenPr} onWarm={onWarmPr} onUnlink={onUnlinkPr} onLink={onLinkPr} startedSessions={hasStartedSessions ? nestedSessions : []} onOpenSession={onSelectSession} />
-        </span>
+      {#if isSidebarRowItemShown(layout, "startedSessions")}
+        {@render startedSessionsChip()}
       {/if}
-      {@render trailingSlot()}
+      {#if showsPr}
+        {@render prChipCell()}
+      {/if}
+      {@render trailingSlot(true)}
     {:else}
+      <!-- The lines of the layout (`sidebarRowLayout`). By default the top line
+           says where the row's work lives and what it is doing, and the title
+           owns the line below it. The status slot is also what pays for the
+           hover actions: it is the only thing that yields width when they
+           arrive.
+
+           Each line is pinned to the title's 19px line box, so the rename
+           wash cannot push a line around, and lines sit 8px apart against
+           the 21px that separates one row from the next. That ratio binds a
+           row's lines to each other rather than to the row above, because
+           the row carries no plate to group them.
+
+           The gap is also clearance. The hover actions are 24px buttons on a
+           19px line, so they hang 2.5px below it, and the pull request chip
+           carries a hit target taller than its own text. At 4px the two
+           overlapped, and a click aimed at close or complete opened the pull
+           request instead. -->
       <span class="flex min-w-0 flex-1 flex-col">
-        <!-- Where the row's work lives, and what it is doing. Both are facts
-             *about* the title rather than the title itself, so they share the
-             supporting line and leave the name below them alone. This line is
-             also what pays for the hover actions: the slot on its right is the
-             only thing that yields width when they arrive. -->
-        <span
-          class="flex h-[1.1875rem] min-w-0 items-center gap-[0.375rem] text-chrome-dense"
-        >
-          <!-- The context cluster carries its own step down in ink, so it stays
-               a supporting detail on a row at full strength and recedes twice
-               over on a row that is already quiet. The trailing slot sits
-               outside it: a mark that dimmed with the row could not be the one
-               thing the row still says at full strength. -->
+        {#each rowLines as row, index (row.line)}
+          {@const holdsTitle = titleToken !== null && row.cells.some((cell) => cell.token.id === "title")}
+          <!-- A spacer pulls back half a gap on each side, so a line with a
+               spacer keeps the one gap a line without it has when crowded. -->
           <span
-            class="flex min-w-0 flex-1 items-center gap-[0.375rem] opacity-70"
+            class="flex min-w-0 items-center gap-(--row-gap) {holdsTitle
+              ? '[--row-gap:0.5625rem]'
+              : '[--row-gap:0.375rem]'} {index > 0 ? 'mt-2' : ''} {holdsTitle && wrapsTitle
+              ? layout.sameHeight
+                ? 'h-[2.375rem]'
+                : 'min-h-[1.1875rem]'
+              : 'h-[1.1875rem]'}"
           >
-            <!-- The project's own mark identifies it faster than its name does.
-                 The band above already names the project while the list is
-                 scoped. -->
-            <ProjectFavicon
-              projectKey={task.groupKey}
-              codebaseId={task.codebaseId}
-              class="size-4 shrink-0 pointer-fine:[&_.lucide-icon]:size-[82%]"
-            />
-            <span class="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap"
-              >{task.projectLabel}</span
-            >
-            {#if task.share}
-              <!-- Whose session it is. The owner's face stands in for their
-                   name; the role shows only on hover. -->
-              <span class="shrink-0">·</span>
-              <span
-                class="flex min-w-0 shrink items-center gap-1"
-                title={shareOwner ? `${shareOwner.displayName} · ${shareRoleText(task.share.role)}` : shareRoleText(task.share.role)}
-              >
-                {#if shareOwner}
-                  <UserAvatar user={shareOwner} size={14} />
-                {:else}
-                  <span
-                    class="flex size-3.5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_oklch,var(--foreground)_10%,transparent)] text-muted-foreground"
-                    aria-hidden="true"
-                  >
-                    <UserIcon size={10} />
-                  </span>
-                {/if}
-              </span>
-            {/if}
-            {#if showsHost}
-              <span class="shrink-0">·</span>
-              <SessionRowHost serverId={lastRunServerId ?? tooltipSession?.serverId ?? task.serverId} lastRun={!!lastRunServerId} />
-            {/if}
+            {#each row.cells as cell (cell.token.key)}
+              {@render rowCell(cell)}
+            {/each}
           </span>
-          {@render trailingSlot()}
-        </span>
-
-        <!-- The title owns its own line. The height is pinned to the title's
-             line box so the rename wash cannot push the line above it around.
-
-             8px, against the 21px that separates one row from the next — 9px of
-             this row's slack, the list's 3px gap, 9px of the next row's. That
-             ratio is the only thing binding the context line above to this
-             title rather than to the title of the row above it, because the row
-             carries no plate to group them; the row grew to 62px so widening
-             the gap does not spend that ratio.
-
-             The gap is also clearance. The hover actions are 24px buttons on a
-             19px line, so they hang 2.5px below it, and the pull request chip
-             carries a hit target taller than its own text. At 4px the two
-             overlapped, and a click aimed at close or complete opened the pull
-             request instead. -->
-        <span
-          class="mt-2 flex h-[1.1875rem] items-center gap-[0.5625rem]"
-        >
-          {@render rowTitle()}
-          {#if prChip}
-            <!-- It shares the title's line because it is navigation rather
-                 than state. -->
-            <span
-              class="flex shrink-0 items-center transition-opacity duration-150 {recedes
-                ? 'opacity-75 group-hover/row:opacity-100'
-                : ''}"
-            >
-              <PrChip chip={prChip} choices={prChoices} onOpen={onOpenPr} onWarm={onWarmPr} onUnlink={onUnlinkPr} onLink={onLinkPr} startedSessions={hasStartedSessions ? nestedSessions : []} onOpenSession={onSelectSession} />
-            </span>
-          {/if}
-          {@render startedSessionsChip()}
-        </span>
+        {/each}
       </span>
     {/if}
   </div>

@@ -146,6 +146,11 @@ const MAX_SIDEBAR_PLACE_ID = 64
 const MAX_SIDEBAR_PLACES = 32
 const MAX_SIDEBAR_APPS = 32
 const MAX_SIDEBAR_APP_REF = 200
+/** An item id with its form, such as `host:compact`. */
+const MAX_SIDEBAR_ROW_TOKEN = 64
+const MAX_SIDEBAR_ROW_TOKENS = 32
+
+const sidebarRowLineSchema = z.array(z.string().min(1).max(MAX_SIDEBAR_ROW_TOKEN)).max(MAX_SIDEBAR_ROW_TOKENS)
 
 const modelSelectionSchema = z.object({
   provider: z.enum(SOLUS_TOOL_AGENT_IDS),
@@ -231,6 +236,14 @@ export const PERSONAL_SETTING_SCHEMAS = {
     order: z.array(z.string().min(1).max(MAX_SIDEBAR_PLACE_ID)).max(MAX_SIDEBAR_PLACES),
     hidden: z.array(z.string().min(1).max(MAX_SIDEBAR_PLACE_ID)).max(MAX_SIDEBAR_PLACES),
   }).strict().describe('The Solus places in the places column of the sidebar on desktop and web, by id: workspace, automations, insights, prs, tasks, search. order: the order the person chose; a place it does not name follows in the default order. hidden: the places that do not show. Sessions always shows first.'),
+  /** Tokens, not an enum: a client keeps the items another version knows and it does not. */
+  sidebarRowLayout: z.object({
+    top: sidebarRowLineSchema,
+    middle: sidebarRowLineSchema,
+    bottom: sidebarRowLineSchema,
+    hidden: sidebarRowLineSchema,
+    sameHeight: z.boolean(),
+  }).partial().strict().describe('The layout of a session row in the session sidebar on desktop and web. top, middle, bottom: the items on each line, in order; hidden: the items that do not show. An item is an id, or id:form: title (forms truncate, wrap), status, projectIcon, projectName, owner, host (forms wide, compact), branch (forms wide, compact), pullRequest, startedSessions, spacer. An item a layout does not name takes its default line. sameHeight: keep every line that has items, so all rows have the same height. Empty is the default layout.'),
   sidebarApps: z.array(z.object({
     host: z.string().min(1).max(MAX_SIDEBAR_APP_REF),
     appId: z.string().min(1).max(MAX_SIDEBAR_APP_REF),
@@ -334,6 +347,7 @@ export const DEFAULT_PERSONAL_SETTINGS: PersonalSettings = {
   sidebarView: 'status',
   projectPanelHiddenItems: ['environment.usage'],
   sidebarPlaces: { order: [], hidden: [] },
+  sidebarRowLayout: {},
   sidebarApps: [],
   issueSources: [],
   issueSavedViews: [],
