@@ -452,7 +452,7 @@
       {#if integration.auth.kind === "headers"}
         {@render field("Headers", headerNames)}
       {/if}
-      {#if integration.auth.kind !== "none"}
+      {#if integration.auth.kind !== "none" && !integration.usesHostCredentials}
         {@render field(takesValues ? "Values" : "Account", account)}
       {/if}
       <div class="flex min-w-0 flex-col gap-1.5">

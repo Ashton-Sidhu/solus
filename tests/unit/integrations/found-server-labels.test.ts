@@ -45,7 +45,7 @@ describe('the words of a found server', () => {
     expect(new FoundServerLabels(server({ state: 'changed' }), 'studio').state).toBe('Changed in the file')
     const refused = new FoundServerLabels(server({ state: 'unsupported', unsupported: 'not-allowed' }), 'studio')
     expect(refused.state).toBe('Administrators only')
-    expect(refused.unsupported).toBe('Only an administrator of this host can add a command.')
+    expect(refused.unsupported).toBe('Only an administrator of this host can add commands or use host environment references.')
     expect(new FoundServerLabels(server(), 'studio').unsupported).toBeNull()
   })
 

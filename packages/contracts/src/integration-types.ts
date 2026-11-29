@@ -180,6 +180,8 @@ export const integrationSchema = z.object({
   name: z.string().min(1),
   url: z.string().min(1),
   auth: integrationAuthSchema,
+  /** Every credential value comes from this host. The templates and values stay on the host. */
+  usesHostCredentials: z.literal(true).optional(),
   /** The command of a `stdio` integration (§7.1); absent for the other kinds. */
   launch: integrationLaunchSchema.optional(),
   /**

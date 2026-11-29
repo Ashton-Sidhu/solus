@@ -161,6 +161,10 @@ function isLoginEnvName(name: string): boolean {
 /** The allowed variables in one env probe's output that `env` does not
  *  already have. A variable the app was launched with wins, even when empty. */
 export function loginShellEnvToImport(output: string, env: NodeJS.ProcessEnv): Map<string, string> {
+  return readLoginShellOutput(output, (name) => isLoginEnvName(name) && env[name] === undefined)
+}
+
+function readLoginShellOutput(output: string, include: (name: string) => boolean): Map<string, string> {
   const imported = new Map<string, string>()
   const fields = output.split('\0')
   const start = fields.indexOf(ENV_START)
@@ -170,7 +174,7 @@ export function loginShellEnvToImport(output: string, env: NodeJS.ProcessEnv): M
     const separator = entry.indexOf('=')
     if (separator <= 0) continue
     const name = entry.slice(0, separator)
-    if (!isLoginEnvName(name) || env[name] !== undefined) continue
+    if (!include(name)) continue
     imported.set(name, entry.slice(separator + 1))
   }
   return imported
@@ -190,6 +194,18 @@ export async function importLoginShellEnv(commands: readonly string[] = ENV_PROB
     return [...imported.keys()]
   }
   return []
+}
+
+/** Read only requested exports of this host's login shell, without changing its environment. */
+export async function readLoginShellVariables(names: string[]): Promise<Map<string, string>> {
+  const requested = new Set(names)
+  if (requested.size) {
+    for (const command of ENV_PROBE_COMMANDS) {
+      const output = await probeShell(command, 3000)
+      if (output) return readLoginShellOutput(output, (name) => requested.has(name))
+    }
+  }
+  return new Map()
 }
 
 /** Kick off PATH resolution off the main thread at app boot so the login-shell

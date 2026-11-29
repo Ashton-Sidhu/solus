@@ -27,8 +27,8 @@ export function configFileLabel(file: ConfigFileKind): string {
 export function foundUnsupportedText(reason: FoundUnsupportedReason): string {
   switch (reason) {
     case 'sse': return 'It uses the HTTP+SSE transport, which MCP deprecated.'
-    case 'expansion': return 'It uses ${…}, and Solus expands nothing. Write the value itself in the file, or add the server by hand.'
-    case 'not-allowed': return 'Only an administrator of this host can add a command.'
+    case 'expansion': return 'It uses a placeholder in a command, argument, folder, or address. Enter those fields directly.'
+    case 'not-allowed': return 'Only an administrator of this host can add commands or use host environment references.'
     case 'invalid': return 'Solus cannot read this entry as an MCP server.'
   }
 }

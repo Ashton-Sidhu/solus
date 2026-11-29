@@ -56,7 +56,7 @@ export interface IntegrationConnectionsDeps {
    * no such connection. Absent where no first-party connection applies.
    */
   firstPartyCredential?: (id: 'github', personKey: string) => Promise<FirstPartyCredential | null>
-  integrations: Pick<IntegrationStore, 'get' | 'list'>
+  integrations: Pick<IntegrationStore, 'get' | 'list'> & Partial<Pick<IntegrationStore, 'hostCredentialReferences'>>
   /** Where each person's credential is, on this host or in their account (docs/plans/access-model.md §2.6). */
   vault: Pick<Vault, 'read' | 'save' | 'remove' | 'upload' | 'forget' | 'markRefused' | 'saveEnvironment' | 'readEnvironment' | 'removeEnvironment'>
   clients: Pick<IntegrationClients, 'removeClient'>
@@ -277,12 +277,24 @@ export class IntegrationConnections implements IntegrationCredentials {
     if (integration.auth.kind !== 'headers') throw new Error('This integration does not take headers.')
     checkValueNames(integration.auth.names, values)
     const identity = await readServerIdentity(integration.url, headersOf(values), this.deps.fetch)
+    return this.saveHeaderValues(integration, personKey, values, accountId, identity.label)
+  }
+
+  /** Keep only the literal headers the owner chose to copy from a config file. */
+  importHeaderValues(integration: Integration, personKey: string, values: IntegrationEnvValue[]): void {
+    if (integration.auth.kind !== 'headers' || personKey !== integration.ownerKey) throw new Error('This integration does not take imported headers.')
+    const references = this.deps.integrations.hostCredentialReferences?.(integration.id, integration.organizationId) ?? []
+    checkValueNames(integration.auth.names.filter((name) => !references.some(([header]) => header === name)), values)
+    this.saveHeaderValues(integration, personKey, values, DEFAULT_INTEGRATION_ACCOUNT, null)
+  }
+
+  private saveHeaderValues(integration: Integration, personKey: string, values: IntegrationEnvValue[], accountId: string, label: string | null): IntegrationConnection {
     this.deps.vault.saveEnvironment(personKey, mcpCredentialRef(integration, accountId), values)
     const connection = this.deps.store.upsert(integration.id, personKey, {
       status: 'connected',
       source: 'host',
-      label: identity.label,
-      info: identity.label ? { displayName: identity.label } : null,
+      label,
+      info: label ? { displayName: label } : null,
       error: null,
     }, accountId)
     this.deps.events.connectionChanged(personKey, { integrationId: integration.id, connection })

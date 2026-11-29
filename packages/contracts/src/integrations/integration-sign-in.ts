@@ -3,7 +3,7 @@ import type { Integration, IntegrationConnection, IntegrationProbeResult } from 
 import { SetupHandoff, setupNeedOfUndetermined, type IntegrationSetupNeed, type IntegrationSetupTarget } from './setup-handoff'
 
 /** What a sign-in rule reads of an integration: how it signs in, and where its tokens go. */
-export type IntegrationSignInSource = Pick<Integration, 'auth' | 'url'>
+export type IntegrationSignInSource = Pick<Integration, 'auth' | 'url' | 'usesHostCredentials'>
 
 /**
  * How one integration signs in (docs/plans/mcp-integrations.md §4, §13): the
@@ -22,7 +22,7 @@ export class IntegrationSignIn {
 
   /** Only a server with sign-in has a per-person connection. */
   get needsConnection(): boolean {
-    return this.integration.auth.kind !== 'none'
+    return this.integration.auth.kind !== 'none' && !this.integration.usesHostCredentials
   }
 
   /** The names a person gives a value for: a command's variables, or a server's headers. Empty for the other kinds. */

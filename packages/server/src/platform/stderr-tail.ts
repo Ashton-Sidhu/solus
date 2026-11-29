@@ -10,7 +10,7 @@ export class StderrTail {
     // A pipe nobody reads fills up and stops the child, so the tail always reads it.
     stream?.on('data', (chunk: Buffer | string) => {
       this.bytes += Buffer.byteLength(chunk)
-      this.text = (this.text + chunk.toString()).slice(-this.maxLength)
+      if (this.maxLength) this.text = (this.text + chunk.toString()).slice(-this.maxLength)
     })
   }
 

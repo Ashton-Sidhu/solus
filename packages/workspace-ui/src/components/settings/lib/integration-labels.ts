@@ -40,7 +40,7 @@ export type ConnectStep = 'source' | 'address' | 'adding' | 'command' | 'oauth-c
 
 export interface IntegrationStatusText {
   text: string
-  tone: 'ready' | 'attention' | 'error'
+  tone: 'ready' | 'attention' | 'error' | 'muted'
   /** The row shows Connect or Reconnect beside the status. */
   canConnect: boolean
 }
@@ -120,6 +120,7 @@ export class IntegrationLabels extends IntegrationSignIn {
 
   /** The server's state in a few words, for its row in the MCP list. */
   statusText(connection: IntegrationConnection | null): IntegrationStatusText {
+    if (this.integration.usesHostCredentials) return { text: 'Host environment', tone: 'muted', canConnect: false }
     if (!this.needsConnection) return { text: 'Ready', tone: 'ready', canConnect: false }
     // A command's or a `headers` server's connection is the person's values (mcp-first-class.md §7.1).
     if (this.valueNames.length > 0) {

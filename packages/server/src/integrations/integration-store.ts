@@ -6,6 +6,7 @@ import type { RecordScope } from '../admission/principal'
 import { scopeClause } from '../data/scope'
 import { withTx } from '../db'
 import { firstRow, rows, runSql } from '../db/sql'
+import { isHostCredentialTemplate, type HostCredentialReference } from './host-credentials'
 
 /**
  * The integrations this host knows (docs/plans/mcp-integrations.md §3.3). A host
@@ -52,6 +53,7 @@ export interface IntegrationCreateInput {
   launch?: IntegrationLaunch
   projectKey?: string
   projectName?: string
+  hostReferences?: HostCredentialReference[]
 }
 
 /** A `stdio` integration's new `launch` comes with its new address. */
@@ -61,6 +63,7 @@ export interface IntegrationPatch {
   auth?: IntegrationAuth
   disabledTools?: string[]
   launch?: IntegrationLaunch
+  hostReferences?: HostCredentialReference[] | null
 }
 
 /** What an address names: a Solus MCP server, a command, or a server at a URL. */
@@ -75,7 +78,22 @@ function launchColumn(url: string, launch: IntegrationLaunch | undefined): strin
   return launch ? JSON.stringify(integrationLaunchSchema.parse(launch)) : null
 }
 
+const hostReferencesSchema = z.array(z.tuple([z.string(), z.string().refine(isHostCredentialTemplate)]))
+const storedAuthSchema = z.object({ hostReferences: hostReferencesSchema.optional() }).passthrough()
+
+function readAuth(auth: string) {
+  const { hostReferences, ...fields } = storedAuthSchema.parse(JSON.parse(auth))
+  return { auth: integrationAuthSchema.parse(fields), hostReferences }
+}
+
+function writeAuth(auth: IntegrationAuth, hostReferences?: HostCredentialReference[] | null): string {
+  const fields: IntegrationAuth & { hostReferences?: HostCredentialReference[] } = integrationAuthSchema.parse(auth)
+  if (hostReferences?.length) fields.hostReferences = hostReferencesSchema.parse(hostReferences)
+  return JSON.stringify(fields)
+}
+
 function integrationFromRow(row: IntegrationRow): Integration {
+  const { auth, hostReferences } = readAuth(row.auth)
   const integration: Integration = {
     id: row.id,
     organizationId: row.organization_id,
@@ -84,11 +102,12 @@ function integrationFromRow(row: IntegrationRow): Integration {
     slug: row.slug,
     name: row.name,
     url: row.url,
-    auth: integrationAuthSchema.parse(JSON.parse(row.auth)),
+    auth,
     disabledTools: z.array(z.string()).parse(JSON.parse(row.disabled_tools)),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }
+  if (hostReferences?.length && (auth.kind === 'none' || (auth.kind === 'headers' && auth.names.every((name) => hostReferences.some(([header]) => header === name))))) integration.usesHostCredentials = true
   if (row.launch !== null) integration.launch = integrationLaunchSchema.parse(JSON.parse(row.launch))
   if (row.project_key !== null) integration.projectKey = row.project_key
   if (row.project_name !== null) integration.projectName = row.project_name
@@ -124,6 +143,12 @@ export class IntegrationStore {
     return row ? integrationFromRow(row) : null
   }
 
+  /** Host-only credential templates. The client record contains only its public authentication fields. */
+  hostCredentialReferences(id: string, scope: RecordScope): HostCredentialReference[] {
+    const row = firstRow(sql`SELECT auth FROM integration WHERE ${scopeClause(scope)} AND id = ${id}`, integrationRowSchema.pick({ auth: true }))
+    return row ? readAuth(row.auth).hostReferences ?? [] : []
+  }
+
   /** A record by id, when it is this person's. */
   getOwned(id: string, scope: RecordScope, ownerKey: string | null): Integration | null {
     const row = firstRow(sql`SELECT ${INTEGRATION_COLUMNS} FROM integration WHERE ${scopeClause(scope)} AND ${ownerClause(ownerKey)} AND id = ${id}`, integrationRowSchema)
@@ -145,7 +170,7 @@ export class IntegrationStore {
   create(input: IntegrationCreateInput, organizationId: string, ownerKey: string): Integration {
     const now = new Date().toISOString()
     const id = ulid()
-    const auth = JSON.stringify(integrationAuthSchema.parse(input.auth))
+    const auth = writeAuth(input.auth, input.hostReferences)
     // A `solus:` address names a Solus MCP server the host runs itself (§13.6); a `stdio:` address, a command.
     const kind = kindOf(input.url)
     const launch = launchColumn(input.url, input.launch)
@@ -172,7 +197,11 @@ export class IntegrationStore {
     if (!existing) return null
     const name = patch.name ?? existing.name
     const url = patch.url ?? existing.url
-    const auth = JSON.stringify(integrationAuthSchema.parse(patch.auth ?? existing.auth))
+    // Changing the destination or credential fields requires new approval of any host references.
+    const references = patch.hostReferences === undefined && patch.url === undefined && patch.auth === undefined && patch.launch === undefined
+      ? this.hostCredentialReferences(id, scope)
+      : patch.hostReferences
+    const auth = writeAuth(patch.auth ?? existing.auth, references)
     const disabledTools = JSON.stringify([...new Set(patch.disabledTools ?? existing.disabledTools)].sort())
     // The kind never changes: a URL cannot become a command, nor a command a URL.
     if (kindOf(url) !== existing.kind) throw new Error('An integration keeps its kind: add a new one for another kind of server.')

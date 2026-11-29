@@ -1,6 +1,8 @@
 import { isAbsoluteHostPath } from '@solus/contracts/host-path'
 import { integrationEnvNameSchema, integrationLaunchSchema, integrationOAuthClientInputSchema, type FoundPlace, type FoundTransport } from '@solus/contracts/integration-types'
 
+import { isHostCredentialTemplate, type HostCredentialReference } from '../host-credentials'
+
 /**
  * One server entry of one config file, as the host read it
  * (docs/plans/mcp-first-class.md §8.2). `secrets` holds the plain values the
@@ -17,6 +19,7 @@ export interface ConfigEntry {
   /** The names whose plain value the file holds. Names only. */
   valuesInFile: string[]
   secrets: EntrySecrets
+  hostReferences?: HostCredentialReference[]
   /** The static OAuth client ID the file gives a URL server. Not a secret: an add saves it as the owner's client. */
   oauthClientId?: string
 }
@@ -65,9 +68,11 @@ export function stdioEntry(place: FoundPlace, fields: StdioFields): ConfigEntry 
   // A relative folder would be read against the Solus server's own folder; `~` and an absolute path are the host's.
   if (cwd !== undefined && !expands(cwd) && !cwd.startsWith('~') && !isAbsoluteHostPath(cwd)) return invalidEntry(place)
   const env = new Map<string, string>()
+  const hostReferences: HostCredentialReference[] = []
   for (const [name, value] of fields.env) {
     const plain = plainValue(value)
     if (plain !== null) env.set(name, plain)
+    else if (value !== undefined && isHostCredentialTemplate(value)) hostReferences.push([name, value])
   }
   const transport: FoundTransport = { kind: 'stdio', command, args: launch.data.args, envNames: names }
   if (cwd !== undefined) transport.cwd = cwd
@@ -77,6 +82,7 @@ export function stdioEntry(place: FoundPlace, fields: StdioFields): ConfigEntry 
     expands: [command, ...launch.data.args, cwd ?? ''].some(expands),
     valuesInFile: [...env.keys()],
     secrets: { env },
+    hostReferences,
   }
 }
 
@@ -102,7 +108,11 @@ export function urlEntry(place: FoundPlace, kind: 'http' | 'sse', fields: UrlFie
   // Only a fixed Authorization header is carried, as the person's key; other headers are not (§8.3, §20).
   const authorization = plainValue(fields.headers.find(([name]) => name.toLowerCase() === 'authorization')?.[1])
   const secrets: EntrySecrets = authorization === null ? NO_SECRETS : { env: new Map(), authorization }
-  const entry: ConfigEntry = { place, transport: { kind: 'http', url, headerNames }, expands: false, valuesInFile: authorization === null ? [] : ['Authorization'], secrets }
+  const hostReferences: HostCredentialReference[] = []
+  for (const [name, value] of fields.headers) {
+    if (value !== undefined && isHostCredentialTemplate(value)) hostReferences.push([name.toLowerCase(), value])
+  }
+  const entry: ConfigEntry = { place, transport: { kind: 'http', url, headerNames }, expands: false, valuesInFile: authorization === null ? [] : ['Authorization'], secrets, hostReferences }
   const client = integrationOAuthClientInputSchema.safeParse({ clientId: plainValue(fields.clientId) ?? undefined })
   if (client.success) entry.oauthClientId = client.data.clientId
   return entry
