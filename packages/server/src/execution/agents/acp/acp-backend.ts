@@ -140,6 +140,8 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
   readonly permissions: PermissionResponder
   /** `session/resume` and `session/load` take the working directory, so a moved session resumes its thread there. */
   readonly resumesInAnotherDirectory = true
+  /** ACP agents without `session/fork` fork via a portable history handoff (`RunLauncher`). */
+  readonly supportsNativeFork = false
 
   private readonly agent: AcpAgent
   private readonly history: KeptHistory

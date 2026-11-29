@@ -12,6 +12,7 @@ import { AUTO_MODEL_ID } from '@solus/contracts/model-routing'
 import { splitPromptFiles } from '@solus/contracts/injected-context'
 import { installedRoutingProviders, routeModelPrompt } from '../agents/model-routing'
 import { forkedFrom } from './thread-activity'
+import { readResponseForkPage } from './response-fork'
 import { createLogger } from '../../logger'
 import { warmFinder } from '../../files/file-finder'
 import { resolveHomePath } from '../../platform/paths'
@@ -948,6 +949,50 @@ export class RunLauncher {
       )
     }
 
+    const isPortableFork = !pendingHandoff && !!input.forked && !!input.agentSessionId && backend.supportsNativeFork === false
+    if (isPortableFork) {
+      const sourceThreadId = input.agentSessionId!
+      const forkPointId = input.forkPointId
+      handoffPayload = await dispatchStep(
+        'handoff_build',
+        {
+          fromProvider: provider,
+          fromSessionId: sourceThreadId,
+          fn: 'handoffBuilder',
+          file: 'run-launcher.ts',
+        },
+        async (annotate) => {
+          const handoff = await this.rt.handoffs.handoffBuilder(sourceThreadId, resolvedProjectPath, {
+            fromProvider: provider,
+            targetProvider: provider,
+            targetModel: input.model,
+            contextWindow: input.contextWindow,
+            nextPrompt: options.prompt + input.extraInstructions,
+            historyTokens: input.executionPreferences?.handoffHistoryTokens ?? DEFAULT_EXECUTION_PREFERENCES.handoffHistoryTokens,
+            sourceStatus: this.rt.handoffs.handoffCarry.get(sourceThreadId)?.status,
+            loadPage: forkPointId
+              ? (_threadId, loadProjectPath, turnLimit, before) => readResponseForkPage(this.rt, {
+                sessionId, sourceThreadId, provider, cwd: loadProjectPath, pointId: forkPointId, turnLimit, before,
+              })
+              : async (threadId, loadProjectPath, turnLimit, before) => {
+                const page = await this.rt.history.loadHandoffPage(provider, threadId, loadProjectPath, turnLimit, before)
+                if (!input.forkExcludeLatestTurn || before !== undefined) return page
+                const lastUser = page.messages.findLastIndex((message) => message.role === 'user' && !message.parentToolUseId)
+                return lastUser >= 0 ? { ...page, messages: page.messages.slice(0, lastUser) } : page
+              },
+            loadFirstTurn: (threadId, loadProjectPath) => this.rt.history.loadHandoffFirstTurn(provider, threadId, loadProjectPath),
+          })
+          const seedSystemAppend = composeHandoffSeed({ fromProvider: provider, ...handoff })
+          annotate({ seedChars: seedSystemAppend.length })
+          return {
+            fromProvider: provider,
+            fromSessionId: sourceThreadId,
+            seedSystemAppend,
+          }
+        },
+      )
+    }
+
     const agentSessionId = pendingHandoff
       ? null
       : resumeAgentSessionId ?? (input.forked ? input.agentSessionId : null)
@@ -1168,7 +1213,7 @@ export class RunLauncher {
         permissionMode: effectiveInput.permissionMode,
         persistence: 'session',
         service: SPAN_SERVICES.sessions,
-        conversation: providerConversationFor(effectiveInput),
+        conversation: isPortableFork ? { kind: 'start' } : providerConversationFor(effectiveInput),
         additionalDirectories: providerDirectories,
         // Read here, at the spawn: a folder attached while the launch waited is in the block.
         codebase: this.rt.sessionFolders.promptFolders(sessionId),

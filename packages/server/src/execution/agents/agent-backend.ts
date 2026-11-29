@@ -101,6 +101,11 @@ export interface AgentBackend extends EventEmitter {
    *  that moved to another checkout goes on in the same thread. A backend
    *  without it forks the thread into the new directory. */
   readonly resumesInAnotherDirectory?: boolean
+  /** Whether the backend forks a thread natively (for example Claude
+   *  `--fork-session` or Codex `thread/fork`). When `false`, `SessionRuntime`
+   *  forks by starting a new thread seeded with a handoff of the source
+   *  conversation's history. */
+  readonly supportsNativeFork?: boolean
 
   startRun(request: AgentRunRequest, sessionState?: AgentRunSessionState): RunHandle
   /** Append input to the provider's active turn. Expected turn-boundary races
