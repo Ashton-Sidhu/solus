@@ -31,6 +31,23 @@ function exitOutcome(isStopped: boolean, code: number | null, signal: string | n
   return code === null ? 'dead' : 'failed'
 }
 
+function trackBackgroundTask(session: BackendSession, event: Extract<NormalizedEvent, { type: 'background_task_started' }>): void {
+  ;(session.backgroundTaskIds ??= new Set()).add(event.taskId)
+  if (event.kind) (session.backgroundTasks ??= new Map()).set(event.taskId, { taskId: event.taskId, kind: event.kind, ...(event.description && { description: event.description }) })
+  if (event.lineageTask) (session.lineageTaskIds ??= new Map()).set(event.toolUseId ?? event.taskId, event.taskId)
+  if (event.awaitable) (session.awaitableTaskIds ??= new Set()).add(event.taskId)
+}
+
+function removeBackgroundTask(session: BackendSession, taskId: string): boolean {
+  for (const [toolId, trackedTaskId] of session.lineageTaskIds ?? []) {
+    if (trackedTaskId === taskId) session.lineageTaskIds?.delete(toolId)
+  }
+  session.backgroundTasks?.delete(taskId)
+  session.awaitableTaskIds?.delete(taskId)
+  session.awaitedTaskIds?.delete(taskId)
+  return session.backgroundTaskIds?.delete(taskId) ?? false
+}
+
 /**
  * The one place backend events enter: each is translated from the provider's
  * thread id to the Solus session once, applied to session state, and delivered.
@@ -96,10 +113,64 @@ export class ProviderEvents {
     return true
   }
 
+  private previousSession(threadId: string): BackendSession | undefined {
+    const sessionId = this.rt.agentSessionToSession.get(threadId)
+    return sessionId ? this.rt.handoffs.previousWork.get(sessionId)?.get(threadId) : undefined
+  }
+
+  private releasePreviousWork(session: BackendSession, threadId: string, backend: AgentBackend, ended = false): void {
+    if (backend.hasBackgroundTasks?.(threadId)) return
+    if (!ended && (session.backgroundTaskIds?.size || backend.isSessionRunning(threadId))) return
+    const work = this.rt.handoffs.previousWork.get(session.sessionId)
+    work?.delete(threadId)
+    if (!work?.size) this.rt.handoffs.previousWork.delete(session.sessionId)
+    for (const taskId of session.backgroundTaskIds ?? []) {
+      this.rt.publish(session.sessionId, { type: 'background_task_settled', taskId, status: 'killed' })
+    }
+    if (session.backgroundTaskIds?.size && !this.rt.handoffs.hasBackgroundWork(session.sessionId)) {
+      this.rt.publish(session.sessionId, { type: 'background_work', running: false })
+    }
+  }
+
+  /** Previous threads can update their own background tasks. Their result,
+   *  input, and exit never belong to the session's current turn. */
+  private previousEvent(threadId: string, backend: AgentBackend, event: NormalizedEvent): void {
+    const session = this.previousSession(threadId)
+    if (!session) return
+    if (event.type === 'background_task_started') {
+      trackBackgroundTask(session, event)
+      this.rt.publish(session.sessionId, event)
+      this.rt.publish(session.sessionId, { type: 'background_work', running: true })
+    } else if (event.type === 'background_task_settled') {
+      if (removeBackgroundTask(session, event.taskId)) this.rt.publish(session.sessionId, event)
+      if (!this.rt.handoffs.hasBackgroundWork(session.sessionId)) {
+        this.rt.publish(session.sessionId, { type: 'background_work', running: false })
+      }
+      this.releasePreviousWork(session, threadId, backend)
+    } else if (event.type === 'task_complete') {
+      const handle = backend.getSessionHandle(threadId)
+      if (handle) handle.resultText = event.result
+    } else if (event.type === 'permission_request' || event.type === 'question_request' || event.type === 'plan') {
+      backend.permissions.clearPendingForSession(threadId)
+    }
+  }
+
+  private previousRunEnded(threadId: string | null, backend: AgentBackend): boolean {
+    if (!threadId || !this.rt.handoffs.previousThreads.has(threadId)) return false
+    backend.permissions.clearPendingForSession(threadId)
+    const session = this.previousSession(threadId)
+    if (session) this.releasePreviousWork(session, threadId, backend, true)
+    return true
+  }
+
   forgetBackgroundTask(session: BackendSession, backend: AgentBackend, taskId: string, status: 'failed' | 'killed'): void {
     const { sessionId, agentSessionId } = session
-    if (this.rt.activeSessions.get(sessionId) !== session || !session.backgroundTaskIds?.has(taskId)) return
+    if (!session.backgroundTaskIds?.has(taskId)) return
     const event = { type: 'background_task_settled', taskId, status } as const
+    if (this.rt.activeSessions.get(sessionId) !== session) {
+      if (agentSessionId && this.previousSession(agentSessionId) === session) this.previousEvent(agentSessionId, backend, event)
+      return
+    }
     this.settleBackgroundTask(session, event, agentSessionId ? backend.getSessionHandle(agentSessionId) : undefined, true)
     this.rt.publish(sessionId, event)
   }
@@ -110,15 +181,9 @@ export class ProviderEvents {
     eventHandle: RunHandle | undefined,
     endsWait: boolean,
   ): void {
-    for (const [toolId, taskId] of session.lineageTaskIds ?? []) {
-      if (taskId === event.taskId) session.lineageTaskIds?.delete(toolId)
-    }
-    session.backgroundTasks?.delete(event.taskId)
-    if (session.backgroundTaskIds?.delete(event.taskId) && !session.backgroundTaskIds.size) {
+    if (removeBackgroundTask(session, event.taskId) && !this.rt.handoffs.hasBackgroundWork(session.sessionId)) {
       this.rt.publish(session.sessionId, { type: 'background_work', running: false })
     }
-    session.awaitableTaskIds?.delete(event.taskId)
-    session.awaitedTaskIds?.delete(event.taskId)
     log.info('task_settled', { taskId: event.taskId, status: event.status, sessionId: session.sessionId, inFlight: session.backgroundTaskIds?.size ?? 0 })
     // Claude's open query settles the session on its next result or exit.
     if (eventHandle) return
@@ -145,6 +210,11 @@ export class ProviderEvents {
       // is what keeps a reset time available the moment a limit lands.
       if (event.type === 'usage_limits') {
         this.rt.usageLimits.applyWindows(backend.id, event.windows)
+        return
+      }
+
+      if (this.rt.handoffs.previousThreads.has(agentSessionId)) {
+        this.previousEvent(agentSessionId, backend, event)
         return
       }
 
@@ -431,12 +501,9 @@ export class ProviderEvents {
         // answers its tool call at launch rather than at completion.
         if (event.type === 'background_task_started') {
           const wasRunning = !!session.backgroundTaskIds?.size
-          ;(session.backgroundTaskIds ??= new Set()).add(event.taskId)
-          if (event.kind) (session.backgroundTasks ??= new Map()).set(event.taskId, { taskId: event.taskId, kind: event.kind, ...(event.description && { description: event.description }) })
-          if (event.lineageTask) (session.lineageTaskIds ??= new Map()).set(event.toolUseId ?? event.taskId, event.taskId)
+          trackBackgroundTask(session, event)
           if (!wasRunning) this.rt.publish(session.sessionId, { type: 'background_work', running: true })
-          if (event.awaitable) (session.awaitableTaskIds ??= new Set()).add(event.taskId)
-          log.info('task_started', { taskId: event.taskId, sessionId: session.sessionId, inFlight: session.backgroundTaskIds.size, awaitable: !!event.awaitable })
+          log.info('task_started', { taskId: event.taskId, sessionId: session.sessionId, inFlight: session.backgroundTaskIds?.size ?? 0, awaitable: !!event.awaitable })
           // A task can be backgrounded after the turn already settled to idle;
           // pull the session back to running so it reflects the in-flight work.
           if (!isSessionBusyStatus(session.status) && this.runWorks(session.sessionId, backend, eventHandle)) {
@@ -572,6 +639,7 @@ export class ProviderEvents {
     })
 
     backend.on('exit', (agentSessionId: string | null, code: number | null, signal: string | null, run?: RunHandle) => {
+      if (this.previousRunEnded(agentSessionId ?? run?.agentSessionId ?? null, backend)) return
       if (agentSessionId) this.rt.inputRequests.expirePendingInput(backend, agentSessionId)
 
       // The sessions this exit settles: the one the provider named, or the run
@@ -628,7 +696,7 @@ export class ProviderEvents {
           exited.backgroundTaskIds.clear()
           exited.backgroundTasks?.clear()
           exited.awaitedTaskIds = exited.awaitableTaskIds = undefined
-          this.rt.publish(sessionId, { type: 'background_work', running: false })
+          if (!this.rt.handoffs.hasBackgroundWork(sessionId)) this.rt.publish(sessionId, { type: 'background_work', running: false })
         }
         this.rt.sessionEmitter.recordTerminal(
           sessionId,
@@ -683,6 +751,7 @@ export class ProviderEvents {
     })
 
     backend.on('background-task-completed', (agentSessionId: string, prompt: string, via: PromptVia | undefined) => {
+      if (this.rt.handoffs.previousThreads.has(agentSessionId)) return
       const sessionId = this.rt.sessionOfThread(agentSessionId)
       if (!sessionId) return
       // The wake turn answers the exchanges the backgrounded run left open.
@@ -691,12 +760,13 @@ export class ProviderEvents {
         log.warn('background_task_wake_failed', { agentSessionId, error: error instanceof Error ? error.message : String(error) })
         // No turn takes over, so the wait the task held ends here.
         const sessionId = this.rt.agentSessionToSession.get(agentSessionId)
-        if (sessionId) this.endBackgroundWait(sessionId)
+        if (sessionId && !this.rt.handoffs.previousThreads.has(agentSessionId)) this.endBackgroundWait(sessionId)
       })
     })
 
     // A thread that continues in a new agent session by handoff gets the same divider as a switch.
     backend.on('thread-handed-off', (agentSessionId: string, model: string | null) => {
+      if (this.rt.handoffs.previousThreads.has(agentSessionId)) return
       const sessionId = this.rt.sessionOfThread(agentSessionId)
       // The handoff happens in a run, as the person whose turn it is.
       const actor = sessionId ? this.rt.activeRunRequests.get(sessionId)?.actor : undefined
@@ -707,11 +777,17 @@ export class ProviderEvents {
     })
 
     backend.on('background-work-ended', (agentSessionId: string) => {
+      if (this.rt.handoffs.previousThreads.has(agentSessionId)) {
+        const session = this.previousSession(agentSessionId)
+        if (session) this.releasePreviousWork(session, agentSessionId, backend)
+        return
+      }
       const sessionId = this.rt.agentSessionToSession.get(agentSessionId)
       if (sessionId) this.endBackgroundWait(sessionId)
     })
 
     backend.on('error', (agentSessionId: string | null, err: Error, run?: RunHandle) => {
+      if (this.previousRunEnded(agentSessionId ?? run?.agentSessionId ?? null, backend)) return
       if (agentSessionId) this.rt.inputRequests.expirePendingInput(backend, agentSessionId)
 
       // One backend runs many sessions: an error that names its run fails that

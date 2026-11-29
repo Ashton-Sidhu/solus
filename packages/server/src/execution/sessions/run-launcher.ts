@@ -267,6 +267,8 @@ export class RunLauncher {
   }
 
   private async startRunLifecycleInScope(request: SessionRunRequest): Promise<SessionRunLifecycle> {
+    const previousTurn = this.rt.turns.current(request.sessionId)
+    const previousSession = this.rt.activeSessions.get(request.sessionId)
     const turn = this.rt.turns.begin(request.sessionId, { id: request.options.clientPromptId })
     // The turn log holds this turn alone, from its setup on: the turns before
     // it are history (docs/plans/running-turn-open.md).
@@ -278,6 +280,14 @@ export class RunLauncher {
       return await startRun(this.rt, this.pendingStarts, (run, traceId, stop, release) => this.launchRun(run, traceId, stop, release), request, turn, releaseLaunch)
     } catch (error) {
       turn.closeStop()
+      if (this.rt.turns.current(request.sessionId) === turn && turn.phase.phase === 'starting') {
+        // Preflight never dispatched. If the provider still owns the original
+        // record, let its query wake and settle that turn as before.
+        const current = this.rt.activeSessions.get(request.sessionId)
+        if (current === previousSession) this.rt.turns.restoreAfterFailedLaunch(request.sessionId, turn, previousTurn)
+        else this.rt.statuses.endTurn(request.sessionId, 'failed', turn)
+      }
+      this.rt.scheduler.processQueueForSession(request.sessionId)
       throw error
     } finally {
       releaseLaunch()
@@ -296,7 +306,8 @@ export class RunLauncher {
       // Stop is the way out of a task that never settles: cancelling the query
       // is what ends the work the agent left running, held or not. A run that
       // is still live after a first Stop takes the second one (a force stop).
-      if (session?.agentSessionId && (isSessionBusyStatus(session.status) || hasOpenBackgroundQuery(session) || backend.isSessionRunning(session.agentSessionId))
+      if (session?.backendId === backend.id && session.agentSessionId && session.agentSessionId === handle.agentSessionId
+        && (isSessionBusyStatus(session.status) || hasOpenBackgroundQuery(session) || backend.isSessionRunning(session.agentSessionId))
         && backend.cancelSession(session.agentSessionId)) return true
       // Before `session_init` the run has no thread to cancel by.
       if (!backend.getPendingHandles().includes(handle)) return false
@@ -307,8 +318,9 @@ export class RunLauncher {
       releaseRun()
       const session = this.rt.activeSessions.get(sessionId)
       const threadId = session?.agentSessionId
-      if (session && threadId && hasOpenBackgroundQuery(session)) turn.onStop(() => backend.cancelSession(threadId))
-      else turn.closeStop()
+      if (session?.backendId === backend.id && threadId && threadId === handle.agentSessionId && hasOpenBackgroundQuery(session)) {
+        turn.onStop(() => backend.cancelSession(threadId))
+      } else turn.closeStop()
     }
     void handle.runPromise.then(settle, settle)
   }
@@ -429,7 +441,7 @@ export class RunLauncher {
         }
       }
     }
-    await this.rt.handoffs.handOffForPrompt(request, request.actor ?? HOST_ACTOR)
+    await this.rt.handoffs.handOffForPrompt(request, request.actor ?? HOST_ACTOR, turn.signal)
     const { input, target, options, sessionId, sourceClientId } = request
     this.failedSetupPrompts.delete(sessionId)
     if (input.preferredModel === AUTO_MODEL_ID) {

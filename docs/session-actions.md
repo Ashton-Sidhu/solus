@@ -8,6 +8,15 @@ On mobile, use the session list menu for pin, snooze, wake, settle, un-settle, a
 
 On desktop and web, **Shared with you**, **Working**, **Snoozed**, and **Completed** can each open to about one third of the session sidebar. Scroll inside a section to see more rows. Pinned and active sessions use the main list.
 
+## Switch providers during background work
+
+After the current reply ends, select a different provider and send a prompt.
+The new provider starts while the previous provider's background tasks continue.
+Use **Stop** in the background work row to stop those tasks. On desktop and web,
+this row is available after the new reply ends. A prompt sent during an active
+reply waits in the queue. Stop the current provider's background tasks before
+you reset its session.
+
 ## Child agent transcripts
 
 Open a subagent card to see its commands and replies while it runs. This includes Claude skills that use `context: fork`. The final report stays with the card when you reopen the session.

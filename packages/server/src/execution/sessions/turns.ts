@@ -151,6 +151,13 @@ export class Turns {
     return this.runs.get(handle)
   }
 
+  /** Restore the turn that owned the session before a launch that could not start. */
+  restoreAfterFailedLaunch(sessionId: string, attempted: Turn, previous: Turn | undefined): void {
+    if (this.current(sessionId) !== attempted) return
+    if (previous) this.newest.set(sessionId, previous)
+    else this.clear(sessionId)
+  }
+
   /** The session has no turn: it is idle. */
   clear(sessionId: string): void {
     this.newest.delete(sessionId)

@@ -403,6 +403,10 @@ export class SessionRuntime extends EventEmitter {
     const sessionId = this.sessionIdForCtx(ctx)
     if (!sessionId) return
     const session = this.activeSessions.get(sessionId)
+    if (session?.agentSessionId && (session.backgroundTaskIds?.size
+      || this.backendFor(session.backendId).hasBackgroundTasks?.(session.agentSessionId))) {
+      throw new Error('Stop the current provider’s background work before resetting its session.')
+    }
     log.info('session_reset', { sessionId, agentSessionId: session?.agentSessionId ?? null })
     this.rateLimitPark.rateLimits.clear(sessionId)
     const pendingHandoff = this.handoffs.pendingHandoffFor(sessionId)
@@ -489,12 +493,15 @@ export class SessionRuntime extends EventEmitter {
     runMeta: { durationMs?: number; toolCallCount?: number; error?: string },
   ): void {
     if (!this.orchestration) return
-    this.orchestration.senderTurnEnded(run.sessionId)
     const agentSessionId = handle.agentSessionId
-    const hasBackgroundWork = !!agentSessionId && !!this.backends.get(run.input.provider)?.hasBackgroundTasks?.(agentSessionId)
-    // Any turn that ends with nothing left running ends the wait of an earlier
-    // run's exchanges, even when the work finished inside this turn.
-    if (!hasBackgroundWork) this.orchestration.backgroundEnded(run.sessionId)
+    const isPreviousThread = !!agentSessionId && this.handoffs.previousThreads.has(agentSessionId)
+    const hasBackgroundWork = !isPreviousThread && !!agentSessionId && !!this.backends.get(run.input.provider)?.hasBackgroundTasks?.(agentSessionId)
+    // Session-wide waits belong to the current provider. A previous run can
+    // finish its own exchanges after a handoff.
+    if (!isPreviousThread) {
+      this.orchestration.senderTurnEnded(run.sessionId)
+      if (!hasBackgroundWork) this.orchestration.backgroundEnded(run.sessionId)
+    }
     const exchanges = this.runExchanges(run)
     if (!exchanges) return
     const session = this.activeSessions.get(run.sessionId)
@@ -620,7 +627,8 @@ export class SessionRuntime extends EventEmitter {
   }
 
   private async _acceptTurn(request: SessionRunRequest, deviceId?: string): Promise<SessionRunLifecycle> {
-    if (this.scheduler.applyingQueuedSwitch.has(request.sessionId)) {
+    const turn = this.turns.stoppable(request.sessionId)
+    if (this.scheduler.applyingQueuedSwitch.has(request.sessionId) || turn?.phase.phase === 'starting') {
       return this.scheduler.enqueueRequest(request, { sessionId: request.sessionId, reason: 'busy', deviceId })
     }
     if (request.target.kind === 'session') {
@@ -719,10 +727,7 @@ export class SessionRuntime extends EventEmitter {
    * children that work for it and stops waiting; it settles as `completed`.
    */
   async stopBackgroundTasks(sessionId: string): Promise<boolean> {
-    const session = this.activeSessions.get(sessionId)
-    const agentSessionId = session?.agentSessionId
-    const taskIds = [...(session?.backgroundTaskIds ?? [])]
-    if (taskIds.length === 0 && this.statuses.waitsOutsideRun(sessionId)) {
+    if (!this.handoffs.hasBackgroundWork(sessionId) && this.statuses.waitsOutsideRun(sessionId)) {
       // Read first: stopping the wait settles the messages that name the children.
       // A live MCP task keeps holding the session until it ends (docs/plans/mcp-first-class.md §12.5).
       const children = this.orchestration?.childrenAtWork(sessionId) ?? []
@@ -730,34 +735,45 @@ export class SessionRuntime extends EventEmitter {
       if (children.length) this.orchestration?.stopChildren(sessionId, children)
       return stoppedWaiting
     }
-    if (!session || !agentSessionId || taskIds.length === 0) return false
-    const backend = this.backendFor(session.backendId)
-    const stopBackgroundTask = backend.stopBackgroundTask?.bind(backend)
-    if (!stopBackgroundTask) return false
-    log.info('background_tasks_stop_requested', { sessionId, taskIds })
-    this.restarts.restartRuns?.remove(sessionId)
-    const stopped = await Promise.all(taskIds.map(async (taskId) => {
-      try {
-        const result = await stopBackgroundTask(agentSessionId, taskId)
-        if (result === 'missing') this.providerEvents.forgetBackgroundTask(session, backend, taskId, 'killed')
-        return result !== false
-      } catch (error) {
-        log.warn('background_task_stop_failed', { sessionId, taskId, error: error instanceof Error ? error.message : String(error) })
-        this.providerEvents.forgetBackgroundTask(session, backend, taskId, 'failed')
-        return false
+    const stopped = await Promise.all(Array.from(this.handoffs.backgroundSessions(sessionId), async (session) => {
+      const threadId = session.agentSessionId
+      if (!threadId) return false
+      const backend = this.backendFor(session.backendId)
+      const taskIds = [...(session.backgroundTaskIds ?? [])]
+      if (!taskIds.length) {
+        return this.activeSessions.get(sessionId) !== session && !!backend.hasBackgroundTasks?.(threadId)
+          && backend.cancelSession(threadId)
       }
+      const stopBackgroundTask = backend.stopBackgroundTask?.bind(backend)
+      if (!stopBackgroundTask) return false
+      log.info('background_tasks_stop_requested', { sessionId, taskIds })
+      if (this.activeSessions.get(sessionId) === session) this.restarts.restartRuns?.remove(sessionId)
+      const results = await Promise.all(taskIds.map(async (taskId) => {
+        try {
+          const result = await stopBackgroundTask(threadId, taskId)
+          if (result === 'missing') this.providerEvents.forgetBackgroundTask(session, backend, taskId, 'killed')
+          return result !== false
+        } catch (error) {
+          log.warn('background_task_stop_failed', { sessionId, taskId, error: error instanceof Error ? error.message : String(error) })
+          this.providerEvents.forgetBackgroundTask(session, backend, taskId, 'failed')
+          return false
+        }
+      }))
+      return results.some(Boolean)
     }))
     return stopped.some(Boolean)
   }
 
   async stopSessionSubagent(sessionId: string, toolId: string): Promise<boolean> {
-    const session = this.activeSessions.get(sessionId)
-    if (!session?.agentSessionId) return false
-    const backend = this.backendFor(session.backendId)
-    if (backend.stopNativeSubagent) return backend.stopNativeSubagent(session.agentSessionId, toolId)
-    const taskId = session.lineageTaskIds?.get(toolId)
-    if (!taskId || !session.backgroundTaskIds?.has(taskId)) return false
-    return await backend.stopBackgroundTask?.(session.agentSessionId, taskId) === true
+    for (const session of this.handoffs.backgroundSessions(sessionId)) {
+      if (!session.agentSessionId) continue
+      const backend = this.backendFor(session.backendId)
+      if (await backend.stopNativeSubagent?.(session.agentSessionId, toolId)) return true
+      const taskId = session.lineageTaskIds?.get(toolId)
+      if (taskId && session.backgroundTaskIds?.has(taskId)
+        && await backend.stopBackgroundTask?.(session.agentSessionId, taskId) === true) return true
+    }
+    return false
   }
 
   /**
@@ -775,7 +791,7 @@ export class SessionRuntime extends EventEmitter {
     const children = actor.user && !agent ? this.orchestration?.childrenAtWork(sessionId) ?? [] : []
     const stopped = this.interruptSession(sessionId, actor, agent)
     if (children.length) this.orchestration?.stopChildren(sessionId, children)
-    return stopped
+    return stopped || this.handoffs.stopPreviousWork(sessionId)
   }
 
   private interruptSession(sessionId: string, actor: Actor, agent?: AgentVia): boolean {
@@ -893,6 +909,9 @@ export class SessionRuntime extends EventEmitter {
       if (!session.agentSessionId) continue
       this.backendFor(session.backendId).cancelSession(session.agentSessionId)
     }
+    for (const sessionId of this.handoffs.previousWork.keys()) this.handoffs.stopPreviousWork(sessionId)
+    this.handoffs.previousWork.clear()
+    this.handoffs.previousThreads.clear()
     this.activeSessions.clear()
     this.agentSessionToSession.clear()
 

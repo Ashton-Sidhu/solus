@@ -53,7 +53,7 @@ function setup() {
     sessionEmitter: { onEvent: () => {}, recordTerminal: () => {} },
     activity: { observe: () => {} },
     rateLimitPark: { currentRateLimitEvent: () => null },
-    handoffs: { handoffCarry: { settle: () => {} } },
+    handoffs: { previousThreads: new Set<string>(), handoffCarry: { settle: () => {} }, hasBackgroundWork: () => false },
     // The provider events give each event to the session folders, and attach the folders of a turn at its end.
     sessionFolders: { observe: () => {}, attachObserved: async () => {} },
     scheduler: { hasReadyQueuedRequest: () => false, processQueueForSession: (sessionId: string) => queueRuns.push(sessionId) },
