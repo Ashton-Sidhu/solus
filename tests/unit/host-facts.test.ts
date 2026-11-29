@@ -142,4 +142,26 @@ describe('HostFacts', () => {
     await facts.when('machine')
     expect(heard).toEqual(['machine'])
   })
+
+  test('machine load is watched only on a host that offers it, follows pushes, and clears on a drop', async () => {
+    const calm = { severeSince: {}, diskAvailableBytes: null }
+    const overloaded = { severeSince: { cpu: 5 }, diskAvailableBytes: null }
+    let watches = 0
+    const older = makeFacts({ serverGetCapabilities: async () => ({}), hostLoadWatch: () => { watches += 1; return calm } })
+    older.facts.ensure('load')
+    await expect(older.facts.when('load')).rejects.toThrow('not supported')
+    expect(watches).toBe(0)
+
+    const { facts, events } = makeFacts({ serverGetCapabilities: async () => ({ hostLoad: true }), hostLoadWatch: () => { watches += 1; return calm } })
+    expect(await facts.when('load')).toEqual(calm)
+    events.receive({ type: 'host.loadChanged', payload: overloaded, occurredAt: 1 })
+    expect(facts.value('load')).toEqual(overloaded)
+
+    // A dropped host's last reading is not current; the reconnect watches again.
+    facts.sessionChanged('lost')
+    expect(facts.get('load')).toEqual({ state: 'loading' })
+    facts.sessionChanged('recovered')
+    expect(await facts.when('load')).toEqual(calm)
+    expect(watches).toBe(2)
+  })
 })

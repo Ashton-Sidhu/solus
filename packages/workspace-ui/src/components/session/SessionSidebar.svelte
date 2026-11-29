@@ -44,6 +44,7 @@
   import SidebarBrand from "./SidebarBrand.svelte";
   import SidebarPlaces from "./SidebarPlaces.svelte";
   import SidebarSky from "./SidebarSky.svelte";
+  import HostLoadNotices from "./HostLoadNotices.svelte";
   import { SKY_HEADER_DROP_REM } from "./lib/sidebar-sky";
   import SnoozeTaskMenu from "./SnoozeTaskMenu.svelte";
   import type { SnoozeAnchor } from "./lib/snooze";
@@ -1094,6 +1095,7 @@
       <SessionStatusView input={listInput} list={listShared} />
     {/if}
   </div>
+  <HostLoadNotices />
 
   </div>
   </div>

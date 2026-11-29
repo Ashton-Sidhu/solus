@@ -32,6 +32,24 @@ export interface HostDiskSpace {
   totalBytes: number
 }
 
+/** The causes of a machine load warning, most actionable first: memory and
+ *  disk failures end turns, an overloaded CPU only slows them. */
+export const HOST_LOAD_KINDS = ['memory', 'disk', 'cpu'] as const
+export type HostLoadKind = (typeof HOST_LOAD_KINDS)[number]
+
+/**
+ * Whether work on the machine is stalling, by cause (`hostLoadWatch`). Busy is
+ * not stalling: only a severe cause is listed. A cause that is absent is calm.
+ */
+export interface HostLoad {
+  /** When each severe cause became severe, on the host's clock. One episode has
+   *  one time: a cause that clears and returns, or a span no client watched,
+   *  starts a new one. A client compares these times for equality only. */
+  severeSince: Partial<Record<HostLoadKind, number>>
+  /** Free space on the disk of the Solus data folder while `disk` is severe, coarsely rounded. */
+  diskAvailableBytes: number | null
+}
+
 export interface HostProcessRow {
   pid: number
   ppid: number

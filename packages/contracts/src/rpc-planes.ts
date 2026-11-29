@@ -692,6 +692,8 @@ export const RPC_PLANES = {
 
   // Machine load and process telemetry
   hostResources: 'execution',
+  hostLoadWatch: 'execution',
+  hostLoadUnwatch: 'execution',
   runningServersList: 'execution',
   runningServersWatch: 'execution',
   runningServersCheckoutRoots: 'execution',

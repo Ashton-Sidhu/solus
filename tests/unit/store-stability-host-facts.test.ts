@@ -103,7 +103,7 @@ describe('HostFacts keeps equal answers', () => {
     heard.length = 0
     facts.sessionChanged('lost')
     expect(facts.get('capabilities')).toEqual({ state: 'loading' })
-    expect(heard).toEqual(['capabilities', 'serverInfo'])
+    expect(heard).toEqual(['capabilities', 'serverInfo', 'load'])
     facts.sessionChanged('fresh')
     expect(await facts.when('capabilities')).toEqual(before)
     expect(heard.filter((key) => key === 'capabilities')).toHaveLength(2)

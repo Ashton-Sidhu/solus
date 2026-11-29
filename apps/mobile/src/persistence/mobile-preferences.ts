@@ -7,6 +7,10 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import { SavedViewIdentity } from "@t3tools/client-runtime/saved-views";
 import {
+  readHostLoadDismissals,
+  type HostLoadDismissal,
+} from "@solus/client-core/host-load-notice";
+import {
   EnvironmentId,
   IssueInvolvement,
   IssueListSort,
@@ -160,6 +164,8 @@ export interface Preferences {
   readonly connectOnboardingOptOutAccounts?: ReadonlyArray<string>;
   readonly collapsedProjectGroups?: readonly string[];
   readonly dismissedDatabaseStorageNotices?: readonly string[];
+  /** Machine load warnings hidden on this phone (docs/host-load-warnings.md). */
+  readonly hostLoadDismissals?: readonly HostLoadDismissal[];
   /** Hardware-keyboard Return behavior in the composer. */
   readonly composerEnterBehavior?: ComposerEnterBehavior;
   readonly followUpBehavior?: FollowUpBehavior;
@@ -253,6 +259,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     connectOnboardingOptOutAccounts?: ReadonlyArray<string>;
     collapsedProjectGroups?: readonly string[];
     dismissedDatabaseStorageNotices?: readonly string[];
+    hostLoadDismissals?: readonly HostLoadDismissal[];
     composerEnterBehavior?: ComposerEnterBehavior;
     followUpBehavior?: FollowUpBehavior;
     language?: string;
@@ -366,6 +373,9 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     preferences.dismissedDatabaseStorageNotices = parsed.dismissedDatabaseStorageNotices.filter(
       (value): value is string => typeof value === "string",
     );
+  }
+  if (Array.isArray(parsed.hostLoadDismissals)) {
+    preferences.hostLoadDismissals = readHostLoadDismissals(parsed.hostLoadDismissals);
   }
   if (parsed.composerEnterBehavior === "send" || parsed.composerEnterBehavior === "newline") {
     preferences.composerEnterBehavior = parsed.composerEnterBehavior;

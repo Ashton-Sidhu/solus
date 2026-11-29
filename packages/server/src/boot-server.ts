@@ -294,6 +294,7 @@ import { registerHostResourceHandlers } from './transport/handlers/host-resource
 import { HostResourceReader } from './host/host-resources'
 import { ResourceMonitor, resolveResourceMonitorPath } from './host/resource-monitor'
 import { ResourceTelemetry } from './host/resource-telemetry'
+import { HostLoadWatch } from './host/host-load'
 import { registerSkillsHandlers } from './transport/handlers/skills-handlers'
 import { registerPinnedSessionsHandlers } from './transport/handlers/pinned-sessions-handlers'
 import { registerHostListHandlers } from './transport/handlers/host-list-handlers'
@@ -1614,7 +1615,8 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     rootPid: process.pid,
     now: Date.now,
   })
-  registerHostResourceHandlers(server, { reader: new HostResourceReader(), telemetry: resourceTelemetry })
+  const hostLoad = new HostLoadWatch({ publish: (clientIds, load) => { events.publish(clientIds, 'host.loadChanged', load) } })
+  registerHostResourceHandlers(server, { reader: new HostResourceReader(), telemetry: resourceTelemetry, load: hostLoad })
   registerSkillsHandlers(server, { sessionRuntime: opts.sessionRuntime, seats })
   registerPinnedSessionsHandlers(server)
   domainEventUnsubscribes.push(registerHostListHandlers(server, { broadcast: (topic, payload) => events.broadcast(topic, payload) }))
@@ -2399,6 +2401,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       handlePresenceDisconnected(clientId)
       workLive.disconnected(clientId)
       resourceTelemetry.unsubscribe(clientId)
+      hostLoad.unwatch(clientId)
       serverRegistry.unwatch(clientId)
       usageWatches.clientDisconnected(clientId)
       serverTunnels.disconnect(clientId)
@@ -2600,6 +2603,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
         handlePresenceDisconnected(clientId)
         workLive.disconnected(clientId)
         resourceTelemetry.unsubscribe(clientId)
+        hostLoad.unwatch(clientId)
         serverRegistry.unwatch(clientId)
         usageWatches.clientDisconnected(clientId)
         serverTunnels.disconnect(clientId)
