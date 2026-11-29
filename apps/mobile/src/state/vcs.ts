@@ -6,6 +6,7 @@ import {
 } from "@t3tools/client-runtime/state/vcs";
 
 import { connectionAtomRuntime } from "../connection/runtime";
+export { useHostQueryScope as useVcsQueryScope } from "./host-query-scope";
 
 export const vcsEnvironment = {
   ...createVcsEnvironmentAtoms(connectionAtomRuntime),

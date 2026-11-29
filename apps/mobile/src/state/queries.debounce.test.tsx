@@ -31,8 +31,10 @@ vi.mock("./projects", () => ({
 }));
 vi.mock("./atom-registry", () => ({ appAtomRegistry: { refresh: mocks.refresh } }));
 vi.mock("./orchestration", () => ({ orchestrationEnvironment: {} }));
-vi.mock("./host-query-scope", () => ({ useHostQueryScope: () => mocks.scope }));
-vi.mock("./vcs", () => ({ vcsEnvironment: { listRefs: mocks.listRefs } }));
+vi.mock("./vcs", () => ({
+  useVcsQueryScope: () => mocks.scope,
+  vcsEnvironment: { listRefs: mocks.listRefs },
+}));
 vi.mock("./threads", () => ({ olderSettledThreads: {}, threadFamilies: {} }));
 vi.mock("./query", () => ({
   useEnvironmentQuery: (atom: unknown) => ({

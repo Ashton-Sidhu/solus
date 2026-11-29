@@ -43,8 +43,7 @@ import { olderSettledThreads, threadFamilies } from "./threads";
 import { projectEnvironment } from "./projects";
 import { useEnvironmentQuery } from "./query";
 import { msg, useMessages } from "gt-react-native";
-import { vcsEnvironment } from "./vcs";
-import { useHostQueryScope } from "./host-query-scope";
+import { useVcsQueryScope, vcsEnvironment } from "./vcs";
 import { composerPullRequests } from "./pull-requests";
 import {
   buildCheckpointDiffTargets,
@@ -309,7 +308,7 @@ export function useBranches(input: {
 export function usePaginatedBranches(target: VcsRefTarget) {
   const resolve = useMessages();
   const query = target.query?.trim() ?? "";
-  const scope = useHostQueryScope(target.environmentId ?? "");
+  const scope = useVcsQueryScope(target.environmentId ?? "");
   const sourceKey =
     target.environmentId !== null && target.cwd !== null
       ? JSON.stringify([scope, target.environmentId, target.cwd])
