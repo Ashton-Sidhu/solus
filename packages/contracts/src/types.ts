@@ -113,6 +113,8 @@ export interface HostCapabilities {
   skillsSearch?: boolean
   skillsManage?: boolean
   voiceModel?: boolean
+  /** The host answers `hostLoadWatch` and sends `host.loadChanged`. */
+  hostLoad?: boolean
   /** This host accepts incremental 16 kHz PCM and returns partial text. */
   voiceStreaming?: boolean
   automations?: boolean

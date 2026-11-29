@@ -9,7 +9,7 @@ import type { DeviceState } from './device-types'
 import type { ForwardedHost, SshAddProgress } from './remote-machines'
 import type { PairApprovalRequest } from './add-machine'
 import type { CheckoutChange } from './checkout'
-import type { HostTelemetryEvent } from './host-resources'
+import type { HostLoad, HostTelemetryEvent } from './host-resources'
 import type { AtlassianOAuthCompleted } from './atlassian'
 import type { HostConfigSnapshot } from './host-config'
 import type { ConnectionConnectNeeded } from './connections'
@@ -172,6 +172,8 @@ export interface HostEventMap {
   'usage.limitsChanged': { snapshots: AgentUsageLimits[] }
   /** One read of the process tree. */
   'host.telemetry': HostTelemetryEvent
+  /** The machine load of `hostLoadWatch` changed. Sent only to the clients that watch it. */
+  'host.loadChanged': HostLoad
   'runningServers.changed': { servers: RunningServer[]; error: string | null }
   /** A turn's row in the Insights record was written: open when the turn
    *  starts, finished when it ends. Sent after the write, so a client that reads
@@ -344,6 +346,7 @@ export const HOST_EVENT_DEFINITIONS = {
   'usage.limitsChanged': { owner: 'usage', category: 'snapshot', recovery: 'reload', description: 'Provider subscription quota changed.' },
   'runningServers.changed': { owner: 'host', category: 'targeted', recovery: 'reset', description: 'The host running server list changed.' },
   'host.telemetry': { owner: 'host', category: 'targeted', recovery: 'reset', description: 'One read of the process tree.' },
+  'host.loadChanged': { owner: 'host', category: 'targeted', recovery: 'reset', description: 'Whether work on the machine stalls changed: a severe cause started or ended.' },
   'metrics.turnsChanged': { owner: 'metrics', category: 'delta', recovery: 'reload', description: "A turn's Insights row was written: started or finished." },
   'metrics.insightPullChanged': { owner: 'metrics', category: 'snapshot', recovery: 'reload', description: 'A pull of turns other hosts ran started or ended.' },
   'connection.connectNeeded': { owner: 'connections', category: 'delta', recovery: 'reset', description: 'An agent tool needs the user to connect an external account.' },

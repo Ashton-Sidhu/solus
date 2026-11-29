@@ -30,6 +30,21 @@ its native paste context event for rich paste and text drop. The iOS and Android
 editors continue to handle images and copied context through their existing
 paths. Rich link recovery needs one native item with both HTML and plain text.
 
+## Machine load warnings (T3 Code #45273)
+
+The bottom notice slot of the session list shows the machine load pill when no
+undo notice is up (`ThreadUndoNotice`, `HostLoadPill`). `Toast` takes the
+upstream `warning` tone and the expandable details region from #45273
+unchanged. Hides stay in the mobile preferences (`hostLoadDismissals`) and use
+the shared rules in `@solus/client-core/host-load-notice`.
+
+Upstream reads `hostPressure` from its server config. The Solus host sends the
+load as the `load` host fact instead, so `src/solus/host-loads.ts` reads that
+fact for each ready host. The pill shows one host at a time, because Solus
+notices are per host. It does not list the heaviest agents or offer a force
+stop, because the Solus host does not send them. See
+`docs/host-load-warnings.md`.
+
 ## Pull request diff sync through 2026-11-28
 
 This partial import compares T3 Code `38aaacd480fe4dba82d71fa7fe565cce15a7858f`
