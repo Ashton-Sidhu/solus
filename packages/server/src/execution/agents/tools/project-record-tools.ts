@@ -58,7 +58,7 @@ export async function personProjectHolding(toolName: string, folder: string, con
 }
 
 /** The folder a tool call names, else the project of the calling session. */
-async function folderOf(path: string | undefined, context: AgentToolContext): Promise<string> {
+export async function folderOf(path: string | undefined, context: AgentToolContext): Promise<string> {
   if (path?.trim()) return resolveHomePath(path.trim())
   const sessionId = context.sessionId()
   const projectPath = sessionId ? (await findSession(sessionId))?.projectPath : undefined

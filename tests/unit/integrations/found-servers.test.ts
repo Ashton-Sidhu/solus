@@ -88,7 +88,7 @@ function found(configWrites?: InstanceType<typeof ConfigWrites>, env: NodeJS.Pro
     writes: new IntegrationWrites({
       store,
       events: { broadcast: () => 1 } as never,
-      profile: { saved: async (_principal, integration: Integration) => { profileSaves.push(integration.name) } },
+      profile: { saved: async (_principal, integration: Integration) => { profileSaves.push(integration.name) }, removing: async () => undefined },
       gateway: { forget: () => undefined, invalidate: () => undefined },
       connections: { removeAllFor: () => undefined },
       oauth: {

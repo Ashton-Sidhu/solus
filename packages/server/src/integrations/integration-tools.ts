@@ -63,12 +63,18 @@ export interface IntegrationInstruction { name: string; slug: string; text: stri
 /**
  * Whether an integration joins this run. One from a project joins only the runs
  * of that project, a worktree of it included (docs/plans/mcp-first-class.md
- * §8.4); a chat has no project. A command joins only the runs of a person who
- * still holds `host.admin`, because it runs as code on the host (§7.2, §7.8).
+ * §8.4); a chat has no project. One its owner turned off in a project joins no
+ * run of that project (docs/plans/project-mcp-servers.md). A command joins only
+ * the runs of a person who still holds `host.admin`, because it runs as code on
+ * the host (§7.2, §7.8).
  */
 function joinsRun(integration: Integration, actor: Actor, projectKey: () => string | null): boolean {
   if (integration.kind === 'stdio' && !mayRunCommands(actor.principal)) return false
-  return integration.projectKey === undefined || integration.projectKey === projectKey()
+  if (integration.projectKey !== undefined && integration.projectKey !== projectKey()) return false
+  const offIn = integration.offInProjects ?? []
+  if (offIn.length === 0) return true
+  const key = projectKey()
+  return key === null || !offIn.includes(key)
 }
 
 /**

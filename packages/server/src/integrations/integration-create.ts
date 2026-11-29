@@ -115,11 +115,28 @@ async function oauthOf(url: string, found: IntegrationAuth | null, oauth: Integr
   }
 }
 
+/**
+ * A server's auth at a new address. Headers are the person's choice, not the
+ * probe's, so they stay and the new address only has to be reached; other auth
+ * comes from a new probe, and an `oauth` server keeps the scopes the person chose.
+ */
+export async function authAtNewAddress(existing: Integration, url: string, oauth: IntegrationWritesDeps['oauth']): Promise<IntegrationAuth> {
+  const auth = existing.auth.kind === 'headers' ? await chosenAuth(url, existing.auth, oauth) : (await probeForWrite(url)).auth
+  if (auth.kind === 'oauth' && existing.auth.kind === 'oauth' && existing.auth.scopes) auth.scopes = existing.auth.scopes
+  return auth
+}
+
 export interface IntegrationWritesDeps {
   store: IntegrationStore
   events: HostEventPublisher
-  /** The person's agent profile (plans/020-agent-profile.md); absent where no profile applies. */
-  profile?: { saved(principal: Principal, integration: Integration): Promise<void> }
+  /**
+   * The person's agent profile (plans/020-agent-profile.md); absent where no profile applies.
+   * A removal leaves it first, so no host's next pull brings the record back.
+   */
+  profile?: {
+    saved(principal: Principal, integration: Integration): Promise<void>
+    removing(principal: Principal, integration: Integration): Promise<void>
+  }
   gateway: Pick<IntegrationGateway, 'forget' | 'invalidate'>
   connections: Pick<IntegrationConnections, 'removeAllFor'>
   /** The OAuth of a server the person chose OAuth for, and the owner's client they gave with it. */
@@ -245,6 +262,45 @@ export class IntegrationWrites {
     this.changed(existing)
     this.toProfile(principal, integration)
     return integration
+  }
+
+  /**
+   * Turn the owner's record off in one project, or on again
+   * (docs/plans/project-mcp-servers.md). It stays on in every other project.
+   * The switch is this host's: the agent profile does not carry it.
+   */
+  switchInProject(existing: Integration, projectKey: string, enabled: boolean, principal: Principal): Integration {
+    const integration = this.deps.store.setOffInProject(existing.id, projectKey, !enabled, recordScopeOf(principal))
+    if (!integration) throw new Error('That integration is no longer on this host.')
+    this.changed(existing)
+    return integration
+  }
+
+  /**
+   * Remove the record. A command's process stops, and its saved facts go
+   * (§7.7); every person's connection to it goes; the next run gives the CLI
+   * its copy back (§8.5).
+   */
+  async remove(integration: Integration, principal: Principal): Promise<boolean> {
+    await this.deps.profile?.removing(principal, integration)
+    this.deps.gateway.forget(integration.id)
+    cliSkipLog.forget(integration.id)
+    const removed = this.deps.store.remove(integration.id, recordScopeOf(principal))
+    if (!removed) return false
+    this.deps.connections.removeAllFor(integration)
+    void this.deps.events.broadcast('integration.changed', { integrationId: integration.id, change: 'removed' })
+    return true
+  }
+
+  /**
+   * A server's new address, or new authentication at its address: with
+   * `choice`, the person's choice decides it as at an add; without, the auth
+   * at a new address follows `authAtNewAddress`.
+   */
+  async changeAddress(existing: Integration, url: string, choice: IntegrationAuthChoice | undefined, principal: Principal): Promise<Integration> {
+    if (!choice && url === existing.url) return existing
+    const auth = choice ? await chosenAuth(url, choice, this.deps.oauth) : await authAtNewAddress(existing, url, this.deps.oauth)
+    return this.changeServer(existing, url === existing.url ? { auth } : { url, auth }, principal)
   }
 
   private updated(existing: Integration, patch: IntegrationPatch, principal: Principal): Integration {

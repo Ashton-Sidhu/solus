@@ -15,7 +15,7 @@ export function mcpToolLabel(name: string): string | null {
   return `${rest.slice(0, split)} · ${rest.slice(split + 2)}`
 }
 
-const INTEGRATION_AGENT_TOOLS = new Set(['list_integration_resources', 'read_integration_resource', 'watch_integration_resource', 'connect_integration', 'add_mcp_server'])
+const INTEGRATION_AGENT_TOOLS = new Set(['list_integration_resources', 'read_integration_resource', 'watch_integration_resource', 'connect_integration', 'add_mcp_server', 'read_project_mcp_servers', 'update_project_mcp_server'])
 
 const integrationInputSchema = z.object({
   server: z.string().optional(),
@@ -25,6 +25,27 @@ const integrationInputSchema = z.object({
   custom: z.boolean().optional(),
   name: z.string().optional(),
 })
+
+/** `update_project_mcp_server`: its `server` is the change, not a server name. */
+const projectServerInputSchema = z.object({
+  name: z.string().optional(),
+  server: z.object({ enabled: z.boolean().optional(), url: z.string().optional(), command: z.string().optional() }).nullable().optional(),
+})
+
+/** "Remove docs from the project", "Turn docs off in the project", "Set docs for the project". */
+function projectServerLabel(input: string | null | undefined): string {
+  let parsed: z.infer<typeof projectServerInputSchema> = {}
+  try {
+    parsed = (input && projectServerInputSchema.safeParse(JSON.parse(input)).data) || {}
+  } catch {
+    parsed = {}
+  }
+  const { name, server } = parsed
+  if (!name) return 'Change an MCP server of the project'
+  if (server === null) return `Remove ${name} from the project`
+  if (server && server.url === undefined && server.command === undefined && server.enabled !== undefined) return `Turn ${name} ${server.enabled ? 'on' : 'off'} in the project`
+  return `Set ${name} for the project`
+}
 
 function integrationInput(input: string | null | undefined): z.infer<typeof integrationInputSchema> {
   if (!input) return {}
@@ -57,6 +78,10 @@ export function integrationAgentToolLabel(name: string, input?: string | null): 
       return onServer(`${watching === false ? 'stop watching' : 'watch'} ${uri ?? 'resource'}`)
     case 'add_mcp_server':
       return `Add ${serverName ?? 'an MCP server'} for every agent`
+    case 'read_project_mcp_servers':
+      return 'Read the MCP servers of the project'
+    case 'update_project_mcp_server':
+      return projectServerLabel(input)
     default:
       return service ? `Connect ${service}` : custom ? 'Connect a server' : 'Connect a service'
   }
