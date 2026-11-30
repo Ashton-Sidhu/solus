@@ -1,6 +1,9 @@
 # Continue on another host
 
-Status: proposed, 2026-11-30. Revision 2, after the maintainer's review.
+Status: built, 2026-11-30. Revision 2, after the maintainer's review. The four
+branches of §9 step 2 are merged on `solus/continue-sessions-across-hosts-3` (last branch merge
+`f0d79b2d5`); see "Integration notes" for what the merge changed and what is not
+verified yet.
 
 Related: `docs/plans/run-on-codebases.md`, `docs/plans/running-turn-open.md`,
 `docs/plans/antigravity-provider.md`, `docs/plans/session-storage.md`,
@@ -181,7 +184,10 @@ in the watch reply, and the event `session_continuation` for each change.
 
 `QuestionRequest.kind` gets `'continue-host'` with
 `continueHost: { chosenHostId?: string; reason?: string; targets: SessionContinuationTarget[] }`.
-The client answers with `respondQuestion` and the chosen `hostId`, or a decline.
+The client answers with `respondQuestion` and the answers of
+`continueHostAnswers` (`{ status: 'chosen', hostId }` or `{ status: 'declined' }`);
+the tool reads them with `parseContinueHostAnswers`. Both are in
+`session-continuation.ts`, and every client uses them.
 
 The setup card gets the step id `sync` (`contracts/src/setup-card.ts`), with the
 sub-steps of today's sync card: fetch, preflight, checkout, thread, records.
@@ -284,8 +290,8 @@ What the host side of §5 rows 3 to 7 does, where the plan left a choice:
 - **A member with no remote** starts on the target as an empty repository in the
   projects folder, on the unborn branch `solus/unborn`, and its first bundle
   carries its whole history.
-- **The note** is the column `session_storage.newer_copy_host_id` (migration
-  0023), written by `SessionSync.markNewerCopy`. A host with no copy of the
+- **The note** is the column `session_storage.newer_copy_host_id` (sqlite
+  migration 0023; the `session_continuations` table is 0024), written by `SessionSync.markNewerCopy`. A host with no copy of the
   session keeps no note. The sync pulls from the note's host before the
   client's `sourceHostId`.
 - **After its sync** a run works where the session is on this host: the folder
@@ -326,6 +332,49 @@ copy. Not proven: that the model reads that history, because no model ran. The
 fall back covers a refusal: a resume that fails starts a new agy session with the
 handoff text, as for a lost place. Open: repeat one turn that asks for a word from
 before the copy after the quota resets.
+
+## Integration notes
+
+The merge of the four branches (2026-11-30) made these choices:
+
+- **Migrations.** Both host branches added sqlite migration 0023 for
+  `newer_copy_host_id`. 0023 is `0023_session_newer_copy_host`; the
+  `session_continuations` table is `0024_session_continuations`, generated
+  with `bun run db:generate`, so the journal and the snapshots agree.
+- **One owner each.** `SessionArchiveWriter.checkpoint`,
+  `SessionSync.markNewerCopy` and `newerCopyOf`, and the one `sessionNewerCopy`
+  handler come from the session repository branch. `SessionSyncDeps.receivedBundle`
+  reads `SessionBundleReceipts.receivedBundlePath` (`boot-server.ts`). The push
+  uses the `PUT` route only; the chunked RPC is gone.
+- **The end of a sync.** A host publishes a prompt's sync as the `sync` step of
+  the turn's setup card, and a prepare's sync as the `session-sync-<id>` card.
+  `sessionSyncEnd` (`client-core/session-sync-card.ts`) reads both. The
+  continuation's follower on the source host, `RunHostChanges.syncCardChanged`
+  on desktop and web, and the mobile conversation use it. A `sync` step that
+  ends while its turn runs only confirms the run host; the tab reads the
+  host's session info when the session is idle.
+- **Mobile long press.** The session list row reads the continuation of the
+  session's open conversation, with no new watch, and disables the entry with
+  the reason, as the header and the palette do. A session with no open
+  conversation leaves the entry enabled; its sheet then disables the hosts.
+- **Tool budget.** `continue_on_host` adds 918 bytes to the tool list;
+  `tests/unit/agent-context-budget.json` rose by exactly that.
+
+Not verified yet. These need real hosts, a browser, and a device:
+
+- A continuation from host A to host B with the Replay provider (the Lab case of
+  §8), mid-turn, with an edit after the turn, where B cannot dial A; then a
+  prompt on A that pulls first.
+- The push over a real network and the `PUT /session-bundles/<transferId>`
+  route between two hosts.
+- The desktop and web UI: the action, the dialog, the card, the notice, the
+  follow on `continued`, and the `sync` setup step with Retry.
+- The mobile UI on iOS and Android: the header, palette, and long-press
+  entries, the sheet, the card, the notice, and the follow on `continued`.
+- A manifest v3 session with two codebase members, one of them with no remote,
+  between two real hosts.
+- Antigravity: one turn after the copy that asks for a word from before it
+  (Phase 0 left this open).
 
 ## 10. Not in this plan
 
