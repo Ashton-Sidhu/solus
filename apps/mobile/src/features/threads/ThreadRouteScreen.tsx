@@ -6,9 +6,11 @@ import {
   CommonActions,
   StackActions,
   useNavigation,
+  useRoute,
   type StaticScreenProps,
 } from "@react-navigation/native";
 import { useEffect, useState, type ReactNode } from "react";
+import { useDraftShareImport } from "../sharing/useDraftShareImport";
 import { View } from "react-native";
 import { DraftWorkspaceControls } from "../../solus/DraftWorkspaceControls";
 import { AppProvider } from "@solus-mobile/app/app-context";
@@ -185,7 +187,10 @@ function ThreadContent({
   session: ReadySession;
   route: ThreadRouteScreenProps;
 }) {
-  const { binding, draft, header, sessionFolders } = useThreadScreenData(session);
+  const currentRoute = useRoute();
+  const { flowKey, importingShare } = useDraftShareImport(currentRoute, session);
+  const { binding, draft, header, sessionFolders } = useThreadScreenData(session, flowKey);
+  const screenBinding = importingShare ? { ...binding, canOperateThread: false } : binding;
   const navigation = useNavigation();
   const { layout, showInspector, toggleAuxiliaryPane } = useAdaptiveWorkspaceLayout();
   const [chosenMode, setChosenMode] = useState<"files" | "git" | "route" | null>(null);
@@ -305,7 +310,7 @@ function ThreadContent({
         />
       )}
       <ThreadScreenBinding
-        {...binding}
+        {...screenBinding}
         layoutVariant={layout.variant}
         draftMode={
           draft

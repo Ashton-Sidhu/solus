@@ -24,6 +24,10 @@ vi.mock("react-native-webview", () => ({
     return <div data-webview />;
   },
 }));
+vi.mock("../../components/ui/FilePreviewModal", () => ({
+  FilePreviewModal: ({ source }: { source?: { uri: string; gallery: { uri: string }[] } }) =>
+    source ? <div data-preview={source.uri} data-gallery={source.gallery.map(({ uri }) => uri).join(",")} /> : null,
+}));
 vi.mock("../../components/ui/AppActivityIndicator", () => ({ AppActivityIndicator: () => null }));
 vi.mock("../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
 vi.mock("../../components/ui/AppText", () => ({
@@ -84,5 +88,35 @@ it("keeps the reserved transcript height when the embedded page reports overflow
   } }));
   expect(container.querySelector('[data-height="323"]')).not.toBeNull();
   expect(container.querySelector('[data-height="640"]')).toBeNull();
+  await act(async () => root.unmount());
+});
+
+it("opens the image gallery without passing cross-origin HTTP URLs to the native reader", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const documentUrl = "http://signed-host.test/render.html?token=render";
+  const imageUrl = "http://signed-host.test/image.png?token=image";
+  await act(async () =>
+    root.render(<HtmlRenderWebView uri={documentUrl} title="Images" nested />),
+  );
+  await act(async () => harness.overflow?.({
+    nativeEvent: {
+      data: JSON.stringify({
+        jsonrpc: "2.0",
+        method: "t3/notifications/open-image",
+        params: {
+          src: imageUrl,
+          images: [{ src: imageUrl }, { src: "http://different-host.test/image.png" }],
+          index: 0,
+        },
+      }),
+    },
+  }));
+  expect(container.querySelector("[data-preview]")?.getAttribute("data-gallery")).toBe(imageUrl);
+  await act(async () =>
+    root.render(<HtmlRenderWebView uri="https://other-scope.test/render.html" title="Images" nested />),
+  );
+  expect(container.querySelector("[data-preview]")).toBeNull();
   await act(async () => root.unmount());
 });

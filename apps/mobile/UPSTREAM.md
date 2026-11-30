@@ -36,6 +36,90 @@ its native paste context event for rich paste and text drop. The iOS and Android
 editors continue to handle images and copied context through their existing
 paths. Rich link recovery needs one native item with both HTML and plain text.
 
+## Public T3 Code partial import through 2026-11-30
+
+The selected mobile changes were compared with full import
+`620cf4770d992d642f822a13dc2539c2605a3500` at public main
+`6c54e7d9ecc0d242ddff634b8461d887aafac540` and prepared against Solus main
+`d9a4138131fa9a60a404bf6b40cf062f1ca9773d`. The full import base stays at
+`620cf4770d992d642f822a13dc2539c2605a3500`.
+
+- **Draft share queue (#42597).** Phone and tablet open the mounted
+  `ThreadRouteScreen`. `IncomingShareProvider` hands each pending share to
+  that draft through T3's `incomingShareImports`. The importer reserves,
+  saves, and acknowledges a share in that order. A scope change before
+  acknowledgement undoes the import and releases its reservation. T3's
+  composer displays the saved text and attachment chips. When the user
+  sends the prompt, Solus stages those files through the existing
+  `ConversationController.attach` and upload registry. The host still
+  checks the file and admits the prompt. A retry reuses the draft attachment
+  IDs.
+- **Checkout and file queries (#45614, #45817, #43492).** The active composer
+  retains the last matching file results while the same account, connection,
+  and checkout or folder set waits for a longer query. Both layouts reuse
+  `usePaginatedBranches`. Its `mergeBranchRefPages` keeps a local branch
+  when a remote ref has the same name. File links recognize GitHub-style
+  line ranges. Solus still owns the file permission and checkout
+  confirmation.
+- **HTML renders (#44315).** The inline and full-screen WebViews open
+  images in T3's `FilePreviewModal`. The bridge retains the signed URLs
+  from the render and accepts embedded image data. A cross-origin HTTP image
+  cannot open in the native reader. The preview closes when the source URL
+  changes. The Solus render URL, measured height, and expanded reader stay.
+- **Session rows (#45832, #46073).** Phone Home and the tablet sidebar use
+  T3's lazy swipe-action mounting. Their existing Solus actions still
+  update the selected host. The queue button announces one message in
+  the singular. Earlier provider icons and host-warning dismissal were
+  already present on the captured main.
+- **Pull requests, reviews, and issues (#45379, #45729, #45754, #45784,
+  #45030).** The active PR file route and session review use T3's native diff
+  loading and header rules. Closing an inline comment editor keeps the
+  diff open if the draft saves later. Viewed state supports file names that
+  match inherited object properties, and PR description checkboxes work
+  after a byte order mark. The Jira composer returns to Internal note
+  after a successful send. A failed send keeps the draft and audience.
+  The mounted PR and issue routes keep their Solus repository, head,
+  account, and host checks.
+- **Native dependencies.** LegendList 3.9.0 includes the upstream patch
+  and the Solus bottom-aligned first-page layout from the previous version.
+  Reanimated 4.8.0, Worklets 0.14.0, and Clerk native components 0.4.8 use
+  the upstream patches. The Solus render measurement script and production
+  app configuration are retained.
+
+Remaining host and route work:
+
+- The T3 draft queue can retain a first prompt with attachment bytes while
+  offline. The active Solus `ThreadRouteScreen` calls
+  `submitNewTaskDraft` and `enqueueHostThreadMessage`, whose outbox
+  stores an admitted send after attachments stage. The Solus outbox has no
+  durable local-file payload for a first send before its host is reachable.
+  A share stays in the saved draft when that send cannot stage.
+- `listCheckoutRefs` still pages a snapshot from the Solus
+  `HostApi.worktreeBranches` read. The host reply does not take a query and
+  limit or return a continuation cursor like T3's `vcs.listRefs`.
+- T3's `ThreadHandoffSheet` calls `threadHandoffEnvironment.start` with
+  a linked destination and checkout. The Solus selected-host adapter has
+  no operation to admit and transfer that session across hosts.
+- Offline settle and snooze in T3's `createThreadTriageOutbox` replay a
+  command ID against a synchronized shell observation. Solus `listActions`
+  calls `setSettled` or `snooze` on the selected host. Its
+  `sessionUpdate` operation does not accept the idempotent command ID and
+  observed triage revision. Archive restore still uses
+  `listActions.unarchiveThread` and the scoped `setArchived`.
+- The independent Text Appearance font picker and the broader upstream
+  Markdown font configuration are outside this partial import. The local
+  Markdown renderer and callout palette stay in place.
+
+Frozen root and mobile installs passed. The focused mobile suites passed
+154 tests with each platform configuration on clean Solus main with the
+import. The primary checkout passed 163 tests per platform, including
+archive restore. Five focused host test files
+and the iOS native diff harness passed. The mobile type check reported the
+same 63 errors as captured main. Production Expo exports produced Hermes
+bundles for iOS and Android. Both app identifiers are `sh.solus.mobile`.
+Android native diff compilation and device interactions were outside this
+verification.
+
 ## Public T3 Code partial import through 2026-11-29
 
 This import uses selected fixes from public T3 Code

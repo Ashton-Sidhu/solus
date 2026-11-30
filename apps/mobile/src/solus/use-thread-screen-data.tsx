@@ -14,6 +14,7 @@ import {
 import { makeQueuedMessageMetadata } from "../lib/commandMetadata";
 import { confirmComposerDispatch, submitThreadComposerMessage } from "../state/submit-thread-composer-message";
 import { enqueueHostThreadMessage } from "./enqueue-thread-message";
+import { incomingShareImports } from "../features/sharing/IncomingShareProvider";
 import type { QueuedThreadMessage } from "../state/thread-outbox-model";
 import { hostComposerDelivery } from "./composer-delivery";
 import { backgroundTasks } from "./session-work";
@@ -72,6 +73,7 @@ import {
   composerContextImportsAtom,
   questionAttachmentDraftsAtom,
   sameComposerDraftState,
+  removeComposerDraftAttachment,
   setComposerDraftText,
   setComposerDraftContext,
 } from "../state/use-composer-drafts";
@@ -99,7 +101,7 @@ export function useThreadScreenData({
   isDraft: boolean;
   hostId: string;
   id: string;
-}) {
+}, shareFlowKey?: string) {
   const preferences = useAtomValue(mobilePreferencesAtom);
   const showToolCalls = useSyncExternalStore(
     solus.personal.changes.subscribe,
@@ -474,7 +476,12 @@ export function useThreadScreenData({
     },
     onSendMessage: async (action, before, onWillEnqueue) => {
       const isCurrent = () => accountScope === solus.sessionCache.scope();
-      if (!isCurrent() || composerKey !== currentDraftKey() || appAtomRegistry.get(composerContextImportsAtom)[composerKey]) return null;
+      if (
+        !isCurrent() ||
+        composerKey !== currentDraftKey() ||
+        appAtomRegistry.get(composerContextImportsAtom)[composerKey] ||
+        (shareFlowKey && appAtomRegistry.get(incomingShareImports.inFlightAtom(shareFlowKey)))
+      ) return null;
       const draft = getComposerDraftSnapshot(composerKey);
       if (!edit && !before && parseSideChatCommand(draft.text) && !offersSideChat) {
         Alert.alert("Side chat not started", "This host does not support side chats.");
@@ -506,7 +513,7 @@ export function useThreadScreenData({
         }
       }
       if (
-        (!draft.text.trim() && !draft.context?.records.length && !controller.attachments.length && !controller.uploading) ||
+        (!draft.text.trim() && !draft.context?.records.length && !draft.attachments.length && !controller.attachments.length && !controller.uploading) ||
         store.metaSnapshotOf().questions.some((question) => !question.expired)
       )
         return null;
@@ -515,12 +522,12 @@ export function useThreadScreenData({
         if (permission && approval?.requestId !== permission.questionId) return null;
         const proceed = await confirmComposerDispatch(
           composerKey, draft, before,
-          Boolean(draft.context || controller.attachments.length || controller.uploading),
+          Boolean(draft.context || draft.attachments.length || controller.attachments.length || controller.uploading),
           sameDraft,
         );
         if (!proceed || permission) return null;
       } else if (permission) {
-        if (!controller.mayApprove || draft.context || controller.attachments.length || controller.uploading)
+        if (!controller.mayApprove || draft.context || draft.attachments.length || controller.attachments.length || controller.uploading)
           return null;
         if (await sendHostApprovalFeedback(permission, draft.text, respondToPermission) && sameDraft())
           setComposerDraftText(inputKey, "");
@@ -542,7 +549,17 @@ export function useThreadScreenData({
       const report = (error: unknown) => {
         if (isCurrent()) Alert.alert("Send failed", error instanceof Error ? error.message : String(error));
       };
-      const enqueue = (message: QueuedThreadMessage) => enqueueHostThreadMessage(controller, message, report);
+      const enqueue = (message: QueuedThreadMessage) => {
+        const files = message.attachments.map((attachment) => ({
+          draftAttachmentId: attachment.id,
+          uri: attachment.fileUri ?? (attachment.type === "image" ? attachment.previewUri : attachment.fileUri),
+          name: attachment.name,
+          mimeType: attachment.mimeType,
+          size: attachment.sizeBytes,
+        }));
+        if (files.length) void controller.attach(files).catch(report);
+        return enqueueHostThreadMessage(controller, message, report);
+      };
       onWillEnqueue?.(message.messageId);
       if (showingDraft) {
         try {
@@ -627,10 +644,14 @@ export function useThreadScreenData({
     onNativePasteText: async (paste) =>
       setComposerDraftText(composerKey, getComposerDraftSnapshot(composerKey).text + paste.text),
     onRetryHostAttachment: (id: string) => { void controller.retryAttachment(id); },
-    onRemoveDraftImage: (id) =>
-      edit
-        ? setEditUploads((files) => files.filter((f) => f.id !== id))
-        : controller.removeAttachment(id),
+    onRemoveDraftImage: (id) => {
+      if (edit) {
+        setEditUploads((files) => files.filter((file) => file.id !== id));
+        return;
+      }
+      removeComposerDraftAttachment(composerKey, id);
+      controller.removeAttachment(id);
+    },
     feedbackSubmissions: [],
     onDismissFeedback: wip,
     activityRun: null,

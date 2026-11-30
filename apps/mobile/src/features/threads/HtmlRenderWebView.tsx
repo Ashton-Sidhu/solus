@@ -2,12 +2,14 @@ import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { useNavigation } from "@react-navigation/native";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import {
+  HTML_RENDER_NATIVE_OPEN_IMAGE_SCRIPT,
   clampHtmlRenderHeight,
   injectHtmlRenderBootstrap,
   htmlRenderFileName,
   htmlRenderFrameHeight,
   htmlRenderThemeFragment,
   htmlRenderThemeMessage,
+  readHtmlRenderImageRequest,
   type HtmlRenderReference,
   type HtmlRenderTheme,
 } from "@t3tools/shared/htmlRender";
@@ -19,6 +21,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { WebView, type WebViewMessageEvent } from "react-native-webview";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
+import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
 import { AppText as Text } from "../../components/ui/AppText";
 import { mobileHtmlRenderTheme } from "../../lib/htmlRenderTheme";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
@@ -64,25 +67,55 @@ type Overflow = { readonly x: boolean; readonly y: boolean; readonly height: num
 
 const NO_OVERFLOW: Overflow = { x: false, y: false, height: 0 };
 
-function readOverflowMessage(data: string): Overflow | null {
+function parseMessage(data: string): unknown {
   try {
-    const message: unknown = JSON.parse(data);
-    return typeof message === "object" &&
-      message !== null &&
-      "type" in message &&
-      message.type === OVERFLOW_MESSAGE_TYPE &&
-      "x" in message &&
-      typeof message.x === "boolean" &&
-      "y" in message &&
-      typeof message.y === "boolean" &&
-      "height" in message &&
-      typeof message.height === "number" &&
-      Number.isFinite(message.height)
-      ? { x: message.x, y: message.y, height: message.height }
-      : null;
+    return JSON.parse(data);
   } catch {
     return null;
   }
+}
+
+function readOverflowMessage(message: unknown): Overflow | null {
+  return typeof message === "object" &&
+    message !== null &&
+    "type" in message &&
+    message.type === OVERFLOW_MESSAGE_TYPE &&
+    "x" in message &&
+    typeof message.x === "boolean" &&
+    "y" in message &&
+    typeof message.y === "boolean" &&
+    "height" in message &&
+    typeof message.height === "number" &&
+    Number.isFinite(message.height)
+    ? { x: message.x, y: message.y, height: message.height }
+    : null;
+}
+
+function imagePreviewSource(message: unknown, documentUrl: string | undefined): FilePreviewSource | null {
+  const request = readHtmlRenderImageRequest(message);
+  if (!request) return null;
+  const allowed = (url: string) => {
+    if (/^data:image\//i.test(url)) return true;
+    try {
+      const image = new URL(url);
+      return image.protocol === "https:" ||
+        (documentUrl !== undefined && image.origin === new URL(documentUrl).origin);
+    } catch {
+      return false;
+    }
+  };
+  const selected = request.images[request.index];
+  if (!selected || !allowed(selected.src)) return null;
+  return {
+    kind: "image",
+    uri: selected.src,
+    name: selected.name,
+    gallery: request.images.filter(({ src }) => allowed(src)).map(({ src, name }) => ({
+      kind: "image",
+      uri: src,
+      name,
+    })),
+  };
 }
 
 const withoutFragment = (url: string) => url.split("#", 1)[0];
@@ -108,6 +141,7 @@ export function HtmlRenderWebView(
   const [generation, setGeneration] = useState(0);
   const [loaded, setLoaded] = useState(false);
   const [overflow, setOverflow] = useState(NO_OVERFLOW);
+  const [preview, setPreview] = useState<{ url: string | undefined; source: FilePreviewSource } | null>(null);
   const webView = useRef<WebView<object>>(null);
   const crashes = useRef(0);
   const shownTheme = useRef<HtmlRenderTheme | null>(null);
@@ -196,18 +230,28 @@ export function HtmlRenderWebView(
         onHttpError={props.onLoadError}
         onContentProcessDidTerminate={restart}
         onRenderProcessGone={restart}
-        {...(props.nested
-          ? {
-              injectedJavaScript: OVERFLOW_SCRIPT,
-              onMessage: (event: WebViewMessageEvent) => {
-                const next = readOverflowMessage(event.nativeEvent.data);
-                if (next !== null) {
-                  setOverflow(next);
-                  if (next.height > 0) props.onHeight?.(clampHtmlRenderHeight(next.height));
-                }
-              },
-            }
-          : {})}
+        injectedJavaScript={
+          props.nested
+            ? OVERFLOW_SCRIPT + HTML_RENDER_NATIVE_OPEN_IMAGE_SCRIPT
+            : HTML_RENDER_NATIVE_OPEN_IMAGE_SCRIPT
+        }
+        onMessage={(event: WebViewMessageEvent) => {
+          const message = parseMessage(event.nativeEvent.data);
+          const image = imagePreviewSource(message, props.uri);
+          if (image) {
+            setPreview({ url: props.uri, source: image });
+            return;
+          }
+          const next = props.nested ? readOverflowMessage(message) : null;
+          if (next) {
+            setOverflow(next);
+            if (next.height > 0) props.onHeight?.(clampHtmlRenderHeight(next.height));
+          }
+        }}
+      />
+      <FilePreviewModal
+        source={preview?.url === props.uri ? preview?.source ?? null : null}
+        onRequestClose={() => setPreview(null)}
       />
       {loaded ? null : (
         <View pointerEvents="none" className="absolute inset-0 items-center justify-center">

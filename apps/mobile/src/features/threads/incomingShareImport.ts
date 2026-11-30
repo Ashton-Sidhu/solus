@@ -65,12 +65,14 @@ export interface ShareImportTarget {
   readonly flowKey: string;
   readonly routeKey: string;
   readonly draftKey: string;
+  readonly accountScope?: string;
   readonly destination: IncomingShareDestination;
   readonly shareId: string;
 }
 
 export interface ShareImportDeps {
   readonly registry: AtomRegistry.AtomRegistry;
+  readonly isCurrent?: (target: ShareImportTarget) => boolean;
   /** The share as the inbox holds it now. */
   readonly getShare: (shareId: string) => IncomingShareDraft | null;
   readonly reserve: (shareId: string, destination: IncomingShareDestination) => Promise<void>;
@@ -132,6 +134,7 @@ function keyOf(target: ShareImportTarget): string {
     target.flowKey,
     target.routeKey,
     target.draftKey,
+    target.accountScope,
     target.destination.environmentId,
     target.destination.projectId,
     target.shareId,
@@ -204,11 +207,17 @@ export function makeIncomingShareImports(deps: ShareImportDeps) {
       if (entry.superseded) notify(entry);
       return true;
     };
+    const isCurrent = () => deps.isCurrent?.(entry.target) !== false;
     try {
+      if (!isCurrent()) return;
       await deps.reserve(shareId, destination);
       entry.reservedFor = destination;
       // The durable reservation makes an interrupted transfer resume only in
       // this project instead of copying into a second project draft.
+      if (!isCurrent()) {
+        await deps.release(shareId, destination);
+        return;
+      }
       if (stopped()) return;
       advance(entry, "reserved");
       const share = deps.getShare(shareId);
@@ -229,6 +238,11 @@ export function makeIncomingShareImports(deps: ShareImportDeps) {
         // The merge publishes before it persists, so read it back even when
         // persisting rejects.
         entry.merged = deps.readDraft(draftKey);
+      }
+      if (!isCurrent() && entry.backup && entry.merged) {
+        await deps.undoMerge(draftKey, entry.backup, entry.merged);
+        await deps.release(shareId, destination);
+        return;
       }
       if (stopped()) return;
       advance(entry, "attached");
@@ -264,7 +278,7 @@ export function makeIncomingShareImports(deps: ShareImportDeps) {
       }
       if (warnings.length > 0) deps.onWarnings(warnings);
     } catch (error) {
-      if (stopped()) return;
+      if (stopped() || !isCurrent()) return;
       advance(entry, "failed");
       deps.onImportFailure(entry.target, error);
     }

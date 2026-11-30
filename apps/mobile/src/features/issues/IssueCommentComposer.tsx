@@ -108,7 +108,7 @@ export function IssueCommentComposer(props: {
       latestDraft.current === submitted
     ) {
       changeDraft("");
-      setAudience(undefined);
+      if (props.audiences) setAudience("internal");
     }
   };
   const send = () => {

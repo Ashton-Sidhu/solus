@@ -15,6 +15,7 @@ const state = vi.hoisted(() => ({
   viewportHeight: 640,
 }));
 vi.mock("@react-navigation/native", () => ({
+  useRoute: () => ({ key: "thread-route" }),
   useIsFocused: () => true,
   useNavigation: () => ({ navigate: state.navigate, dispatch: vi.fn() }),
   CommonActions: { setParams: (params: { inspector?: string }) => ({ type: "SET_PARAMS", payload: params }) },
@@ -36,6 +37,9 @@ vi.mock("../running-servers/running-servers-store", () => {
   };
   return { runningServersFor: () => store };
 });
+vi.mock("../sharing/useDraftShareImport", () => ({
+  useDraftShareImport: () => ({ flowKey: undefined, importingShare: false }),
+}));
 vi.mock("../../solus/runtime", () => ({ solus: {} }));
 vi.mock("../../solus/use-thread-session", () => ({
   useThreadSession: () =>

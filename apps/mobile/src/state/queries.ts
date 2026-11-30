@@ -10,7 +10,7 @@ import {
 import { resolveFilesystemReadAccess } from "@t3tools/client-runtime/state/filesystem";
 import { environmentSession } from "./session";
 import { useEnvironmentPresentation } from "./presentation";
-import type { VcsRefTarget } from "@t3tools/client-runtime/state/vcs";
+import { mergeBranchRefPages, type VcsRefTarget } from "@t3tools/client-runtime/state/vcs";
 import type {
   EnvironmentId,
   OrchestrationV2ProjectedTurnItem,
@@ -352,18 +352,12 @@ export function usePaginatedBranches(target: VcsRefTarget) {
       const value = AsyncResult.getOrElse(result, () => null);
       return value === null ? [] : [value];
     });
-    const refs = new Map<string, VcsRef>();
-    for (const value of values) {
-      for (const ref of value.refs) {
-        refs.set(ref.name, ref);
-      }
-    }
     const first = values[0] ?? null;
     const last = values.at(-1) ?? null;
     return first === null || last === null
         ? null
         : {
-            refs: [...refs.values()],
+            refs: mergeBranchRefPages(values),
             isRepo: first.isRepo,
             hasPrimaryRemote: first.hasPrimaryRemote,
             nextCursor: last.nextCursor,
@@ -447,6 +441,7 @@ export function useComposerPathSearch(target: ComposerPathSearchTarget) {
     resolve,
   );
   const { canReadFiles } = fileAccess;
+  const scope = useVcsQueryScope(debouncedTarget.environmentId ?? "");
   const searchTarget =
     debouncedTarget.environmentId !== null &&
     debouncedTarget.cwd !== null &&
@@ -468,9 +463,27 @@ export function useComposerPathSearch(target: ComposerPathSearchTarget) {
     normalizedTarget.environmentId === debouncedTarget.environmentId &&
     normalizedTarget.cwd === debouncedTarget.cwd;
 
+  const sourceKey =
+    canReadFiles && hasTarget && isSameCheckout
+      ? JSON.stringify([scope, debouncedTarget.environmentId, debouncedTarget.cwd])
+      : null;
+  const [settled, setSettled] = useState<{
+    readonly sourceKey: string;
+    readonly data: NonNullable<typeof result.data>;
+  } | null>(null);
+  if (settled && settled.sourceKey !== sourceKey) {
+    setSettled(null);
+  } else if (sourceKey !== null && result.data !== null && settled?.data !== result.data) {
+    setSettled({ sourceKey, data: result.data });
+  }
+  const shownData =
+    result.data === null && result.isPending && !result.error && settled?.sourceKey === sourceKey
+      ? settled.data
+      : result.data;
+
   return {
     // Entries from another checkout must not be offered while the new one is debounced.
-    entries: isSameCheckout ? (result.data?.entries ?? []) : [],
+    entries: sourceKey !== null ? (shownData?.entries ?? []) : [],
     error:
       !hasTarget || fileAccess.isPending
         ? null

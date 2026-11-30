@@ -16,6 +16,7 @@ import * as Effect from 'effect/Effect'
 
 /** A file the person picked, as the platform picker reports it. */
 export interface PickedFile {
+  draftAttachmentId?: string
   uri: string
   name: string
   mimeType: string | null

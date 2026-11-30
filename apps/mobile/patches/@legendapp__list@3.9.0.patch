@@ -1,0 +1,724 @@
+diff --git a/react-native.js b/react-native.js
+index 785118a..6e4d294 100644
+--- a/react-native.js
++++ b/react-native.js
+@@ -1344,7 +1344,8 @@ function checkAtBottom(ctx, allowedEdge, allowGateCreatedInCurrentCheck) {
+     return;
+   }
+   if (contentSize > 0 && queuedInitialLayout) {
+-    const isContentLess = contentSize < scrollLength;
++    // T3 patch: a top inset (e.g. a translucent header) shrinks the room content has to fit in.
++    const isContentLess = contentSize + getContentInsetTop(ctx) < scrollLength;
+     const isAtEnd = isContentLess || distanceFromEnd <= EDGE_POSITION_EPSILON;
+     const deferEndExit = !isAtEnd && state.measuringContainersInLayout && (maintainingScrollAtEnd === "pending-instant" || maintainingScrollAtEnd === "pending-animated") && !state.endFollowInterrupted && peek$(ctx, "isAtEnd");
+     if (!deferEndExit) set$(ctx, "isAtEnd", isAtEnd);
+@@ -5062,7 +5063,12 @@ function calculateItemsInView(ctx, params = {}) {
+     const scrollAdjustPendingBeforeMVCP = (_f = peek$(ctx, "scrollAdjustPending")) != null ? _f : 0;
+     checkMVCP == null ? void 0 : checkMVCP();
+     const didMVCPAdjustScroll = !!checkMVCP && (state.scroll !== scrollBeforeMVCP || ((_g = peek$(ctx, "scrollAdjustPending")) != null ? _g : 0) !== scrollAdjustPendingBeforeMVCP);
+-    if (didMVCPAdjustScroll) {
++    if (state.props.nativeOpeningAtEnd && !state.isDragging) {
++      // Keep allocating the bottom window as estimates become measurements.
++      // The native scroll view can still report its pre-layout offset here.
++      scroll = Math.max(0, totalSize - topPad - scrollLength);
++      updateScrollRange();
++    } else if (didMVCPAdjustScroll) {
+       updateScroll2(state.scroll);
+       updateScrollRange();
+     }
+@@ -6018,6 +6024,7 @@ var getComponent = (Component) => {
+ };
+ 
+ // src/components/PositionView.native.tsx
++var EndLayoutContext = React2__namespace.createContext(false);
+ var PositionViewState = typedMemo(function PositionViewState2({
+   id,
+   horizontal,
+@@ -6025,6 +6032,7 @@ var PositionViewState = typedMemo(function PositionViewState2({
+   refView,
+   ...rest
+ }) {
++  const endLayout = React2__namespace.useContext(EndLayoutContext);
+   const [position = POSITION_OUT_OF_VIEW, _itemKey, layoutReady = true] = useArr$([
+     `containerPosition${id}`,
+     `containerItemKey${id}`,
+@@ -6034,7 +6042,7 @@ var PositionViewState = typedMemo(function PositionViewState2({
+     ReactNative.View,
+     {
+       ref: refView,
+-      style: [style, horizontal ? { left: position } : { top: position }, !layoutReady && { opacity: 0 }],
++      style: endLayout ? { position: "relative", flexShrink: 0 } : [style, horizontal ? { left: position } : { top: position }, !layoutReady && { opacity: 0 }],
+       ...rest,
+       pointerEvents: layoutReady ? void 0 : "none"
+     }
+@@ -6722,6 +6730,8 @@ var isFabric = IsNewArchitecture;
+ var useCommittedMinSize = isFabric ? () => useArr$(["totalSize"])[0] : () => void 0;
+ var ContainersLayer = typedMemo(function ContainersLayer2({
+   children,
++  EndLayoutContainer,
++  placingFromEnd = false,
+   contentRowGap,
+   footer,
+   freshDataTransitionEpoch,
+@@ -6740,7 +6750,8 @@ var ContainersLayer = typedMemo(function ContainersLayer2({
+   ]);
+   const showEstimatedItems = !!ctx.state.hasEstimatedInitialLayout && !hasActiveInitialScroll(ctx.state);
+   const canShowItems = !!readyToRender || showEstimatedItems;
+-  const isVisible = useFreshDataTransitionVisibility(canShowItems, freshDataTransitionEpoch);
++  const listVisible = useFreshDataTransitionVisibility(canShowItems, freshDataTransitionEpoch);
++  const isVisible = placingFromEnd || listVisible;
+   const style = horizontal ? {
+     height: otherAxisSize || "100%",
+     minHeight: otherAxisSize,
+@@ -6767,7 +6778,11 @@ var ContainersLayer = typedMemo(function ContainersLayer2({
+       }
+     }
+   }
+-  const layer = renderRows && /* @__PURE__ */ React2__namespace.createElement(ReactNative.Animated.View, { pointerEvents: isVisible ? void 0 : "none", style }, /* @__PURE__ */ React2__namespace.createElement(ContainerLayoutCoordinator, null, children));
++  const rows = React2__namespace.createElement(ContainerLayoutCoordinator, null, children);
++  const layer = renderRows && (EndLayoutContainer
++    ? React2__namespace.createElement(EndLayoutContext.Provider, { value: placingFromEnd },
++        React2__namespace.createElement(EndLayoutContainer, { placingFromEnd, style, pointerEvents: isVisible ? void 0 : "none" }, rows))
++    : React2__namespace.createElement(ReactNative.Animated.View, { pointerEvents: isVisible ? void 0 : "none", style }, rows));
+   const ContentExtent = isFabric && !horizontal ? ctx.state.props.contentExtentComponentInternal : void 0;
+   if (ContentExtent) {
+     const rowsExtent = renderRows ? Math.max(0, (minSize != null ? minSize : 0) - gapY) : 0;
+@@ -6785,7 +6800,30 @@ var ContainersLayer = typedMemo(function ContainersLayer2({
+   }
+   return layer;
+ });
++// Yoga places the same keyed cell hosts in reading order until their virtual offsets are ready.
++function EndLayoutLayer({ children, initialEndLayout, ...props }) {
++  const ctx = useStateContext();
++  const indices = useArr$(initialEndLayout.active
++    ? children.map((_, id) => "containerItemIndex" + id)
++    : ["numContainersPooled"]);
++  const slots = initialEndLayout.active
++    ? children.map((child, id) => ({ child, index: indices[id] })).filter(slot => slot.index != null && slot.index >= 0)
++        .sort((left, right) => left.index - right.index)
++    : [];
++  // A measurement can leave spare pool slots outside the current contiguous window.
++  // Only the suffix that includes the final item belongs in the opening column.
++  let start = slots.length;
++  let index = ctx.state.props.data.length - 1;
++  while (start > 0 && slots[start - 1].index === index) {
++    start--;
++    index--;
++  }
++  const placingFromEnd = start < slots.length;
++  return React2__namespace.createElement(ContainersLayer, { ...props, EndLayoutContainer: initialEndLayout.Container, placingFromEnd },
++    placingFromEnd ? slots.slice(start).map(slot => slot.child) : children);
++}
+ var Containers = typedMemo(function Containers2({
++  initialEndLayout,
+   contentRowGap,
+   footer,
+   freshDataTransitionEpoch,
+@@ -6814,6 +6852,11 @@ var Containers = typedMemo(function Containers2({
+       )
+     );
+   }
++  if (initialEndLayout) {
++    return React2__namespace.createElement(EndLayoutLayer, {
++      initialEndLayout, contentRowGap, footer, freshDataTransitionEpoch, horizontal, renderRows
++    }, containers);
++  }
+   return /* @__PURE__ */ React2__namespace.createElement(
+     ContainersLayer,
+     {
+@@ -6988,6 +7031,7 @@ var AlignItemsAtEndSpacer = typedMemo(function AlignItemsAtEndSpacer2({ horizont
+   );
+ });
+ var ListComponent = typedMemo(function ListComponent2({
++  initialEndLayout,
+   autoscrollToTopThreshold,
+   canRender,
+   freshDataTransitionEpoch,
+@@ -7136,6 +7180,7 @@ var ListComponent = typedMemo(function ListComponent2({
+     (renderRows || extentFooter) && /* @__PURE__ */ React2__namespace.createElement(
+       Containers,
+       {
++        initialEndLayout,
+         contentRowGap: typeof rowGap === "number" ? Math.max(0, rowGap) : void 0,
+         footer: extentFooter,
+         freshDataTransitionEpoch,
+@@ -8288,7 +8333,10 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
+       contentLength: getContentSize(ctx),
+       data: state.props.data,
+       dataKey: state.props.dataKey,
+-      distanceFromEnd: Math.max(0, getContentSize(ctx) - getObservedScrollOffset(ctx) - state.scrollLength),
++      // T3 patch: computed on read; the scroll read forces a layout every getState() caller paid for.
++      get distanceFromEnd() {
++        return Math.max(0, getContentSize(ctx) - getObservedScrollOffset(ctx) - state.scrollLength);
++      },
+       elementAtIndex: (index) => {
+         var _a3;
+         return (_a3 = ctx.viewRefs.get(findContainerId(ctx, getId(state, index)))) == null ? void 0 : _a3.current;
+@@ -8820,6 +8868,8 @@ var LegendListInner = typedForwardRef(function LegendListInner2(props, forwarded
+   const scrollElementResolved = Platform.OS === "web" && !renderScrollComponent ? scrollElement : void 0;
+   const useWindowScrollResolved = Platform.OS === "web" && !!useWindowScroll && scrollElementResolved === void 0 && !renderScrollComponent;
+   const hasExternalScroll = useWindowScrollResolved || scrollElementResolved !== void 0;
++  const startFromEnd = IsNewArchitecture && !!props.initialEndLayout?.active && initialScrollAtEnd && !horizontal &&
++    numColumnsProp === 1 && !positionComponentInternal && estimatedListSize?.height > 0 && estimatedListSize.width > 0;
+   const refState = React2.useRef(void 0);
+   const sizeCacheOwnerRef = React2.useRef(void 0);
+   sizeCacheOwnerRef.current = props.ItemSeparatorComponent ? void 0 : keyExtractorProp != null ? keyExtractorProp : dataProp;
+@@ -8827,7 +8877,7 @@ var LegendListInner = typedForwardRef(function LegendListInner2(props, forwarded
+   const prevHasOverrideItemLayout = React2.useRef(hasOverrideItemLayout);
+   if (!refState.current) {
+     if (!ctx.state) {
+-      const shouldEstimateInitialLayout = IsNewArchitecture && showImmediately;
++      const shouldEstimateInitialLayout = IsNewArchitecture && (showImmediately || startFromEnd);
+       const initialScrollLength = (estimatedListSize != null ? estimatedListSize : IsNewArchitecture && !shouldEstimateInitialLayout ? { height: 0, width: 0 } : getWindowSize())[horizontal ? "width" : "height"];
+       const hasEstimatedInitialLayout = shouldEstimateInitialLayout && Number.isFinite(initialScrollLength) && initialScrollLength > 0;
+       ctx.values.set("adaptiveRender", (_m = experimental_adaptiveRender == null ? void 0 : experimental_adaptiveRender.initialMode) != null ? _m : "normal");
+@@ -8948,6 +8998,7 @@ var LegendListInner = typedForwardRef(function LegendListInner2(props, forwarded
+   const throttleScrollFn = scrollEventThrottle && onScrollProp ? throttledOnScroll : onScrollProp;
+   const didAnchoredEndSpaceAnchorIndexChange = !isFirstLocal && !didDataChangeLocal && ((_q = state.props.anchoredEndSpace) == null ? void 0 : _q.anchorIndex) !== (anchoredEndSpace == null ? void 0 : anchoredEndSpace.anchorIndex);
+   state.props = {
++    nativeOpeningAtEnd: startFromEnd,
+     adaptiveRender: experimental_adaptiveRender,
+     alignItemsAtEnd,
+     alignItemsAtEndPaddingEnabled: useAlignItemsAtEndPadding,
+@@ -9340,7 +9391,9 @@ var LegendListInner = typedForwardRef(function LegendListInner2(props, forwarded
+   }, [viewabilityConfig, viewabilityConfigCallbackPairs, onViewableItemsChanged]);
+   useInit(() => {
+     if (!IsNewArchitecture || state.hasEstimatedInitialLayout) {
+-      doInitialAllocateContainers(ctx);
++      if (doInitialAllocateContainers(ctx) && startFromEnd) {
++        calculateItemsInView(ctx, { dataChanged: true, doMVCP: false });
++      }
+     }
+   });
+   React2.useImperativeHandle(forwardedRef, () => createImperativeHandle(ctx, scheduleImperativeScrollCommit), []);
+@@ -9403,6 +9456,7 @@ var LegendListInner = typedForwardRef(function LegendListInner2(props, forwarded
+     {
+       ...restProps,
+       alignItemsAtEnd,
++      initialEndLayout: IsNewArchitecture && !horizontal && numColumnsProp === 1 && !positionComponentInternal ? props.initialEndLayout : void 0,
+       autoscrollToTopThreshold: typeof maintainVisibleContentPositionProp === "object" ? maintainVisibleContentPositionProp == null ? void 0 : maintainVisibleContentPositionProp.autoscrollToTopThreshold : void 0,
+       canRender,
+       contentContainerStyle,
+diff --git a/react-native.mjs b/react-native.mjs
+index 8aae009..a5327b4 100644
+--- a/react-native.mjs
++++ b/react-native.mjs
+@@ -1323,7 +1323,8 @@ function checkAtBottom(ctx, allowedEdge, allowGateCreatedInCurrentCheck) {
+     return;
+   }
+   if (contentSize > 0 && queuedInitialLayout) {
+-    const isContentLess = contentSize < scrollLength;
++    // T3 patch: a top inset (e.g. a translucent header) shrinks the room content has to fit in.
++    const isContentLess = contentSize + getContentInsetTop(ctx) < scrollLength;
+     const isAtEnd = isContentLess || distanceFromEnd <= EDGE_POSITION_EPSILON;
+     const deferEndExit = !isAtEnd && state.measuringContainersInLayout && (maintainingScrollAtEnd === "pending-instant" || maintainingScrollAtEnd === "pending-animated") && !state.endFollowInterrupted && peek$(ctx, "isAtEnd");
+     if (!deferEndExit) set$(ctx, "isAtEnd", isAtEnd);
+@@ -5041,7 +5042,12 @@ function calculateItemsInView(ctx, params = {}) {
+     const scrollAdjustPendingBeforeMVCP = (_f = peek$(ctx, "scrollAdjustPending")) != null ? _f : 0;
+     checkMVCP == null ? void 0 : checkMVCP();
+     const didMVCPAdjustScroll = !!checkMVCP && (state.scroll !== scrollBeforeMVCP || ((_g = peek$(ctx, "scrollAdjustPending")) != null ? _g : 0) !== scrollAdjustPendingBeforeMVCP);
+-    if (didMVCPAdjustScroll) {
++    if (state.props.nativeOpeningAtEnd && !state.isDragging) {
++      // Keep allocating the bottom window as estimates become measurements.
++      // The native scroll view can still report its pre-layout offset here.
++      scroll = Math.max(0, totalSize - topPad - scrollLength);
++      updateScrollRange();
++    } else if (didMVCPAdjustScroll) {
+       updateScroll2(state.scroll);
+       updateScrollRange();
+     }
+@@ -5997,6 +6003,7 @@ var getComponent = (Component) => {
+ };
+ 
+ // src/components/PositionView.native.tsx
++var EndLayoutContext = React2.createContext(false);
+ var PositionViewState = typedMemo(function PositionViewState2({
+   id,
+   horizontal,
+@@ -6004,6 +6011,7 @@ var PositionViewState = typedMemo(function PositionViewState2({
+   refView,
+   ...rest
+ }) {
++  const endLayout = React2.useContext(EndLayoutContext);
+   const [position = POSITION_OUT_OF_VIEW, _itemKey, layoutReady = true] = useArr$([
+     `containerPosition${id}`,
+     `containerItemKey${id}`,
+@@ -6013,7 +6021,7 @@ var PositionViewState = typedMemo(function PositionViewState2({
+     View$1,
+     {
+       ref: refView,
+-      style: [style, horizontal ? { left: position } : { top: position }, !layoutReady && { opacity: 0 }],
++      style: endLayout ? { position: "relative", flexShrink: 0 } : [style, horizontal ? { left: position } : { top: position }, !layoutReady && { opacity: 0 }],
+       ...rest,
+       pointerEvents: layoutReady ? void 0 : "none"
+     }
+@@ -6701,6 +6709,8 @@ var isFabric = IsNewArchitecture;
+ var useCommittedMinSize = isFabric ? () => useArr$(["totalSize"])[0] : () => void 0;
+ var ContainersLayer = typedMemo(function ContainersLayer2({
+   children,
++  EndLayoutContainer,
++  placingFromEnd = false,
+   contentRowGap,
+   footer,
+   freshDataTransitionEpoch,
+@@ -6719,7 +6729,8 @@ var ContainersLayer = typedMemo(function ContainersLayer2({
+   ]);
+   const showEstimatedItems = !!ctx.state.hasEstimatedInitialLayout && !hasActiveInitialScroll(ctx.state);
+   const canShowItems = !!readyToRender || showEstimatedItems;
+-  const isVisible = useFreshDataTransitionVisibility(canShowItems, freshDataTransitionEpoch);
++  const listVisible = useFreshDataTransitionVisibility(canShowItems, freshDataTransitionEpoch);
++  const isVisible = placingFromEnd || listVisible;
+   const style = horizontal ? {
+     height: otherAxisSize || "100%",
+     minHeight: otherAxisSize,
+@@ -6746,7 +6757,11 @@ var ContainersLayer = typedMemo(function ContainersLayer2({
+       }
+     }
+   }
+-  const layer = renderRows && /* @__PURE__ */ React2.createElement(Animated.View, { pointerEvents: isVisible ? void 0 : "none", style }, /* @__PURE__ */ React2.createElement(ContainerLayoutCoordinator, null, children));
++  const rows = React2.createElement(ContainerLayoutCoordinator, null, children);
++  const layer = renderRows && (EndLayoutContainer
++    ? React2.createElement(EndLayoutContext.Provider, { value: placingFromEnd },
++        React2.createElement(EndLayoutContainer, { placingFromEnd, style, pointerEvents: isVisible ? void 0 : "none" }, rows))
++    : React2.createElement(Animated.View, { pointerEvents: isVisible ? void 0 : "none", style }, rows));
+   const ContentExtent = isFabric && !horizontal ? ctx.state.props.contentExtentComponentInternal : void 0;
+   if (ContentExtent) {
+     const rowsExtent = renderRows ? Math.max(0, (minSize != null ? minSize : 0) - gapY) : 0;
+@@ -6764,7 +6779,30 @@ var ContainersLayer = typedMemo(function ContainersLayer2({
+   }
+   return layer;
+ });
++// Yoga places the same keyed cell hosts in reading order until their virtual offsets are ready.
++function EndLayoutLayer({ children, initialEndLayout, ...props }) {
++  const ctx = useStateContext();
++  const indices = useArr$(initialEndLayout.active
++    ? children.map((_, id) => "containerItemIndex" + id)
++    : ["numContainersPooled"]);
++  const slots = initialEndLayout.active
++    ? children.map((child, id) => ({ child, index: indices[id] })).filter(slot => slot.index != null && slot.index >= 0)
++        .sort((left, right) => left.index - right.index)
++    : [];
++  // A measurement can leave spare pool slots outside the current contiguous window.
++  // Only the suffix that includes the final item belongs in the opening column.
++  let start = slots.length;
++  let index = ctx.state.props.data.length - 1;
++  while (start > 0 && slots[start - 1].index === index) {
++    start--;
++    index--;
++  }
++  const placingFromEnd = start < slots.length;
++  return React2.createElement(ContainersLayer, { ...props, EndLayoutContainer: initialEndLayout.Container, placingFromEnd },
++    placingFromEnd ? slots.slice(start).map(slot => slot.child) : children);
++}
+ var Containers = typedMemo(function Containers2({
++  initialEndLayout,
+   contentRowGap,
+   footer,
+   freshDataTransitionEpoch,
+@@ -6793,6 +6831,11 @@ var Containers = typedMemo(function Containers2({
+       )
+     );
+   }
++  if (initialEndLayout) {
++    return React2.createElement(EndLayoutLayer, {
++      initialEndLayout, contentRowGap, footer, freshDataTransitionEpoch, horizontal, renderRows
++    }, containers);
++  }
+   return /* @__PURE__ */ React2.createElement(
+     ContainersLayer,
+     {
+@@ -6967,6 +7010,7 @@ var AlignItemsAtEndSpacer = typedMemo(function AlignItemsAtEndSpacer2({ horizont
+   );
+ });
+ var ListComponent = typedMemo(function ListComponent2({
++  initialEndLayout,
+   autoscrollToTopThreshold,
+   canRender,
+   freshDataTransitionEpoch,
+@@ -7115,6 +7159,7 @@ var ListComponent = typedMemo(function ListComponent2({
+     (renderRows || extentFooter) && /* @__PURE__ */ React2.createElement(
+       Containers,
+       {
++        initialEndLayout,
+         contentRowGap: typeof rowGap === "number" ? Math.max(0, rowGap) : void 0,
+         footer: extentFooter,
+         freshDataTransitionEpoch,
+@@ -8267,7 +8312,10 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
+       contentLength: getContentSize(ctx),
+       data: state.props.data,
+       dataKey: state.props.dataKey,
+-      distanceFromEnd: Math.max(0, getContentSize(ctx) - getObservedScrollOffset(ctx) - state.scrollLength),
++      // T3 patch: computed on read; the scroll read forces a layout every getState() caller paid for.
++      get distanceFromEnd() {
++        return Math.max(0, getContentSize(ctx) - getObservedScrollOffset(ctx) - state.scrollLength);
++      },
+       elementAtIndex: (index) => {
+         var _a3;
+         return (_a3 = ctx.viewRefs.get(findContainerId(ctx, getId(state, index)))) == null ? void 0 : _a3.current;
+@@ -8799,6 +8847,8 @@ var LegendListInner = typedForwardRef(function LegendListInner2(props, forwarded
+   const scrollElementResolved = Platform.OS === "web" && !renderScrollComponent ? scrollElement : void 0;
+   const useWindowScrollResolved = Platform.OS === "web" && !!useWindowScroll && scrollElementResolved === void 0 && !renderScrollComponent;
+   const hasExternalScroll = useWindowScrollResolved || scrollElementResolved !== void 0;
++  const startFromEnd = IsNewArchitecture && !!props.initialEndLayout?.active && initialScrollAtEnd && !horizontal &&
++    numColumnsProp === 1 && !positionComponentInternal && estimatedListSize?.height > 0 && estimatedListSize.width > 0;
+   const refState = useRef(void 0);
+   const sizeCacheOwnerRef = useRef(void 0);
+   sizeCacheOwnerRef.current = props.ItemSeparatorComponent ? void 0 : keyExtractorProp != null ? keyExtractorProp : dataProp;
+@@ -8806,7 +8856,7 @@ var LegendListInner = typedForwardRef(function LegendListInner2(props, forwarded
+   const prevHasOverrideItemLayout = useRef(hasOverrideItemLayout);
+   if (!refState.current) {
+     if (!ctx.state) {
+-      const shouldEstimateInitialLayout = IsNewArchitecture && showImmediately;
++      const shouldEstimateInitialLayout = IsNewArchitecture && (showImmediately || startFromEnd);
+       const initialScrollLength = (estimatedListSize != null ? estimatedListSize : IsNewArchitecture && !shouldEstimateInitialLayout ? { height: 0, width: 0 } : getWindowSize())[horizontal ? "width" : "height"];
+       const hasEstimatedInitialLayout = shouldEstimateInitialLayout && Number.isFinite(initialScrollLength) && initialScrollLength > 0;
+       ctx.values.set("adaptiveRender", (_m = experimental_adaptiveRender == null ? void 0 : experimental_adaptiveRender.initialMode) != null ? _m : "normal");
+@@ -8927,6 +8977,7 @@ var LegendListInner = typedForwardRef(function LegendListInner2(props, forwarded
+   const throttleScrollFn = scrollEventThrottle && onScrollProp ? throttledOnScroll : onScrollProp;
+   const didAnchoredEndSpaceAnchorIndexChange = !isFirstLocal && !didDataChangeLocal && ((_q = state.props.anchoredEndSpace) == null ? void 0 : _q.anchorIndex) !== (anchoredEndSpace == null ? void 0 : anchoredEndSpace.anchorIndex);
+   state.props = {
++    nativeOpeningAtEnd: startFromEnd,
+     adaptiveRender: experimental_adaptiveRender,
+     alignItemsAtEnd,
+     alignItemsAtEndPaddingEnabled: useAlignItemsAtEndPadding,
+@@ -9319,7 +9370,9 @@ var LegendListInner = typedForwardRef(function LegendListInner2(props, forwarded
+   }, [viewabilityConfig, viewabilityConfigCallbackPairs, onViewableItemsChanged]);
+   useInit(() => {
+     if (!IsNewArchitecture || state.hasEstimatedInitialLayout) {
+-      doInitialAllocateContainers(ctx);
++      if (doInitialAllocateContainers(ctx) && startFromEnd) {
++        calculateItemsInView(ctx, { dataChanged: true, doMVCP: false });
++      }
+     }
+   });
+   useImperativeHandle(forwardedRef, () => createImperativeHandle(ctx, scheduleImperativeScrollCommit), []);
+@@ -9382,6 +9435,7 @@ var LegendListInner = typedForwardRef(function LegendListInner2(props, forwarded
+     {
+       ...restProps,
+       alignItemsAtEnd,
++      initialEndLayout: IsNewArchitecture && !horizontal && numColumnsProp === 1 && !positionComponentInternal ? props.initialEndLayout : void 0,
+       autoscrollToTopThreshold: typeof maintainVisibleContentPositionProp === "object" ? maintainVisibleContentPositionProp == null ? void 0 : maintainVisibleContentPositionProp.autoscrollToTopThreshold : void 0,
+       canRender,
+       contentContainerStyle,
+diff --git a/react-native.d.ts b/react-native.d.ts
+index 4c3bc01..15099b1 100644
+--- a/react-native.d.ts
++++ b/react-native.d.ts
+@@ -222,6 +222,11 @@ interface LegendListSpecificProps<ItemT, TItemType extends string | undefined> {
+      * @default false
+      */
+     initialScrollAtEnd?: boolean;
++    /** Place the mounted suffix in native flow while opening a vertical, single-column list at its end. */
++    initialEndLayout?: {
++        active: boolean;
++        Container: React.ComponentType<Pick<React.ComponentProps<typeof import("react-native").Animated.View>, "style" | "pointerEvents"> & { placingFromEnd: boolean; children?: React.ReactNode }>;
++    };
+     /**
+      * Index to scroll to initially.
+      * @default 0
+diff --git a/reanimated.d.ts b/reanimated.d.ts
+index 2b2cde9..2d0d73d 100644
+--- a/reanimated.d.ts
++++ b/reanimated.d.ts
+@@ -223,6 +223,11 @@ interface LegendListSpecificProps<ItemT, TItemType extends string | undefined> {
+      * @default false
+      */
+     initialScrollAtEnd?: boolean;
++    /** Place the mounted suffix in native flow while opening a vertical, single-column list at its end. */
++    initialEndLayout?: {
++        active: boolean;
++        Container: React.ComponentType<Pick<React.ComponentProps<typeof import("react-native").Animated.View>, "style" | "pointerEvents"> & { placingFromEnd: boolean; children?: React.ReactNode }>;
++    };
+     /**
+      * Index to scroll to initially.
+      * @default 0
+diff --git a/react-native.web.js b/react-native.web.js
+index ca0217a..43db684 100644
+--- a/react-native.web.js
++++ b/react-native.web.js
+@@ -9024,7 +9024,10 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
+       contentLength: getContentSize(ctx),
+       data: state.props.data,
+       dataKey: state.props.dataKey,
+-      distanceFromEnd: Math.max(0, getContentSize(ctx) - getObservedScrollOffset(ctx) - state.scrollLength),
++      // T3 patch: computed on read; the scroll read forces a layout every getState() caller paid for.
++      get distanceFromEnd() {
++        return Math.max(0, getContentSize(ctx) - getObservedScrollOffset(ctx) - state.scrollLength);
++      },
+       elementAtIndex: (index) => {
+         var _a3;
+         return (_a3 = ctx.viewRefs.get(findContainerId(ctx, getId(state, index)))) == null ? void 0 : _a3.current;
+diff --git a/react-native.web.mjs b/react-native.web.mjs
+index 801cd3d..5907106 100644
+--- a/react-native.web.mjs
++++ b/react-native.web.mjs
+@@ -9003,7 +9003,10 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
+       contentLength: getContentSize(ctx),
+       data: state.props.data,
+       dataKey: state.props.dataKey,
+-      distanceFromEnd: Math.max(0, getContentSize(ctx) - getObservedScrollOffset(ctx) - state.scrollLength),
++      // T3 patch: computed on read; the scroll read forces a layout every getState() caller paid for.
++      get distanceFromEnd() {
++        return Math.max(0, getContentSize(ctx) - getObservedScrollOffset(ctx) - state.scrollLength);
++      },
+       elementAtIndex: (index) => {
+         var _a3;
+         return (_a3 = ctx.viewRefs.get(findContainerId(ctx, getId(state, index)))) == null ? void 0 : _a3.current;
+diff --git a/react.js b/react.js
+index ca0217a..05a943f 100644
+--- a/react.js
++++ b/react.js
+@@ -6415,7 +6415,8 @@ function useOnLayoutSync({
+   onLayoutProp,
+   onLayoutChange,
+   webLayoutResync,
+-  webExternalScroll = false
++  webExternalScroll = false,
++  measureNowRef
+ }, deps) {
+   const callbacks = useLatestRef({ onLayoutChange, onLayoutProp, webLayoutResync });
+   const onExternalLayout = React3.useCallback(
+@@ -6448,7 +6449,7 @@ function useOnLayoutSync({
+       emit(toLayout(rect), true);
+       prevRect = rect;
+     }
+-    return createResizeObserver(element, (entry) => {
++    const disconnectResizeObserver = createResizeObserver(element, (entry) => {
+       var _a4, _b2, _c;
+       const target = entry.target instanceof HTMLElement ? entry.target : void 0;
+       const borderBoxSize = Array.isArray(entry.borderBoxSize) ? entry.borderBoxSize[0] : entry.borderBoxSize;
+@@ -6466,7 +6467,30 @@ function useOnLayoutSync({
+         emit(toLayout(rectObserved), false);
+       }
+     });
+-  }, [callbacks, measureInLayoutEffect, webExternalScroll, ...deps || []]);
++    if (!measureNowRef) return disconnectResizeObserver;
++    // T3 patch: measure on demand through the observer's own baseline, so a
++    // forced read and a later observer delivery never disagree about the size.
++    const measureNow = () => {
++      const rect = element.getBoundingClientRect();
++      if (rect.height === 0 && rect.width === 0) return;
++      const previousRect = prevRect != null ? prevRect : getContainerLayoutBaseline(element);
++      if (previousRect !== void 0 && rect.width === previousRect.width && rect.height === previousRect.height) return;
++      prevRect = rect;
++      emit(toLayout(rect), true);
++      // The browser only reports sizes that differ from its last delivery. Re-observe so a
++      // return to that size is still reported against the baseline this read just moved.
++      if (typeof ResizeObserver !== "undefined" && callbackMap.has(element)) {
++        const observer = getGlobalResizeObserver();
++        observer.unobserve(element);
++        observer.observe(element, { box: "border-box" });
++      }
++    };
++    measureNowRef.current = measureNow;
++    return () => {
++      if (measureNowRef.current === measureNow) measureNowRef.current = void 0;
++      disconnectResizeObserver();
++    };
++  }, [callbacks, measureInLayoutEffect, measureNowRef, webExternalScroll, ...deps || []]);
+   return webExternalScroll ? { onLayout: onExternalLayout } : {};
+ }
+ function toLayout(rect) {
+@@ -7842,10 +7866,10 @@ function useStableRenderComponent(renderComponent, mapProps) {
+     [mapPropsRef, renderComponentRef]
+   );
+ }
+-var LayoutView = ({ onLayoutChange, refView, children, ...rest }) => {
++var LayoutView = ({ onLayoutChange, refView, measureRef, children, ...rest }) => {
+   const localRef = React3.useRef(null);
+   const ref = refView != null ? refView : localRef;
+-  useOnLayoutSync({ onLayoutChange, ref });
++  useOnLayoutSync({ onLayoutChange, ref, measureNowRef: measureRef });
+   return /* @__PURE__ */ React3__namespace.createElement("div", { ...rest, ref }, children);
+ };
+ var subscribeScreenReader = () => () => {
+@@ -7922,6 +7946,16 @@ var ListComponent = typedMemo(function ListComponent2({
+   );
+   const ScrollComponent = renderScrollComponent ? CustomScrollComponent : ListComponentScrollView;
+   const SnapOrScroll = snapToIndices ? SnapWrapper : ScrollComponent;
++  // T3 patch: header and footer sizes otherwise arrive from a resize observer
++  // after layout, so a scroll to the end right after a commit that changed them
++  // (a thread switch) computed its target from the previous sizes.
++  const measureHeaderRef = React3.useRef(void 0);
++  const measureFooterRef = React3.useRef(void 0);
++  ctx.state.measureHeaderAndFooter = () => {
++    var _a3, _b;
++    (_a3 = measureHeaderRef.current) == null ? void 0 : _a3.call(measureHeaderRef);
++    (_b = measureFooterRef.current) == null ? void 0 : _b.call(measureFooterRef);
++  };
+   const updateFooterSize = React3.useCallback(
+     (size, afterSizeUpdate) => {
+       var _a4;
+@@ -7976,7 +8010,7 @@ var ListComponent = typedMemo(function ListComponent2({
+     },
+     [horizontal, onLayoutFooter, updateFooterSize]
+   );
+-  const footer = ListFooterComponent && /* @__PURE__ */ React3__namespace.createElement(LayoutView, { onLayoutChange: onLayoutFooterInternal, style: ListFooterComponentStyle }, getComponent(ListFooterComponent));
++  const footer = ListFooterComponent && /* @__PURE__ */ React3__namespace.createElement(LayoutView, { measureRef: measureFooterRef, onLayoutChange: onLayoutFooterInternal, style: ListFooterComponentStyle }, getComponent(ListFooterComponent));
+   const renderRows = canRender && !ListEmptyComponent;
+   const extentFooter = void 0;
+   return /* @__PURE__ */ React3__namespace.createElement(
+@@ -8000,7 +8034,7 @@ var ListComponent = typedMemo(function ListComponent2({
+       style: autoOtherAxisStyle ? [autoOtherAxisStyle, style] : style
+     },
+     Platform.OS !== "web",
+-    ListHeaderComponent && /* @__PURE__ */ React3__namespace.createElement(LayoutView, { onLayoutChange: onLayoutHeader, style: ListHeaderComponentStyle }, getComponent(ListHeaderComponent)),
++    ListHeaderComponent && /* @__PURE__ */ React3__namespace.createElement(LayoutView, { measureRef: measureHeaderRef, onLayoutChange: onLayoutHeader, style: ListHeaderComponentStyle }, getComponent(ListHeaderComponent)),
+     ListEmptyComponent && getComponent(ListEmptyComponent),
+     shouldRenderAlignItemsAtEndSpacer && /* @__PURE__ */ React3__namespace.createElement(AlignItemsAtEndSpacer, { horizontal }),
+     (renderRows || extentFooter) && /* @__PURE__ */ React3__namespace.createElement(
+@@ -8909,7 +8943,12 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
+         runScrollRequest(
+           pendingScroll.token,
+           state.pendingScrollResolve,
+-          () => state.props.data.length === 0 ? "unreachable" : scrollToEnd(ctx, pendingScroll.options),
++          () => {
++            var _a3;
++            if (state.props.data.length === 0) return "unreachable";
++            (_a3 = state.measureHeaderAndFooter) == null ? void 0 : _a3.call(state);
++            return scrollToEnd(ctx, pendingScroll.options);
++          },
+           () => isScrollToIndexReady(state.props.data.length - 1, true)
+         );
+       }
+@@ -9024,7 +9063,10 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
+       contentLength: getContentSize(ctx),
+       data: state.props.data,
+       dataKey: state.props.dataKey,
+-      distanceFromEnd: Math.max(0, getContentSize(ctx) - getObservedScrollOffset(ctx) - state.scrollLength),
++      // T3 patch: computed on read; the scroll read forces a layout every getState() caller paid for.
++      get distanceFromEnd() {
++        return Math.max(0, getContentSize(ctx) - getObservedScrollOffset(ctx) - state.scrollLength);
++      },
+       elementAtIndex: (index) => {
+         var _a3;
+         return (_a3 = ctx.viewRefs.get(findContainerId(ctx, getId(state, index)))) == null ? void 0 : _a3.current;
+diff --git a/react.mjs b/react.mjs
+index 801cd3d..a1c3fac 100644
+--- a/react.mjs
++++ b/react.mjs
+@@ -6394,7 +6394,8 @@ function useOnLayoutSync({
+   onLayoutProp,
+   onLayoutChange,
+   webLayoutResync,
+-  webExternalScroll = false
++  webExternalScroll = false,
++  measureNowRef
+ }, deps) {
+   const callbacks = useLatestRef({ onLayoutChange, onLayoutProp, webLayoutResync });
+   const onExternalLayout = useCallback(
+@@ -6427,7 +6428,7 @@ function useOnLayoutSync({
+       emit(toLayout(rect), true);
+       prevRect = rect;
+     }
+-    return createResizeObserver(element, (entry) => {
++    const disconnectResizeObserver = createResizeObserver(element, (entry) => {
+       var _a4, _b2, _c;
+       const target = entry.target instanceof HTMLElement ? entry.target : void 0;
+       const borderBoxSize = Array.isArray(entry.borderBoxSize) ? entry.borderBoxSize[0] : entry.borderBoxSize;
+@@ -6445,7 +6446,30 @@ function useOnLayoutSync({
+         emit(toLayout(rectObserved), false);
+       }
+     });
+-  }, [callbacks, measureInLayoutEffect, webExternalScroll, ...deps || []]);
++    if (!measureNowRef) return disconnectResizeObserver;
++    // T3 patch: measure on demand through the observer's own baseline, so a
++    // forced read and a later observer delivery never disagree about the size.
++    const measureNow = () => {
++      const rect = element.getBoundingClientRect();
++      if (rect.height === 0 && rect.width === 0) return;
++      const previousRect = prevRect != null ? prevRect : getContainerLayoutBaseline(element);
++      if (previousRect !== void 0 && rect.width === previousRect.width && rect.height === previousRect.height) return;
++      prevRect = rect;
++      emit(toLayout(rect), true);
++      // The browser only reports sizes that differ from its last delivery. Re-observe so a
++      // return to that size is still reported against the baseline this read just moved.
++      if (typeof ResizeObserver !== "undefined" && callbackMap.has(element)) {
++        const observer = getGlobalResizeObserver();
++        observer.unobserve(element);
++        observer.observe(element, { box: "border-box" });
++      }
++    };
++    measureNowRef.current = measureNow;
++    return () => {
++      if (measureNowRef.current === measureNow) measureNowRef.current = void 0;
++      disconnectResizeObserver();
++    };
++  }, [callbacks, measureInLayoutEffect, measureNowRef, webExternalScroll, ...deps || []]);
+   return webExternalScroll ? { onLayout: onExternalLayout } : {};
+ }
+ function toLayout(rect) {
+@@ -7821,10 +7845,10 @@ function useStableRenderComponent(renderComponent, mapProps) {
+     [mapPropsRef, renderComponentRef]
+   );
+ }
+-var LayoutView = ({ onLayoutChange, refView, children, ...rest }) => {
++var LayoutView = ({ onLayoutChange, refView, measureRef, children, ...rest }) => {
+   const localRef = useRef(null);
+   const ref = refView != null ? refView : localRef;
+-  useOnLayoutSync({ onLayoutChange, ref });
++  useOnLayoutSync({ onLayoutChange, ref, measureNowRef: measureRef });
+   return /* @__PURE__ */ React3.createElement("div", { ...rest, ref }, children);
+ };
+ var subscribeScreenReader = () => () => {
+@@ -7901,6 +7925,16 @@ var ListComponent = typedMemo(function ListComponent2({
+   );
+   const ScrollComponent = renderScrollComponent ? CustomScrollComponent : ListComponentScrollView;
+   const SnapOrScroll = snapToIndices ? SnapWrapper : ScrollComponent;
++  // T3 patch: header and footer sizes otherwise arrive from a resize observer
++  // after layout, so a scroll to the end right after a commit that changed them
++  // (a thread switch) computed its target from the previous sizes.
++  const measureHeaderRef = useRef(void 0);
++  const measureFooterRef = useRef(void 0);
++  ctx.state.measureHeaderAndFooter = () => {
++    var _a3, _b;
++    (_a3 = measureHeaderRef.current) == null ? void 0 : _a3.call(measureHeaderRef);
++    (_b = measureFooterRef.current) == null ? void 0 : _b.call(measureFooterRef);
++  };
+   const updateFooterSize = useCallback(
+     (size, afterSizeUpdate) => {
+       var _a4;
+@@ -7955,7 +7989,7 @@ var ListComponent = typedMemo(function ListComponent2({
+     },
+     [horizontal, onLayoutFooter, updateFooterSize]
+   );
+-  const footer = ListFooterComponent && /* @__PURE__ */ React3.createElement(LayoutView, { onLayoutChange: onLayoutFooterInternal, style: ListFooterComponentStyle }, getComponent(ListFooterComponent));
++  const footer = ListFooterComponent && /* @__PURE__ */ React3.createElement(LayoutView, { measureRef: measureFooterRef, onLayoutChange: onLayoutFooterInternal, style: ListFooterComponentStyle }, getComponent(ListFooterComponent));
+   const renderRows = canRender && !ListEmptyComponent;
+   const extentFooter = void 0;
+   return /* @__PURE__ */ React3.createElement(
+@@ -7979,7 +8013,7 @@ var ListComponent = typedMemo(function ListComponent2({
+       style: autoOtherAxisStyle ? [autoOtherAxisStyle, style] : style
+     },
+     Platform.OS !== "web",
+-    ListHeaderComponent && /* @__PURE__ */ React3.createElement(LayoutView, { onLayoutChange: onLayoutHeader, style: ListHeaderComponentStyle }, getComponent(ListHeaderComponent)),
++    ListHeaderComponent && /* @__PURE__ */ React3.createElement(LayoutView, { measureRef: measureHeaderRef, onLayoutChange: onLayoutHeader, style: ListHeaderComponentStyle }, getComponent(ListHeaderComponent)),
+     ListEmptyComponent && getComponent(ListEmptyComponent),
+     shouldRenderAlignItemsAtEndSpacer && /* @__PURE__ */ React3.createElement(AlignItemsAtEndSpacer, { horizontal }),
+     (renderRows || extentFooter) && /* @__PURE__ */ React3.createElement(
+@@ -8888,7 +8922,12 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
+         runScrollRequest(
+           pendingScroll.token,
+           state.pendingScrollResolve,
+-          () => state.props.data.length === 0 ? "unreachable" : scrollToEnd(ctx, pendingScroll.options),
++          () => {
++            var _a3;
++            if (state.props.data.length === 0) return "unreachable";
++            (_a3 = state.measureHeaderAndFooter) == null ? void 0 : _a3.call(state);
++            return scrollToEnd(ctx, pendingScroll.options);
++          },
+           () => isScrollToIndexReady(state.props.data.length - 1, true)
+         );
+       }
+@@ -9003,7 +9042,10 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
+       contentLength: getContentSize(ctx),
+       data: state.props.data,
+       dataKey: state.props.dataKey,
+-      distanceFromEnd: Math.max(0, getContentSize(ctx) - getObservedScrollOffset(ctx) - state.scrollLength),
++      // T3 patch: computed on read; the scroll read forces a layout every getState() caller paid for.
++      get distanceFromEnd() {
++        return Math.max(0, getContentSize(ctx) - getObservedScrollOffset(ctx) - state.scrollLength);
++      },
+       elementAtIndex: (index) => {
+         var _a3;
+         return (_a3 = ctx.viewRefs.get(findContainerId(ctx, getId(state, index)))) == null ? void 0 : _a3.current;

@@ -155,6 +155,26 @@ describe("incoming share imports", () => {
     expect(deps.onWarnings).toHaveBeenCalledWith(["too big"]);
   });
 
+  it("restores the draft when its account changes during a durable import", async () => {
+    let current = true;
+    const { deps, calls, drafts, watch, imports } = setup({
+      isCurrent: ({ accountScope }) => current && accountScope === "account-a",
+      mergeIntoDraft: async (draftKey, content) => {
+        mergeInto(drafts, draftKey, content);
+        current = false;
+        return { skippedAttachmentCount: 0 };
+      },
+    });
+    const target = importTarget({ accountScope: "account-a" });
+    const watched = watch(target);
+    await imports.settled(target);
+    expect(drafts.get("draft-a")).toEqual({ text: "mine", attachments: [] });
+    expect(calls).toEqual(["reserve", "undo", "release"]);
+    expect(deps.consume).not.toHaveBeenCalled();
+    expect(deps.onImportFailure).not.toHaveBeenCalled();
+    watched.unmount();
+  });
+
   it("runs once when its atom node is removed and rebuilt", async () => {
     const { imports, deps } = setup();
     const tasks: Array<() => void> = [];

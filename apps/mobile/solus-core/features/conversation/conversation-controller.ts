@@ -1252,7 +1252,9 @@ export class ConversationController {
   /** Uploads picked files to the host now, so the prompt can name them. A
    *  prompt sent before they land takes them and waits for them. */
   async attach(files: readonly PickedFile[]): Promise<void> {
-    await this.attachFiles(files)
+    await this.attachFiles(files.filter(({ draftAttachmentId: id }) =>
+      !id || (!this.attachments.some((file) => file.id === id) &&
+        !this.uploads.some((upload) => upload.id === id) && !this.failedUploads.has(id))))
   }
 
   async retryAttachment(id: string): Promise<void> {
@@ -1276,7 +1278,7 @@ export class ConversationController {
       const before = previous
       const landed = Promise.resolve().then(() => this.uploadOne(file, io, upload, before))
       const media = attachmentKind(file)
-      const id = retryId ?? this.deps.uuid()
+      const id = retryId ?? file.draftAttachmentId ?? this.deps.uuid()
       const upload: InFlightUpload = { id, file, landed, abort: new AbortController(), ...(media.type === 'image' && {
         preview: { type: 'image', id, name: file.name, mimeType: media.mimeType, sizeBytes: file.size ?? 0, previewUri: file.uri },
       }), ...(media.isVideo && {

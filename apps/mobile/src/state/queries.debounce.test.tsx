@@ -10,6 +10,8 @@ import { expect, it, vi } from "vite-plus/test";
 const mocks = vi.hoisted(() => ({
   sessionAtom: {},
   searchEntriesAtom: {},
+  searchPending: false,
+  searchData: { entries: [{ path: "src/only-in-original.ts", kind: "file" }] },
   searchEntries: vi.fn((): unknown => mocks.searchEntriesAtom),
   listRefs: vi.fn(),
   refresh: vi.fn(),
@@ -42,10 +44,10 @@ vi.mock("./query", () => ({
       atom === mocks.sessionAtom
         ? { authenticated: true, scopes: [AuthFilesystemReadScope] }
         : atom === mocks.searchEntriesAtom
-          ? { entries: [{ path: "src/only-in-original.ts", kind: "file" }] }
+          ? (mocks.searchPending ? null : mocks.searchData)
           : null,
     error: null,
-    isPending: false,
+    isPending: atom === mocks.searchEntriesAtom && mocks.searchPending,
     refresh: () => {},
   }),
 }));
@@ -254,4 +256,26 @@ it("keeps compiled branch results stable and resets pagination for a new target 
   render(null);
   expect(current!.data).toBeNull();
   expect(current!.refs).toEqual([]);
+});
+
+it("holds warm results for the same scope and drops them when the connection changes", () => {
+  using harness = setup();
+  const initialScope = mocks.scope;
+  try {
+    harness.render(target);
+    expect(harness.result?.entries).toEqual(mocks.searchData.entries);
+
+    mocks.searchPending = true;
+    const longerQuery = { ...target, query: "src/only" };
+    harness.render(longerQuery);
+    act(() => vi.advanceTimersByTime(200));
+    expect(harness.result).toMatchObject({ entries: mocks.searchData.entries, isPending: true });
+
+    mocks.scope = "another-account:new-connection";
+    harness.render(longerQuery);
+    expect(harness.result?.entries).toEqual([]);
+  } finally {
+    mocks.searchPending = false;
+    mocks.scope = initialScope;
+  }
 });
