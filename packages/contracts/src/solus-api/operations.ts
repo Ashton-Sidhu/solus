@@ -23,7 +23,7 @@ export const solusApiOperations = {
   sessionTurnDiff: { method: 'get', path: SESSION_TURN_DIFF_OPERATION_PATH, scope: 'sessions:read', query: empty, response: sessionTurnDiffSchema, status: 200 },
   listSessions: { method: 'get', path: '/sessions', scope: 'sessions:read', query: queries.workspaceSessionQuerySchema, response: schemas.workspaceSessionPageSchema, status: 200 },
   searchSessions: { method: 'get', path: '/sessions/search', scope: 'sessions:read', query: queries.workspaceSessionSearchQuerySchema, response: schemas.workspaceSessionSearchResultSchema, status: 200 },
-  getSession: { method: 'get', path: '/sessions/:sessionId', scope: 'sessions:read', query: empty, response: schemas.workspaceSessionSchema, status: 200 },
+  getSession: { method: 'get', path: '/sessions/:sessionId', scope: 'sessions:read', query: queries.workspaceSessionGetQuerySchema, response: schemas.workspaceSessionSchema, status: 200 },
   admitSession: { method: 'post', path: '/session-admissions', scope: 'sessions:admit', query: empty, body: schemas.workspaceSessionAdmissionRequestSchema, response: schemas.workspaceSessionAdmissionSchema, status: 201 },
   /** A prompt reached the session on its machine: the session's home makes it active (docs/plans/session-archive.md). */
   admitSessionTurn: { method: 'post', path: '/sessions/:sessionId/turns', scope: 'sessions:admit', query: empty, body: empty, status: 204 },

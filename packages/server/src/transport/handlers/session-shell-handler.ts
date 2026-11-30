@@ -6,7 +6,7 @@ import type { SessionRecord } from '@solus/contracts/types'
 import { sessionRecordsIndexing } from '../../data/sessions/session-records'
 import type { SessionShell, SessionShellReads } from '../events/session-shell'
 import type { SolusServer } from '../server'
-import { readPinnedOutOfList, readSessionRowFacts, sessionApiClient } from './session-directory-handler'
+import { listSessionRows, readPinnedOutOfList, readSessionRowFacts, sessionApiClient } from './session-directory-handler'
 
 type RowFacts = Awaited<ReturnType<typeof readSessionRowFacts>>
 
@@ -37,7 +37,7 @@ export function sessionShellReads(server: SolusServer): SessionShellReads {
         let cursor: string | undefined
         let indexing = false
         do {
-          const page = await client.request('listSessions', { query: { includeWorktrees: 'true', order: 'activity', limit: 200, cursor } })
+          const page = await listSessionRows(client, { includeWorktrees: 'true', order: 'activity', limit: 200, cursor })
           indexing = page.indexing
           for (const item of page.items) {
             // A session whose activity moved while the pages were read comes once; its change is in the log after this cursor.
@@ -71,7 +71,7 @@ export function sessionShellReads(server: SolusServer): SessionShellReads {
       // caller's request budget. A session the caller cannot read, or that is gone, is not in the answer.
       for (let start = 0; start < sessionIds.length; start += WORKSPACE_SESSION_IDS_MAX) {
         const ids = sessionIds.slice(start, start + WORKSPACE_SESSION_IDS_MAX)
-        const page = await client.request('listSessions', { query: { scope: 'all', sessionIds: ids.join(','), limit: ids.length } })
+        const page = await listSessionRows(client, { scope: 'all', sessionIds: ids.join(','), limit: ids.length })
         for (const item of page.items) {
           const record = sessionRecord(item)
           // The snapshot's rule: a top-level session in the caller's list, or one they pinned.

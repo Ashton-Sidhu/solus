@@ -27,6 +27,7 @@ import { pageOf, readCursor, seekClause } from '../workspace/page'
 import { workspaceResourceVisibility } from '../tasks/resource-visibility'
 import { taskIdsForSessions } from '../tasks/task-sessions'
 import { getSessionRecord, readSessionListPage, readSessionMetadataPage, sessionRecordsIndexing, upsertSessionRecord, type SessionPageReader } from './session-records'
+import { earlierSessionProviders } from './session-lineage'
 import { readApiTranscript } from './api-transcript'
 import { personOfMirrorScope, readerMirrorScope } from './mirror-scope'
 import { readTurnDiff } from './turn-diffs'
@@ -90,7 +91,7 @@ function withinNameLimit(text: string | null): string | null {
 export class SessionApiOperations {
   constructor(private readonly shares: ShareManager) {}
 
-  private async records(context: WorkspaceRequestContext, records: SessionRecord[]): Promise<WorkspaceSession[]> {
+  private async records(context: WorkspaceRequestContext, records: SessionRecord[], includeProviderHistory = false): Promise<WorkspaceSession[]> {
     const sessionIds = records.map(session => session.sessionId)
     const [executions, projects, links, access] = await Promise.all([
       readSessionExecutions(apiScope(context), sessionIds),
@@ -126,6 +127,10 @@ export class SessionApiOperations {
         listed: session.listed ?? true,
         pullRequests: links[session.sessionId] ?? [],
       }
+      if (includeProviderHistory && !isApiMode()) {
+        const earlier = earlierSessionProviders(session.sessionId, session.provider)
+        if (earlier) item.earlierProviders = earlier
+      }
       if (repository) Object.assign(item, sessionRepositoryFacts(repository))
       if (session.sharedBy !== undefined && session.grantedAt !== undefined) {
         item.sharedBy = keyForReader(session.sharedBy, isOwnerReading)
@@ -143,10 +148,10 @@ export class SessionApiOperations {
   }
 
   /** One record with the caller's view, or 404. */
-  private async readOne(context: WorkspaceRequestContext, sessionId: string): Promise<WorkspaceSession> {
+  private async readOne(context: WorkspaceRequestContext, sessionId: string, includeProviderHistory: boolean): Promise<WorkspaceSession> {
     const [record] = await readSessionMetadataPage(sql.join([...this.visible(context), sql`session_records.session_id = ${sessionId}`], sql` AND `), 1, 'created_at', this.reader(context))
     if (!record) throw new SolusApiError(404, 'NOT_FOUND', 'Resource not found.')
-    return (await this.records(context, [record]))[0]
+    return (await this.records(context, [record], includeProviderHistory))[0]
   }
 
   /** The person a view belongs to. A host and a runner are no person, so they have none. */
@@ -276,10 +281,10 @@ export class SessionApiOperations {
     if (!record.privateToOwner) await this.shares.shareRunnerWrite({ kind: 'session', id: sessionId }, runnerPrincipalFor({ hostId, organizationId, ownerUserId: ownerKey, expiresAt: Date.now() }), ownerKey)
   }
 
-  async get(context: WorkspaceRequestContext, sessionId: string): Promise<WorkspaceSession> {
+  async get(context: WorkspaceRequestContext, sessionId: string, includeProviderHistory = false): Promise<WorkspaceSession> {
     requireScope(context, 'sessions:read')
     await requireResource(this.shares, context, { kind: 'session', id: sessionId }, 'read')
-    return this.readOne(context, sessionId)
+    return this.readOne(context, sessionId, includeProviderHistory)
   }
 
   async list(context: WorkspaceRequestContext, query: WorkspaceSessionQuery): Promise<WorkspaceSessionPage> {
@@ -311,7 +316,7 @@ export class SessionApiOperations {
     const records = query.scope === 'list' && !query.parentSessionId
       ? await readSessionListPage(where, query.limit + 1, time, reader)
       : await readSessionMetadataPage(where, query.limit + 1, time, reader)
-    const page = pageOf(await this.records(context, records), query.limit,
+    const page = pageOf(await this.records(context, records, query.includeProviderHistory === 'true'), query.limit,
       item => ({ time: Date.parse(byActivity ? item.updatedAt : item.createdAt), id: item.id }))
     return { ...page, indexing: sessionRecordsIndexing() }
   }

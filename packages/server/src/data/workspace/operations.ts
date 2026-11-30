@@ -26,7 +26,7 @@ export interface WorkspaceOperations {
   listSessions(context: WorkspaceRequestContext, query: WorkspaceSessionQuery): Promise<WorkspaceSessionPage>
   searchSessions(context: WorkspaceRequestContext, query: WorkspaceSessionSearchQuery): Promise<WorkspaceSessionSearchResult>
   admitSession(context: WorkspaceRequestContext, input: WorkspaceSessionAdmissionRequest): Promise<WorkspaceSessionAdmission>
-  getSession(context: WorkspaceRequestContext, sessionId: string): Promise<WorkspaceSession>
+  getSession(context: WorkspaceRequestContext, sessionId: string, includeProviderHistory?: boolean): Promise<WorkspaceSession>
   /** A prompt reached the session on its machine. */
   admitSessionTurn(context: WorkspaceRequestContext, sessionId: string): Promise<void>
   /** Settle a session for every person, or archive and snooze it in the caller's own list. */

@@ -26,7 +26,10 @@ export const workspaceWorkSearchQuerySchema = z.strictObject({
 })
 /** The most session ids one `listSessions` request may name. */
 export const WORKSPACE_SESSION_IDS_MAX = 100
-export const workspaceSessionQuerySchema = z.strictObject({
+export const workspaceSessionGetQuerySchema = z.strictObject({
+  includeProviderHistory: z.literal('true').optional(),
+})
+export const workspaceSessionQuerySchema = workspaceSessionGetQuerySchema.extend({
   projectPath: z.string().max(4096).optional(),
   includeWorktrees: z.enum(['true', 'false']).optional(),
   /** Only chats, the sessions with no project, in every chat folder. */

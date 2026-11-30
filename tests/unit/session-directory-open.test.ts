@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import { workspaceSessionQuerySchema } from '@solus/contracts/solus-api'
 import { SessionApiOperations } from '@solus/server/data/sessions/api-operations'
+import { beginSessionHandoff, completeSessionHandoff, registerSessionLineage } from '@solus/server/data/sessions/session-lineage'
 import { upsertSessionRecord } from '@solus/server/data/sessions/session-records'
 import { togglePinnedSession } from '@solus/server/data/sessions/pinned-sessions'
 import { registerPinnedSessionsHandlers } from '@solus/server/transport/handlers/pinned-sessions-handlers'
@@ -23,6 +24,16 @@ test('one opening response supplies the first 32 rows and older pins, and restor
       codebaseId: 'platform', startedBy: { kind: 'person', personKey },
     }, { organizationId: 'local', ownerKey: personKey })
   }
+  registerSessionLineage({ sessionId: 'startup-0', provider: 'codex', providerSessionId: 'first', cwd: '/app' })
+  for (const [sourceProvider, sourceProviderSessionId, targetProvider, targetThreadId] of [
+    ['codex', 'first', 'claude-code', 'second'],
+    ['claude-code', 'second', 'antigravity', 'third'],
+    ['antigravity', 'third', 'codex', 'fourth'],
+  ] as const) {
+    beginSessionHandoff({ sessionId: 'startup-0', sourceProvider, sourceProviderSessionId, targetProvider, cwd: '/app' })
+    completeSessionHandoff('startup-0', targetProvider, targetThreadId, '/app')
+  }
+  beginSessionHandoff({ sessionId: 'startup-0', sourceProvider: 'codex', sourceProviderSessionId: 'fourth', targetProvider: 'opencode', cwd: '/app' })
   for (let index = 32; index < 44; index++) await togglePinnedSession(personKey, { sessionId: 'startup-' + index, pinnedAt: now })
   await togglePinnedSession('user:another', { sessionId: 'startup-44', pinnedAt: now })
   const server = new SolusServer()
@@ -50,6 +61,10 @@ test('one opening response supplies the first 32 rows and older pins, and restor
   expect(warmed).toEqual([opening.records.map(row => row.sessionId)])
   expect(queries).toEqual(['list', 'pinned'])
   expect(opening.records).toHaveLength(32)
+  expect(opening.records.find(row => row.sessionId === 'startup-0')).toMatchObject({
+    provider: 'codex', earlierProviders: ['claude-code', 'antigravity'],
+  })
+  expect(opening.records.find(row => row.sessionId === 'startup-1')?.earlierProviders).toBeUndefined()
   expect(opening.pinnedRecords).toHaveLength(12)
   expect(opening.pinnedRecords.some(row => row.sessionId === 'startup-44')).toBe(false)
   expect(opening.nextCursor).toBeTruthy()

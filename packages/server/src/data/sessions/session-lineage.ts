@@ -150,6 +150,24 @@ export function providerThreadsOf(sessionId: string, db: DatabaseSync = getDb())
   `).all(sessionId, sessionId)).map((row) => row.provider_session_id)
 }
 
+/** Earlier providers of the indexed thread. A provisional handoff has no
+ * thread yet and does not change the indexed provider. */
+export function earlierSessionProviders(sessionId: string, provider: AgentId): AgentId[] | undefined {
+  const members = resolveSessionLineageById(sessionId)?.members
+  if (!members || members.length < 2) return undefined
+  const active = members.findLastIndex(member => member.providerSessionId !== null)
+  if (members[active]?.provider !== provider) return undefined
+  const seen = new Set<AgentId>([provider])
+  const earlier: AgentId[] = []
+  for (let index = active - 1; index >= 0; index--) {
+    const member = members[index]
+    if (!member.providerSessionId || seen.has(member.provider)) continue
+    seen.add(member.provider)
+    earlier.push(member.provider)
+  }
+  return earlier.length ? earlier.reverse() : undefined
+}
+
 /** The thread a session runs on now: its lineage's active thread, else the
  *  session's own id. Undefined while a provider switch waits for its thread. */
 export function activeThreadOf(sessionId: string, db: DatabaseSync = getDb()): string | undefined {

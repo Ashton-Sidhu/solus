@@ -83,6 +83,7 @@ export interface HostEventMap {
    *  most once every few seconds while a turn runs. Clients read `sessionTree`
    *  for the session. */
   'session.digestChanged': { sessionId: string }
+  'session.providerChanged': { sessionId: string }
   /** The session was settled or made active. `state` is its state now. */
   'session.stateChanged': { sessionId: string; state: SessionState }
   /** One person archived, returned, snoozed, or woke a session. Only that
@@ -301,6 +302,7 @@ export const HOST_EVENT_DEFINITIONS = {
   'session.pullRequestsChanged': { owner: 'sessions', category: 'invalidation', recovery: 'reload', description: "A session's pull request links changed." },
   'session.artifactsChanged': { owner: 'sessions', category: 'invalidation', recovery: 'reload', description: "A session's artifacts changed: a pull request, work, file, or automation was linked or unlinked." },
   'session.digestChanged': { owner: 'sessions', category: 'invalidation', recovery: 'reload', description: "What a session, or a session below it, did changed: a turn, a tool call, a sub-agent, or a checkpoint." },
+  'session.providerChanged': { owner: 'sessions', category: 'invalidation', recovery: 'reload', description: 'A session switched providers and its indexed lineage is ready.' },
   'session.stateChanged': { owner: 'sessions', category: 'delta', recovery: 'reload', description: 'A session was settled or made active.' },
   'sessionShell.changed': { owner: 'sessions', category: 'targeted', recovery: 'reset', description: "Changes to one person's session list after their cursor; a gap asks for `sessionShellOpen` again." },
   'session.viewChanged': { owner: 'sessions', category: 'delta', recovery: 'reload', description: "One person's view of a session changed: archived, returned, snoozed, or woken." },

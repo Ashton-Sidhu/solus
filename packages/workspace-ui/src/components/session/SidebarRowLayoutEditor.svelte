@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick } from "svelte";
   import {
+    Bot as ProviderIcon,
     CircleDot as StatusIcon,
     Folder as FolderIcon,
     GitBranch as GitBranchIcon,
@@ -61,6 +62,7 @@
   let suppressClick = false;
 
   const ITEM_ICONS = {
+    provider: ProviderIcon,
     title: TypeIcon,
     status: StatusIcon,
     projectIcon: ImageIcon,

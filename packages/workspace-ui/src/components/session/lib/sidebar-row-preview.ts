@@ -96,9 +96,9 @@ export function sidebarRowPreviews(now: number): SidebarRowPreview[] {
   })
   const workingChild = sampleChild(working, 'Run the reconnect tests', 'running')
   return [
-    { task: working, sessions: [sampleChild(working, working.title, 'running')], nestedSessions: [workingChild], prChip: null, prChoices: [], isCurrent: true },
+    { task: working, sessions: [{ ...sampleChild(working, working.title, 'running'), provider: 'codex', earlierProviders: ['claude-code'] }], nestedSessions: [workingChild], prChip: null, prChoices: [], isCurrent: true },
     { task: asking, sessions: [sampleChild(asking, asking.title, 'awaiting')], nestedSessions: [], ...samplePr(482, 'perf: cache transcript pages', 'open'), isCurrent: false },
     { task: finished, sessions: [sampleChild(finished, finished.title, 'unread')], nestedSessions: [], ...samplePr(479, 'docs: sidebar row layout', 'merged'), isCurrent: false },
-    { task: quiet, sessions: [sampleChild(quiet, quiet.title, null)], nestedSessions: [], prChip: null, prChoices: [], isCurrent: false },
+    { task: quiet, sessions: [{ ...sampleChild(quiet, quiet.title, null), provider: 'claude-code' }], nestedSessions: [], prChip: null, prChoices: [], isCurrent: false },
   ]
 }

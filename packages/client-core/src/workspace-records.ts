@@ -66,10 +66,11 @@ export function workspaceRecordMethods(client: SolusApiClient): RecordMethods {
       let indexing = false
       let completeRevision: string | undefined
       let order: 'activity' | undefined = 'activity'
+      let includeProviderHistory: 'true' | undefined = 'true'
       const filters = sessionListFilters(filter)
       for (;;) {
         const opening = onFirstPage && !cursor && order && filter?.limit === undefined && !filter?.knownRevision
-        const query = { ...filters, limit: opening ? 32 : 200, cursor, order }
+        const query = { ...filters, limit: opening ? 32 : 200, cursor, order, includeProviderHistory }
         const key = JSON.stringify(query)
         const saved = pages.get(key)
         const disk = !cursor && filter?.limit === undefined && filter?.knownRevision
@@ -80,6 +81,10 @@ export function workspaceRecordMethods(client: SolusApiClient): RecordMethods {
           const input = { query, onEntityTag: (tag: string) => { revision = tag } }
           response = known ? await client.request('listSessions', { ...input, ifNoneMatch: known }) : await client.request('listSessions', input)
         } catch (error) {
+          if (includeProviderHistory && error instanceof WorkspaceRequestError && error.status === 400) {
+            includeProviderHistory = undefined
+            continue
+          }
           if (order && cursor === undefined && error instanceof WorkspaceRequestError && error.status === 400) { order = undefined; continue }
           throw error
         }
@@ -102,7 +107,13 @@ export function workspaceRecordMethods(client: SolusApiClient): RecordMethods {
       return { records: filter?.limit === undefined ? sorted : sorted.slice(0, filter.limit), indexing, ...(completeRevision && { revision: completeRevision }) }
     },
     async sessionRecordGet(sessionId) {
-      try { return sessionRecord(await client.request('getSession', { id: sessionId })) }
+      try {
+        const result = await client.request('getSession', { id: sessionId, query: { includeProviderHistory: 'true' } }).catch(error => {
+          if (!(error instanceof WorkspaceRequestError) || error.status !== 400) throw error
+          return client.request('getSession', { id: sessionId })
+        })
+        return sessionRecord(result)
+      }
       catch (error) {
         // A session the caller may not read, or no longer may: refused or not found.
         if (error instanceof WorkspaceRequestError && (error.status === 403 || (error.status === 404 && error.code !== 'MOVED'))) return null

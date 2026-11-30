@@ -33,7 +33,7 @@ describe('sidebar row layout', () => {
       top: ['projectIcon', 'projectName', 'owner', 'host', 'spacer', 'status'],
       middle: ['title', 'pullRequest', 'startedSessions'],
       bottom: [],
-      hidden: ['branch'],
+      hidden: ['branch', 'provider'],
     })
     // Two lines of 19px, 8px apart, 8px above and below: the 62px card.
     expect(sidebarRowHeightHint(DEFAULT_SIDEBAR_ROW_LAYOUT)).toBe(62)

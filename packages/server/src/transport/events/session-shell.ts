@@ -158,6 +158,7 @@ export class SessionShell {
     switch (event.type) {
       case 'session.titleChanged':
       case 'session.forkCreated':
+      case 'session.providerChanged':
       case 'session.pullRequestsChanged':
       case 'session.stateChanged':
       case 'session.statusChanged':

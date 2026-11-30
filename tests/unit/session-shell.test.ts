@@ -219,7 +219,7 @@ describe('session shell cursor', () => {
     const shell = fakeShell(fakeReads(() => true, calls))
     shell.sessionChanged('a')
     const first = snapshotOf(await shell.open(callerOf('phone', OWNER), undefined))
-    shell.sessionChanged('b')
+    shell.observe({ type: 'session.providerChanged', payload: { sessionId: 'b' }, occurredAt: 1 })
     shell.disconnected('phone')
     const resumed = await shell.open(callerOf('phone', OWNER), first.cursor)
     expect(resumed.kind).toBe('changes')

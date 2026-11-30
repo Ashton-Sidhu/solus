@@ -37,7 +37,7 @@
   import SessionContextMenu from "./SessionContextMenu.svelte";
   import SidebarActionBar from "./SidebarActionBar.svelte";
   import SidebarRow from "./SidebarRow.svelte";
-  import { sidebarRowHeightHint, sidebarRowLayoutOf } from "./lib/sidebar-row-layout";
+  import { isSidebarRowItemShown, sidebarRowHeightHint, sidebarRowLayoutOf } from "./lib/sidebar-row-layout";
   import PinnedSessionRow from "./PinnedSessionRow.svelte";
   import SessionStatusView from "./SessionStatusView.svelte";
   import SessionProjectView from "./SessionProjectView.svelte";
@@ -855,6 +855,7 @@
     {isGuest}
     isTooltipQuiet={isRowTooltipQuiet}
     {pin}
+    showsProvider={isSidebarRowItemShown(rowLayout, "provider")}
     {codebaseId}
     isAutomation={!!automationId}
     automationName={sidebarStore.automationName(automationId, pin.serverId)}

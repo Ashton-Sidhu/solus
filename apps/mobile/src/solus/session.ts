@@ -13,6 +13,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import {
   sessionRecordStatusOf,
+  type AgentId,
   type PermissionMode,
   type SessionRecord,
   type SessionStatus,
@@ -22,6 +23,7 @@ export type SessionRow = Pick<
   SessionRecord,
   | "sessionId"
   | "provider"
+  | "earlierProviders"
   | "projectPath"
   | "model"
   | "title"
@@ -68,6 +70,10 @@ export function toThreadShell(
   );
 }
 
+function toProviderInstanceId(provider: AgentId): ProviderInstanceId {
+  return ProviderInstanceId.make(provider === "claude-code" ? "claudeAgent" : provider);
+}
+
 export function sessionShell(
   record: SessionRow,
   mode: PermissionMode = "supervised",
@@ -80,9 +86,7 @@ export function sessionShell(
   const id = ThreadId.make(record.sessionId);
   const fork = record.startedBy?.kind === "person" ? record.startedBy.fork : undefined;
   const sourceThreadId = fork ? ThreadId.make(fork.sourceSessionId) : null;
-  const instanceId = ProviderInstanceId.make(
-    record.provider === "claude-code" ? "claudeAgent" : record.provider,
-  );
+  const instanceId = toProviderInstanceId(record.provider);
   const live = activity?.liveStatus;
   const status = live === undefined ? record.status : sessionRecordStatusOf(live);
   const failed = live === "failed" || live === "dead" || live === "rate_limited";
@@ -103,6 +107,9 @@ export function sessionShell(
     ),
     title: record.customTitle || record.title || "New session",
     providerInstanceId: instanceId,
+    ...(record.earlierProviders && {
+      providerInstanceHistory: record.earlierProviders.map(toProviderInstanceId),
+    }),
     modelSelection: { instanceId, model: record.model || "auto" },
     runtimeMode: toRuntimeMode(mode),
     interactionMode: "default",

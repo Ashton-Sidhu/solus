@@ -6021,6 +6021,15 @@
         "operationId": "listSessions",
         "parameters": [
           {
+            "name": "includeProviderHistory",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "const": "true"
+            }
+          },
+          {
             "name": "projectPath",
             "in": "query",
             "required": false,
@@ -6076,6 +6085,16 @@
               "minLength": 1,
               "maxLength": 256,
               "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+            }
+          },
+          {
+            "name": "sessionIds",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 25700,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*(,[A-Za-z0-9][A-Za-z0-9_.:-]*)*$"
             }
           },
           {
@@ -6280,6 +6299,19 @@
                               "replay",
                               "antigravity"
                             ]
+                          },
+                          "earlierProviders": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "claude-code",
+                                "codex",
+                                "opencode",
+                                "replay",
+                                "antigravity"
+                              ]
+                            }
                           },
                           "title": {
                             "anyOf": [
@@ -8022,6 +8054,19 @@
                                   "antigravity"
                                 ]
                               },
+                              "earlierProviders": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "enum": [
+                                    "claude-code",
+                                    "codex",
+                                    "opencode",
+                                    "replay",
+                                    "antigravity"
+                                  ]
+                                }
+                              },
                               "title": {
                                 "anyOf": [
                                   {
@@ -9556,6 +9601,15 @@
               "maxLength": 256,
               "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
             }
+          },
+          {
+            "name": "includeProviderHistory",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "const": "true"
+            }
           }
         ],
         "security": [
@@ -9684,6 +9738,19 @@
                         "replay",
                         "antigravity"
                       ]
+                    },
+                    "earlierProviders": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "claude-code",
+                          "codex",
+                          "opencode",
+                          "replay",
+                          "antigravity"
+                        ]
+                      }
                     },
                     "title": {
                       "anyOf": [

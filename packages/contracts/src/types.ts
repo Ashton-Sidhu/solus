@@ -1349,6 +1349,7 @@ export interface PinnedSession {
   /** Host holding the pin and the session. The client sets it from the host that answered. */
   serverId?: string
   provider: AgentId
+  earlierProviders?: AgentId[]
   /** Resolved model from the session index, when available. */
   model?: string | null
   title: string
@@ -2887,6 +2888,8 @@ export interface SessionRecord {
   /** The person the session belongs to (docs/plans/access-model.md §2.2): who started it, or the host's user for the host's own sessions. */
   ownerKey: string
   provider: AgentId
+  /** Distinct earlier providers, oldest to newest by last use. */
+  earlierProviders?: AgentId[]
   projectPath: string
   /** The project's remote URL, when the runner knows one; how two runners name the same repository. */
   projectRemote: string | null
@@ -2962,7 +2965,7 @@ export type SessionRecordDelegation = Omit<SessionDelegation, 'parentSessionId' 
 
 /** `sessionRecordUpsert`: a field left out keeps the stored value; `lastActivityAt`
  *  is always the caller's. The organization is the caller's, never an argument. */
-export interface SessionRecordUpsert extends Partial<Omit<SessionRecord, 'sessionId' | 'provider' | 'projectPath' | 'lastActivityAt' | 'organizationId' | 'publication' | 'ownerKey' | 'state' | 'view' | 'listed' | 'pullRequests' | 'role' | 'sharedBy' | 'grantedAt'>> {
+export interface SessionRecordUpsert extends Partial<Omit<SessionRecord, 'sessionId' | 'provider' | 'earlierProviders' | 'projectPath' | 'lastActivityAt' | 'organizationId' | 'publication' | 'ownerKey' | 'state' | 'view' | 'listed' | 'pullRequests' | 'role' | 'sharedBy' | 'grantedAt'>> {
   sessionId: string
   provider: AgentId
   projectPath: string

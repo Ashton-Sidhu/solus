@@ -110,6 +110,7 @@ export function eventResource(event: HostEvent): ShareResource | null {
     case 'session.eventReceived':
     case 'session.errorReceived':
     case 'session.forkCreated':
+    case 'session.providerChanged':
     case 'session.titleChanged':
     case 'session.pullRequestsChanged':
     case 'session.artifactsChanged':

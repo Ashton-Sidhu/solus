@@ -82,7 +82,10 @@ catalog and native patches were reviewed as part of the comparison. This
 partial import needs no dependency changes.
 
 - **Chats.** The phone Home and tablet sidebar use the shared session row.
-  After a provider handoff it shows the current provider only (#42014).
+  The import originally showed only the current provider after a handoff (#42014).
+  The row now uses the earlier-provider stack from [#44794](https://github.com/pingdotgg/t3code/pull/44794).
+  The Solus adapter maps the host's earlier providers into the upstream shell's
+  provider instance history.
   The Solus session shell still supplies the row and its live updates. The
   Android phone undo notice sits above the New thread button (#44687).
   It uses the same list-action state as the tablet sidebar. Undo still sends

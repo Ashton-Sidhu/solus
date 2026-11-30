@@ -26,6 +26,7 @@ export const SIDEBAR_ROW_ITEMS = [
   { id: 'branch', label: 'Branch' },
   { id: 'pullRequest', label: 'Pull request' },
   { id: 'startedSessions', label: 'Started sessions' },
+  { id: 'provider', label: 'Provider' },
   { id: 'spacer', label: 'Spacer' },
 ] as const
 
@@ -90,7 +91,7 @@ const DEFAULT_LINES = {
   top: ['projectIcon', 'projectName', 'owner', 'host:wide', 'spacer', 'status'],
   middle: ['title:truncate', 'pullRequest', 'startedSessions'],
   bottom: [],
-  hidden: ['branch:wide'],
+  hidden: ['branch:wide', 'provider'],
 } satisfies Readonly<Record<SidebarRowLine, readonly string[]>>
 
 const ITEM_IDS = new Set<string>(SIDEBAR_ROW_ITEMS.map((item) => item.id))

@@ -1849,6 +1849,9 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     const clients = opts.sessionRuntime.watchers.clientsWatching(sessionId)
     if (clients.length) events.publishToRoom({ kind: 'session', id: sessionId }, clients, 'session.errorReceived', { sessionId, error })
   })
+  opts.sessionRuntime.on('session-provider-changed', (event: HostEventMap['session.providerChanged']) => {
+    events.broadcast('session.providerChanged', event)
+  })
   opts.sessionRuntime.on('session-index-updated', (event: SessionIndexUpdatedEvent) => {
     events.broadcast('session.indexChanged', event)
   })

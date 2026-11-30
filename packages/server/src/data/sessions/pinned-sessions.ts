@@ -3,6 +3,7 @@ import type { PinnedSession } from '@solus/contracts/types'
 import { getDatabase } from '../../db/database'
 import { personalResourceState } from '../personal-state/schema'
 import { session } from './schema'
+import { earlierSessionProviders } from './session-lineage'
 import { organizationOfSession } from './session-records'
 import { z } from 'zod'
 import { agentIdSchema } from '@solus/contracts/types'
@@ -49,6 +50,8 @@ export async function readPinnedSessions(personKey: string): Promise<PinnedSessi
       cwd: row.cwd,
       pinnedAt: row.pinned_at,
     }
+    const earlier = earlierSessionProviders(row.session_id, row.provider)
+    if (earlier) pin.earlierProviders = earlier
     if (row.model !== null) pin.model = row.model
     return pin
   })

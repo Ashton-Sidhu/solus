@@ -137,6 +137,7 @@ export type SidebarSessionChild = {
   serverId: string | null
   /** Agent and resolved model used by this session. */
   provider?: AgentId | null
+  earlierProviders?: readonly AgentId[]
   modelId?: string | null
   /** Start of the turn in flight, for the elapsed readout. 0 unless running. */
   runStartedAt: number
@@ -1187,7 +1188,7 @@ export class SessionSidebarStore {
       attention,
       unread: tab?.hasUnread ?? false,
       serverId: runHost(sess?.run) ?? null,
-      provider: sess?.run.provider ?? null,
+      provider: sess?.threadProvider ?? (sess && sessionListStore.listed(sess.id)?.opensWith.provider) ?? sess?.run.provider ?? null,
       modelId: sess ? (sess.sessionModel ?? sess.run.modelConfig.modelId) : null,
       codebaseId: codebaseIdOf(sess),
       // The mounted tab's environment is live, so it outranks whatever branch
