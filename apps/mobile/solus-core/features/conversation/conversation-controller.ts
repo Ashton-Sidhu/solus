@@ -60,6 +60,7 @@ import { SESSION_DIVERGED } from '@solus/contracts/session-repositories'
 import type { SessionRunHosts } from '../threads/session-run-hosts'
 import type { CloudHistory } from '../threads/cloud-history'
 import type { SessionCloudReadStatus } from '@solus/client-core/session-cloud-read'
+import type { SessionContinuation, SessionContinuationTarget } from '@solus/contracts/session-continuation'
 
 /**
  * One open conversation on one host (plan 017 stage 3). It owns the watch,
@@ -129,7 +130,7 @@ export interface ConversationDeps {
 }
 
 /** The events that change what the run or the queue of a conversation shows: its listeners are told at once. */
-const RUN_CHANGING_EVENTS: ReadonlySet<WireNormalizedEvent['type']> = new Set(['session_queue', 'provider_switch_applied', 'activity', 'session_codebase'])
+const RUN_CHANGING_EVENTS: ReadonlySet<WireNormalizedEvent['type']> = new Set(['session_queue', 'provider_switch_applied', 'activity', 'session_codebase', 'session_continuation'])
 
 /** The outbox queue of one conversation. Forgetting a host removes every
  *  queue under `conversationOutboxPrefix(hostId)`. */
@@ -295,6 +296,8 @@ export class ConversationController {
   private reloadsWhenCurrent = false
   /** The host refused a prompt because another host continued the session (`SESSION_DIVERGED`). */
   isSessionDiverged = false
+  /** The session's continuation on this host (docs/plans/continue-on-another-host.md): from the watch reply, then `session_continuation`. */
+  continuation: SessionContinuation | null = null
   /** The read of the session's copy from Solus Cloud (docs/plans/portable-sessions-cloud.md, Phase 5B). */
   cloudRead: SessionCloudReadStatus = { kind: 'idle' }
   /** The run host's own history shows: a copy from the cloud gives way to it. */
@@ -1450,6 +1453,39 @@ export class ConversationController {
     })
   }
 
+  /** Retry on a turn whose `sync` setup failed: the host runs the retained prompt again, with its sync first. */
+  async retrySessionSync(id: string): Promise<void> {
+    const item = this.model.items.get(id)
+    if (!this.mayDrive || item?.kind !== 'setup' || item.card.status !== 'error' || item.card.recovery !== 'sync') return
+    await this.callWithContext((ctx) => this.deps.connection.api.retry(ctx, { prompt: '' }))
+  }
+
+  /** The hosts this session can continue on, each with the reason it cannot when it cannot. */
+  async continuationTargets(): Promise<SessionContinuationTarget[]> {
+    const { targets } = await this.deps.connection.api.sessionContinuationTargets({ sessionId: this.run.sessionId })
+    return targets
+  }
+
+  /** Continue the session on another host (by installation id): at once when idle, else when this turn ends. */
+  async continueOnHost(targetHostId: string): Promise<void> {
+    this.continuation = await this.deps.connection.api.sessionContinue({ sessionId: this.run.sessionId, targetHostId })
+    this.flush(true)
+  }
+
+  /** "Keep it here": cancel a pending continuation. */
+  async keepHere(): Promise<void> {
+    await this.deps.connection.api.sessionContinueCancel({ sessionId: this.run.sessionId })
+    if (this.continuation?.state === 'pending') this.continuation = null
+    this.flush(true)
+  }
+
+  /** Clear a failed or finished continuation. */
+  async dismissContinuation(): Promise<void> {
+    await this.deps.connection.api.sessionContinuationDismiss({ sessionId: this.run.sessionId })
+    if (this.continuation?.state === 'failed' || this.continuation?.state === 'continued') this.continuation = null
+    this.flush(true)
+  }
+
   /** The `remove` decision on a failed or waiting prompt. */
   discard(clientPromptId: string): void {
     this.policyRefusals.delete(clientPromptId)
@@ -1706,6 +1742,7 @@ export class ConversationController {
     }
     if (event.type === 'error' && event.kind === 'auth') this.offerSignInAgain()
     this.followSessionCodebase(event)
+    if (event.type === 'session_continuation') this.continuation = event.continuation
     // The provider changed its own mode (Claude leaving plan mode): the next prompt keeps it.
     if (event.type === 'permission_mode_changed') this.run.permissionMode = event.permissionMode
     if (event.type === 'session_queue') {
@@ -1810,8 +1847,9 @@ export class ConversationController {
     // The folders and the codebase are state: the reply carries them, and later changes come as events.
     if (watched.sessionFolders) this.model.apply({ type: 'session_folders', folders: watched.sessionFolders })
     if (watched.codebase) this.followSessionCodebase({ type: 'session_codebase', ...watched.codebase })
+    this.continuation = watched.continuation ?? null
     for (const question of watched.pendingQuestions ?? []) {
-      this.model.apply({ type: 'question_request', questionId: question.questionId, questions: question.questions, responseMode: question.responseMode, kind: question.kind, ...(question.hostLink && { hostLink: question.hostLink }), ...(question.hostProviders && { hostProviders: question.hostProviders }), ...(question.cloudMachine && { cloudMachine: question.cloudMachine }) })
+      this.model.apply({ type: 'question_request', questionId: question.questionId, questions: question.questions, responseMode: question.responseMode, kind: question.kind, ...(question.hostLink && { hostLink: question.hostLink }), ...(question.hostProviders && { hostProviders: question.hostProviders }), ...(question.cloudMachine && { cloudMachine: question.cloudMachine }), ...(question.continueHost && { continueHost: question.continueHost }) })
     }
     const runtime = watched.runtime
     if (runtime) {

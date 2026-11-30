@@ -15,6 +15,8 @@ import { ThreadToolAudio } from "@solus-mobile/features/threads/ThreadToolAudio"
 import { AppText } from "../components/ui/AppText";
 import { ConversationMedia, conversationImageSource } from "./ConversationMedia";
 import { TranscriptQuestion } from "./RequestCards";
+import { syncSetupCardView } from "@solus-mobile/features/conversation/lib/session-continuation";
+import { sessionSyncNames } from "./session-continuation";
 import { PlanCard } from "./PlanCard";
 
 function Details({
@@ -136,15 +138,16 @@ export function ConversationCard({ store, id }: { store: ConversationStore; id: 
     case "compaction":
       return null; // The upstream work log renders the activity.
     case "host_question":
-      return <TranscriptQuestion store={store} question={item.question} />;
+      return <TranscriptQuestion store={store} question={item.question} answers={item.answers} />;
     case "plan":
       return <PlanCard store={store} plan={item} history />;
     case "worktree_offer":
       return <WorktreeOfferCard store={store} offer={item} />;
-    case "setup":
+    case "setup": {
+      const card = syncSetupCardView(item.card, sessionSyncNames(store));
       return (
-        <Details title={item.card.title} subtitle={item.card.status} icon={item.card.icon === "git-branch" ? "arrow.triangle.branch" : "server.rack"}>
-          {item.card.steps.map((step) => (
+        <Details title={card.title} subtitle={card.status} icon={card.icon === "git-branch" ? "arrow.triangle.branch" : "server.rack"}>
+          {card.steps.map((step) => (
             <View key={step.id}>
               <AppText>
                 {[
@@ -164,9 +167,9 @@ export function ConversationCard({ store, id }: { store: ConversationStore; id: 
               ))}
             </View>
           ))}
-          {item.card.output?.length ? (
+          {card.output?.length ? (
             <AppText selectable className="font-mono text-xs">
-              {item.card.output.join("\n")}
+              {card.output.join("\n")}
             </AppText>
           ) : null}
           {store.controller.mayDrive &&
@@ -186,6 +189,12 @@ export function ConversationCard({ store, id }: { store: ConversationStore; id: 
                 onPress={() => void store.controller.recoverWorktreeSetup(id, true)}
               />
             )}
+          {store.controller.mayDrive && card.recovery === "sync" && card.status === "error" && (
+            <RequestActionButton
+              label="Retry"
+              onPress={() => void store.controller.retrySessionSync(id)}
+            />
+          )}
           {store.controller.mayDrive && item.card.status === "active" && (
             <RequestActionButton
               label="Cancel setup"
@@ -195,6 +204,7 @@ export function ConversationCard({ store, id }: { store: ConversationStore; id: 
           )}
         </Details>
       );
+    }
     case "handoff":
       return (
         <AppText className="my-2 text-xs text-foreground-muted">

@@ -5,6 +5,7 @@ import type { WorkPolicy } from '@solus/contracts/host-policies'
 import { setupActivityLabel } from '@solus/contracts/setup-card'
 import type { SessionCloudReadStatus } from '@solus/client-core/session-cloud-read'
 import type { SessionFolder } from '@solus/contracts/codebases'
+import type { SessionContinuation } from '@solus/contracts/session-continuation'
 import { Listeners } from '../../lib/listeners'
 import { ConversationController, type ConversationDeps, type ConversationPhase, type ConversationTarget } from './conversation-controller'
 import type { UploadedAttachment } from './lib/attachments'
@@ -57,6 +58,8 @@ export interface ConversationMeta {
   handoffPending: boolean
   /** The host refused a prompt: another host continued the session (`SESSION_DIVERGED`). */
   isSessionDiverged: boolean
+  /** The session's continuation on another host, as its host reports it; null for none. */
+  continuation: SessionContinuation | null
   /** The read of the session's copy from Solus Cloud (`ConversationController.readCloudHistory`). */
   cloudRead: SessionCloudReadStatus
   /** A host gave the rows that show, so no copy from the cloud is read. */
@@ -256,6 +259,7 @@ export class ConversationStore {
       uploading: this.controller.uploading,
       handoffPending: isHandoffPending(this.controller.threadProvider, this.controller.run.provider),
       isSessionDiverged: this.controller.isSessionDiverged,
+      continuation: this.controller.continuation,
       cloudRead: this.controller.cloudRead,
       showsHostConversation: this.controller.showsHostConversation,
       hostHasNoCopy: this.controller.hostHasNoCopy,

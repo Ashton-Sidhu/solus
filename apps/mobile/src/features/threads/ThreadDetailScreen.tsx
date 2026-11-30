@@ -222,6 +222,7 @@ import { useThreadTurnSubagents } from "./ThreadAgentsSheet";
 import { ComposerQueuedEditBanner } from "./ComposerQueuedEdit";
 import { useThreadQueuedCount } from "./ThreadQueueControl";
 import { ThreadGuestShareBar } from "./ThreadGuestShareBar";
+import { ContinueOnHostNotice } from "./ContinueOnHostNotice";
 import { ThreadSideChatsRow } from "./ThreadSideChatsRow";
 import type { ThreadContentPresentation } from "./threadContentPresentation";
 import {
@@ -1835,6 +1836,9 @@ function ThreadDetailBody(
                         />
                       </Animated.View>
                     ) : null}
+                    {props.draftMode ? null : (
+                      <ContinueOnHostNotice threadRef={props.selectedThreadDetailRef} />
+                    )}
                     <UsageLimitRecoveryCard
                       key={props.selectedThread.latestRun?.runId}
                       thread={props.selectedThread}

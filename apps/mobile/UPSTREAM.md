@@ -922,3 +922,45 @@ Product decision (2026-11-30): the mobile editor follows upstream. The Solus
 additions to the desktop and web editor (one to four lines, a hidden status
 that keeps its mark, and the dialog with a sidebar preview) are not added
 here.
+
+## Continue on another host (T3 Code #44775)
+
+Ported from T3 Code PR #44775 at nightly `v0.1.14-nightly.20261130.5479`
+(`9c5dea3b06f06f9882537fff85c97566fbf15892`), as
+`docs/plans/continue-on-another-host.md` §7 decides. Solus says "Continue on
+another host", never move or handoff, and the copy on the source host is not
+read-only.
+
+- **Sheet.** `ContinueOnHostSheet` (route `ContinueOnHost`) is T3's
+  `ThreadHandoffSheet`. Its hosts come from `sessionContinuationTargets` on the
+  session's host (`continuationTargetsQuery`), each disabled with the host's
+  reason and marked with its operating system. A pick calls `sessionContinue`.
+  T3's project picker and link creation are not ported: a Solus target is a
+  host the source host already reaches, and the host restores the code.
+- **Entry points.** The long-press menu of a session row
+  (`continue-on-host`), the command palette (`continueOnHost`), and a Solus
+  action in the thread header (plan decision 2; upstream has no header entry).
+  The header action and the sheet are disabled, with the reason, while a
+  continuation is pending or continuing, while a message waits in this
+  device's outbox, or for a person without `drive.prompt`. A row offers the
+  entry without opening the conversation; its sheet reads the continuation.
+- **Card.** `ContinueHostRequestCard` is T3's `HandoffRequestCard` for the
+  question kind `continue-host`. It opens with the agent's `chosenHostId`
+  chosen and answers with `respondQuestion` and `continueHostAnswers`. An
+  answered card stays in the transcript as one line (`TranscriptModel` keeps
+  its `answers`), as upstream's collapsed row does.
+- **Notice.** `ContinueOnHostNotice` is T3's `ThreadHandoffCard`, above the
+  composer: pending (Keep it here, `sessionContinueCancel`), continuing (its
+  step), failed (`sessionSyncFailureText` for a sync reason, Try again opens the
+  sheet, Dismiss calls `sessionContinuationDismiss`), and continued. On
+  `continued` the screen follows the session: `SolusApp.followContinuation`
+  resolves the target's installation id to this phone's host and calls
+  `moveConversation` once for each continuation, and the route is replaced
+  with the thread on that host. When this phone cannot reach the target, the
+  notice stays with Open on that host and Dismiss.
+- **State.** `ConversationController.continuation` comes from the watch reply
+  (`WatchSessionResult.continuation`) and each `session_continuation` event; the
+  store's meta carries it.
+- **Sync setup.** A setup card with the `sync` step names its sub-steps and its
+  failure with `@solus/client-core/session-sync-card`, and a failed turn with
+  `recovery: 'sync'` offers Retry (`retrySessionSync`).

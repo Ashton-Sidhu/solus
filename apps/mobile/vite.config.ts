@@ -8,6 +8,7 @@ const reactTests = [
   "src/features/home/first-layout-items.test.tsx",
   "src/features/threads/CloudMachineCard.test.tsx",
   "src/features/threads/HostProvidersCard.test.tsx",
+  "src/features/threads/ContinueHostRequestCard.test.tsx",
   "src/features/browser/LocalPreviewRouteScreen.test.tsx",
   "src/features/threads/ThreadGuestShareSheet.test.tsx",
   "src/features/threads/ThreadQueueControl.test.tsx",

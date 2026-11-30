@@ -9,6 +9,7 @@ import { ApprovalCardView } from "../features/threads/PendingApprovalCard";
 import { LinkRequestCard } from "../features/threads/LinkRequestCard";
 import { HostProvidersCard } from "../features/threads/HostProvidersCard";
 import { CloudMachineCard } from "../features/threads/CloudMachineCard";
+import { ContinueHostRequestCard } from "../features/threads/ContinueHostRequestCard";
 import { requestExpiryText } from "@solus/contracts/types";
 import { PendingSecretCard } from "@solus-mobile/features/threads/PendingSecretCard";
 import { ThreadMcpPipDock } from "@solus-mobile/features/threads/ThreadMcpPipDock";
@@ -158,9 +159,16 @@ function useRequestResponse(store: ConversationStore) {
   return { responding, submit };
 }
 
-export function TranscriptQuestion({ store, question }: { store: ConversationStore; question: PendingQuestion }) {
+export function TranscriptQuestion({ store, question, answers }: {
+  store: ConversationStore;
+  question: PendingQuestion;
+  /** An answered `continue-host` card's answers. */
+  answers?: Readonly<Record<string, string>>;
+}) {
   const { responding, submit } = useRequestResponse(store);
   const mayDrive = useListened(store.meta, () => store.controller.mayApprove);
+  const mayPrompt = useListened(store.meta, () => store.controller.mayDrive);
+  const hasUnsentPrompts = useListened(store.meta, () => store.controller.hasUnsentPrompts);
   return (
     <>
       {question.kind === "secret" && (
@@ -207,6 +215,21 @@ export function TranscriptQuestion({ store, question }: { store: ConversationSto
           ask={question.cloudMachine}
           responding={responding !== null}
           mayDrive={mayDrive}
+          onAnswer={(answers) =>
+            submit(question.questionId, () =>
+              store.controller.answerQuestion(question.questionId, answers),
+            )
+          }
+        />
+      )}
+      {question.kind === "continue-host" && (
+        <ContinueHostRequestCard
+          question={question}
+          answers={answers}
+          responding={responding !== null}
+          // The answer needs `drive.approve`; the continuation it starts needs `drive.prompt`.
+          mayDrive={mayDrive && mayPrompt}
+          hasUnsentPrompts={hasUnsentPrompts}
           onAnswer={(answers) =>
             submit(question.questionId, () =>
               store.controller.answerQuestion(question.questionId, answers),

@@ -5,10 +5,13 @@ import type { ConversationStore } from "@solus-mobile/features/conversation/conv
 import { RequestActionButton } from "@solus-mobile/features/threads/RequestActionButton";
 import { AppText } from "../components/ui/AppText";
 import type { WorktreeSetupCardProps } from "../features/threads/worktree-setup-card";
+import { syncSetupCardView } from "@solus-mobile/features/conversation/lib/session-continuation";
+import { sessionSyncNames } from "./session-continuation";
 
 export function sessionWorktreeSetup(
-  store: ConversationStore, threadId: ThreadId, card: StatusCardState, observedAt: number, mayDrive: boolean,
+  store: ConversationStore, threadId: ThreadId, hostCard: StatusCardState, observedAt: number, mayDrive: boolean,
 ): WorktreeSetupCardProps | null {
+  const card = syncSetupCardView(hostCard, sessionSyncNames(store));
   const rowId = "setup:" + worktreeSetupCardId(threadId);
   const stages: WorktreeSetupStage[] = [];
   for (const step of card.steps) {
@@ -26,6 +29,7 @@ export function sessionWorktreeSetup(
   const starts = card.steps.flatMap(step => step.startedAt ?? []);
   const ends = card.steps.flatMap(step => step.endedAt ?? []);
   const canRetry = mayDrive && card.status === "error" && card.recovery === "worktree";
+  const canRetrySync = mayDrive && card.status === "error" && card.recovery === "sync";
   return {
     snapshot: {
       threadId, phase: card.status === "active" ? "running" : card.status === "done" ? "done" : "failed",
@@ -39,13 +43,15 @@ export function sessionWorktreeSetup(
     onCancel: mayDrive ? () => void store.controller.stop() : null,
     onWorkLocally: mayDrive && mayWorkLocallyDuringSetup(card)
       ? () => void store.controller.recoverWorktreeSetup(rowId, true) : null,
-    extraDetails: <HostSetupDetails card={card} canRetry={canRetry} store={store} rowId={rowId} />,
+    extraDetails: <HostSetupDetails card={card} canRetry={canRetry} canRetrySync={canRetrySync} store={store} rowId={rowId} />,
   };
 }
 
-function HostSetupDetails({ card, canRetry, store, rowId }: {
+function HostSetupDetails({ card, canRetry, canRetrySync, store, rowId }: {
   card: StatusCardState;
   canRetry: boolean;
+  /** A turn whose `sync` step failed runs again, sync first. */
+  canRetrySync: boolean;
   store: ConversationStore;
   rowId: string;
 }) {
@@ -65,6 +71,7 @@ function HostSetupDetails({ card, canRetry, store, rowId }: {
         <RequestActionButton label="Retry setup" onPress={() => void store.controller.recoverWorktreeSetup(rowId, false)} />
         <RequestActionButton label="Work locally" onPress={() => void store.controller.recoverWorktreeSetup(rowId, true)} />
       </>}
+      {canRetrySync && <RequestActionButton label="Retry" onPress={() => void store.controller.retrySessionSync(rowId)} />}
     </>
   );
 }
