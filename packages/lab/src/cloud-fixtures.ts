@@ -129,9 +129,9 @@ export interface OwnedHost {
  * host token, so the host holds her personal delegation. At the end the owner removes
  * the host from her account.
  */
-export async function ownedRegisteredHost(ctx: CloudScenarioContext): Promise<OwnedHost> {
+export async function ownedRegisteredHost(ctx: CloudScenarioContext, options: { environment?: NodeJS.ProcessEnv } = {}): Promise<OwnedHost> {
   const alice = await ctx.signIn('alice')
-  const host = await ctx.bootHost()
+  const host = await ctx.bootHost({ environment: options.environment })
   const status = await registerHost(ctx.stack, host, alice)
   if (!status.registration.registered) throw new Error('The host did not register')
   const hostId = status.registration.registration.hostId

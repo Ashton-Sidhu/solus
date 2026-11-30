@@ -24,6 +24,9 @@ const hostLogEntrySchema = z.object({
   grantId: z.string().optional(),
   code: z.string().optional(),
   hostId: z.string().optional(),
+  sessionId: z.string().optional(),
+  source: z.string().optional(),
+  sourceHostId: z.string().nullable().optional(),
 })
 export type HostLogEntry = z.infer<typeof hostLogEntrySchema>
 
