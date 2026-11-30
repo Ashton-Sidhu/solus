@@ -266,15 +266,19 @@ header. Name them in Solus words. On `continued`, call `moveConversation`. Show 
 
 What the host side of §5 rows 3 to 7 does, where the plan left a choice:
 
-- **Which members travel.** A repository travels when the session has a
-  snapshot base in it: the working repository, and each member that a turn of
-  the session changed (`folder-turn-snapshots.ts` gives it its base then). A
-  member that the session never changed gets no base and does not travel:
-  `turn-checkpoints-repositories.test.ts` keeps a left-alone repository free of
-  refs and sidecars at each turn, and that rule stays.
+- **Which members travel.** Every `git` member of the session's codebase. One
+  with a snapshot base of the session (the working repository, and each member
+  a turn changed) travels whole: snapshots and bundles. One that no turn changed
+  is a light entry in `unchangedMembers` (name, `repositoryKey`, remote URL,
+  branch, HEAD sha), read with no write in it: `turn-checkpoints-repositories.test.ts`
+  keeps a left-alone repository free of refs and sidecars, and that rule stays.
+  The target copies a light member from its remote (or fetches the checkout it
+  has) into a worktree at that sha. A sha the remote lacks gives the branch tip
+  and a warning row; a member with no remote gives the warning row "No remote to
+  copy from. It stays on its host." Neither fails the sync.
 - **Manifest version 3** (`session-manifest.ts`): `repositories` names each one
   (`name`, `working`, `repositoryKey`, `remoteUrl` without credentials, `baseSha`,
-  `ownsWorktree`, `sessionPaths`); each turn has `code`, one entry for each
+  `ownsWorktree`, `sessionPaths`); `unchangedMembers` names the light ones; each turn has `code`, one entry for each
   repository it captured; `checkpoint` holds the last checkpoint. A thread file
   can be `whole` (agy's database): a capture that changed it carries it all.
 - **A member with no remote** starts on the target as an empty repository in the

@@ -80,6 +80,20 @@ const repositorySchema = z.object({
   sessionPaths: z.object({ turnPaths: z.array(z.string()), sessionChangedFiles: z.array(z.string()) }),
 })
 
+/**
+ * A `git` member of the session's codebase that the session never changed: it has
+ * no snapshot base, so no snapshots and no bundle. The target copies it from its
+ * remote and checks out `headSha` (docs/plans/continue-on-another-host.md decision 11).
+ */
+const unchangedMemberSchema = z.object({
+  name: z.string().min(1),
+  repositoryKey: z.string().nullable(),
+  /** The clone URL of `origin`, without credentials; null for a member with no remote, which stays on its host. */
+  remoteUrl: z.string().nullable(),
+  branch: z.string().nullable(),
+  headSha: z.string().nullable(),
+})
+
 /** What one capture added in one repository. */
 const repositoryCodeSchema = z.object({
   repository: z.string(),
@@ -127,6 +141,8 @@ export const sessionManifestSchema = z.object({
   lineage: z.array(z.object({ threadId: z.string(), provider: z.string(), startedAs: z.enum(['start', 'fork', 'handoff']) })),
   lastProjectRoot: z.string().nullable(),
   repositories: z.array(repositorySchema),
+  /** The members of the session's codebase that no turn changed, as the last capture saw them. */
+  unchangedMembers: z.array(unchangedMemberSchema),
   turns: z.array(turnSchema),
   /** The last checkpoint: the live code state after a turn. A restore uses it when it is newer than the last turn. */
   checkpoint: z.object({ at: z.number(), code: z.array(checkpointCodeSchema) }).nullable(),
@@ -137,11 +153,12 @@ export type SessionManifestTurn = z.infer<typeof turnSchema>
 export type SessionManifestThreadFile = z.infer<typeof threadFileSchema>
 export type SessionManifestCodeBundle = z.infer<typeof codeBundleSchema>
 export type SessionManifestRepository = z.infer<typeof repositorySchema>
+export type SessionManifestUnchangedMember = z.infer<typeof unchangedMemberSchema>
 export type SessionManifestRepositoryCode = z.infer<typeof repositoryCodeSchema>
 export type SessionManifestCheckpointCode = z.infer<typeof checkpointCodeSchema>
 
 export function emptySessionManifest(sessionId: string, organizationId: string): SessionManifest {
-  return { schemaVersion: 3, session: { id: sessionId, organizationId }, threads: [], lineage: [], lastProjectRoot: null, repositories: [], turns: [], checkpoint: null }
+  return { schemaVersion: 3, session: { id: sessionId, organizationId }, threads: [], lineage: [], lastProjectRoot: null, repositories: [], unchangedMembers: [], turns: [], checkpoint: null }
 }
 
 /** Each stored code bundle that `manifest` names: of each turn, and of its checkpoint. */

@@ -312,6 +312,90 @@ test('a codebase session restores each repository, a member with no remote, and 
   expect(result.synced.pathNote).toEqual({ from: workA, to: result.synced.projectRoot! })
 }, 30_000)
 
+// WHY: the codebase travels with the session (decision 11), and a repository that no turn
+// changed stays free of refs and sidecars on its host (turn-checkpoints-repositories.test.ts).
+// A member the session never changed is a light entry; the target copies it from its remote at
+// the commit it had, or the branch tip with a warning when the remote lacks that commit. One with
+// no remote stays on its host with a warning. Neither fails the sync.
+test('the members a session never changed travel as light entries and are copied from their remotes', async () => {
+  const sessionId = 'portable-unchanged-members'
+  const threadId = 'thread-portable-unchanged-members'
+  const base = join(root, 'unchanged')
+  const appOrigin = bareAt(join(base, 'app.git'))
+  const libOrigin = bareAt(join(base, 'lib.git'))
+  const docsOrigin = bareAt(join(base, 'docs.git'))
+  const vendorOrigin = bareAt(join(base, 'vendor.git'))
+  const app = repositoryAt(join(base, 'host-a', 'app'), appOrigin)
+  const lib = repositoryAt(join(base, 'host-a', 'lib'), libOrigin)
+  const docs = repositoryAt(join(base, 'host-a', 'docs'), docsOrigin)
+  const vendor = repositoryAt(join(base, 'host-a', 'vendor'), vendorOrigin)
+  const scratch = repositoryAt(join(base, 'host-a', 'scratch'))
+  // A commit that host A never pushed: the target takes the branch tip instead.
+  writeFileSync(join(vendor, 'local.txt'), 'never pushed\n')
+  git(vendor, ['add', '.'])
+  git(vendor, ['commit', '-m', 'local only'])
+  const vendorTip = git(vendor, ['rev-parse', 'HEAD~1'])
+  const docsHead = git(docs, ['rev-parse', 'HEAD'])
+  const folders = [lib, docs, vendor, scratch].map((path) => ({ path, repositoryPath: path, name: basename(path) }))
+  const transcript = join(base, 'thread.jsonl')
+  const hostA = new SessionRepositories(join(base, 'host-a-repositories'))
+  const writer = new SessionArchiveWriter({ repositories: hostA, threadFiles: async () => [{ key: 'main', relativePath: 'thread.jsonl', path: transcript }] })
+  const target = { sessionId, workTree: app, folders: () => folders }
+  await beginTurnCheckpoint(target)
+  writeFileSync(join(lib, 'lib.txt'), 'changed in the turn\n')
+  appendFileSync(transcript, 'hello\n')
+  await endTurnCheckpoint(target, { userMessagePreview: 'change' })
+  await writer.turnEnded({ sessionId, organizationId: 'local', provider: 'claude-code', threadId, projectPath: app, workTree: app, folders, partial: false })
+  await writer.stop()
+  const repository = sessionRepositoryName('local', sessionId)
+  const head = (await hostA.named(repository).head())!
+  const manifest = await hostA.named(repository).readManifest(head)
+  expect(manifest.repositories.map((entry) => entry.name)).toEqual(['app', 'lib'])
+  expect(manifest.unchangedMembers).toEqual([
+    { name: 'docs', repositoryKey: null, remoteUrl: docsOrigin, branch: 'main', headSha: docsHead },
+    { name: 'vendor', repositoryKey: null, remoteUrl: vendorOrigin, branch: 'main', headSha: git(vendor, ['rev-parse', 'HEAD']) },
+    { name: 'scratch', repositoryKey: null, remoteUrl: null, branch: 'main', headSha: git(scratch, ['rev-parse', 'HEAD']) },
+  ])
+  // The left-alone repositories got nothing written on host A.
+  for (const path of [docs, vendor, scratch]) {
+    expect(git(path, ['for-each-ref', 'refs/solus'])).toBe('')
+    expect(existsSync(join(path, '.git', 'solus', 'sessions'))).toBe(false)
+  }
+  getDb().prepare('DELETE FROM session_storage WHERE session_id = ?').run(sessionId)
+
+  const projects = join(root, 'projects')
+  const adopted: string[] = []
+  const rows: Array<{ id: string; status: string; detail?: string }> = []
+  const sync = new SessionSync(syncRuntime(), {
+    repositories: new SessionRepositories(join(base, 'host-b-repositories')), providerInstalled: async () => true,
+    fetchBundle: async ({ outFile }) => {
+      await hostA.named(repository).bundleSince(null, outFile)
+      return { state: 'ready', repositoryPath: outFile, head }
+    },
+    prepareCheckout: async (dispatch) => {
+      const path = join(projects, `unchanged-${basename(dispatch.cloneUrl, '.git')}`)
+      if (!existsSync(path)) { mkdirSync(path, { recursive: true }); git(path, ['clone', dispatch.cloneUrl, '.']) }
+      return path
+    },
+    adoptFolder: async (_id, path) => { adopted.push(path) },
+  })
+  const result = await syncOnce(sync, { sessionId, knownHead: head, sourceHostId: 'host-a', repository: { cloneUrl: appOrigin } },
+    (substeps) => { rows.splice(0, rows.length, ...substeps) })
+  expect(result).toMatchObject({ state: 'current', head })
+  const copyOf = (file: string) => adopted.find((path) => existsSync(join(path, file)))
+  expect(readFileSync(join(copyOf('lib.txt')!, 'lib.txt'), 'utf8')).toBe('changed in the turn\n')
+  const docsCopy = adopted.find((path) => path.includes('unchanged-docs'))!
+  expect(git(docsCopy, ['rev-parse', 'HEAD'])).toBe(docsHead)
+  const vendorCopy = adopted.find((path) => path.includes('unchanged-vendor'))!
+  expect(git(vendorCopy, ['rev-parse', 'HEAD'])).toBe(vendorTip)
+  expect(adopted).toHaveLength(3)
+  expect(rows.filter((row) => row.status === 'warning').map((row) => [row.id, row.detail])).toEqual([
+    ['member:vendor', expect.stringContaining('It uses the tip of main.')],
+    ['member:scratch', 'No remote to copy from. It stays on its host.'],
+  ])
+  expect(rows.find((row) => row.id === 'records')?.status).toBe('done')
+}, 30_000)
+
 // WHY: a failed preflight, source read, or provider import must never move the
 // local head. Each failure has a stable reason for the client's setup card.
 test('preflight, offline source, divergence, and thread conflict keep the repository unchanged', async () => {

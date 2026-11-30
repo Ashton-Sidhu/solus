@@ -18,7 +18,7 @@ import { getSessionBaseSha, getSessionPaths, listTurnSnapshots, snapshotLiveTree
 import { createLogger } from '../../logger'
 import { resolveHomePath } from '../../platform/paths'
 import { captureActingScope, withActingScope, withUserScope } from '../../vault/acting-scope'
-import { emptySessionManifest, checkpointIsNewer, lastHeadOf, THREAD_PIECE_BYTES, type SessionManifest, type SessionManifestCheckpointCode, type SessionManifestCodeBundle, type SessionManifestRepositoryCode, type SessionManifestThreadFile, type SessionManifestTurn } from './session-manifest'
+import { emptySessionManifest, checkpointIsNewer, lastHeadOf, THREAD_PIECE_BYTES, type SessionManifest, type SessionManifestCheckpointCode, type SessionManifestCodeBundle, type SessionManifestRepositoryCode, type SessionManifestThreadFile, type SessionManifestUnchangedMember, type SessionManifestTurn } from './session-manifest'
 import { fileDigest } from './session-repository'
 import type { GitFileEntry } from '../git-storage/git-repository'
 import { SessionHeadMovedError, sessionRepositoryName, type SessionRepositories, type SessionRepository, type TurnCommit } from './session-repository'
@@ -110,6 +110,10 @@ const repositoryFactsSchema = z.object({
   sessionPaths: z.object({ turnPaths: z.array(z.string()), sessionChangedFiles: z.array(z.string()) }),
 })
 
+const unchangedMemberSchema = z.object({
+  name: z.string(), repositoryKey: z.string().nullable(), remoteUrl: z.string().nullable(), branch: z.string().nullable(), headSha: z.string().nullable(),
+})
+
 const pendingTurnSchema = z.object({
   organizationId: z.string(),
   provider: z.string(),
@@ -129,6 +133,8 @@ const pendingTurnSchema = z.object({
   files: z.array(z.object({ key: z.string(), relativePath: z.string(), path: z.string(), length: z.number(), whole: z.boolean().optional() })),
   /** The facts of each repository of the session when the turn ended; the working repository first. */
   repositories: z.array(repositoryFactsSchema),
+  /** The `git` session folders with no snapshot base: members the session never changed. */
+  unchangedMembers: z.array(unchangedMemberSchema),
 })
 type PendingTurn = z.infer<typeof pendingTurnSchema>
 type RepositoryFacts = z.infer<typeof repositoryFactsSchema>
@@ -266,11 +272,15 @@ export class SessionArchiveWriter {
     const scratch = await mkdtemp(join(tmpdir(), 'solus-session-checkpoint-'))
     try {
       const code: SessionManifestCheckpointCode[] = []
-      for (const facts of await repositoryFactsOf(sessionId, place.workTree ?? undefined, place.folders)) {
+      const repositories = await repositoryFactsOf(sessionId, place.workTree ?? undefined, place.folders)
+      for (const facts of repositories) {
         const entry = await checkpointCode(manifest, facts, at, join(scratch, `${code.length}.bundle`), (file) => repository.storeCodeBundle(file))
         if (entry) code.push(entry)
       }
-      if (!code.length) return
+      const unchanged = keptUnchanged(manifest, await unchangedMembersOf(sessionId, place.folders, repositories))
+      const membersMoved = JSON.stringify(unchanged) !== JSON.stringify(manifest.unchangedMembers)
+      if (!code.length && !membersMoved) return
+      manifest.unchangedMembers = unchanged
       // A repository that did not change keeps the state of the last checkpoint, when that is newer than the last turn.
       const kept = checkpointIsNewer(manifest) ? manifest.checkpoint!.code.filter((entry) => !code.some((changed) => changed.repository === entry.repository)) : []
       manifest.checkpoint = { at, code: [...kept, ...code] }
@@ -300,8 +310,9 @@ export class SessionArchiveWriter {
       if (length !== null) files.push({ ...file, length: file.whole ? 0 : length })
     }
     const repositories = await repositoryFactsOf(turn.sessionId, turn.workTree, turn.folders ?? []).catch(() => [])
+    const unchangedMembers = await unchangedMembersOf(turn.sessionId, turn.folders, repositories).catch(() => [])
     return {
-      organizationId: turn.organizationId, provider: turn.provider, threadId: turn.threadId, partial: turn.partial, endedAt, files, repositories,
+      organizationId: turn.organizationId, provider: turn.provider, threadId: turn.threadId, partial: turn.partial, endedAt, files, repositories, unchangedMembers,
       title: record?.customTitle ?? record?.title ?? null,
       model: turn.model, reasoningEffort: turn.reasoningEffort, permissionMode: turn.permissionMode,
       startedBy: record?.startedBy ?? null, parentSessionId: record?.parentSessionId ?? null, rootSessionId: record?.rootSessionId ?? null,
@@ -424,6 +435,7 @@ function writeSessionFacts(manifest: SessionManifest, pending: PendingTurn): voi
     rootSessionId: pending.rootSessionId ?? null,
   })
   manifest.lineage = pending.lineage ?? manifest.lineage
+  manifest.unchangedMembers = keptUnchanged(manifest, pending.unchangedMembers)
   manifest.lastProjectRoot = pending.lastProjectRoot ?? null
   for (const thread of manifest.threads) thread.startedAs = manifest.lineage.find((member) => member.threadId === thread.threadId)?.startedAs
 }
@@ -508,10 +520,37 @@ async function repositoryFactsOf(sessionId: string, workTree: string | undefined
   return facts
 }
 
-function uniqueName(facts: RepositoryFacts[], name: string): string {
+function uniqueName(facts: ReadonlyArray<{ name: string }>, name: string): string {
   let candidate = name
   for (let suffix = 2; facts.some((known) => known.name === candidate); suffix++) candidate = `${name}-${suffix}`
   return candidate
+}
+
+/**
+ * Each `git` session folder in a repository with no snapshot base of the session:
+ * a member that no turn changed. It costs reads only; nothing is written in it.
+ */
+async function unchangedMembersOf(sessionId: string, folders: readonly ArchiveFolder[] = [], changed: RepositoryFacts[]): Promise<SessionManifestUnchangedMember[]> {
+  const members: Array<SessionManifestUnchangedMember & { repoRoot: string }> = []
+  for (const folder of folders) {
+    const tree = resolve(resolveHomePath(folder.path))
+    const repoRoot = await resolveRepoRoot(tree).catch(() => null)
+    if (!repoRoot || changed.some((known) => known.repoRoot === repoRoot) || members.some((known) => known.repoRoot === repoRoot)) continue
+    if (getSessionBaseSha(repoRoot, sessionId)) continue
+    const [headSha, branch, repositoryKey, remoteUrl] = await Promise.all([
+      runAsync('git', ['rev-parse', '--verify', '--quiet', 'HEAD'], tree).catch(() => null),
+      runAsync('git', ['symbolic-ref', '--short', '-q', 'HEAD'], tree).catch(() => null),
+      resolveRepositoryKey(repoRoot).catch(() => null),
+      remoteUrlOf(repoRoot),
+    ])
+    members.push({ name: uniqueName([...changed, ...members], folder.name), repositoryKey, remoteUrl, branch: branch || null, headSha: headSha || null, repoRoot })
+  }
+  return members.map(({ repoRoot: _repoRoot, ...member }) => member)
+}
+
+/** The unchanged members to write: a member with a full entry (a turn changed it once) is not listed again. */
+function keptUnchanged(manifest: SessionManifest, members: SessionManifestUnchangedMember[]): SessionManifestUnchangedMember[] {
+  return members.filter((member) => !manifest.repositories.some((repository) => repository.name === member.name))
 }
 
 /** The clone URL of `origin`, without a user name or a password; null for a repository with no remote. */

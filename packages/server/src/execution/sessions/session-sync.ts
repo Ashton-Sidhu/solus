@@ -16,7 +16,9 @@ import { restoreSessionCode, CodeRestoreError } from '../../git/session-code-res
 import { writeMissingCopiedFiles } from '../../git/worktree-include'
 import { runAsync } from '../../git/exec'
 import { createLogger } from '../../logger'
-import { checkpointIsNewer, lastHeadOf, workingRepositoryOf, type SessionManifest, type SessionManifestRepository } from '../../sync/sessions/session-manifest'
+import { checkpointIsNewer, lastHeadOf, workingRepositoryOf, type SessionManifest, type SessionManifestRepository, type SessionManifestUnchangedMember } from '../../sync/sessions/session-manifest'
+import { createRestoredSessionWorktree } from '../../git/worktree-manager'
+import { NO_REMOTE_DETAIL } from './dispatch-codebase'
 import { SessionBundleDivergedError, SessionRepositories, sessionRepositoryName, type SessionRepository } from '../../sync/sessions/session-repository'
 import { SeatRequiredError } from '../seats/seat-manager'
 import type { TurnSeat } from '../seats/seat-manager'
@@ -183,7 +185,7 @@ export class SessionSync {
   /** The card of a sync that `prepare` started: no turn owns it. */
   private warmupCard(sessionId: string, sourceHostId: string | undefined): SyncProgress {
     return (substeps, failure) => {
-      const isDone = substeps.every((substep) => substep.status === 'done' || substep.status === 'skipped')
+      const isDone = substeps.every((substep) => substep.status === 'done' || substep.status === 'skipped' || substep.status === 'warning')
       const card: StatusCardState = {
         id: `session-sync-${sessionId}`, title: failure ? 'Session sync failed' : isDone ? 'Session ready' : `Syncing from ${sourceHostId ?? 'another host'}…`,
         icon: 'server', status: failure ? 'error' : isDone ? 'done' : 'active', steps: substeps.map((substep) => ({ ...substep })),
@@ -278,6 +280,17 @@ export class SessionSync {
           if (request.repository?.files?.length) await writeMissingCopiedFiles(cwd, request.repository.files)
         } else {
           members.push(restored.worktreePath)
+        }
+      }
+      // A member the session never changed is copied from its remote at the commit it had (decision 11).
+      // One that cannot be is a warning row: the session goes on without it.
+      for (const member of manifest.unchangedMembers) {
+        const copied = await this.copyUnchanged(member, sessionId, actor, deviceId, signal)
+        if (copied.made) newWorktrees.push(copied.made)
+        if (copied.path) members.push(copied.path)
+        if (copied.warning) {
+          substeps.splice(substeps.findIndex((entry) => entry.id === 'thread'), 0, { id: `member:${member.name}`, label: member.name, status: 'warning', detail: copied.warning })
+          log.info('session_sync_member_warning', { sessionId, member: member.name, warning: copied.warning })
         }
       }
       signal.throwIfAborted()
@@ -394,6 +407,37 @@ export class SessionSync {
     return root
   }
 
+  /**
+   * A copy of a member the session never changed, in a worktree of its own at the
+   * commit the member had: the checkout this host has (fetched), else a clone of
+   * its remote. A commit that the remote does not have gives the tip of its branch
+   * and a warning. A member with no remote stays on its host.
+   */
+  private async copyUnchanged(member: SessionManifestUnchangedMember, sessionId: string, actor: Actor, deviceId: string | undefined, signal: AbortSignal): Promise<{ path?: string; made?: { projectRoot: string; path: string }; warning?: string }> {
+    const existing = member.repositoryKey ? existingDispatchCheckout(projectsRootFor(actor.principal), member.repositoryKey) : null
+    if (!existing && !member.remoteUrl) return { warning: NO_REMOTE_DETAIL }
+    let root: string
+    try {
+      root = existing ?? await this.deps.prepareCheckout({ cloneUrl: member.remoteUrl! }, { principal: actor.principal, deviceId }, { signal, onOutput: () => {} }, 'repository')
+      if (existing && member.remoteUrl) await runAsync('git', ['fetch', '--quiet', 'origin'], root, { signal }).catch(() => {})
+    } catch (error) {
+      signal.throwIfAborted()
+      return { warning: `Copy failed: ${error instanceof Error ? error.message : String(error)}` }
+    }
+    const { sha, warning } = await unchangedCommitIn(root, member, signal)
+    if (!sha) return { path: root, warning }
+    // A branch of this host at another commit is not moved: the session gets a branch of its own.
+    const local = member.branch ? await commitIn(root, `refs/heads/${member.branch}`, signal) : null
+    const branch = member.branch && (!local || local === sha) ? member.branch : `solus/session-${sessionId}`
+    try {
+      const checkout = await createRestoredSessionWorktree(root, sessionId, branch, sha, undefined, signal)
+      return { path: checkout.worktreePath!, made: { projectRoot: root, path: checkout.worktreePath! }, warning }
+    } catch (error) {
+      signal.throwIfAborted()
+      return { path: root, warning: `Checkout failed: ${error instanceof Error ? error.message : String(error)}` }
+    }
+  }
+
   /** The worktree and the tree the working repository had after the last sync to this host. */
   private async previousWorktree(sessionId: string, organizationId: string, previousManifest: SessionManifest | null, name: string, hasLocalHead: boolean): Promise<{ path: string; treeSha: string } | undefined> {
     const previousCode = previousManifest ? lastTreeOf(previousManifest, name) : null
@@ -445,6 +489,21 @@ export class SessionSync {
       if (result.files.some((file) => file.status === 'conflict')) throw new SessionSyncError('thread-conflict', `Thread ${member.threadId} differs on this host.`)
     }
   }
+}
+
+/** The commit of an unchanged member to check out in `root`: its own, else the tip of its branch with a warning. */
+async function unchangedCommitIn(root: string, member: SessionManifestUnchangedMember, signal: AbortSignal): Promise<{ sha: string | null; warning?: string }> {
+  if (member.headSha && await commitIn(root, member.headSha, signal)) return { sha: member.headSha }
+  const short = member.headSha?.slice(0, 7) ?? 'of the member'
+  const tip = member.branch ? await commitIn(root, `refs/remotes/origin/${member.branch}`, signal) ?? await commitIn(root, `refs/heads/${member.branch}`, signal) : null
+  return tip
+    ? { sha: tip, warning: `Commit ${short} is not on the remote. It uses the tip of ${member.branch}.` }
+    : { sha: null, warning: `Commit ${short} is not on the remote. The member stays as this host has it.` }
+}
+
+/** The commit `revision` names in `root`; null when the repository does not have it. */
+async function commitIn(root: string, revision: string, signal: AbortSignal): Promise<string | null> {
+  return runAsync('git', ['rev-parse', '--verify', '--quiet', `${revision}^{commit}`], root, { signal }).then((sha) => sha || null, () => null)
 }
 
 /** This host is current: its newer copy note goes. */
