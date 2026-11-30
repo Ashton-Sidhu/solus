@@ -24,6 +24,7 @@ const GENERATED_DEFAULT_VARIABLES_PATH = NodePath.resolve(
   "../generated-uniwind-default-theme-variables.json",
 );
 const GENERATED_CLERK_THEME_PATH = NodePath.resolve(import.meta.dirname, "../clerk-theme.json");
+const GENERATED_IOS_CLERK_THEME_PATH = NodePath.resolve(import.meta.dirname, "../clerk-theme-ios.json");
 
 type TailwindColorFamily = keyof typeof tailwindColors;
 type TailwindColorShade = 50 | 100 | 200 | 300 | 400 | 500 | 600 | 700 | 800 | 900 | 950;
@@ -177,9 +178,9 @@ const variablesFor = (themeId: BuiltInThemeId, appearance: MobileThemeAppearance
 });
 
 // Profile pages must match Clerk's build-time palette even with a named app theme.
-const clerkColorsFor = (appearance: MobileThemeAppearance) => {
+const clerkColorsFor = (appearance: MobileThemeAppearance, platform = "android") => {
   const variables = createMobileThemeVariables(
-    getMobileThemeColors(DEFAULT_MOBILE_THEME_ID, appearance),
+    getMobileThemeColors(DEFAULT_MOBILE_THEME_ID, appearance, platform),
     appearance,
   );
   return {
@@ -247,12 +248,20 @@ export const renderUniwindThemesCSS = () => {
 
 export const renderDefaultThemeVariablesJSON = () =>
   `${JSON.stringify(
-    Object.fromEntries(
-      APPEARANCES.map((appearance) => [
-        appearance,
-        getMobileThemeVariables(DEFAULT_MOBILE_THEME_ID, appearance),
-      ]),
-    ),
+    {
+      ...Object.fromEntries(
+        APPEARANCES.map((appearance) => [
+          appearance,
+          getMobileThemeVariables(DEFAULT_MOBILE_THEME_ID, appearance),
+        ]),
+      ),
+      ios: Object.fromEntries(
+        APPEARANCES.map((appearance) => [
+          appearance,
+          getMobileThemeVariables(DEFAULT_MOBILE_THEME_ID, appearance, null, "ios"),
+        ]),
+      ),
+    },
     null,
     2,
   )}\n`;
@@ -263,6 +272,14 @@ export const getGeneratedUniwindThemeOutputs = (): ReadonlyArray<
   [GENERATED_CSS_PATH, renderUniwindThemesCSS()],
   [GENERATED_NAMES_PATH, `${JSON.stringify(customThemeNames, null, 2)}\n`],
   [GENERATED_DEFAULT_VARIABLES_PATH, renderDefaultThemeVariablesJSON()],
+  [
+    GENERATED_IOS_CLERK_THEME_PATH,
+    `${JSON.stringify({
+      colors: clerkColorsFor("light", "ios"),
+      darkColors: clerkColorsFor("dark", "ios"),
+      design: { borderRadius: 18 },
+    }, null, 2)}\n`,
+  ],
   [
     GENERATED_CLERK_THEME_PATH,
     `${JSON.stringify({ colors: clerkColorsFor("light"), darkColors: clerkColorsFor("dark"), design: { borderRadius: 18 } }, null, 2)}\n`,

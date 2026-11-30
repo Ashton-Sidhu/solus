@@ -601,6 +601,7 @@ const textStyle = {
     fontFamily: "",
     headingFontFamily: "",
     boldFontFamily: "",
+    monoFontFamily: "ui-monospace",
   };
 
 it("opens a closed assistant HTML fence in T3's themed WebView and keeps Markdown links on either side", async () => {

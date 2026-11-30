@@ -12,10 +12,10 @@ checkout must also belong to that codebase.
 The existing T3 Environment screen keeps the current draft if there is no
 match. It carries the Solus codebase selection when it changes the host.
 
-The default mobile theme uses the Solus workspace palette in light and dark
-mode. `src/lib/solusThemeColors.ts` maps the workspace colors to T3's theme
+The default iOS theme uses T3 Code’s light and dark palettes. Android
+keeps the Solus workspace palette. `src/lib/solusThemeColors.ts` maps the workspace colors to T3's theme
 roles. The existing generator supplies the native defaults and appearance
-previews use the same palette. Markdown callouts (`> [!NOTE]`) keep the
+previews use their platform palette. On Android, Markdown callouts (`> [!NOTE]`) keep the
 native admonition of `react-native-enriched-markdown`, with the Solus callout
 colours of `SOLUS_CALLOUT_COLORS` in place of GitHub's; desktop and web read the
 same colours from the `--solus-callout-*` tokens. The shared phone and tablet session row uses
@@ -56,6 +56,15 @@ T3 Code PR #42469 implements this behavior in its web composer. Solus reuses
 its native paste context event for rich paste and text drop. The iOS and Android
 editors continue to handle images and copied context through their existing
 paths. Rich link recovery needs one native item with both HTML and plain text.
+
+## Text Appearance fonts
+
+The phone and tablet Appearance screen uses T3 Code #43840
+(`c959fac84`). It stores the app and monospace choices in device
+preferences. The app, composer, Markdown, file reader, and native diffs
+use the selected font. iOS defaults to the system family. Android
+defaults to DM Sans. The code font can use the system family or
+MesloLGS NF. This setting has no host operation.
 
 ## Public T3 Code partial import through 2026-11-30
 

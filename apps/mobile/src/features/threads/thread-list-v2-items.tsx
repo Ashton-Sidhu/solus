@@ -1,7 +1,6 @@
 import * as Dialog from "../../components/ui/Dialog";
 import type { ThreadRowProviderInstance } from "./thread-provider-instance";
 import {
-  THREAD_LIST_V2_MONO_FONT as MONO_FONT,
   THREAD_LIST_V2_ROW_CONTENT_CLASS_NAME,
   THREAD_LIST_V2_ROW_DIVIDERS,
   selectedThreadRowColors,
@@ -530,12 +529,11 @@ export const ThreadListV2PendingRow = memo(function ThreadListV2PendingRow(props
             {branch ? (
               <Text
                 className={cn(
-                  "text-xs",
+                  "font-mono text-xs",
                   selected
                     ? selectedThreadRowColors.mutedForegroundClassName
                     : rowAppearance.mutedForegroundClassName,
                 )}
-                style={{ fontFamily: MONO_FONT }}
               >
                 {branch}
               </Text>
@@ -1314,8 +1312,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       />
       <Text
         accessibilityLabel={pr.accessibilityLabel}
-        className={cn("text-xs", pr.textClassName)}
-        style={{ fontFamily: MONO_FONT }}
+        className={cn("font-mono text-xs", pr.textClassName)}
       >
         {pr.label}
       </Text>
@@ -1533,14 +1530,13 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
           {pinnedRow && variant === "card" ? rowActivity : slimTimeLabel ? (
             <Text
               className={cn(
-                "text-sm tabular-nums",
+                "font-mono text-sm tabular-nums",
                 selected
                   ? selectedThreadRowColors.mutedForegroundClassName
                   : snoozedRow
                     ? rowAppearance.mutedForegroundClassName
                     : rowAppearance.tertiaryForegroundClassName,
               )}
-              style={{ fontFamily: MONO_FONT }}
             >
               {slimTimeLabel}
             </Text>
@@ -1846,7 +1842,7 @@ export function threadRowItemNode(
       return content.issues?.[0] ? (
         <View className="flex-row items-center gap-1">
           <SymbolView name="git.issue" size={12} tintColorClassName={tone.icon} />
-          <Text className={cn("text-xs", tone.text)} style={{ fontFamily: MONO_FONT }}>
+          <Text className={cn("font-mono text-xs", tone.text)}>
             {content.issues.length === 1
               ? content.issues[0].displayKey.replace(/^#/, "")
               : content.issues.length}
@@ -1878,8 +1874,7 @@ export function threadRowItemNode(
           />
           <Text
             accessibilityLabel={pr.accessibilityLabel}
-            className={cn("text-xs", pr.textClassName)}
-            style={{ fontFamily: MONO_FONT }}
+            className={cn("font-mono text-xs", pr.textClassName)}
           >
             {pr.label}
           </Text>
@@ -1936,7 +1931,7 @@ export function threadRowItemNode(
       return content.subagents > 0 ? (
         <View className="flex-row items-center gap-1">
           <SymbolView name="person.2" size={12} tintColorClassName={tone.icon} />
-          <Text className={cn("text-xs", tone.text)} style={{ fontFamily: MONO_FONT }}>
+          <Text className={cn("font-mono text-xs", tone.text)}>
             {content.subagents}
           </Text>
         </View>

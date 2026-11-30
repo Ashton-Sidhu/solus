@@ -1,6 +1,8 @@
 import {
   BUILT_IN_THEMES,
   T3_CHAT_THEME,
+  T3_CODE_DARK_THEME_COLORS,
+  T3_CODE_LIGHT_THEME_COLORS,
   getThemeColorsForAppearance,
   MOBILE_DEFAULT_THEME_ID,
   MOBILE_THEME_IDS as SHARED_MOBILE_THEME_IDS,
@@ -10,7 +12,7 @@ import {
 } from "@t3tools/shared/themePalettes";
 import type { ThemePreviewColors } from "@t3tools/shared/themePreview";
 
-import { SOLUS_THEME_COLORS } from "./solusThemeColors";
+import { SOLUS_THEME_COLORS } from "./solusThemeColors.ts";
 
 export const DEFAULT_MOBILE_THEME_ID = MOBILE_DEFAULT_THEME_ID;
 export const MOBILE_THEME_IDS = [...SHARED_MOBILE_THEME_IDS, "material-you"] as const;
@@ -448,8 +450,14 @@ export function createMobileThemeVariables(
 export function getMobileThemeColors(
   themeId: SharedMobileThemeId,
   appearance: MobileThemeAppearance,
+  platform = "android",
 ): ThemeColors {
-  if (themeId === DEFAULT_MOBILE_THEME_ID) return SOLUS_THEME_COLORS[appearance];
+  if (themeId === DEFAULT_MOBILE_THEME_ID) {
+    if (platform === "ios") {
+      return appearance === "dark" ? T3_CODE_DARK_THEME_COLORS : T3_CODE_LIGHT_THEME_COLORS;
+    }
+    return SOLUS_THEME_COLORS[appearance];
+  }
   const theme = BUILT_IN_THEMES.find((candidate) => candidate.id === themeId) ?? T3_CHAT_THEME;
   return getThemeColorsForAppearance(theme, appearance) ?? theme.colors;
 }
@@ -458,8 +466,9 @@ export function getMobileThemeVariables(
   themeId: SharedMobileThemeId,
   appearance: MobileThemeAppearance,
   overrides: Partial<MobileThemeVariables> | null = null,
+  platform = "android",
 ): MobileThemeVariables {
-  const colors = getMobileThemeColors(themeId, appearance);
+  const colors = getMobileThemeColors(themeId, appearance, platform);
   const groupedCard =
     themeId === DEFAULT_MOBILE_THEME_ID
       ? appearance === "light"
@@ -500,9 +509,10 @@ export function getMobileThemeVariables(
 export function getMobileThemePreviewColors(
   themeId: MobileThemeId,
   appearance: MobileThemeAppearance,
+  platform = "android",
 ): ThemePreviewColors {
   const paletteId = themeId === "material-you" ? DEFAULT_MOBILE_THEME_ID : themeId;
-  const colors = getMobileThemeColors(paletteId, appearance);
+  const colors = getMobileThemeColors(paletteId, appearance, platform);
   return {
     canvas: themeColorToNativeColor(colors.canvas),
     accent: themeColorToNativeColor(colors.accent),

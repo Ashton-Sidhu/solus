@@ -19,7 +19,7 @@
 @source "../../../../apps/mobile/src/features/threads/{ThreadArtifact,ThreadMcpApp,McpAppWebView,ThreadMcpLiveApp,ThreadToolAudio,ThreadMcpPipDock,PendingSecretCard,PendingApprovalCard,RequestActionButton,WorktreeOfferCard}.tsx";
 
 @theme {
-  /* Keep these native family names aligned with app.config.ts. */
+  /* Defaults only. The font preference sets these families at runtime. */
   --font-sans: "DMSans-Regular";
   --font-medium: "DMSans-Medium";
   --font-bold: "DMSans-Bold";
@@ -48,6 +48,7 @@
 /* ─── Custom utilities ──────────────────────────────────────────────── */
 @utility font-t3-medium {
   font-family: var(--font-medium);
+  font-weight: 500;
 }
 
 @utility font-t3-bold {

@@ -50,9 +50,9 @@ function enrichedStyle(
   dark: boolean,
   fontScale: number,
 ): MarkdownStyle {
-  const monospace = Platform.OS === "ios" ? "Menlo" : "monospace";
+  const monospace = style.monoFontFamily;
   // Android only bolds fallback glyphs when the bold family is asked for at a bold weight (app.config.ts).
-  const boldFontWeight = Platform.OS === "android" ? "bold" : undefined;
+  const boldFontWeight = "bold";
   // A callout (`> [!NOTE]`) takes the Solus palette in place of GitHub's.
   const callouts = SOLUS_CALLOUT_COLORS[dark ? "dark" : "light"];
   const admonition = (kind: CalloutKind) => ({
@@ -107,7 +107,7 @@ function enrichedStyle(
     strong: {
       color: style.strongColor,
       fontFamily: style.boldFontFamily,
-      fontWeight: boldFontWeight ?? "normal",
+      fontWeight: boldFontWeight,
     },
     link: { color: style.linkColor, underline: false },
     code: {
@@ -158,13 +158,15 @@ function enrichedStyle(
       borderColor: style.quoteMarkerColor,
       borderWidth: 2,
       gapWidth: 12,
-      admonitions: {
-        note: admonition("note"),
-        tip: admonition("tip"),
-        important: admonition("important"),
-        warning: admonition("warning"),
-        caution: admonition("caution"),
-      },
+      ...(Platform.OS === "android" && {
+        admonitions: {
+          note: admonition("note"),
+          tip: admonition("tip"),
+          important: admonition("important"),
+          warning: admonition("warning"),
+          caution: admonition("caution"),
+        },
+      }),
     },
     list: {
       ...body,

@@ -73,6 +73,16 @@ describe("mobile themes", () => {
     },
   );
 
+  it.each(["light", "dark"] as const)("uses T3 Code colors on iOS in %s mode", (appearance) => {
+    const theme = getMobileThemeRuntimeVariables(DEFAULT_MOBILE_THEME_ID, appearance, "ios");
+    const preview = getMobileThemePreviewColors(DEFAULT_MOBILE_THEME_ID, appearance, "ios");
+    const t3 = getMobileThemeColors(DEFAULT_MOBILE_THEME_ID, appearance, "ios");
+    expect(theme["--color-screen"]).toBe(themeColorToNativeColor(t3.canvas));
+    expect(theme["--color-primary"]).toBe(themeColorToNativeColor(t3.messageAction));
+    expect(preview.canvas).toBe(theme["--color-screen"]);
+    expect(theme["--color-primary"]).not.toBe(readDefaultMobileThemeVariables(appearance)["--color-primary"]);
+  });
+
   it("declares every runtime theme variable in the static stylesheet", () => {
     const generatedVariables = createMobileThemeVariables(T3_CHAT_THEME.colors, "light");
     expect(Object.keys(readDefaultMobileThemeVariables("light")).sort()).toEqual(

@@ -57,7 +57,7 @@ function platformThemeVariables(
 ): MobileThemeVariables {
   const usesDefaultPalette = themeId === DEFAULT_MOBILE_THEME_ID || themeId === "material-you";
   const variables = usesDefaultPalette
-    ? defaults[appearance]
+    ? platform === "ios" ? defaultThemeVariables.ios[appearance] : defaults[appearance]
     : getMobileThemeVariables(themeId, appearance);
   const frame = themeColorWithAlpha(
     variables[usesDefaultPalette ? "--color-row-hover" : "--color-drawer"],
