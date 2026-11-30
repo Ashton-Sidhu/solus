@@ -5688,5 +5688,7 @@
   "849c55d199f8c933": "Continuar em {host}?",
   "153b9f941121fabf": "Continuar em outro host?",
   "ea366b83498f8308": "Continuado em {host}",
-  "e8793c5e9e2722da": "Ficou aqui"
+  "e8793c5e9e2722da": "Ficou aqui",
+  "f87dd16e3e3fc6a5": "1 outro arquivo alterado fica aqui.",
+  "34723660ad963456": "{count} outros arquivos alterados ficam aqui."
 }

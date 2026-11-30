@@ -23,12 +23,13 @@ export interface ContinueHostRow {
 export type ContinueHostList =
   | { state: 'loading' }
   | { state: 'failed'; message: string }
-  | { state: 'ready'; rows: ContinueHostRow[] }
+  /** `stayingNote`: the note under the rows, or null for none. */
+  | { state: 'ready'; rows: ContinueHostRow[]; stayingNote: string | null }
 
 export function continueHostList(current: Omit<ContinueHostRow, 'isCurrent' | 'reason'>, loaded: ContinuationTargets): ContinueHostList {
   if (loaded.state !== 'ready') return loaded
   const currentRow: ContinueHostRow = { ...current, reason: null, isCurrent: true }
-  return { state: 'ready', rows: [currentRow, ...loaded.targets.map(targetRow)] }
+  return { state: 'ready', rows: [currentRow, ...loaded.targets.map(targetRow)], stayingNote: stayingChangedFilesText(loaded.stayingChangedFiles) }
 }
 
 function targetRow(target: SessionContinuationTarget): ContinueHostRow {
@@ -49,3 +50,13 @@ export async function pickContinueHost(
   if (!isContinueHostPickable(row)) return false
   return continuations.continueOn(tabId, row.hostId)
 }
+
+/**
+ * The note under the rows when the session works in a shared checkout: its
+ * other changed files stay on this host (decision 10). Null when none stay.
+ */
+export function stayingChangedFilesText(count: number): string | null {
+  if (count <= 0) return null
+  return count === 1 ? '1 other changed file stays here.' : `${count} other changed files stay here.`
+}
+

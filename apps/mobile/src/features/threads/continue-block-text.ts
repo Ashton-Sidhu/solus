@@ -14,3 +14,10 @@ export function continueBlockText(block: ContinueBlock, gt: ReturnType<typeof us
       return gt("A message is still waiting to send from this device. Send or discard it first.");
   }
 }
+
+/** The note under the hosts when the session works in a shared checkout: its other changed files stay on its host. Null when none stay. */
+export function stayingChangedFilesText(count: number, gt: ReturnType<typeof useGT>): string | null {
+  if (count <= 0) return null;
+  return count === 1 ? gt("1 other changed file stays here.") : gt("{count} other changed files stay here.", { count });
+}
+

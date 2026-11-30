@@ -1452,7 +1452,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     getInstallationId(),
   )
   opts.sessionRuntime.useSessionContinuations(sessionContinuations)
-  registerSessionContinuationHandlers(server, sessionContinuations, continuationTargetsFor)
+  registerSessionContinuationHandlers(server, sessionContinuations, continuationTargetsFor, (sessionId) => sessionArchive.stayingChangedFiles(sessionId))
   setContinueOnHostTool({ continuations: sessionContinuations, targets: continuationTargetsFor, actorOfSession: (sessionId) => opts.sessionRuntime.actorOfSession(sessionId) ?? HOST_ACTOR })
   domainEventUnsubscribes.push(onHostRecordRemoved(({ listing }) => remoteHosts.disconnect(listing.installationId)))
   setRemoteHosts(remoteHosts)

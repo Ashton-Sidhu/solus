@@ -5694,5 +5694,7 @@
   "849c55d199f8c933": "Fortsätta på {host}?",
   "153b9f941121fabf": "Fortsätta på en annan värd?",
   "ea366b83498f8308": "Fortsatte på {host}",
-  "e8793c5e9e2722da": "Stannade här"
+  "e8793c5e9e2722da": "Stannade här",
+  "f87dd16e3e3fc6a5": "1 annan ändrad fil stannar här.",
+  "34723660ad963456": "{count} andra ändrade filer stannar här."
 }

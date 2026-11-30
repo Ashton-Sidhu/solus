@@ -18,6 +18,7 @@ mock.module('node:sqlite', () => ({ DatabaseSync }))
 
 const { SessionContinuations, continuationActivity } = await import('@solus/server/execution/sessions/session-continuations')
 const { SessionRequestQueue } = await import('@solus/server/execution/sessions/session-request-queue')
+const { registerSessionContinuationHandlers } = await import('@solus/server/transport/handlers/session-continuation-handlers')
 const { getDb, closeDb } = await import('@solus/server/db')
 afterAll(() => closeDb())
 
@@ -342,3 +343,21 @@ describe('what holds a session', () => {
     expect(continuationActivity(rt, 'held')).toBe('idle')
   })
 })
+
+describe('the target list a client asks for', () => {
+  // WHY: decision 10. The picker shows a note only when the session's shared
+  // checkouts hold other changed files; absent means none stay.
+  test('names the changed files that stay, and leaves the field out when none do', async () => {
+    const answer = async (staying: number) => {
+      const handlers = new Map<string, (args: unknown[], ctx: { actor: Actor }) => unknown>()
+      // SAFETY: the handlers read only `register` of the server.
+      const server = { register: (name: string, handler: (args: unknown[], ctx: { actor: Actor }) => unknown) => { handlers.set(name, handler) } } as unknown as Parameters<typeof registerSessionContinuationHandlers>[0]
+      registerSessionContinuationHandlers(server, { continue: async () => { throw new Error('unused') }, cancel: () => {}, dismiss: () => {} },
+        async () => [{ hostId: 'win', label: 'Windows', os: 'windows', reason: null }], async () => staying)
+      return handlers.get('sessionContinuationTargets')!([{ sessionId: 's1' }], { actor: ACTOR })
+    }
+    expect(await answer(2)).toEqual({ targets: [{ hostId: 'win', label: 'Windows', os: 'windows', reason: null }], stayingChangedFiles: 2 })
+    expect(await answer(0)).toEqual({ targets: [{ hostId: 'win', label: 'Windows', os: 'windows', reason: null }] })
+  })
+})
+

@@ -3,6 +3,8 @@ import { useAtomValue } from "@effect/atom-react";
 import { continuePickerRows } from "@solus-mobile/features/conversation/lib/session-continuation";
 import { sessionDetailAtom } from "../../solus/session-detail";
 import { continuationTargetsQuery, useContinueBlock } from "../../solus/session-continuation";
+import { MobileCallout } from "../../solus/UsageSettingsViews";
+import { stayingChangedFilesText } from "./continue-block-text";
 import { useEnvironmentQuery } from "../../state/query";
 import { StackActions, type StaticScreenProps } from "@react-navigation/native";
 import { useSessionController, useSessionStore } from "../../solus/use-session-controller";
@@ -253,10 +255,11 @@ function ContinueEnvironmentPicker(props: { environmentId: string; threadId: str
   const current = directory.environments.find((environment) => environment.environmentId === environmentId);
   const rows = continuePickerRows(
     { hostId: environmentId, label: current?.environmentLabel ?? gt("This host") },
-    targets.data ?? [],
+    targets.data?.targets ?? [],
     block,
     starting,
   );
+  const stayingNote = stayingChangedFilesText(targets.data?.stayingChangedFiles ?? 0, gt);
   const choose = async (hostId: string) => {
     if (!store) return;
     void Haptics.selectionAsync();
@@ -307,6 +310,13 @@ function ContinueEnvironmentPicker(props: { environmentId: string; threadId: str
           )}
           {targets.data !== null && rows.length === 1 ? (
             <Text className="pt-3 text-sm text-foreground-muted">{gt("No other host")}</Text>
+          ) : null}
+          {targets.data !== null && stayingNote ? (
+            <View className="pt-3">
+              <MobileCallout kind="note">
+                <Text className="text-sm text-foreground">{stayingNote}</Text>
+              </MobileCallout>
+            </View>
           ) : null}
         </ScrollView>
       </ScreenContent>

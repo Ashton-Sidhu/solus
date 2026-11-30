@@ -39,7 +39,16 @@ export interface SessionContinuationTarget {
 }
 
 export interface SessionContinuationTargetsRequest { sessionId: string }
-export interface SessionContinuationTargetsResult { targets: SessionContinuationTarget[] }
+export interface SessionContinuationTargetsResult {
+  targets: SessionContinuationTarget[]
+  /**
+   * The changed and untracked files that stay on the session's host: in each
+   * repository where the session works in a shared checkout (not its own
+   * worktree), those that are not the session's own changed paths. Absent or 0:
+   * nothing stays, and the picker shows no note.
+   */
+  stayingChangedFiles?: number
+}
 
 export interface SessionContinueRequest {
   sessionId: string

@@ -60,7 +60,7 @@ When Solus cannot read a session because its computer is off and there is no cop
 **Continue on another host** moves a started session to another of your hosts. Its next turn runs there.
 
 - **Where to start it:** on desktop and web, the host icon in the session action bar, the command palette, or the session's context menu. On the phone, the thread header menu, the command palette, or a long press on the session in the list. An agent can also ask for it with a card; the session moves only when you click **Continue**.
-- **What moves:** the conversation and the code of each repository of the session, with your edits since the last turn and new files that Git does not ignore. A repository of the codebase that no turn changed is copied from its remote on the second host.
+- **What moves:** the conversation and the code of each repository of the session, with your edits since the last turn and new files that Git does not ignore. A repository of the codebase that no turn changed is copied from its remote on the second host. A session that works in the project's own folder, not in a worktree of its own, takes only the files it changed; the host list then says how many other changed files stay on the first host.
 - **How it moves:** the host the session is on now sends the session to the host you choose. The second host does not need to reach the first one.
 - **During a turn:** the session continues there when the turn ends. **Keep here** cancels. A new prompt on the first host before that also cancels.
 - **If it fails:** the session stays where it was, and the notice above the composer says why, with **Try again**.

@@ -78,12 +78,14 @@ export function useCanContinueOnHost(hostId: EnvironmentId | null, sessionId: st
   );
 }
 
-/** The hosts the session's host reaches for this person, each with its reason when it cannot take the session. */
+/**
+ * The hosts the session's host reaches for this person, each with its reason when it
+ * cannot take the session, and the changed files that would stay on the session's host.
+ */
 export const continuationTargetsQuery = hostQuery(async (hostId, sessionId: string) => {
   const connection = solus.connections.connection(hostId);
   if (connection?.state.readiness !== "ready") throw new Error("Reconnect to this host.");
-  const { targets } = await connection.api.sessionContinuationTargets({ sessionId });
-  return targets;
+  return connection.api.sessionContinuationTargets({ sessionId });
 }, 5_000);
 
 /** The names a `sync` setup step speaks in. The phone does not know which host had the newest turn. */

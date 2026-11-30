@@ -15,7 +15,8 @@ import type { RunHostChanges } from './run-host-changes'
 /** The targets the dialog lists for one session. */
 export type ContinuationTargets =
   | { state: 'loading' }
-  | { state: 'ready'; targets: SessionContinuationTarget[] }
+  /** `stayingChangedFiles`: the changed files that stay on the session's host (decision 10); 0 for none. */
+  | { state: 'ready'; targets: SessionContinuationTarget[]; stayingChangedFiles: number }
   | { state: 'failed'; message: string }
 
 /** What the continuations read and call on the workspace. */
@@ -180,15 +181,17 @@ export class SessionContinuations {
     if (!session) return
     const sourceServerId = this.deps.resolveId(runHost(session.run))
     if (this.deps.isUnreachable(sourceServerId)) {
-      this.targetsBySession.set(session.id, { state: 'ready', targets: this.deps.clientTargets(sourceServerId) })
+      this.targetsBySession.set(session.id, { state: 'ready', targets: this.deps.clientTargets(sourceServerId), stayingChangedFiles: 0 })
       return
     }
     const request = (this.targetRequests.get(session.id) ?? 0) + 1
     this.targetRequests.set(session.id, request)
     if (!this.targetsBySession.has(session.id)) this.targetsBySession.set(session.id, { state: 'loading' })
     try {
-      const { targets } = await this.workspace.apiFor(tabId).sessionContinuationTargets({ sessionId: session.id })
-      if (this.targetRequests.get(session.id) === request) this.targetsBySession.set(session.id, { state: 'ready', targets })
+      const { targets, stayingChangedFiles } = await this.workspace.apiFor(tabId).sessionContinuationTargets({ sessionId: session.id })
+      if (this.targetRequests.get(session.id) === request) {
+        this.targetsBySession.set(session.id, { state: 'ready', targets, stayingChangedFiles: stayingChangedFiles ?? 0 })
+      }
     } catch (error) {
       if (this.targetRequests.get(session.id) === request) {
         this.targetsBySession.set(session.id, { state: 'failed', message: error instanceof Error ? error.message : String(error) })

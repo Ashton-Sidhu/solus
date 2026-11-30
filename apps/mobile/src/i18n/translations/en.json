@@ -5696,5 +5696,7 @@
   "849c55d199f8c933": "Continue on {host}?",
   "153b9f941121fabf": "Continue on another host?",
   "ea366b83498f8308": "Continued on {host}",
-  "e8793c5e9e2722da": "Stayed here"
+  "e8793c5e9e2722da": "Stayed here",
+  "f87dd16e3e3fc6a5": "1 other changed file stays here.",
+  "34723660ad963456": "{count} other changed files stay here."
 }

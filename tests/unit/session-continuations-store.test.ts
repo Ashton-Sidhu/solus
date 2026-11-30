@@ -32,7 +32,7 @@ const PENDING: SessionContinuation = { state: 'pending', targetHostId: 'install-
 const CONTINUING: SessionContinuation = { state: 'continuing', targetHostId: 'install-b', targetLabel: 'Studio', step: 'transfer' }
 const CONTINUED: SessionContinuation = { state: 'continued', targetHostId: 'install-b', targetLabel: 'Studio', at: 2 }
 
-function harness(opts: { unreachable?: string[]; knownInstallations?: Record<string, string>; mayDrive?: boolean } = {}) {
+function harness(opts: { unreachable?: string[]; knownInstallations?: Record<string, string>; mayDrive?: boolean; staying?: number } = {}) {
   const session = {
     id: 'session-1',
     agentSessionId: 'thread-1',
@@ -49,7 +49,7 @@ function harness(opts: { unreachable?: string[]; knownInstallations?: Record<str
     sessionFor: (tabId: string) => (tabId === 'tab-1' ? session : undefined),
     tabIdForSession: (sessionId: string) => (sessionId === 'session-1' ? 'tab-1' : undefined),
     apiFor: () => ({
-      sessionContinuationTargets: async () => ({ targets: [{ hostId: 'install-b', label: 'Studio', os: 'macos' as const, reason: null }] }),
+      sessionContinuationTargets: async () => ({ targets: [{ hostId: 'install-b', label: 'Studio', os: 'macos' as const, reason: null }], ...(opts.staying !== undefined && { stayingChangedFiles: opts.staying }) }),
       sessionContinue: (request: SessionContinueRequest) => {
         continueRequests.push(request)
         return new Promise<SessionContinuation>((resolve) => { answerContinue = resolve })
@@ -165,7 +165,7 @@ describe('a source host that is offline', () => {
     // one way left (plan §10), and it is RunHostChanges' to run.
     const { continuations, continueRequests, changed } = harness({ unreachable: ['host-a'] })
     await continuations.loadTargets('tab-1')
-    expect(continuations.targetsFor('tab-1')).toEqual({ state: 'ready', targets: [{ hostId: 'install-b', label: 'Studio', os: null, reason: null }] })
+    expect(continuations.targetsFor('tab-1')).toEqual({ state: 'ready', targets: [{ hostId: 'install-b', label: 'Studio', os: null, reason: null }], stayingChangedFiles: 0 })
     expect(await continuations.continueOn('tab-1', 'install-b')).toBe(true)
     expect(continueRequests).toEqual([])
     expect(changed).toEqual(['tab-1:host-b:~'])
@@ -222,12 +222,12 @@ describe('the Run on picker in its continue mode', () => {
   const CURRENT = { hostId: 'host-a', label: 'Laptop', os: 'macos' as const }
 
   test('lists the current host first, then the targets, a disabled one with its reason', () => {
-    const list = continueHostList(CURRENT, { state: 'ready', targets: [
+    const list = continueHostList(CURRENT, { state: 'ready', stayingChangedFiles: 0, targets: [
       { hostId: 'install-b', label: 'Studio', os: 'macos', reason: null },
       { hostId: 'install-c', label: 'Build box', os: 'linux', reason: 'Offline' },
       { hostId: 'install-d', label: 'Gaming rig', os: 'windows', reason: 'Codex not signed in' },
     ] })
-    expect(list).toEqual({ state: 'ready', rows: [
+    expect(list).toEqual({ state: 'ready', stayingNote: null, rows: [
       { hostId: 'host-a', label: 'Laptop', os: 'macos', reason: null, isCurrent: true },
       { hostId: 'install-b', label: 'Studio', os: 'macos', reason: null, isCurrent: false },
       { hostId: 'install-c', label: 'Build box', os: 'linux', reason: 'Offline', isCurrent: false },
@@ -251,5 +251,19 @@ describe('the Run on picker in its continue mode', () => {
     expect(await picked).toBe(true)
     expect(continueRequests).toEqual([{ sessionId: 'session-1', targetHostId: 'install-b' }])
   })
-})
 
+  test('a session in a shared checkout says how many of its other changed files stay here', async () => {
+    // WHY: decision 10. Only the session's own paths leave a shared checkout; the
+    // person must know that the rest stays before they continue elsewhere.
+    const { continuations } = harness({ staying: 2 })
+    await continuations.loadTargets('tab-1')
+    const list = continueHostList(CURRENT, continuations.targetsFor('tab-1'))
+    expect(list.state === 'ready' && list.stayingNote).toBe('2 other changed files stay here.')
+    const one = continueHostList(CURRENT, { state: 'ready', targets: [], stayingChangedFiles: 1 })
+    expect(one.state === 'ready' && one.stayingNote).toBe('1 other changed file stays here.')
+    const { continuations: own } = harness()
+    await own.loadTargets('tab-1')
+    const none = continueHostList(CURRENT, own.targetsFor('tab-1'))
+    expect(none.state === 'ready' && none.stayingNote).toBeNull()
+  })
+})

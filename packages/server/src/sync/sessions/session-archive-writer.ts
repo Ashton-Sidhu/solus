@@ -294,6 +294,25 @@ export class SessionArchiveWriter {
     }
   }
 
+  /**
+   * The changed and untracked files that stay on this host when the session continues
+   * on another (docs/plans/continue-on-another-host.md decision 10). A repository where
+   * the session has its own worktree travels whole; in a shared checkout only the
+   * session's own changed paths travel, so the others stay. Ignored files are not counted.
+   */
+  async stayingChangedFiles(sessionId: string): Promise<number> {
+    const place = await this.deps.sessionPlace?.(sessionId)
+    if (!place) return 0
+    let count = 0
+    for (const facts of await repositoryFactsOf(sessionId, place.workTree ?? undefined, place.folders)) {
+      // As the manifest decides `ownsWorktree`, which the restore reads.
+      if (facts.workTree !== resolve(facts.repoRoot)) continue
+      const own = new Set(facts.sessionPaths.sessionChangedFiles)
+      count += (await changedPathsOf(facts.repoRoot)).filter((path) => !own.has(path)).length
+    }
+    return count
+  }
+
   async stop(): Promise<void> {
     this.stopped = true
     for (const retry of this.retries.values()) clearTimeout(retry.timer)
@@ -570,6 +589,21 @@ async function unchangedMembersOf(sessionId: string, folders: readonly ArchiveFo
 /** The unchanged members to write: a member with a full entry (a turn changed it once) is not listed again. */
 function keptUnchanged(manifest: SessionManifest, members: SessionManifestUnchangedMember[]): SessionManifestUnchangedMember[] {
   return members.filter((member) => !manifest.repositories.some((repository) => repository.name === member.name))
+}
+
+/** The changed and untracked paths of a checkout, relative to its root; a rename counts once, by its new path. */
+async function changedPathsOf(repoRoot: string): Promise<string[]> {
+  // Raw: a trim would take the status column's space off the first entry.
+  const fields = (await runAsync('git', ['status', '--porcelain=v1', '-z', '--untracked-files=all'], repoRoot, { raw: true }).catch(() => '')).split('\0')
+  const paths: string[] = []
+  for (let index = 0; index < fields.length; index++) {
+    const field = fields[index]!
+    if (field.length < 4) continue
+    paths.push(field.slice(3))
+    // A rename or a copy is followed by its old path.
+    if (field[0] === 'R' || field[0] === 'C') index++
+  }
+  return paths
 }
 
 /**

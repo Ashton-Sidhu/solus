@@ -97,7 +97,16 @@ switch in Solus (`agents/session-handoff.ts`). The session keeps its id on every
     checkpoint of each repository of the session: the whole worktree, untracked
     files included, ignored files left out, as a turn snapshot does now. A tree
     that has not changed since the last commit gives no checkpoint. The target
-    restores the checkpoint tree, not the last turn's end.
+    restores the checkpoint tree, not the last turn's end. For a session in its
+    own worktree, the whole worktree travels. For a session in a shared checkout
+    (the project's own folder, `ownsWorktree: false`), only the session's own
+    changed paths travel: the other changes in that checkout are the person's
+    and stay on the source host. The host picker then shows a note under its
+    rows, "{n} other changed files stay here." ("1 other changed file stays
+    here."), from `stayingChangedFiles` in the answer of
+    `sessionContinuationTargets`: the changed and untracked files of each such
+    repository that are not the session's own changed paths. The agent's card
+    shows no note.
 11. **The code state of a session is a set of repositories.** The manifest names
     each repository of the session: the working repository and each member of
     its codebase that the session uses, with its name, `repositoryKey`, base,
@@ -387,12 +396,12 @@ hosts, the device of a sync that clones, and a continuation that started while
 a queued turn was starting. Recipe and limits:
 `.claude/skills/verify-multiplayer/features/continue-on-host.md`.
 
-**Open: a session in a shared checkout.** A session that works in the
-project's own folder (no worktree of its own) restores only the paths its
+**A session in a shared checkout (decided 2026-11-30).** A session that works
+in the project's own folder (no worktree of its own) restores only the paths its
 turns changed (`ownsWorktree: false`; `tests/unit/session-code-restore.test.ts`,
 "restores only the session paths from a shared checkout"). The person's other
-edits and new files there stay on the source, which decision 10 says travel.
-The two rules need a decision.
+edits and new files there stay on the source, and the host picker says how many
+(decision 10).
 
 Not verified yet. These need real hosts, a browser, and a device:
 

@@ -40,6 +40,7 @@
     isCloudHost,
   } from "./lib/managed-host";
   import HostOperatingSystemIcon from "./HostOperatingSystemIcon.svelte";
+  import MarkdownAlert from "../ui/MarkdownAlert.svelte";
   import { continueHostList, pickContinueHost, type ContinueHostRow } from "./lib/continue-on-host-picker";
   import { checkoutGit, checkoutPlace, codebaseOf, pendingClone, projectHome, projectRoot, refusesCodebase, runHost } from "../../contexts/workspace/run-location";
 
@@ -295,7 +296,8 @@
 
   // Continue mode: the session's host reads the targets as the list opens.
   const continueList = $derived(isContinue
-    ? continueHostList({ hostId: selectedHostId, label: hostLabel(selectedServer), os: selectedHostOs }, workspace.continuations.targetsFor(requesterId))
+    // The host's own name, never "Local": the session may run on a host that is not this device.
+    ? continueHostList({ hostId: selectedHostId, label: selectedServer?.label ?? "This host", os: selectedHostOs }, workspace.continuations.targetsFor(requesterId))
     : null);
 
   /** The current host closes the list, as in run mode; a host that can take the session continues it there. */
@@ -580,6 +582,13 @@
               {/each}
               {#if continueList.rows.length === 1}
                 <p class="truncate px-2 py-1.5 text-chrome-dense text-(--solus-text-tertiary)">No other host</p>
+              {/if}
+              {#if continueList.stayingNote}
+                <div class="px-1 pt-1.5 text-chrome-dense" data-testid="continue-staying-note">
+                  <MarkdownAlert alertType="note">
+                    {#snippet content()}{continueList.stayingNote}{/snippet}
+                  </MarkdownAlert>
+                </div>
               {/if}
             {/if}
           {/if}

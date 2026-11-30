@@ -475,6 +475,47 @@ describe('session archive writer', () => {
   // WHY: work after the last turn travels with the session (docs/plans/continue-on-another-host.md
   // decision 10): an edit of a tracked file and a new file that no turn made. An ignored file
   // stays, and a checkpoint with nothing new writes no commit.
+  // WHY: decision 10. A session in its own worktree takes the whole tree; one in a
+  // shared checkout takes only its own paths, so the person's other changes stay.
+  // The picker says how many, from this count.
+  test('the files that stay: none for a session in its own worktree; in a shared checkout, the changes that are not its own', async () => {
+    const origin = tempDir('staying-origin')
+    git(origin, ['init', '--bare', '--initial-branch=main'])
+    const shared = tempDir('staying-shared')
+    git(shared, ['clone', origin, '.'])
+    git(shared, ['config', 'user.email', 'test@example.com'])
+    git(shared, ['config', 'user.name', 'Test'])
+    writeFileSync(join(shared, 'tracked.txt'), 'first\n')
+    writeFileSync(join(shared, 'other.txt'), 'first\n')
+    writeFileSync(join(shared, '.gitignore'), 'ignored.txt\n')
+    git(shared, ['add', '.'])
+    git(shared, ['commit', '-m', 'base'])
+    const transcript = join(tempDir('staying-thread'), 'thread.jsonl')
+    const writerFor = (workTree: string) => new Writer({ repositories: new Repositories(tempDir('staying-repositories')), threadFiles: oneThreadFile(transcript),
+      sessionPlace: async () => ({ organizationId: 'local', workTree, folders: [] }) })
+
+    const sharedSession = 'session-in-shared-checkout'
+    await checkpoints.beginTurnCheckpoint({ sessionId: sharedSession, workTree: shared })
+    writeFileSync(join(shared, 'mine.txt'), 'written in the turn\n')
+    await checkpoints.endTurnCheckpoint({ sessionId: sharedSession, workTree: shared }, { partial: false })
+    // The person's edits after the turn: two that are not the session's, one that is, one that git ignores.
+    writeFileSync(join(shared, 'tracked.txt'), 'edited by the person\n')
+    writeFileSync(join(shared, 'notes.txt'), 'a new file of the person\n')
+    writeFileSync(join(shared, 'mine.txt'), 'edited again\n')
+    writeFileSync(join(shared, 'ignored.txt'), 'never counted\n')
+    expect(await writerFor(shared).stayingChangedFiles(sharedSession)).toBe(2)
+
+    const ownSession = 'session-in-own-worktree'
+    const own = join(tempDir('staying-own'), 'worktree')
+    git(shared, ['worktree', 'add', '-b', 'solus/own', own])
+    await checkpoints.beginTurnCheckpoint({ sessionId: ownSession, workTree: own })
+    writeFileSync(join(own, 'turn.txt'), 'written in the turn\n')
+    await checkpoints.endTurnCheckpoint({ sessionId: ownSession, workTree: own }, { partial: false })
+    writeFileSync(join(own, 'other.txt'), 'edited after the turn\n')
+    writeFileSync(join(own, 'loose.txt'), 'new after the turn\n')
+    expect(await writerFor(own).stayingChangedFiles(ownSession)).toBe(0)
+  })
+
   test('a checkpoint carries an edit and an untracked file, leaves an ignored file out, and writes nothing when nothing changed', async () => {
     const origin = tempDir('checkpoint-origin')
     git(origin, ['init', '--bare', '--initial-branch=main'])
