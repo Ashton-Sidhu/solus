@@ -89,6 +89,7 @@ export function questionRequestFrom(event: Extract<NormalizedEvent, { type: 'que
   if (event.hostLink) request.hostLink = event.hostLink
   if (event.hostProviders) request.hostProviders = event.hostProviders
   if (event.cloudMachine) request.cloudMachine = event.cloudMachine
+  if (event.continueHost) request.continueHost = event.continueHost
   if (event.responseMode) request.responseMode = event.responseMode
   return request
 }
