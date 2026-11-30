@@ -43,7 +43,13 @@ describe('pull request primary action', () => {
   test('a ready pull request merges with the first method the host allows', () => {
     const action = actionFor(detailOf())
     expect(action.move).toEqual({ kind: 'merge', label: 'Squash and merge', method: 'squash' })
-    expect(action.tone).toBe('primary')
+    // Merge is green, as the rail's Merge and the host's own button are; the
+    // accent is for the moves that only bring the merge closer.
+    expect(action.tone).toBe('positive')
+  })
+
+  test('a move that does not land the pull request keeps the accent', () => {
+    expect(actionFor(detailOf({ draft: true })).tone).toBe('primary')
   })
 
   test('starts on the default method the server names', () => {

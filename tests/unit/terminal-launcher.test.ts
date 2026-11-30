@@ -4,6 +4,8 @@ import { beforeAll, beforeEach, describe, expect, mock, test } from 'bun:test'
 type ExecCall = { file: string; args: string[] }
 
 const execCalls: ExecCall[] = []
+/** The environment of each tmux call, in order. */
+const tmuxEnvs: NodeJS.ProcessEnv[] = []
 let missingBinaries = new Set<string>()
 let spawnFails = false
 let lastSpawn: { detached: boolean; stdio: string; env: NodeJS.ProcessEnv } | undefined
@@ -16,8 +18,9 @@ let attachedClientPids: number[] = []
 let processTree: Record<number, string> = {}
 let cliPathReady: Promise<string> = Promise.resolve('/usr/bin:/bin')
 
-const execFileSync = mock((file: string, args: string[]) => {
+const execFileSync = mock((file: string, args: string[], options?: { env?: NodeJS.ProcessEnv }) => {
   execCalls.push({ file, args })
+  if (file === 'tmux' && options?.env) tmuxEnvs.push(options.env)
   if (file === 'tmux' && args[0] === 'has-session' && !hasSession) throw new Error('no session')
   if (file === 'tmux' && args[0] === 'new-session' && failSessionCreation) throw new Error('tmux unavailable')
   if (file === 'tmux' && args[0] === 'list-clients') return attachedClientPids.join('\n')
@@ -36,7 +39,7 @@ const execFileSync = mock((file: string, args: string[]) => {
 const execFile = mock((file: string, args: string[], _options: { env: NodeJS.ProcessEnv; timeout: number; maxBuffer: number; encoding: string }, callback: (error: Error | null, stdout: string) => void) => {
   let result: string
   try {
-    result = String(execFileSync(file, args))
+    result = String(execFileSync(file, args, _options))
   } catch (error) {
     queueMicrotask(() => callback(error instanceof Error ? error : new Error(String(error)), ''))
     return
@@ -52,7 +55,11 @@ const spawn = mock((file: string, args: string[], options: { detached: boolean; 
   return child
 })
 mock.module('child_process', () => ({ execFileSync, execFile, spawn }))
-mock.module('@solus/server/cli-env', () => ({ hostCliEnv: () => ({ PATH: '/usr/bin:/bin' }), warmCliPath: () => cliPathReady }))
+// Solus itself runs inside the user's tmux, so its environment names that server.
+mock.module('@solus/server/cli-env', () => ({
+  hostCliEnv: () => ({ PATH: '/usr/bin:/bin', TMUX: '/private/tmp/tmux-501/default,1910,0', TMUX_PANE: '%0' }),
+  warmCliPath: () => cliPathReady,
+}))
 mock.module('@solus/server/logger', () => ({
   createLogger: () => ({ info() {}, warn() {}, error() {} }),
 }))
@@ -77,6 +84,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   execCalls.length = 0
+  tmuxEnvs.length = 0
   hasSession = true
   missingBinaries = new Set()
   spawnFails = false
@@ -88,7 +96,7 @@ beforeEach(() => {
   cliPathReady = Promise.resolve('/usr/bin:/bin')
 })
 
-const ATTACH_COMMAND = 'exec tmux attach-session -t solus'
+const ATTACH_COMMAND = 'unset TMUX; exec tmux attach-session -t solus'
 const MAC_GHOSTTY = { file: 'open', args: ['-na', '/Applications/Ghostty.app', '--args', '-e', '/bin/zsh', '-c', ATTACH_COMMAND] }
 const LINUX_GHOSTTY = { file: 'ghostty', args: ['-e', '/bin/sh', '-c', ATTACH_COMMAND] }
 
@@ -119,6 +127,19 @@ describe('the shared tmux session', () => {
       { file: 'tmux', args: ['new-session', '-d', '-s', 'solus', '-c', '/tmp/project', expect.stringMatching(/^export SOLUS_TERMINAL_ID='[\w-]+'; exec \/bin\/zsh -l$/)] },
     ])
     expect(execCalls.at(-1)).toEqual(MAC_GHOSTTY)
+  })
+
+  test('runs tmux on the default socket when Solus was started inside tmux', async () => {
+    // WHY: with `TMUX` set, tmux uses that server's socket path as it is. When macOS
+    // clears the folder from /tmp, tmux cannot make it again and every launch fails
+    // with "error creating /private/tmp/tmux-501/default".
+    hasSession = false
+    attachedClientPids = [4242]
+
+    expect(await mac.launch({ command: 'pwd', fallbackTerminalId: 'ghostty', cwd: '/tmp/project' })).toBe(true)
+
+    expect(tmuxEnvs.map((env) => execCalls.find(() => true) && env.TMUX)).toEqual([undefined, undefined, undefined])
+    expect(tmuxEnvs.every((env) => env.TMUX_PANE === undefined && env.PATH === '/usr/bin:/bin')).toBe(true)
   })
 
   test('does not report success when the tmux session cannot be created', async () => {

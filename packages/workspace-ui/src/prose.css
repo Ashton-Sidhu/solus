@@ -293,17 +293,21 @@
     border-top: 0.0625rem solid var(--hairline-strong);
   }
 
-  .prose img { max-width: 100%; height: auto; }
+  /* Inline, as on GitHub: a status icon or badge in a sentence stays on its
+     line. Preflight makes every img a block. */
+  .prose img { display: inline; vertical-align: middle; max-width: 100%; height: auto; }
 
-  /* A disclosure: a chevron row; the body indents under the summary. */
+  /* A disclosure: a chevron row; the body indents under the summary. The
+     summary is one run of text with the chevron hung in its indent, not a
+     flex row: a flex row makes each bold run, icon, and text node its own
+     item, and they wrap apart ("Merge Risk: ⚪ Minimal · up to 36a38"). */
   .prose details { border-block: 0.0625rem solid var(--hairline); }
   .prose details[open] { padding-bottom: 0.75em; }
   .prose details > :not(summary) { padding-inline-start: 1.5em; }
   .prose summary {
-    display: flex;
-    align-items: center;
-    gap: 0.5em;
-    padding: 0.5em 0;
+    position: relative;
+    display: block;
+    padding: 0.5em 0 0.5em 1.5em;
     list-style: none;
     cursor: pointer;
     font-weight: 500;
@@ -312,10 +316,12 @@
   .prose summary::-webkit-details-marker { display: none; }
   .prose summary::before {
     content: "";
-    flex: none;
+    position: absolute;
+    left: 0.25rem;
+    /* Centred on the first line. */
+    top: calc(0.5em + 0.5lh - 0.1875rem);
     width: 0.375rem;
     height: 0.375rem;
-    margin: 0 0.3125rem 0 0.25rem;
     border-right: 0.09375rem solid var(--muted-foreground);
     border-bottom: 0.09375rem solid var(--muted-foreground);
     transform: rotate(-45deg);

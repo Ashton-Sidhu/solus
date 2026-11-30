@@ -517,10 +517,10 @@ export function materializeSessionTranscript(
       if (waited) messages.push(waited)
       continue
     } else if (m.role === 'user') {
-      // A [session report] turn is model context, never a bubble — its payload
-      // lands in the agent-conversation card it settles, and a "From" row names
-      // its sessions above the reply. A genuine user turn cuts the
-      // one-card-per-agent-per-turn boundary.
+      // A [session report] turn is model context, never a bubble. Its payload
+      // lands in the agent-conversation card it settles, and a row names its
+      // sessions at the top of the parent's reply. A genuine user turn cuts
+      // the one-card-per-agent-per-turn boundary.
       const relay = agentConversations.applyUserRow(m.content || '', msgTimestamp)
       if (relay) { messages.push(relay); continue }
       if (!isAgentNotice(m.content || '')) agentConversations.closeTurn()

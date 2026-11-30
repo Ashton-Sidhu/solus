@@ -2213,7 +2213,7 @@ export class WorkspaceContext implements SurfaceContext {
       url: opts.sourceUrl,
     }, {
       serverId: ref.params.serverId,
-      ctx: ref.params.cwd ? this.ctxForDirectory(ref.params.cwd) : this.ctx,
+      ctx: ref.params.cwd ? this.ctxForDirectory(ref.params.cwd) : undefined,
     })
   }
 
@@ -2251,7 +2251,7 @@ export class WorkspaceContext implements SurfaceContext {
           tab: opts.tab,
           via: opts.via,
           serverId: ref.params.serverId,
-          ctx: ref.params.cwd ? this.ctxForDirectory(ref.params.cwd) : this.ctx,
+          ctx: ref.params.cwd ? this.ctxForDirectory(ref.params.cwd) : undefined,
         })
         return
       case 'chat': {

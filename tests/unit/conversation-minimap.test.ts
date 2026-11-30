@@ -111,3 +111,23 @@ describe('minimap nav item builder', () => {
     expect(build([message])[0]?.label).toBe('after')
   })
 })
+
+// WHY: in a parent that relays its children's updates, the person moves from
+// one update to the next. Each subject line is a stop on the rail, labelled
+// with what happened to its sessions (docs/plans/meta-thread.md).
+describe('the rail and updates from child sessions', () => {
+  test('each subject line is a stop, labelled with what happened to its sessions', () => {
+    const build = createNavItemBuilder()
+    const items = build([
+      { id: 'u1', role: 'user', content: 'start four sessions' },
+      { id: 'r1', role: 'system', content: '', relay: [{ sessionId: 's1', state: 'completed', title: 'Host continuation' }] },
+      { id: 'a1', role: 'assistant', content: 'The host session is done.' },
+      { id: 'r2', role: 'system', content: '', relay: [{ sessionId: 's2', state: 'question', title: 'Mobile' }, { sessionId: 's3', state: 'failed', title: 'Desktop' }] },
+    ])
+    expect(items).toEqual([
+      { id: 'u1', label: 'start four sessions' },
+      { id: 'r1', label: 'Host continuation reported back' },
+      { id: 'r2', label: 'Mobile asks you a question, Desktop failed' },
+    ])
+  })
+})

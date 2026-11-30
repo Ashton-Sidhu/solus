@@ -300,7 +300,7 @@ export class TranscriptModel {
     if (row.role === 'user') {
       const backgroundCommand = row.attachedFilePaths ? null : backgroundCommandWake(row.content)
       // A [session report] or notice is the orchestrator's, not the person's: it
-      // settles a card, and a "From" line names its sessions above the reply.
+      // settles a card, and its subject line leads the parent's reply.
       const relay = !row.attachedFilePaths && !backgroundCommand ? this.agentCards.applyUserRow(row.content, row.timestamp) : null
       if (relay) {
         this.items.set(id, { kind: 'notice', id, text: relay, tone: 'info' })
@@ -652,7 +652,7 @@ export class TranscriptModel {
         this.agentPlans.apply(event.update)
         this.agentCards.apply(event.update)
         {
-          // An update that ended a waiting call gets its "From" line here: no prompt will carry it.
+          // An update that ended a waiting call gets its subject line here: no prompt will carry it.
           const waited = this.agentCards.waitedRelayText(event.update)
           if (waited) this.append({ kind: 'notice', id: this.mintId('relay'), text: waited, tone: 'info' })
         }
@@ -999,7 +999,7 @@ export class TranscriptModel {
 
   private applyUserMessage(event: Extract<WireNormalizedEvent, { type: 'user_message' }>): void {
     // A sub-agent's report and a question answer are not the person's prompt.
-    // A report gets its "From" line above the reply it wakes; a replay adds no second one.
+    // A report's subject line leads the parent's reply it wakes; a replay adds no second one.
     if (event.via === 'session-report') {
       const id = event.clientPromptId ?? this.mintId('relay')
       const relay = this.items.has(id) ? null : this.agentCards.relayText(event.text)

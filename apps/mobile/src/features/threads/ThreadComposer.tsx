@@ -203,6 +203,21 @@ const COMPOSER_ATTACHMENT_ENTERING =
   Platform.OS === "android"
     ? FadeIn.duration(160)
     : FadeIn.delay(COMPOSER_TRANSITION_DURATION_MS).duration(160).reduceMotion(ReduceMotion.System);
+// Solus: an attachment row added to the open card, as by a paste, has no expansion to wait for.
+const COMPOSER_ATTACHMENT_ADDED_ENTERING = FadeIn.duration(160).reduceMotion(ReduceMotion.System);
+
+/**
+ * Mounted while the card is open. Attachment rows that mount in its first commit open with the
+ * card and wait for its expansion; rows added later fade in at once.
+ */
+function OpenComposerAttachments(props: {
+  readonly children: (entering: typeof COMPOSER_ATTACHMENT_ENTERING) => ReactNode;
+}) {
+  const [isOpening, setIsOpening] = useState(true);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- ends the card's opening commit, so attachment rows mounted later do not wait for an expansion
+  useEffect(() => setIsOpening(false), []);
+  return props.children(isOpening ? COMPOSER_ATTACHMENT_ENTERING : COMPOSER_ATTACHMENT_ADDED_ENTERING);
+}
 
 const FOLLOW_UP_ACTION_LABEL = {
   queue: msg("Queue", { $context: "verb, send after the current turn" }),
@@ -649,12 +664,13 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   );
 
   // Removable attachments: inside the card, or above the focused one-row composer.
-  const editingAttachments = hasEditingAttachments ? (
+  const editingAttachments = (entering: typeof COMPOSER_ATTACHMENT_ENTERING) =>
+    hasEditingAttachments ? (
     <>
       {queuedEdit !== null && queuedEdit.existingAttachments.length > 0 ? (
         <Animated.View
           className="px-[14px] pb-2.5 pt-2"
-          entering={COMPOSER_ATTACHMENT_ENTERING}
+          entering={entering}
           exiting={FadeOut.duration(120)}
         >
           <ComposerQueuedEditAttachments
@@ -668,13 +684,14 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       {stripAttachments.length > 0 || pendingNativeImageCount > 0 ? (
         <Animated.View
           className="px-[14px] pb-2.5 pt-2"
-          entering={COMPOSER_ATTACHMENT_ENTERING}
+          entering={entering}
           exiting={FadeOut.duration(120)}
         >
           <ComposerAttachmentStrip
             environmentId={props.environmentId}
             attachments={stripAttachments}
             pendingImageCount={pendingNativeImageCount}
+            pendingImageUris={nativeImageSubmit.preparingImageUris}
             onRetryHostAttachment={isSubmissionLocked ? undefined : props.onRetryHostAttachment}
             onRemove={isSubmissionLocked ? () => undefined : props.onRemoveDraftImage}
             onPressPreview={isSubmissionLocked ? undefined : onPressPreview}
@@ -823,7 +840,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
             error={voiceInput.state.phase === "error" ? voiceInput.state.error : null}
             onDismiss={voiceInput.cancel}
           />
-          {isExpanded ? editingAttachments : null}
+          {isExpanded ? <OpenComposerAttachments>{editingAttachments}</OpenComposerAttachments> : null}
           {attachmentBlockReason !== null ? (
             <View className="flex-row items-center gap-1.5 px-4 py-1.5">
               <SymbolView

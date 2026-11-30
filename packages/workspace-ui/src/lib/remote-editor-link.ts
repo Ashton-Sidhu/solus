@@ -46,11 +46,10 @@ function encodeUtf16LeBase64(text: string): string {
   return btoa(binary)
 }
 
-function encodeRemoteUrlPath(absolutePath: string, editorId: EditorId): string | null {
+function encodeRemoteUrlPath(absolutePath: string): string | null {
   if (!isAbsoluteHostPath(absolutePath)) return null
   if (isWindowsHostPath(absolutePath)) {
-    // VS Code and Cursor accept `/C:/...` on Windows SSH remotes; Zed SSH does not support Windows hosts.
-    if (editorId === 'zed') return null
+    // A Windows SSH remote takes its drive path as `/C:/...`.
     const drive = WINDOWS_DRIVE_PATH.exec(absolutePath)
     if (!drive) return null
     const rest = absolutePath.slice(drive[0].length).replaceAll('\\', '/')
@@ -63,7 +62,7 @@ function encodeRemoteUrlPath(absolutePath: string, editorId: EditorId): string |
 export function remoteEditorLink(editorId: EditorId, target: SshTarget, absolutePath: string, kind?: 'file' | 'folder'): string | null {
   if (!REMOTE_EDITOR_IDS.some((id) => id === editorId)) return null
   if (!validDestination(target.host, target.user) || !validPort(target.port)) return null
-  const path = encodeRemoteUrlPath(absolutePath, editorId)
+  const path = encodeRemoteUrlPath(absolutePath)
   if (!path) return null
   const portSuffix = target.port ? `:${target.port}` : ''
   const destination = `${target.user ? `${target.user}@` : ''}${target.host}${portSuffix}`

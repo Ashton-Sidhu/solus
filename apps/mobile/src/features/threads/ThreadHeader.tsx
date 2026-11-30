@@ -1,7 +1,7 @@
 import { useGT, useMessages } from "gt-react-native";
 
 import { AppBar } from "../../components/ui/AppBar";
-import type { AppBarAction, AppBarMenu } from "../../components/ui/AppBar.types";
+import type { AppBarAction, AppBarMenu, AppBarMenuItem } from "../../components/ui/AppBar.types";
 import {
   useAdaptiveWorkspaceLayout,
   useWorkspacePaneState,
@@ -51,7 +51,33 @@ export function ThreadHeader(props: {
   const actions = props.continueAction ? [...fileActions, props.continueAction] : fileActions;
   const menus = [gitMenu, terminalMenu, props.mcpMenu ?? null].filter((menu): menu is AppBarMenu => menu !== null);
 
-  return <ThreadNavigationHeader {...props} actions={actions} menus={menus} />;
+  return (
+    <ThreadNavigationHeader
+      {...props}
+      actions={actions}
+      menus={menus.length > 1 ? [overflowMenu(gt("More actions"), menus)] : menus}
+    />
+  );
+}
+
+/**
+ * Solus: one ellipsis menu in place of several header menus, to keep the bar short. Each menu is
+ * a submenu, and its status line is the first row of that submenu.
+ */
+export function overflowMenu(title: string, menus: ReadonlyArray<AppBarMenu>): AppBarMenu {
+  return {
+    title,
+    icon: "ellipsis",
+    separateBackground: false,
+    items: menus.map((menu): AppBarMenuItem => ({
+      id: menu.title,
+      title: menu.title,
+      icon: typeof menu.icon === "string" ? menu.icon : menu.icon.ios,
+      items: menu.status
+        ? [{ id: `${menu.title}-status`, title: menu.status, disabled: true, onPress: () => {} }, ...menu.items]
+        : menu.items,
+    })),
+  };
 }
 
 export function ThreadNavigationHeader(props: {

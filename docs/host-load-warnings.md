@@ -30,6 +30,14 @@ The code is `packages/server/src/host/host-load.ts`.
   load changes. The disk space in it is coarse, so a disk that fills slowly
   does not send an event at each sample.
 - With no watcher, the host reads nothing.
+- `HostLoad.readings` gives the readings behind each severe cause: memory in
+  use and its pressure signal, free and total disk space with the limit, and
+  CPU waiting or load per CPU with CPU in use. A calm cause has no reading.
+  The host rounds each reading (percentages to 5, the load to 0.5, free bytes
+  coarsely), so a reading that moves a little sends no event. The host reads
+  memory in use only while memory is severe, because on macOS that read starts
+  a process. An older host sends no readings; a client then shows only the
+  text, and the free disk space from `diskAvailableBytes`.
 - The `hostLoad` capability tells a client that the host has the watch. A
   client does not watch an older host, and shows no notice for it.
 
@@ -86,6 +94,10 @@ for the next load event.
   swipe hides the notice until it clears.
 
 The notice names the affected machine, even when only one is connected.
+Beside the title, it shows the main number of the first cause: memory in use,
+free disk space, or CPU in use. The explanation lists each reading with a bar,
+and a tick on the bar marks where the cause becomes severe
+(`hostLoadNotice` in `packages/client-core/src/host-load-notice.ts`).
 
 ## Differences from T3 Code
 

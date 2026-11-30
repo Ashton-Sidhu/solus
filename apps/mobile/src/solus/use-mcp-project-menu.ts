@@ -133,7 +133,7 @@ export function useMcpProjectMenu(
           }));
   return {
     title: "MCP servers",
-    icon: "cable.connector",
+    icon: "point.3.connected.trianglepath.dotted",
     status: mcpProjectMenuStatus(state) ?? undefined,
     separateBackground: false,
     items,

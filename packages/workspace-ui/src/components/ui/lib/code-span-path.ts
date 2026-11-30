@@ -15,7 +15,26 @@ export const COMMIT_HASH_RE = /^[0-9a-f]{7,40}$/i;
 /** Whether `CodeSpan` draws this code span as a bare `<code>`, the markup
  *  marked writes for it: it names no file, bolds nothing, and is no hash. */
 export function isBareCodeSpan(codeText: string): boolean {
-  return !COMMIT_HASH_RE.test(codeText) && boldTextInCodeSpan(codeText) === null && codeSpanFileTarget(codeText) === null;
+  return (
+    !COMMIT_HASH_RE.test(codeText) &&
+    boldTextInCodeSpan(codeText) === null &&
+    codeSpanFileTarget(codeText) === null &&
+    codeSpanWebUrl(codeText) === null
+  );
+}
+
+/** The address a code span holds when it is one whole http(s) URL. `CodeSpan`
+ *  draws it as a link, so a click opens it and the right-click menu offers to
+ *  open it in the default browser. */
+export function codeSpanWebUrl(codeText: string): string | null {
+  const trimmed = codeText.trim();
+  if (!/^https?:\/\/\S+$/i.test(trimmed)) return null;
+  try {
+    new URL(trimmed);
+    return trimmed;
+  } catch {
+    return null;
+  }
 }
 
 /** The one directory the chip shows, with its slash. Empty for a bare name. */
@@ -50,7 +69,10 @@ export function leadingDirs(path: string): string {
 const RELATIVE_PATH_PREFIX_RE = /^(~\/|\.{1,2}\/)/;
 const WINDOWS_ABSOLUTE_PATH_RE = /^(?:\\\\|[a-zA-Z]:(?:[/\\]|$))/;
 const POSITION_SUFFIX_RE = /:(\d+)(?::\d+)?$/;
-const DISQUALIFIER_RE = /[\s`]/;
+// Whitespace, a backtick, or a URL scheme. `https://host/a.ts` is an address,
+// and its first segment is the scheme, so the hostname check never sees the
+// host. A scheme has two letters or more, so a drive (`C://x`) is not one.
+const DISQUALIFIER_RE = /[\s`]|^[a-z][a-z0-9+.-]+:\/\//i;
 const PATH_SEPARATOR_RE = /[\\/]/;
 // Agents shorten long paths with a `...` or `…` segment. No file has that name.
 const ELIDED_PATH_SEGMENT_RE = /(?:^|[\\/])(?:\.{3,}|…)(?:[\\/]|$)/;

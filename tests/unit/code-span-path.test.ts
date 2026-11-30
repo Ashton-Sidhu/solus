@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { hostPathBaseName as basename } from "@solus/contracts/host-path";
 import {
   codeSpanFileTarget,
+  codeSpanWebUrl,
+  isBareCodeSpan,
   leadingDirs,
   parentDir,
 } from "@solus/workspace-ui/components/ui/lib/code-span-path";
@@ -94,6 +96,26 @@ describe("which code spans name a file", () => {
       "",
     ]) {
       expect(codeSpanFileTarget(text)).toBeNull();
+    }
+  });
+});
+
+describe("a code span that holds one web address", () => {
+  // WHY: `https://logging.us.internal.ai` ends in what reads as an extension,
+  // so it became a file chip that opens nothing. A web address in a code span
+  // is a link: a click opens it, and the right-click menu offers to open it in
+  // the default browser and to copy it.
+  test("is a link, not a file chip", () => {
+    for (const url of ["https://logging.us.internal.ai", "https://example.com/a.ts", "http://localhost:5173/"]) {
+      expect(codeSpanFileTarget(url)).toBeNull();
+      expect(codeSpanWebUrl(url)).toBe(url);
+      expect(isBareCodeSpan(url)).toBe(false);
+    }
+  });
+
+  test("only a whole http(s) address is a link", () => {
+    for (const text of ["See https://example.com", "ftp://example.com/a.txt", "example.com", "https://", "src/App.svelte"]) {
+      expect(codeSpanWebUrl(text)).toBeNull();
     }
   });
 });

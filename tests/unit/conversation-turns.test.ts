@@ -5,6 +5,7 @@ import {
   buildTurns,
   groupMessages,
   hasVisibleTurnBody,
+  isRelayTurn,
   itemKey,
   needsLiveRow,
   runIsLive,
@@ -1035,5 +1036,31 @@ describe('withoutProviderRoundTrips', () => {
   test('keeps both switches when a message came between them', () => {
     const messages = [switched('claude-code', 'codex'), msg({ role: 'user', content: 'hi' }), switched('codex', 'claude-code')]
     expect(withoutProviderRoundTrips(messages)).toBe(messages)
+  })
+})
+
+// WHY: a child's update wakes the parent with no prompt from the person. The
+// parent's message about it is one entry of the thread: its subject line leads
+// the turn and the words follow at once, and each entry stays in view after
+// its turn ends. Before, every reply joined the turn of the person's last
+// prompt, and the fold hid all but the last one (docs/plans/meta-thread.md).
+describe("the parent's message about a child", () => {
+  test('leads its own turn, so each message stays in view when the turns end', () => {
+    const relay = (sessionId: string) => msg({ role: 'system', relay: [{ sessionId, state: 'completed' }] })
+    const turns = turnsFor([
+      msg({ role: 'user', content: 'start four sessions' }),
+      tool('Bash', '{"command":"ls"}'),
+      msg({ role: 'assistant', content: 'I started four sessions.' }),
+      relay('host'),
+      tool('mcp__solus__read_session_exchange', '{}'),
+      msg({ role: 'assistant', content: 'The host session is done.' }),
+      relay('desktop'),
+      msg({ role: 'assistant', content: 'The desktop session is done.' }),
+    ])
+    expect(turns.map((turn) => turn.lead?.kind === 'system' ? turn.lead.message.relay?.[0]?.sessionId : turn.lead?.kind)).toEqual(['user', 'host', 'desktop'])
+    expect(turns.map((turn) => turn.tail.flatMap((item) => item.kind === 'assistant' ? [item.message.content] : [])))
+      .toEqual([['I started four sessions.'], ['The host session is done.'], ['The desktop session is done.']])
+    // The turn's work row goes after the words, never between them and the subject line.
+    expect(turns.map(isRelayTurn)).toEqual([false, true, true])
   })
 })

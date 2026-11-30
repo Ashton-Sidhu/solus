@@ -12,7 +12,7 @@
   import { sessionArtifactsStore } from "../../contexts/sessions/session-artifacts.store.svelte";
   import { turnReplyCards } from "./lib/turn-reply-cards";
   import { NO_BURST, type UserBurst } from "./lib/user-burst";
-  import { type Turn, type GroupedItem, itemKey, needsLiveRow, shouldAnimateTurnEntry, visibleTurnBody } from "./lib/turns";
+  import { type Turn, type GroupedItem, isRelayTurn, itemKey, needsLiveRow, shouldAnimateTurnEntry, visibleTurnBody } from "./lib/turns";
   import { backgroundWorkEntries, describeBackgroundWait, settledBackgroundWait } from "./lib/activity-summary";
   import BackgroundWorkRow from "./BackgroundWorkRow.svelte";
   import McpTaskRows from "./McpTaskRows.svelte";
@@ -142,6 +142,9 @@
 {@const hasSummaryRow =
   !live &&
   (body.length > 0 || turn.end?.kind === "failed")}
+<!-- The parent's message about its children is one entry: its subject line
+   and its words stay together, so what the turn ran follows the words. -->
+{@const relayTurn = isRelayTurn(turn)}
 {#if turn.lead}
   {@render transcriptItem(turn.lead, skipMotion, burst)}
 {/if}
@@ -152,7 +155,7 @@
    transcript below renders exactly as it always did.
    Retry re-runs the last prompt, so only the last turn can
    honestly offer it; an older stop is history. -->
-{#if hasSummaryRow}
+{#snippet summaryRow()}
   <TurnActivityRow
     {turn}
     live={false}
@@ -164,6 +167,9 @@
       ? onRetry
       : undefined}
   />
+{/snippet}
+{#if hasSummaryRow && !relayTurn}
+  {@render summaryRow()}
 {/if}
 <!-- One keyed list for the whole turn: ending or folding it changes a
    class, never which block an item lives in. Svelte keeps an item mounted
@@ -185,7 +191,7 @@
         hidden={folds && !live && !expanded}
         class:is-open={itemIdx < body.length && !live && expanded}
       >
-        {#if hasSummaryRow && itemIdx === body.length}<div class="turn-rule"></div>{/if}
+        {#if hasSummaryRow && !relayTurn && itemIdx === body.length}<div class="turn-rule"></div>{/if}
         <TurnBody visible={!folds || live || expanded}>
           {#if item.kind === "tool-group"}
             <!-- §16 — the transcript keeps its order, but the row at
@@ -236,6 +242,9 @@
       </div>
     {/each}
   </div>
+{/if}
+{#if hasSummaryRow && relayTurn}
+  {@render summaryRow()}
 {/if}
 <TurnImageGallery messages={turn.images} {serverId} />
 {#if !live}

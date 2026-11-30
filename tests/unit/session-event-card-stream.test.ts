@@ -532,7 +532,7 @@ describe('SessionEventReducer card stream boundaries', () => {
     expect(session.outboundPrompts).toHaveLength(0)
   })
 
-  test('a delivered report shows as one "From" row, never a bubble, and a replay adds no second row', async () => {
+  test('a delivered report leads the reply with one row, never a bubble, and a replay adds no second row', async () => {
     const { reducer, session } = await createReducer([])
     const { formatParentPrompt } = await import('@solus/contracts/session-exchange')
     // WHY: the parent's reply to a report is its own words; the row above it

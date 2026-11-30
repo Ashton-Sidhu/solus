@@ -1,6 +1,6 @@
 import { artifactLinkedAt, type SessionArtifact } from '@solus/contracts/session-artifacts'
-import { RELAY_STATE_WORDS, type RelaySource } from '@solus/contracts/session-exchange'
-import type { AgentStateMark } from '../../lib/agent-link'
+import { RELAY_STATE_VERBS, type RelaySource } from '@solus/contracts/session-exchange'
+import type { AgentLinkStatus, AgentStanding, AgentStateMark } from '../../lib/agent-link'
 
 const RELAY_MARKS = {
   completed: { kind: 'glyph', status: 'finished' },
@@ -12,10 +12,22 @@ const RELAY_MARKS = {
   rate_limited: { kind: 'glyph', status: 'limit' },
 } satisfies { [state in RelaySource['state']]: AgentStateMark }
 
-/** The mark and the word of one session in a "From" line: how its turn ended,
- *  or what it waits on (docs/plans/meta-thread.md). */
-export function relayMark(state: RelaySource['state']) {
-  return { mark: RELAY_MARKS[state], label: RELAY_STATE_WORDS[state] }
+const RELAY_STANDINGS = {
+  completed: 'done',
+  failed: 'failed',
+  interrupted: 'stopped',
+  question: 'live',
+  plan: 'live',
+  permission: 'live',
+  rate_limited: 'live',
+} satisfies { [state in RelaySource['state']]: AgentStanding }
+
+/** The session as the agent card's row shows it at the top of the parent's
+ *  message about it: standing, mark, and what it did ("Reported back"), so the
+ *  row reads as the agent cards do (docs/plans/meta-thread.md). */
+export function relayLink(state: RelaySource['state']): AgentLinkStatus {
+  const verb = RELAY_STATE_VERBS[state]
+  return { standing: RELAY_STANDINGS[state], mark: RELAY_MARKS[state], label: verb.charAt(0).toUpperCase() + verb.slice(1) }
 }
 
 /** A session's name in the line: its card's title, else the start of its id. */

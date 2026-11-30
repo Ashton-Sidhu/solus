@@ -18,8 +18,24 @@ const log = createLogger('terminal-launcher', 'terminal-launcher.ts')
  */
 
 const TMUX_SESSION_NAME = 'solus'
-/** What a newly launched terminal runs, so it comes up attached to the session. */
-export const ATTACH_COMMAND = `exec tmux attach-session -t ${TMUX_SESSION_NAME}`
+/** What a newly launched terminal runs, so it comes up attached to the session.
+ *  The terminal can inherit `TMUX` from Solus (`open` passes its environment
+ *  on), so the command removes it first; see `tmuxEnv`. */
+export const ATTACH_COMMAND = `unset TMUX; exec tmux attach-session -t ${TMUX_SESSION_NAME}`
+
+/**
+ * The environment of every tmux call. A Solus that was started inside tmux
+ * inherits `TMUX`, and tmux then uses that server's socket path as it is: it
+ * does not make the socket folder again after macOS clears it from `/tmp`
+ * ("error creating /private/tmp/tmux-501/default"), and it treats the call as
+ * nested. The shared session always uses the default socket.
+ */
+function tmuxEnv(): NodeJS.ProcessEnv {
+  const env = hostCliEnv()
+  delete env.TMUX
+  delete env.TMUX_PANE
+  return env
+}
 
 /** A terminal app that already shows the session. */
 export interface AttachedApp {
@@ -48,7 +64,7 @@ function createTmuxWindow(command: string, cwd?: string): boolean {
   if (cwd) cwd = resolveHomePath(cwd)
   try {
     execFileSync('tmux', ['has-session', '-t', TMUX_SESSION_NAME], {
-      env: hostCliEnv(),
+      env: tmuxEnv(),
       timeout: 2000,
       stdio: 'ignore',
     })
@@ -57,7 +73,7 @@ function createTmuxWindow(command: string, cwd?: string): boolean {
       const args = ['new-session', '-d', '-s', TMUX_SESSION_NAME]
       if (cwd) args.push('-c', cwd)
       args.push(command)
-      execFileSync('tmux', args, { env: hostCliEnv(), timeout: 5000 })
+      execFileSync('tmux', args, { env: tmuxEnv(), timeout: 5000 })
       log.info('tmux_session_created', { sessionName: TMUX_SESSION_NAME, command, cwd })
       return true
     } catch (createErr) {
@@ -72,7 +88,7 @@ function createTmuxWindow(command: string, cwd?: string): boolean {
     const args = ['new-window', '-t', TMUX_SESSION_NAME]
     if (cwd) args.push('-c', cwd)
     args.push(command)
-    execFileSync('tmux', args, { env: hostCliEnv(), timeout: 5000 })
+    execFileSync('tmux', args, { env: tmuxEnv(), timeout: 5000 })
     log.info('tmux_window_opened', { sessionName: TMUX_SESSION_NAME, command, cwd })
     return true
   } catch (err) {
@@ -83,10 +99,15 @@ function createTmuxWindow(command: string, cwd?: string): boolean {
 
 /** A short read-only probe. Join PATH warmup before using the CLI environment
  *  so a first inspection cannot start a second, synchronous login-shell probe. */
-export async function probeOutput(file: string, args: string[], timeout: number): Promise<string | null> {
+export async function probeOutput(
+  file: string,
+  args: string[],
+  timeout: number,
+  env: () => NodeJS.ProcessEnv = hostCliEnv,
+): Promise<string | null> {
   await warmCliPath()
   return new Promise((resolve) => {
-    execFile(file, args, { env: hostCliEnv(), timeout, maxBuffer: 1024 * 1024, encoding: 'utf8' }, (error, stdout) => {
+    execFile(file, args, { env: env(), timeout, maxBuffer: 1024 * 1024, encoding: 'utf8' }, (error, stdout) => {
       resolve(error ? null : stdout)
     })
   })
@@ -97,7 +118,7 @@ export async function probeOutput(file: string, args: string[], timeout: number)
  * empty list is the only reliable signal that nothing can show the new window.
  */
 async function attachedClientPids(): Promise<number[]> {
-  const output = await probeOutput('tmux', ['list-clients', '-t', TMUX_SESSION_NAME, '-F', '#{client_pid}'], 2000)
+  const output = await probeOutput('tmux', ['list-clients', '-t', TMUX_SESSION_NAME, '-F', '#{client_pid}'], 2000, tmuxEnv)
   if (output === null) return []
   return output
     .split('\n')

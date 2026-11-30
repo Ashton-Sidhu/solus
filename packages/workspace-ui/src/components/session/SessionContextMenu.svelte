@@ -41,7 +41,7 @@
   import { checkoutGit } from "../../contexts/workspace/run-location";
   import { sessionPullRequestsStore } from "../../contexts/prs/session-pull-requests.store.svelte";
   import PullRequestsMenu from "./PullRequestsMenu.svelte";
-  import { prNavigation } from "./lib/pr-navigation";
+  import { prOpenTarget } from "./lib/pr-open-target";
   import type { PrChoice } from "./lib/sidebar-rows";
   import { comboHint } from "../../lib/keybindings/manifest";
   import { sessionListStore } from "../../contexts/workspace/session-list.store.svelte";
@@ -337,10 +337,10 @@
       : [],
   );
 
+  // The session's pull request is read through the session's host.
   function openPullRequest(choice: PrChoice) {
     onClose();
-    const { route, sourceUrl } = prNavigation(choice);
-    session.openRoute(route, { sourceUrl, via: "click" });
+    void session.prReview.openPullRequest(prOpenTarget(choice), { serverId: pullRequestServerId ?? undefined, via: "click" });
   }
 
   function unlinkPullRequest(choice: PrChoice): (() => void) | null {

@@ -14,6 +14,8 @@ export function useSubmitAfterNativeImages(props: {
     readonly followUp?: ActiveTurnComposerAction;
   };
   const [preparingImageCount, setPreparingImageCount] = useState(0);
+  // Solus: the pasted files the editor already wrote, so their placeholders show the image.
+  const [preparingImageUris, setPreparingImageUris] = useState<ReadonlyArray<string>>([]);
   const pendingCount = useRef(0);
   const failed = useRef(false);
   const heldSend = useRef<HeldSend | null>(null);
@@ -32,6 +34,7 @@ export function useSubmitAfterNativeImages(props: {
   }, [releasedSend, props.blocked]);
   return {
     preparingImageCount,
+    preparingImageUris,
     adjustImageReservations: (delta: number) => setPreparingImageCount((count) => count + delta),
     deferSend: (followUp?: ActiveTurnComposerAction) => {
       if (pendingCount.current === 0) return false;
@@ -48,11 +51,13 @@ export function useSubmitAfterNativeImages(props: {
       if (uris.length !== reservedCount) {
         setPreparingImageCount((count) => count + uris.length - reservedCount);
       }
+      setPreparingImageUris((current) => [...current, ...uris]);
       let preparing = true;
       const finishPreparation = () => {
         if (!preparing) return;
         preparing = false;
         setPreparingImageCount((count) => count - uris.length);
+        setPreparingImageUris((current) => current.filter((uri) => !uris.includes(uri)));
       };
       const finish = (success: boolean) => {
         finishPreparation();

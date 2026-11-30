@@ -48,6 +48,55 @@ export interface HostLoad {
   severeSince: Partial<Record<HostLoadKind, number>>
   /** Free space on the disk of the Solus data folder while `disk` is severe, coarsely rounded. */
   diskAvailableBytes: number | null
+  /** The readings behind each severe cause, rounded so that a slow change does
+   *  not send an event at each sample. A calm cause has none. Absent from an older host. */
+  readings?: HostLoadReadings
+}
+
+/** Where each cause becomes severe (docs/host-load-warnings.md). The disk limit
+ *  depends on the size of the disk, so `HostDiskReading` carries it. */
+export const HOST_LOAD_SEVERE = {
+  /** Linux PSI `memory full avg10`, in percent. */
+  memoryStalledPercent: 10,
+  /** macOS `kern.memorystatus_vm_pressure_level`. */
+  darwinMemoryLevel: 4,
+  /** Linux PSI `cpu some avg60`, in percent. */
+  cpuWaitingPercent: 60,
+  /** The one-minute load average per CPU, where PSI is missing. */
+  loadPerCpu: 3,
+} as const
+
+export interface HostLoadReadings {
+  memory?: HostMemoryReading
+  disk?: HostDiskReading
+  cpu?: HostCpuReading
+}
+
+/** Each signal is null where this machine does not have it. */
+export interface HostMemoryReading {
+  availableBytes: number | null
+  totalBytes: number
+  /** Linux PSI `memory full avg10`: the percent of time that every task waited for memory. */
+  stalledPercent: number | null
+  /** macOS `kern.memorystatus_vm_pressure_level`: 1 normal, 2 warning, 4 critical. */
+  pressureLevel: number | null
+}
+
+export interface HostDiskReading {
+  availableBytes: number
+  totalBytes: number
+  /** The free space under which the disk is severe. */
+  warnBelowBytes: number
+}
+
+export interface HostCpuReading {
+  /** 0 to 1 over the whole machine since the last sample. */
+  utilization: number | null
+  cpuCount: number
+  /** Linux PSI `cpu some avg60`: the percent of time that some task waited for a CPU. */
+  waitingPercent: number | null
+  /** The one-minute load average per CPU, where PSI is missing. */
+  loadPerCpu: number | null
 }
 
 export interface HostProcessRow {

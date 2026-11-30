@@ -3,6 +3,7 @@ import {
   hideHostLoad,
   hostLoadNotice,
   type HostLoadHide,
+  type HostLoadMetric,
   nextHostLoadDismissalExpiry,
   shownHostLoadKinds,
 } from "@solus/client-core/host-load-notice";
@@ -65,6 +66,7 @@ export function HostLoadPill() {
       // A swipe leaves the toast parked off screen until the hide saves; another warning starts afresh.
       key={`${shown.hostId}:${shown.kinds.join()}`}
       message={shown.notice.title}
+      badge={shown.notice.headline}
       tone="warning"
       singleLine
       dismissMode="swipe"
@@ -73,6 +75,9 @@ export function HostLoadPill() {
       onExpandedChange={setExpanded}
     >
       <View className="gap-3">
+        {shown.notice.metrics.map((metric) => (
+          <MetricRow key={metric.label} metric={metric} />
+        ))}
         <AppText textRole="footnote" className="text-foreground-muted">
           {shown.notice.description}
         </AppText>
@@ -86,6 +91,39 @@ export function HostLoadPill() {
         </View>
       </View>
     </Toast>
+  );
+}
+
+/** One reading: its value, a bar with the warning limit, and where it comes from. */
+function MetricRow(props: { readonly metric: HostLoadMetric }) {
+  const { metric } = props;
+  return (
+    <View className="gap-1">
+      <View className="flex-row items-baseline justify-between gap-2">
+        <AppText textRole="footnote" className="text-foreground-muted">
+          {metric.label}
+        </AppText>
+        <AppText textRole="footnote" className="font-t3-medium" style={{ fontVariant: ["tabular-nums"] }}>
+          {metric.value}
+        </AppText>
+      </View>
+      {metric.fill !== null ? (
+        <View className="h-1.5 rounded-full bg-subtle-strong" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          <View className="h-full rounded-full bg-warning" style={{ width: `${metric.fill * 100}%` }} />
+          {metric.limit !== null ? (
+            <View
+              className="absolute h-3 w-0.5 rounded-full bg-foreground-muted"
+              style={{ top: -3, left: `${metric.limit * 100}%` }}
+            />
+          ) : null}
+        </View>
+      ) : null}
+      {metric.detail ? (
+        <AppText textRole="label" className="text-foreground-muted">
+          {metric.detail}
+        </AppText>
+      ) : null}
+    </View>
   );
 }
 

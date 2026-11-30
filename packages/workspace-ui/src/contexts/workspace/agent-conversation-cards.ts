@@ -159,27 +159,24 @@ class CardIndex {
     return undefined
   }
 
-  /** Each source as its card knows it: its name, its host, and when this
+  /** The source as its card knows it: its name, its host, and when this
    *  conversation sent the message the update answers. */
-  named(sources: readonly RelaySource[]): RelaySource[] {
-    return sources.map((source) => {
-      const ref = ((source.messageId && this.card(source.messageId)) || this.latestCard(source.sessionId))?.agentConversationRef
-      if (!ref) return source
-      const exchange = ref.exchanges.find((candidate) => candidate.messageId === source.messageId)
-      return {
-        ...source, title: ref.title, provider: source.provider ?? ref.provider,
-        ...(ref.serverId && { serverId: ref.serverId }),
-        ...(exchange && { since: exchange.dispatchedAt }),
-        ...(exchange?.settledAt !== undefined && { until: exchange.settledAt }),
-      }
-    })
+  named(source: RelaySource): RelaySource {
+    const ref = ((source.messageId && this.card(source.messageId)) || this.latestCard(source.sessionId))?.agentConversationRef
+    if (!ref) return source
+    const exchange = ref.exchanges.find((candidate) => candidate.messageId === source.messageId)
+    return {
+      ...source, title: ref.title, provider: source.provider ?? ref.provider,
+      ...(ref.serverId && { serverId: ref.serverId }),
+      ...(exchange && { since: exchange.dispatchedAt }),
+      ...(exchange?.settledAt !== undefined && { until: exchange.settledAt }),
+    }
   }
-}
 
-/** The system row above a parent's reply: the "From" line of the sessions
- *  whose report or notice the host delivered. */
-function relayRow(relay: RelaySource[], id: string, timestamp: number): Message {
-  return { id, role: 'system', content: '', relay, timestamp }
+  /** The row that leads the parent's message about these sessions. */
+  relayRow(sources: readonly RelaySource[], id: string, timestamp: number): Message | null {
+    return sources.length ? { id, role: 'system', content: '', relay: sources.map((source) => this.named(source)), timestamp } : null
+  }
 }
 
 /** What a person answered, one line each, as the report's outputs say it. */
@@ -254,18 +251,18 @@ export class AgentConversationCards {
   }
 
   /** The host delivered reports or notices to this session's model: the row
-   *  that names them goes above the reply they wake. The card itself settles
-   *  through its own update. Null for text that carries none. */
+   *  that leads the reply they wake, naming each session it is about. The card
+   *  itself settles through its own update. Null for text that carries none. */
   relayRow(session: Session, text: string, id: string, timestamp: number): Message | null {
     const items = parseOrchestrationItems(text)
-    return items ? relayRow(this.index(session).named(relaySourcesOf(items)), id, timestamp) : null
+    return items ? this.index(session).relayRow(relaySourcesOf(items), id, timestamp) : null
   }
 
   /** An update that ended the sender's waiting tool call: the sender's model
-   *  read it in the call's result, so the row goes where that result landed. */
+   *  read it in the call's result, so its row goes where that result landed. */
   waitedRelayRow(session: Session, update: AgentConversationUpdate, timestamp: number): Message | null {
     const source = relaySourceOfUpdate(update)
-    return source ? relayRow(this.index(session).named([source]), nextMsgId(), timestamp) : null
+    return source ? this.index(session).relayRow([source], nextMsgId(), timestamp) : null
   }
 
   apply(session: Session, update: AgentConversationUpdate): CardUpdateResult {
@@ -391,7 +388,7 @@ export class TranscriptAgentConversations {
 
   /** One acting orchestration tool row. The host extracted its correlation
    *  facts: one for each exchange the row opened. A call that waited returns
-   *  the "From" row of the reports and notices it received, to show after it. */
+   *  the row of the sessions whose report or notice it received, to show after it. */
   applyToolRow(
     toolName: string,
     toolInput: string | undefined,
@@ -403,7 +400,7 @@ export class TranscriptAgentConversations {
       ...(result.report ? [{ type: 'report' as const, report: result.report }] : []),
       ...(result.notice ? [{ type: 'notice' as const, notice: result.notice }] : []),
     ])
-    return waited.length ? relayRow(this.index.named(relaySourcesOf(waited)), nextMsgId(), timestamp) : null
+    return this.index.relayRow(relaySourcesOf(waited), nextMsgId(), timestamp)
   }
 
   private openFromToolRow(
@@ -469,8 +466,9 @@ export class TranscriptAgentConversations {
     exchange.settledAt = timestamp
   }
 
-  /** For a user turn from the orchestrator — reports and notices — the row that
-   *  names them, to show in place of a user bubble. Null for any other turn. */
+  /** For a user turn from the orchestrator — reports and notices — the row
+   *  that leads the parent's reply about them, to show in its place. Null for
+   *  any other turn. */
   applyUserRow(text: string, timestamp: number): Message | null {
     const items = parseOrchestrationItems(text)
     if (!items) return null
@@ -479,7 +477,7 @@ export class TranscriptAgentConversations {
       // it; the notice itself changes no card.
       if (item.type === 'report') this.applyReport(item.report, timestamp)
     }
-    return relayRow(this.index.named(relaySourcesOf(items)), nextMsgId(), timestamp)
+    return this.index.relayRow(relaySourcesOf(items), nextMsgId(), timestamp)
   }
 
   private applyReport(report: SessionReport, timestamp: number): void {

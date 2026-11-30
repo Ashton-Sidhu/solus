@@ -1,5 +1,4 @@
 <script lang="ts">
-  import type { PrReviewTab } from "../../contexts/prs/pr-view.svelte";
   import { onDestroy, onMount, tick, untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { comboHint } from "../../lib/keybindings/manifest";
@@ -37,7 +36,7 @@
   import SessionContextMenu from "./SessionContextMenu.svelte";
   import SidebarActionBar from "./SidebarActionBar.svelte";
   import SidebarRow from "./SidebarRow.svelte";
-  import { isSidebarRowItemShown, sidebarRowHeightHint, sidebarRowLayoutOf } from "./lib/sidebar-row-layout";
+  import { sidebarRowHeightHint, sidebarRowLayoutOf } from "./lib/sidebar-row-layout";
   import PinnedSessionRow from "./PinnedSessionRow.svelte";
   import SessionStatusView from "./SessionStatusView.svelte";
   import SessionProjectView from "./SessionProjectView.svelte";
@@ -51,7 +50,7 @@
   import type { SnoozeAnchor } from "./lib/snooze";
   import { applySessionSnooze, completeSidebarSession, tabSessionLifecycleActions } from "./lib/session-actions";
   import type { DraftRow as DraftRowModel } from "./lib/draft-list";
-  import { prNavigation } from "./lib/pr-navigation";
+  import { prOpenTarget } from "./lib/pr-open-target";
   import type { SidebarSessionChild } from "../../contexts/workspace/session-sidebar.store.svelte";
   import { nextTaskAfterLeaving } from "../../contexts/workspace/session-sidebar-selection";
   import { canDriveSession } from "../../contexts/sharing/resource-roles";
@@ -395,14 +394,13 @@
     onSessionSelect?.();
   }
 
-  function openTaskPr(choice: PrChoice, tab?: PrReviewTab): void {
-    const { route, sourceUrl } = prNavigation(choice);
-    session.openRoute(route, { sourceUrl, tab, via: "click" });
+  // A row's pull request is read through the row's host.
+  function openTaskPr(row: SidebarSession, choice: PrChoice): void {
+    void session.prReview.openPullRequest(prOpenTarget(choice), { serverId: row.serverId ?? undefined, via: "click" });
   }
 
-  function warmTaskPr(choice: PrChoice): void {
-    const { route, sourceUrl } = prNavigation(choice);
-    session.warmRoute(route, { sourceUrl });
+  function warmTaskPr(row: SidebarSession, choice: PrChoice): void {
+    session.prReview.warmPullRequest(prOpenTarget(choice), { serverId: row.serverId ?? undefined });
   }
 
   /** Remove a pull request from the row that shows it, or null when the row
@@ -855,7 +853,6 @@
     {isGuest}
     isTooltipQuiet={isRowTooltipQuiet}
     {pin}
-    showsProvider={isSidebarRowItemShown(rowLayout, "provider")}
     {codebaseId}
     isAutomation={!!automationId}
     automationName={sidebarStore.automationName(automationId, pin.serverId)}
@@ -912,8 +909,8 @@
     onWake={() => wakeRow(task.key)}
     onComplete={() => void completeSidebarSession(sidebarStore, task)}
     onClose={() => removeTask(task)}
-    onOpenPr={openTaskPr}
-    onWarmPr={warmTaskPr}
+    onOpenPr={(choice) => openTaskPr(task, choice)}
+    onWarmPr={(choice) => warmTaskPr(task, choice)}
     onUnlinkPr={(choice) => unlinkRowPr(task, choice)}
     onLinkPr={linkRowPr(task)}
     onSelectSession={selectSession}

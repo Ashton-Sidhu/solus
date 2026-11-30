@@ -159,6 +159,8 @@
     ? 'text-muted-foreground shadow-[shadow:var(--elev-ring)]'
     : filled && action.tone === 'negative'
       ? 'bg-(--solus-art-negative) text-white'
+      : filled && action.tone === 'positive'
+        ? 'bg-[color-mix(in_oklch,var(--solus-art-positive)_90%,black)] text-white shadow-[0_1px_2px_-1px_color-mix(in_oklch,var(--solus-art-positive)_55%,transparent)] dark:bg-[color-mix(in_oklch,var(--solus-art-positive)_60%,black)]'
       : filled
         ? 'bg-primary text-primary-foreground shadow-[0_1px_2px_-1px_color-mix(in_oklch,var(--primary)_55%,transparent)]'
         : action.tone === 'positive'

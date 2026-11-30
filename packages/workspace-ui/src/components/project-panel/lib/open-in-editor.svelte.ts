@@ -41,6 +41,7 @@ export class OpenInEditor {
   )
   readonly editor = $derived(this.editors.find((item) => item.id === this.target))
   readonly isLoading = $derived(this.#state.isLoading)
+  readonly hasToolsError = $derived(this.#state.hasToolsError)
   readonly unavailableTooltip = $derived(workspaceOpenUnavailableMessage(this.#state.unavailableReason))
   readonly workingFolder = $derived(this.#environment.checkout?.worktreePath || this.#environment.cwd)
   readonly hasFolder = $derived(!!this.workingFolder && this.workingFolder !== NEW_CHAT_DIRECTORY)

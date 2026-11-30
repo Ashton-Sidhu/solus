@@ -955,9 +955,9 @@ export class SessionEventReducer {
         break
 
       case 'user_message': {
-        // An agent's report is turn input for the model, never a bubble —
-        // the agent-conversation card already carries the reply via its `settled`
-        // update. A "From" row names its sessions above the reply it wakes.
+        // An agent's report is turn input for the model, never a bubble. The
+        // agent-conversation card carries the reply via its `settled` update,
+        // and a row names its sessions at the top of the reply it wakes.
         if (event.via === 'session-report') {
           const id = event.clientPromptId ?? nextMsgId()
           if (session.messages.some((message) => message.id === id)) break
@@ -1277,7 +1277,7 @@ export class SessionEventReducer {
 
       case 'agent_conversation_update': {
         const { newCard, needsAttention } = this.agentConversations.apply(session, event.update)
-        // An update that ended a waiting call gets its "From" row here: no prompt will carry it.
+        // An update that ended a waiting call gets its row here: no prompt will carry it.
         const waited = this.agentConversations.waitedRelayRow(session, event.update, Date.now())
         if (waited) session.messages.push(waited)
         if (newCard) this.deps.playNotificationIfHidden(sessionId, 'agent_conversation_new_card')
