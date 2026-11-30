@@ -1,11 +1,17 @@
 import type { Env, Hono } from 'hono'
 import { Readable } from 'node:stream'
 import { SESSION_BUNDLE_CONTENT_TYPE, SESSION_BUNDLE_ROUTE_PREFIX, type SessionBundleTransfers } from '../sync/sessions/session-bundle-transfers'
+import type { SessionBundleReceipts } from '../sync/sessions/session-bundle-receipts'
 
 /** Only `bytes=<start>-`: a dropped stream continues from its last byte. Null for each other form. */
 function openRangeStart(range: string): number | null {
   const match = /^bytes=(\d+)-$/.exec(range.trim())
   return match ? Number(match[1]) : null
+}
+
+function bearerOf(header: string | undefined): string {
+  const value = header ?? ''
+  return value.toLowerCase().startsWith('bearer ') ? value.slice(7).trim() : ''
 }
 
 /**
@@ -14,11 +20,26 @@ function openRangeStart(range: string): number | null {
  * credential: `sessionRepositoryBundle` gave it only to a caller with prompt
  * standing. It is in the `Authorization` header, never in the URL.
  */
-export function registerSessionBundleRoute<E extends Env>(app: Hono<E>, transfers: Pick<SessionBundleTransfers, 'download'> | undefined): void {
+export function registerSessionBundleRoute<E extends Env>(
+  app: Hono<E>,
+  transfers: Pick<SessionBundleTransfers, 'download'> | undefined,
+  receipts?: Pick<SessionBundleReceipts, 'upload'>,
+): void {
+  // A source host pushes the file of one session to this host (docs/plans/continue-on-another-host.md
+  // decision 5). The upload secret from `sessionRepositoryReceive` is the credential, as the download secret is.
+  if (receipts) {
+    app.put(`${SESSION_BUNDLE_ROUTE_PREFIX}:transferId`, async (c) => {
+      const secret = bearerOf(c.req.header('authorization'))
+      if (!secret) return c.json({ error: 'Unauthorized' }, 401)
+      const upload = await receipts.upload(c.req.param('transferId'), secret, c.req.raw.body)
+      if (upload.kind === 'refused') return c.json({ error: 'Unauthorized' }, 401)
+      if (upload.kind === 'bad-size') return c.json({ error: 'The bundle is not the size that the push declared.' }, 400)
+      return c.body(null, 204)
+    })
+  }
   if (!transfers) return
   app.get(`${SESSION_BUNDLE_ROUTE_PREFIX}:transferId`, (c) => {
-    const header = c.req.header('authorization') ?? ''
-    const secret = header.toLowerCase().startsWith('bearer ') ? header.slice(7).trim() : ''
+    const secret = bearerOf(c.req.header('authorization'))
     if (!secret) return c.json({ error: 'Unauthorized' }, 401)
     const range = c.req.header('range')
     const start = range === undefined ? 0 : openRangeStart(range) ?? Number.NaN

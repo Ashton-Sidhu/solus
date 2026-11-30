@@ -62,6 +62,8 @@ export interface SessionSyncDeps {
   fetchBundle: SessionSource
   prepareCheckout: PrepareDispatchCheckout
   claimSession?: (sessionId: string, principal: Principal, isProject: boolean) => Promise<void>
+  /** The file of a push this host received (`sessionRepositoryReceive`); null for an unknown one. */
+  receivedBundle?: (transferId: string, sessionId: string) => string | null
 }
 
 /** Makes one host current for a session. A second caller joins the same work. */
@@ -101,6 +103,11 @@ export class SessionSync {
     if (!active) return false
     active.controller.abort(new Error('Interrupted'))
     return true
+  }
+
+  /** Notes that `hostId` holds a newer copy of the session (docs/plans/continue-on-another-host.md decision 14). */
+  markNewerCopy(sessionId: string, hostId: string): void {
+    getDb().prepare('UPDATE session_storage SET newer_copy_host_id = ? WHERE session_id = ?').run(hostId, sessionId)
   }
 
   takeNote(sessionId: string): { from: string; to: string } | undefined {

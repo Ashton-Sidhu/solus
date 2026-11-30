@@ -19,6 +19,10 @@ import { DelegatedSessionRemoteAccess } from './sync/sessions/session-remote-acc
 import { sessionCloudIdentity } from './sync/sessions/session-cloud-identity'
 import { SessionRepositories } from './sync/sessions/session-repository'
 import { SessionBundleTransfers } from './sync/sessions/session-bundle-transfers'
+import { SessionBundleReceipts } from './sync/sessions/session-bundle-receipts'
+import { SessionContinuations, continuationActivity, continuationTargets } from './execution/sessions/session-continuations'
+import { registerSessionContinuationHandlers } from './transport/handlers/session-continuation-handlers'
+import { setContinueOnHostTool } from './execution/agents/tools/continue-on-host-tool'
 import { AGENT_BIN } from '@solus/contracts/types'
 import { findOnPath, warmCliPath } from './cli-env'
 import { detectTerminalEditors } from './platform/terminal-editors'
@@ -159,7 +163,7 @@ import { SeatManager, memberHomeDirectory, seatKey } from './execution/seats/sea
 import { CodexBackend } from './execution/agents/codex/codex-backend'
 import { getCodexAppServerClient } from './execution/agents/codex/codex-agent'
 import { ActingIdentities, hostSecretFilesFolder, identityFor, useActingIdentities, withHostScope } from './execution/seats/acting-identity'
-import { actorFor, HOST_ACTOR, memberSeat, seatFor } from './admission/actor'
+import { actorFor, HOST_ACTOR, memberSeat, seatFor, type Actor } from './admission/actor'
 import { currentHostUser, hostUserKey, isHostUserKey, useHostUser } from './host/host-user'
 import { parseUserKey } from '@solus/contracts/user'
 import { ACCOUNT_SETTINGS_PATH } from '@solus/contracts/settings'
@@ -710,6 +714,8 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   // Each ended turn goes to the session's local repository (docs/plans/portable-sessions.md §7.2).
   const sessionRepositories = new SessionRepositories(join(dataDir(), 'sessions', 'repositories'))
   const sessionBundleTransfers = new SessionBundleTransfers(sessionRepositories)
+  // The session pushes that other hosts send here (docs/plans/continue-on-another-host.md decision 5).
+  const sessionBundleReceipts = new SessionBundleReceipts(join(dataDir(), 'sessions', 'received-bundles'))
   let sessionPusher: SessionPusher | null = null
   let sessionRemoteAccess: DelegatedSessionRemoteAccess | null = null
   const sessionArchive = new SessionArchiveWriter({
@@ -885,7 +891,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     onResponseForkCreated: announceFork,
   }
   registerSessionHandlers(server, sessionDeps)
-  registerSessionRepositoryHandlers(server, sessionBundleTransfers, shares, opts.sessionRuntime, sessionArchive)
+  registerSessionRepositoryHandlers(server, sessionBundleTransfers, shares, opts.sessionRuntime, sessionArchive, sessionBundleReceipts)
   let onUsageProviderInstancesChanged: (() => void) | null = null
   const broadcastProviderInstancesChanged = (): void => {
     events.broadcast('provider-instances.changed', {})
@@ -1420,6 +1426,27 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   const meshHosts = () => { if (hostIntroductionsAllowed()) mesh.run() }
   registerHostPairingHandlers(server, hostPairings, remoteHosts, meshHosts)
   registerSessionLineageHandlers(server, opts.sessionRuntime, remoteHosts, reachOf)
+  // A session continues on another host: this host, its source, runs the continuation (docs/plans/continue-on-another-host.md).
+  const continuationReach = (actor: Actor): ReachRequest => reachOf(actor.principal) ?? { account: null, isOwner: false }
+  const sessionContinuations = new SessionContinuations({
+    activity: (sessionId) => continuationActivity(opts.sessionRuntime, sessionId),
+    checkpoint: (sessionId) => sessionArchive.checkpoint(sessionId),
+    repository: (sessionId) => readSessionStorage(sessionId),
+    bundles: sessionBundleTransfers,
+    connect: (actor, targetHostId) => remoteHosts.connectTo(continuationReach(actor), targetHostId),
+    runInput: async (sessionId) => (await opts.sessionRuntime.dispatch.unattendedRunInput(sessionId)).input,
+    markNewerCopy: (sessionId, hostId) => opts.sessionRuntime.sessionSync?.markNewerCopy(sessionId, hostId),
+    publish: (sessionId, continuation) => opts.sessionRuntime.publish(sessionId, { type: 'session_continuation', continuation }),
+    selfHostId: getInstallationId,
+  })
+  const continuationTargetsFor = async (sessionId: string, actor: Actor) => continuationTargets(
+    remoteHosts, continuationReach(actor),
+    opts.sessionRuntime.activeSessions.get(sessionId)?.backendId ?? (await opts.sessionRuntime.history.sessionInfoOrRecord(sessionId))?.provider ?? null,
+    getInstallationId(),
+  )
+  opts.sessionRuntime.useSessionContinuations(sessionContinuations)
+  registerSessionContinuationHandlers(server, sessionContinuations, continuationTargetsFor)
+  setContinueOnHostTool({ continuations: sessionContinuations, targets: continuationTargetsFor, actorOfSession: (sessionId) => opts.sessionRuntime.actorOfSession(sessionId) ?? HOST_ACTOR })
   domainEventUnsubscribes.push(onHostRecordRemoved(({ listing }) => remoteHosts.disconnect(listing.installationId)))
   setRemoteHosts(remoteHosts)
   // One scan of this host's LAN and tailnet: the Add host dialog reads it, and so does list_hosts.
@@ -1807,6 +1834,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     },
     prepareCheckout: setup.prepareDispatchCheckout,
     claimSession: (sessionId, principal, isProject) => shares.claimSession(sessionId, principal, { shareWithOrganization: isProject }),
+    receivedBundle: (transferId, sessionId) => sessionBundleReceipts.receivedBundlePath(transferId, sessionId),
   }))
   opts.sessionRuntime.launcher.dispatchCheckoutPathOf = setup.dispatchCheckoutPathOf
   registerDeviceHandlers(server, {
@@ -2296,6 +2324,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     isTunnelRequest,
     deviceHub: devices.hubProxy,
     sessionBundles: sessionBundleTransfers,
+    sessionBundleReceipts,
     // No pairing door on a cloud machine or the workspace service: a grant is the only credential there.
     pairingDisabled: credentialAlwaysRequired,
     pairApprovals,
@@ -2815,6 +2844,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
         await sessionArchive.stop()
         await sessionPusher?.stop()
         await sessionBundleTransfers.stop()
+        await sessionBundleReceipts.stop()
         await closeDatabaseForShutdown()
         lock?.release()
       })()

@@ -53,6 +53,7 @@ import { SessionTaskFolders } from './sessions/session-task-folders'
 import { PromptDispatch } from './sessions/prompt-dispatch'
 import { hasOpenBackgroundQuery } from './sessions/background-work'
 import { Turns } from './sessions/turns'
+import type { SessionContinuations } from './sessions/session-continuations'
 import type { SessionArchiveWriter } from '../sync/sessions/session-archive-writer'
 import type { SessionSync } from './sessions/session-sync'
 
@@ -282,6 +283,8 @@ export class SessionRuntime extends EventEmitter {
   /** Writes each ended turn to the session repository (docs/plans/portable-sessions.md); wired once the host boots. */
   sessionArchive: Pick<SessionArchiveWriter, 'turnEnded'> | null = null
   sessionSync: SessionSync | null = null
+  /** The continuation of each session on another host (docs/plans/continue-on-another-host.md); wired once the host boots. */
+  continuations: SessionContinuations | null = null
   /** Server-side per-session needs-attention state; outlives connected clients
    *  and persists across restarts. Fed by `setStatus` transitions; read by the
    *  `listAttention` RPC and broadcast on the `attention-changed` topic. */
@@ -457,6 +460,12 @@ export class SessionRuntime extends EventEmitter {
 
   useSessionSync(sessionSync: SessionSync): void {
     this.sessionSync = sessionSync
+  }
+
+  /** A `pending` continuation starts when its session is idle: each status change asks. */
+  useSessionContinuations(continuations: SessionContinuations): void {
+    this.continuations = continuations
+    this.on('session-status', ({ sessionId }: { sessionId: string }) => continuations.sessionStatusChanged(sessionId))
   }
 
   useMcpTaskHolds(holds: (sessionId: string) => boolean): void {

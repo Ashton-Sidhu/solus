@@ -201,6 +201,15 @@ export class SessionArchiveWriter {
     }
   }
 
+  /**
+   * Writes the live code state of the session to its repository before a transfer
+   * (docs/plans/continue-on-another-host.md decision 10). For now it only waits for
+   * the commit of the last turn: the checkpoint commit comes with manifest v3.
+   */
+  async checkpoint(sessionId: string): Promise<void> {
+    if (!await this.waitForSession(sessionId, 60_000)) throw new Error('The session repository could not commit its last turn.')
+  }
+
   async stop(): Promise<void> {
     this.stopped = true
     for (const retry of this.retries.values()) clearTimeout(retry.timer)

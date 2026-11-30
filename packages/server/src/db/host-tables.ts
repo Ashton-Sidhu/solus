@@ -522,6 +522,8 @@ export const sessionStorage = defineTable('session_storage', {
   push_stopped: integer({ notNull: true, default: 0 }),
   /** The bytes of the Git objects this host pushed, before compression (docs/plans/session-storage.md §5). */
   pushed_bytes: bigint({ notNull: true, default: 0 }),
+  /** Installation id of a host that holds a newer copy of the session; null when this host is current (docs/plans/continue-on-another-host.md decision 14). */
+  newer_copy_host_id: text(),
 })
 
 /**
@@ -538,6 +540,22 @@ export const sessionStorageTurns = defineTable('session_storage_turns', {
   facts: json({ notNull: true }),
 }, { indexes: [{ name: 'session_storage_turns_by_session', columns: ['session_id', 'created_at'] }] })
 
+/**
+ * The continuation of each session on this host, its source host
+ * (docs/plans/continue-on-another-host.md decision 8): one row per session, kept
+ * across a restart. A `failed` or `continued` row stays until it is dismissed.
+ */
+export const sessionContinuations = defineTable('session_continuations', {
+  session_id: text({ primaryKey: true }),
+  /** `SessionContinuation` JSON. */
+  continuation: json({ notNull: true }),
+  /** The `Actor` JSON of the person who accepted: the run dials and prompts as them. */
+  actor: json({ notNull: true }),
+  /** The prompt that the target runs after it is current; it stays while the continuation runs. */
+  next_prompt: text(),
+  updated_at: bigint({ notNull: true }),
+})
+
 /** Every host table, in declaration order. */
 export const HOST_TABLES = [
   transcriptIndex, sessionMessages, sessionFiles, sessionKeys, sessionLineageMembers, sessionThreadAliases,
@@ -545,5 +563,5 @@ export const HOST_TABLES = [
   outboxOps, deliveryQueue, transcriptMirrorRows, activityMirrorRows,
   kv, projects, taskFolders, memberFolder, automations, automationRuns, browserProfiles,
   integration, integrationConnection, integrationServerFacts, mcpTask, integrationResourceWatch, notificationPrObservations, savedMetricsQueries, turnFlags,
-  sessionStorage, sessionStorageTurns,
+  sessionStorage, sessionStorageTurns, sessionContinuations,
 ] as const

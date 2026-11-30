@@ -412,7 +412,8 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
     // after it, so the client holds the replay as the turn so far; an answer
     // first makes the client apply the whole turn as live events.
     await deps.clientEvents?.delivered(clientId)
-    return { ...watched, ...sessionState, ...(execution && { execution }) }
+    const continuation = sessionRuntime.continuations?.current(sessionId)
+    return { ...watched, ...sessionState, ...(execution && { execution }), ...(continuation && { continuation }) }
   })
 
   server.register('unwatchSession', (args, handlerCtx) => {
@@ -539,6 +540,8 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
     const sessionId = ctx.session.sessionId
     log.info('rpc_prompt', { sessionId })
     if (!sessionId) throw new Error('No sessionId provided — prompt rejected')
+    // New instructions win over a continuation the person accepted before (docs/plans/continue-on-another-host.md decision 6).
+    sessionRuntime.continuations?.admitPrompt(sessionId)
     const forkPointId = await prepareResponseFork(ctx, handlerCtx)
     if (!forkPointId && queuePromptAfterSessionSync(server, sessionRuntime, ctx, options, handlerCtx)) {
       return { disposition: 'queued' as const }
@@ -592,6 +595,7 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
   server.register('retry', async (args, handlerCtx) => {
     const [ctx, options] = args
     log.info('rpc_retry', { sessionId: ctx.session.sessionId })
+    sessionRuntime.continuations?.admitPrompt(ctx.session.sessionId)
     const forkPointId = await prepareResponseFork(ctx, handlerCtx)
     placeDispatchCheckout(ctx, handlerCtx)
     resolveChat(ctx, handlerCtx.principal)

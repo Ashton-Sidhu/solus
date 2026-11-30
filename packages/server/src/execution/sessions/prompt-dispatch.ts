@@ -272,7 +272,7 @@ export class PromptDispatch {
    * configuration. The backend gets the session's active thread; a session
    * with no lineage is its own thread (docs/plans/session-identity.md).
    */
-  private async unattendedRunInput(sessionId: string): Promise<{ input: SessionRunInput }> {
+  async unattendedRunInput(sessionId: string): Promise<{ input: SessionRunInput }> {
     const handoff = resolveSessionLineageById(sessionId)
     const agentSessionId = handoff?.active.providerSessionId ?? sessionId
     const resident = this.rt.activeSessions.get(sessionId)

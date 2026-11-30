@@ -4,6 +4,7 @@ import type { Principal } from '../../admission/principal'
 import { readSessionStorage } from '../../data/sessions/session-storage'
 import type { ShareManager } from '../../sharing/share-manager'
 import type { SessionBundleTransfers } from '../../sync/sessions/session-bundle-transfers'
+import type { SessionBundleReceipts } from '../../sync/sessions/session-bundle-receipts'
 import type { SessionArchiveWriter } from '../../sync/sessions/session-archive-writer'
 import type { SolusServer } from '../server'
 import type { SessionRuntime } from '../../execution/session-runtime'
@@ -19,7 +20,10 @@ function principalKey(principal: Principal): string {
 }
 
 /** A bundle contains full provider bodies, so both calls need prompt standing. */
-export function registerSessionRepositoryHandlers(server: SolusServer, transfers: SessionBundleTransfers, shares: Pick<ShareManager, 'standingFor'>, runtime: SessionRuntime, archive: SessionArchiveWriter): void {
+export function registerSessionRepositoryHandlers(
+  server: SolusServer, transfers: SessionBundleTransfers, shares: Pick<ShareManager, 'standingFor'>, runtime: SessionRuntime, archive: SessionArchiveWriter,
+  receipts: Pick<SessionBundleReceipts, 'open'>,
+): void {
   server.register('sessionPrepare', ([request], handlerCtx) => {
     if (!runtime.sessionSync) throw new Error('Session sync is unavailable.')
     return runtime.sessionSync.prepare(request, handlerCtx.actor, handlerCtx.deviceId)
@@ -32,6 +36,19 @@ export function registerSessionRepositoryHandlers(server: SolusServer, transfers
     const row = readSessionStorage(sessionId)
     if (!row?.head) return { state: 'no-repository' as const }
     return transfers.start(sessionId, row.repository, have, principalKey(ctx.principal))
+  })
+
+  // Host to host: a source host pushes the session here (docs/plans/continue-on-another-host.md decision 5).
+  server.register('sessionRepositoryReceive', async ([request]) => {
+    const { sessionId, size, head } = z.object({ sessionId: z.string().min(1), size: z.number().int().positive(), head: z.string().regex(/^[a-f0-9]{40}$/) }).parse(request)
+    return receipts.open(sessionId, size, head)
+  })
+
+  // Host to host: the caller holds a newer copy of the session now (decision 14).
+  server.register('sessionNewerCopy', ([request]) => {
+    const { sessionId, hostId } = z.object({ sessionId: z.string().min(1), hostId: z.string().min(1) }).parse(request)
+    if (!runtime.sessionSync) throw new Error('Session sync is unavailable.')
+    runtime.sessionSync.markNewerCopy(sessionId, hostId)
   })
 
   server.register('sessionRepositoryBundleChunk', async ([request], ctx) => {
