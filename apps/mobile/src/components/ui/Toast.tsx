@@ -36,6 +36,8 @@ export type ToastProps = {
   readonly message: string;
   readonly description?: string;
   readonly singleLine?: boolean;
+  /** A short value beside the message that the message never truncates, such as a reading. */
+  readonly badge?: string | null;
   readonly tone?: "default" | "success" | "warning" | "danger";
   readonly busy?: boolean;
   readonly action?: { readonly label: string; readonly onPress: () => void };
@@ -128,6 +130,11 @@ function ToastContent(props: ToastProps & { readonly glassReady?: boolean }) {
             </AppText>
           ) : null}
         </View>
+        {props.badge ? (
+          <AppText textRole="footnote" className="shrink-0 text-foreground-muted" style={{ fontVariant: ["tabular-nums"] }}>
+            {props.badge}
+          </AppText>
+        ) : null}
         {inlineAction && action ? <View className="self-center">{action}</View> : null}
         {props.onExpandedChange ? (
           <Disclosure
@@ -317,7 +324,7 @@ function SwipeableToast(props: ToastProps & { readonly onDismiss: () => void }) 
               accessible
               accessibilityRole="alert"
               accessibilityLiveRegion="assertive"
-              accessibilityLabel={props.message}
+              accessibilityLabel={props.badge ? `${props.message}, ${props.badge}` : props.message}
               accessibilityActions={[{ name: "dismiss", label: gt("Dismiss message") }]}
               onAccessibilityAction={({ nativeEvent }) => {
                 if (nativeEvent.actionName === "dismiss") onDismiss();

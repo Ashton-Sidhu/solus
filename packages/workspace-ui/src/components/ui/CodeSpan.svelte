@@ -5,7 +5,8 @@
   import { fileDrag } from "../../lib/file-drag";
   import { getMarkdownImageContext } from "../conversation/lib/markdown-image";
   import { requestFilePreview } from "../../lib/filePreview";
-  import { COMMIT_HASH_RE, codeSpanFileTarget, leadingDirs, parentDir } from "./lib/code-span-path";
+  import { COMMIT_HASH_RE, codeSpanFileTarget, codeSpanWebUrl, leadingDirs, parentDir } from "./lib/code-span-path";
+  import { localApi } from "@solus/client-core/local-api";
   import { boldTextInCodeSpan } from "@solus/document-model/markdown";
   import { hostPathBaseName } from "@solus/contracts/host-path";
 
@@ -31,6 +32,16 @@
   const fileTarget = $derived(workspace ? codeSpanFileTarget(copyText) : null);
   const filePath = $derived(fileTarget?.path ?? "");
   const fileLine = $derived(fileTarget?.line);
+  // A real link, so the native right-click menu offers "Open in default
+  // browser" and "Copy Link" for it, as for any link in a reply.
+  const webUrl = $derived(codeSpanWebUrl(copyText));
+
+  function handleWebUrlClick(event: MouseEvent & { currentTarget: HTMLAnchorElement }) {
+    // Inside a Markdown link (`[`https://x`](https://x)`), that link opens it.
+    if (event.currentTarget.parentElement?.closest("a")) return;
+    event.preventDefault();
+    if (webUrl) void localApi.openExternal(webUrl);
+  }
 
   function handleFileClick() {
     requestFilePreview({
@@ -55,6 +66,8 @@
   ><span class="solus-token__icon"><FileIcon path={filePath} size={12} /></span><span
       class="solus-token__copy-only">{leadingDirs(filePath)}</span>{#if parentDir(filePath)}<span
       class="solus-token__dir">{parentDir(filePath)}</span>{/if}{hostPathBaseName(filePath)}{fileLine ? `:${fileLine}` : ''}</button>
+{:else if webUrl}
+  <a href={webUrl} class="solus-link" onclick={handleWebUrlClick}><code>{copyText}</code></a>
 {:else if boldText !== null}
   <strong>{boldText}</strong>
 {:else}

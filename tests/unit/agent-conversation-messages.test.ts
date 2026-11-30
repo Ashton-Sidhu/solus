@@ -17,7 +17,7 @@ import {
   cardTaskId,
 } from '@solus/workspace-ui/components/conversation/agent-conversation/lib/agent-conversation'
 import { AgentConversationCards, TranscriptAgentConversations } from '@solus/workspace-ui/contexts/workspace/agent-conversation-cards'
-import { turnArtifacts } from '@solus/workspace-ui/components/conversation/agent-conversation/lib/relay'
+import { relayLink, turnArtifacts } from '@solus/workspace-ui/components/conversation/agent-conversation/lib/relay'
 import type { SessionArtifact } from '@solus/contracts/session-artifacts'
 
 // WHY: one conversation's agent cards are built in one place, live from the
@@ -234,19 +234,20 @@ describe('a card rebuilt from its transcript', () => {
     expect(messages[0]!.agentConversationRef!.exchanges[0]).toMatchObject({ status: 'awaiting_input', request })
   })
 
-  // WHY: the parent tells the person about each child in its own words. The row
-  // above that reply names which session it is about and how it stands, and
-  // must read the same live and after a reload (docs/plans/meta-thread.md).
-  test('a delivered report and notice name their sessions above the reply, live and on reload', () => {
+  // WHY: the parent tells the person what each child did. The row that leads
+  // the parent's message names the sessions it is about, and the child never
+  // speaks in the parent's thread. It reads the same live and after a reload
+  // (docs/plans/meta-thread.md).
+  test("a delivered report and notice lead the parent's message with the sessions they are about, live and on reload", () => {
     const other = '44444444-4444-4444-8444-444444444444'
     const prompt = formatParentPrompt([
-      { type: 'report', report: { messageId: first, sessionId: child, provider: 'antigravity', status: 'completed', outputs: [], reply: 'done' } },
+      { type: 'report', report: { messageId: first, sessionId: child, provider: 'antigravity', status: 'completed', outputs: [], reply: 'Added rowsWritten.' } },
       { type: 'notice', notice: { messageId: second, sessionId: other, kind: 'question', questionId: 'q1', questions: [{ question: 'Toast?', options: [] }] } },
     ])
-    const expected = [
+    const expected = { role: 'system', content: '', relay: [
       { sessionId: child, messageId: first, provider: 'antigravity', state: 'completed', title: 'SQL rowsWritten' },
       { sessionId: other, messageId: second, provider: 'codex', state: 'question', title: 'Optimistic UI' },
-    ]
+    ] }
 
     const messages: Message[] = []
     const transcript = new TranscriptAgentConversations(messages)
@@ -254,23 +255,22 @@ describe('a card rebuilt from its transcript', () => {
       { prompt: 'Add rowsWritten', title: 'SQL rowsWritten', agent_provider: 'antigravity' },
       { prompt: 'Optimistic mutations', title: 'Optimistic UI', agent_provider: 'codex' },
     ] }), [{ sessionId: child, messageId: first, item: 0 }, { sessionId: other, messageId: second, item: 1 }], 1)
-    expect(transcript.applyUserRow(prompt, 2)).toMatchObject({ role: 'system', relay: expected, timestamp: 2 })
+    expect(transcript.applyUserRow(prompt, 2)).toMatchObject({ ...expected, timestamp: 2 })
 
     const tab = session()
     const cards = new AgentConversationCards()
     cards.apply(tab, { phase: 'dispatched', sessionId: child, messageId: first, origin: 'created', prompt: 'Add rowsWritten', provider: 'antigravity', title: 'SQL rowsWritten', cwd: '', dispatchedAt: 1 })
     cards.apply(tab, { phase: 'dispatched', sessionId: other, messageId: second, origin: 'created', prompt: 'Optimistic mutations', provider: 'codex', title: 'Optimistic UI', cwd: '', dispatchedAt: 1 })
-    expect(cards.relayRow(tab, prompt, 'prompt-1', 2)).toMatchObject({ id: 'prompt-1', role: 'system', relay: expected })
+    expect(cards.relayRow(tab, prompt, 'prompt-1', 2)).toMatchObject({ id: 'prompt-1', ...expected })
     expect(cards.relayRow(tab, 'please ship the parser', 'prompt-2', 3)).toBeNull()
   })
 
   // WHY: a report that a waiting call took reached the parent's model in the
-  // call's result. Its "From" line goes there, live and on reload, and no
-  // prompt row follows for it.
-  test('a report that ended a waiting call names its session after the call, live and on reload', () => {
+  // call's result. Its row goes there, live and on reload, and no prompt row
+  // follows for it.
+  test('a report that ended a waiting call leads what the parent says after the call, live and on reload', () => {
     const report = { messageId: first, sessionId: child, provider: 'codex' as const, status: 'completed' as const, outputs: [], reply: 'checked' }
-    const messages: Message[] = []
-    const relay = new TranscriptAgentConversations(messages)
+    const relay = new TranscriptAgentConversations([])
       .applyToolRow('start_sessions', JSON.stringify({ sessions: [{ prompt: 'Check it', title: 'Checker' }] }), [{ sessionId: child, messageId: first, item: 0, report }], 1)
     expect(relay).toMatchObject({ role: 'system', relay: [{ sessionId: child, messageId: first, state: 'completed', title: 'Checker' }] })
     expect(new TranscriptAgentConversations([]).applyToolRow('send_session', JSON.stringify({ session_id: child, message: 'go' }), [{ messageId: second }], 1)).toBeNull()
@@ -283,27 +283,32 @@ describe('a card rebuilt from its transcript', () => {
     expect(cards.waitedRelayRow(tab, { ...settled, endedWait: true }, 2)).toMatchObject({ relay: [{ sessionId: child, state: 'completed', title: 'Checker' }] })
   })
 
-  // WHY: under an update the person sees what that child linked in the turn
-  // the update is about — its pull request, its works — and nothing from its
-  // other turns. The turn's bounds are host times from the card, so every
-  // device agrees.
+  // WHY: on an update the person sees what that child linked in the turn the
+  // update is about, and nothing from its other turns. The turn's bounds are
+  // host times from the card, so every device agrees.
   test('an update shows what its session linked during that turn, and nothing else', () => {
-    const report = formatParentPrompt([{ type: 'report', report: {
-      messageId: first, sessionId: child, status: 'completed', reply: 'done',
-      outputs: [{ kind: 'pull_request', number: 812, url: 'https://github.com/o/r/pull/812' }],
-    } }])
+    const report = formatParentPrompt([{ type: 'report', report: { messageId: first, sessionId: child, status: 'completed', reply: 'done', outputs: [] } }])
     const tab = session()
     const cards = new AgentConversationCards()
     cards.apply(tab, { phase: 'dispatched', sessionId: child, messageId: first, origin: 'created', prompt: 'Add rowsWritten', provider: 'codex', title: 'SQL rowsWritten', cwd: '', serverId: 'host-b', dispatchedAt: 100 })
     cards.apply(tab, { phase: 'settled', sessionId: child, messageId: first, status: 'completed', replyText: 'done', settledAt: 200 })
     const [source] = cards.relayRow(tab, report, 'prompt-1', 250)!.relay!
-    expect(source).toMatchObject({ sessionId: child, serverId: 'host-b', since: 100, until: 200, pullRequests: [812] })
+    expect(source).toMatchObject({ sessionId: child, serverId: 'host-b', since: 100, until: 200 })
 
     const work = (workId: string, linkedAt: number): SessionArtifact => ({ kind: 'work', workId, title: workId, workType: 'doc', linkedAt })
     const linked = [work('before', 99), work('during', 150), work('after', 201)]
     expect(turnArtifacts(linked, source!).map((artifact) => artifact.kind === 'work' && artifact.workId)).toEqual(['during'])
     // A source whose card this transcript does not hold has no turn, so it shows nothing.
     expect(turnArtifacts(linked, { sessionId: child, state: 'completed' })).toEqual([])
+  })
+
+  // WHY: the head of the parent's message is the agent card's row, so it reads
+  // as the agent cards do. It says what the session did, and its standing
+  // decides the row's tone: a failure is red, a question waits on the person.
+  test("the head of the parent's message says what each session did, with the agent card's standing", () => {
+    expect(relayLink('completed')).toEqual({ standing: 'done', mark: { kind: 'glyph', status: 'finished' }, label: 'Reported back' })
+    expect(relayLink('failed')).toMatchObject({ standing: 'failed', label: 'Failed' })
+    expect(relayLink('question')).toMatchObject({ standing: 'live', mark: { status: 'question' }, label: 'Asks you a question' })
   })
 
   test('ordinary user text is not a report', () => {

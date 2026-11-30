@@ -21,6 +21,11 @@ export function rememberDraftImage(attachmentId: string, image: SentImageHandoff
   remember(`draft:${attachmentId}`, image);
 }
 
+/** The draft image that last loaded for this attachment, if it is still remembered. */
+export function loadedDraftImage(attachmentId: string): SentImageHandoff | undefined {
+  return images.get(`draft:${attachmentId}`);
+}
+
 export function rememberSentImage(messageId: string, index: number, image: SentImageHandoff): void {
   remember(`message:${messageId}:${index}`, image);
 }

@@ -480,8 +480,7 @@
       <div class="flex min-w-0 items-center gap-2 text-(--solus-text-secondary)">
         <FileDiffIcon size={12} class="shrink-0" />
         <span class="min-w-0 truncate tabular-nums"
-          >{#if pr.changedFiles !== null}{pr.changedFiles} {pr.changedFiles === 1 ? "file" : "files"}
-          {/if}<span class="text-(--solus-diff-added-text-vivid)">+{pr.additions}</span>
+          >{#if pr.changedFiles !== null}{pr.changedFiles} {pr.changedFiles === 1 ? "file" : "files"}{" "}{/if}<span class="text-(--solus-diff-added-text-vivid)">+{pr.additions}</span>
           <span class="text-(--solus-diff-removed-text-vivid)">−{pr.deletions}</span></span
         >
       </div>

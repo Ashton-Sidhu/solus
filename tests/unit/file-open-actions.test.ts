@@ -156,7 +156,7 @@ test('custom SSH ports and Windows drive paths work for VS Code/Cursor links and
   const winVsCode = remoteEditorLink('vscode', { host: 'winbox', user: 'dev' }, 'C:\\work\\my app\\main.ts', 'file')
   expect(winVsCode).toBe('vscode://vscode-remote/ssh-remote+dev%40winbox/C:/work/my%20app/main.ts:1:1')
   expect(remoteEditorFileUrl(winVsCode!)).toBe(winVsCode)
-  expect(remoteEditorLink('zed', { host: 'winbox', user: 'dev' }, 'C:\\work\\main.ts', 'file')).toBeNull()
+  expect(remoteEditorLink('zed', { host: 'winbox', user: 'dev' }, 'C:\\work\\main.ts', 'file')).toBe('zed://ssh/dev@winbox/C:/work/main.ts:1:1')
 
   const winCopy = remoteSshCommandLine({ host: 'winbox', user: 'dev', port: 2222 }, { kind: 'terminal', cwd: 'C:\\work' })
   expect(winCopy).toContain('ssh -t -p 2222 dev@winbox')

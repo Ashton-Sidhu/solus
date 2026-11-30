@@ -10,13 +10,13 @@ const READ_TTL_MS = 5_000
 const CPU_WINDOW_MS = 200
 const VM_STAT_TIMEOUT_MS = 1_000
 
-interface CpuCounters {
+export interface CpuCounters {
   idle: number
   total: number
   count: number
 }
 
-function readCpuCounters(): CpuCounters {
+export function readCpuCounters(): CpuCounters {
   const list = cpus()
   let idle = 0
   let total = 0
@@ -59,7 +59,7 @@ function vmStat(): Promise<string> {
   })
 }
 
-async function readAvailableMemory(): Promise<number> {
+export async function readAvailableMemory(): Promise<number> {
   // On Windows, libuv's free memory is ullAvailPhys, which includes standby memory.
   const fallback = freemem()
   if (process.platform === 'linux') return linuxAvailableMemory(await readFile('/proc/meminfo', 'utf8').catch(() => '')) ?? fallback

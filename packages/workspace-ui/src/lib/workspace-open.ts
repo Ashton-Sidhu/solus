@@ -37,6 +37,8 @@ export type WorkspaceOpenUnavailableReason =
 export interface WorkspaceOpenState {
   isLocal: boolean
   isLoading: boolean
+  /** The installed apps of a host could not be read. */
+  hasToolsError: boolean
   hasDesktop: boolean
   canOpenTerminal: boolean
   canCopySshCommand: boolean
@@ -58,6 +60,7 @@ function localWorkspaceOpenState(serverId: string, readTools: boolean, hasDeskto
   const sessionHost = hosts.get(serverId)
   const tools = readTools && hasDesktop ? sessionHost.tools : undefined
   const isLoading = tools?.state === 'loading'
+  const hasToolsError = tools?.state === 'error'
   const canUse = sessionHost.me.may('host.use')
   const canOpenTerminal = hasDesktop && canUse && sessionHost.me.may('host.terminal')
   const canOpenGui = hasDesktop && canUse && sessionHost.me.may('host.local.window')
@@ -71,6 +74,7 @@ function localWorkspaceOpenState(serverId: string, readTools: boolean, hasDeskto
   return {
     isLocal: true,
     isLoading,
+    hasToolsError,
     hasDesktop,
     canOpenTerminal,
     canCopySshCommand: false,
@@ -86,14 +90,12 @@ function remoteGuiEditors(
   canUseRemote: boolean,
   sshTarget: SshTarget | undefined,
   hasDesktop: boolean,
-  isWindowsRemote: boolean,
   deviceTools: Host['tools'] | undefined,
 ): readonly DetectedEditor[] {
   if (!canUseRemote || !sshTarget || !canLaunchRemoteGuiEditor()) return []
-  const allowedIds = isWindowsRemote ? REMOTE_EDITOR_IDS.filter((id) => id !== 'zed') : REMOTE_EDITOR_IDS
-  if (!hasDesktop) return WEB_REMOTE_GUI_EDITORS.filter((editor) => allowedIds.some((id) => id === editor.id))
+  if (!hasDesktop) return WEB_REMOTE_GUI_EDITORS
   if (deviceTools?.state !== 'ready') return []
-  return deviceTools.value.editors.filter((editor) => allowedIds.some((id) => id === editor.id))
+  return deviceTools.value.editors.filter((editor) => REMOTE_EDITOR_IDS.some((id) => id === editor.id))
 }
 
 function remoteUnavailableReason(input: {
@@ -148,16 +150,19 @@ function remoteWorkspaceOpenState(serverId: string, readTools: boolean, hasDeskt
 
   const deviceTools = readTools && hasDesktop && sshTarget ? device?.tools : undefined
   const remoteTools = readTools && canOpenTerminal ? sessionHost.tools : undefined
-  const isLoading = [info.state, deviceTools?.state, remoteTools?.state].includes('loading')
+  const toolStates = [deviceTools?.state, remoteTools?.state]
+  const isLoading = [info.state, ...toolStates].includes('loading')
+  const hasToolsError = toolStates.includes('error')
 
   const editors = [
-    ...remoteGuiEditors(canUseRemote, sshTarget, hasDesktop, remoteOs === 'windows', deviceTools),
+    ...remoteGuiEditors(canUseRemote, sshTarget, hasDesktop, deviceTools),
     ...remoteTerminalEditors(canOpenTerminal, remoteTools),
   ]
 
   return {
     isLocal: false,
     isLoading,
+    hasToolsError,
     hasDesktop,
     canOpenTerminal,
     canCopySshCommand,
@@ -189,6 +194,7 @@ export function workspaceOpenState(serverId: string | undefined, options: { read
     return {
       isLocal: false,
       isLoading: false,
+      hasToolsError: false,
       hasDesktop,
       canOpenTerminal: false,
       canCopySshCommand: false,

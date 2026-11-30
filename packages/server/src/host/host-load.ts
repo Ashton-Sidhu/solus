@@ -1,8 +1,17 @@
 import { execFile } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
-import { availableParallelism, loadavg } from 'node:os'
-import { HOST_LOAD_KINDS, type HostLoad, type HostLoadKind } from '@solus/contracts/host-resources'
-import { readDiskSpace } from './host-resources'
+import { availableParallelism, loadavg, totalmem } from 'node:os'
+import {
+  HOST_LOAD_KINDS,
+  HOST_LOAD_SEVERE,
+  type HostLoad,
+  type HostLoadKind,
+  type HostCpuReading,
+  type HostDiskReading,
+  type HostLoadReadings,
+  type HostMemoryReading,
+} from '@solus/contracts/host-resources'
+import { cpuUtilizationBetween, readAvailableMemory, readCpuCounters, readDiskSpace, type CpuCounters } from './host-resources'
 
 /**
  * Machine load warnings (docs/host-load-warnings.md). The grading is adapted
@@ -22,6 +31,15 @@ export interface HostLoadSample {
   loadPerCpu: number | null
   diskAvailableBytes: number | null
   diskTotalBytes: number | null
+  cpuCount: number
+  /** 0 to 1 over the whole machine since the previous sample; null for the first one. */
+  cpuUtilization: number | null
+}
+
+/** Memory in use is read only while memory is severe: on macOS it costs a process. */
+export interface HostMemorySample {
+  availableBytes: number | null
+  totalBytes: number
 }
 
 export type SevereKinds = ReadonlySet<HostLoadKind>
@@ -29,6 +47,11 @@ export type SevereKinds = ReadonlySet<HostLoadKind>
 /** A cause is left only well below where it was entered, so the warning does not flicker. */
 const EXIT_RATIO = 0.4
 const GiB = 1024 ** 3
+
+/** The free space under which a disk is severe: 5 GiB, or 5 % of a smaller disk. */
+export function diskWarnBelowBytes(totalBytes: number): number {
+  return Math.min(5 * GiB, totalBytes * 0.05)
+}
 
 function holds(wasSevere: boolean, value: number, threshold: number): boolean {
   return value >= (wasSevere ? threshold * EXIT_RATIO : threshold)
@@ -41,19 +64,19 @@ export function nextSevereKinds(previous: SevereKinds, sample: HostLoadSample): 
   const was = (kind: HostLoadKind) => previous.has(kind)
 
   if (sample.memoryFull !== null || sample.darwinMemoryLevel !== null) {
-    const linux = sample.memoryFull !== null && holds(was('memory'), sample.memoryFull, 10)
-    const darwin = sample.darwinMemoryLevel !== null && sample.darwinMemoryLevel >= 4
+    const linux = sample.memoryFull !== null && holds(was('memory'), sample.memoryFull, HOST_LOAD_SEVERE.memoryStalledPercent)
+    const darwin = sample.darwinMemoryLevel !== null && sample.darwinMemoryLevel >= HOST_LOAD_SEVERE.darwinMemoryLevel
     if (linux || darwin) next.add('memory')
   } else if (was('memory')) next.add('memory')
 
   if (sample.cpuSome !== null) {
-    if (holds(was('cpu'), sample.cpuSome, 60)) next.add('cpu')
+    if (holds(was('cpu'), sample.cpuSome, HOST_LOAD_SEVERE.cpuWaitingPercent)) next.add('cpu')
   } else if (sample.loadPerCpu !== null) {
-    if (holds(was('cpu'), sample.loadPerCpu, 3)) next.add('cpu')
+    if (holds(was('cpu'), sample.loadPerCpu, HOST_LOAD_SEVERE.loadPerCpu)) next.add('cpu')
   } else if (was('cpu')) next.add('cpu')
 
   if (sample.diskAvailableBytes !== null && sample.diskTotalBytes !== null) {
-    const limit = Math.min(5 * GiB, sample.diskTotalBytes * 0.05)
+    const limit = diskWarnBelowBytes(sample.diskTotalBytes)
     if (sample.diskAvailableBytes < (was('disk') ? limit * 1.25 : limit)) next.add('disk')
   } else if (was('disk')) next.add('disk')
 
@@ -86,6 +109,58 @@ export function roundCoarsely(bytes: number): number {
   return Math.ceil(bytes / step) * step
 }
 
+const roundTo = (value: number, step: number) => Math.round(value / step) * step
+
+function memoryReading(sample: HostLoadSample, memory: HostMemorySample | null): HostMemoryReading | undefined {
+  if (!memory) return undefined
+  return {
+    availableBytes: memory.availableBytes === null ? null : roundCoarsely(memory.availableBytes),
+    totalBytes: memory.totalBytes,
+    stalledPercent: sample.memoryFull === null ? null : roundTo(sample.memoryFull, 5),
+    pressureLevel: sample.darwinMemoryLevel,
+  }
+}
+
+function diskReading(sample: HostLoadSample): HostDiskReading | undefined {
+  if (sample.diskAvailableBytes === null || sample.diskTotalBytes === null) return undefined
+  return {
+    availableBytes: roundCoarsely(sample.diskAvailableBytes),
+    totalBytes: sample.diskTotalBytes,
+    warnBelowBytes: diskWarnBelowBytes(sample.diskTotalBytes),
+  }
+}
+
+function cpuReading(sample: HostLoadSample): HostCpuReading | undefined {
+  if (sample.cpuSome === null && sample.loadPerCpu === null && sample.cpuUtilization === null) return undefined
+  return {
+    utilization: sample.cpuUtilization === null ? null : Math.round(sample.cpuUtilization * 20) / 20,
+    cpuCount: sample.cpuCount,
+    waitingPercent: sample.cpuSome === null ? null : roundTo(sample.cpuSome, 5),
+    // The load average stands in only where PSI is missing.
+    loadPerCpu: sample.cpuSome === null && sample.loadPerCpu !== null ? roundTo(sample.loadPerCpu, 0.5) : null,
+  }
+}
+
+/**
+ * The readings behind each severe cause, rounded so that a reading that moves
+ * a little sends no event. A cause that this sample could not read keeps its
+ * previous reading, as it keeps its state.
+ */
+export function loadReadings(
+  severe: SevereKinds,
+  sample: HostLoadSample,
+  memory: HostMemorySample | null,
+  previous: HostLoadReadings | undefined,
+): HostLoadReadings {
+  const next: HostLoadReadings = {
+    memory: severe.has('memory') ? (memoryReading(sample, memory) ?? previous?.memory) : undefined,
+    disk: severe.has('disk') ? (diskReading(sample) ?? previous?.disk) : undefined,
+    cpu: severe.has('cpu') ? (cpuReading(sample) ?? previous?.cpu) : undefined,
+  }
+  // A calm cause is absent, not undefined, so equal loads compare equal.
+  return Object.fromEntries(Object.entries(next).filter(([, reading]) => reading !== undefined))
+}
+
 /** One value of a PSI file line, such as `avg10` of `full`. */
 export function psiValue(text: string, line: 'some' | 'full', field: 'avg10' | 'avg60'): number | null {
   const value = new RegExp(`^${line} .*\\b${field}=([0-9.]+)`, 'm').exec(text)?.[1]
@@ -101,7 +176,25 @@ function sysctlMemoryLevel(): Promise<number | null> {
   })
 }
 
-async function sampleHostLoad(): Promise<HostLoadSample> {
+/** CPU use is the difference of two counter reads. A gap longer than an
+ *  episode gap is not a current reading, so it gives none. */
+function createHostLoadSampler(): () => Promise<HostLoadSample> {
+  let last: { at: number; counters: CpuCounters } | null = null
+  return async () => {
+    const counters = readCpuCounters()
+    const at = Date.now()
+    const cpuUtilization = last && at - last.at <= EPISODE_GAP_MS ? cpuUtilizationBetween(last.counters, counters) : null
+    last = { at, counters }
+    return { ...(await sampleHostLoad()), cpuCount: counters.count, cpuUtilization }
+  }
+}
+
+async function readMemory(): Promise<HostMemorySample> {
+  const totalBytes = totalmem()
+  return { availableBytes: Math.min(totalBytes, Math.max(0, await readAvailableMemory())), totalBytes }
+}
+
+async function sampleHostLoad(): Promise<Omit<HostLoadSample, 'cpuCount' | 'cpuUtilization'>> {
   const linux = process.platform === 'linux'
   const [memoryPsi, cpuPsi, darwinMemoryLevel, disk] = await Promise.all([
     linux ? readFile('/proc/pressure/memory', 'utf8').catch(() => '') : '',
@@ -125,6 +218,7 @@ const SAMPLE_INTERVAL_MS = 5_000
 
 export interface HostLoadWatchDeps {
   sample?: () => Promise<HostLoadSample>
+  readMemory?: () => Promise<HostMemorySample>
   publish: (clientIds: string[], load: HostLoad) => void
   now?: () => number
   /** Calls `tick` every `ms` until the answer is called. */
@@ -144,15 +238,17 @@ function every(tick: () => void, ms: number): () => void {
 export class HostLoadWatch {
   private readonly watchers = new Set<string>()
   private severe: SevereKinds = new Set()
-  private load: HostLoad = { severeSince: {}, diskAvailableBytes: null }
+  private load: HostLoad = { severeSince: {}, diskAvailableBytes: null, readings: {} }
   private lastSampledAt: number | null = null
   private stopTimer: (() => void) | null = null
   private pending: Promise<HostLoad> | null = null
   private readonly sample: () => Promise<HostLoadSample>
+  private readonly readMemory: () => Promise<HostMemorySample>
   private readonly now: () => number
 
   constructor(private readonly deps: HostLoadWatchDeps) {
-    this.sample = deps.sample ?? sampleHostLoad
+    this.sample = deps.sample ?? createHostLoadSampler()
+    this.readMemory = deps.readMemory ?? readMemory
     this.now = deps.now ?? Date.now
   }
 
@@ -173,22 +269,27 @@ export class HostLoadWatch {
 
   private read(): Promise<HostLoad> {
     this.pending ??= this.sample()
-      .catch((): HostLoadSample => ({ memoryFull: null, darwinMemoryLevel: null, cpuSome: null, loadPerCpu: null, diskAvailableBytes: null, diskTotalBytes: null }))
-      .then((sample) => this.apply(sample))
+      .catch((): HostLoadSample => ({ memoryFull: null, darwinMemoryLevel: null, cpuSome: null, loadPerCpu: null, diskAvailableBytes: null, diskTotalBytes: null, cpuCount: 0, cpuUtilization: null }))
+      .then(async (sample) => {
+        const severe = nextSevereKinds(this.severe, sample)
+        const memory = severe.has('memory') ? await this.readMemory().catch(() => null) : null
+        return this.apply(sample, severe, memory)
+      })
       .finally(() => { this.pending = null })
     return this.pending
   }
 
-  private apply(sample: HostLoadSample): HostLoad {
+  private apply(sample: HostLoadSample, severe: SevereKinds, memory: HostMemorySample | null): HostLoad {
     const now = this.now()
     const unwatched = this.lastSampledAt === null || now - this.lastSampledAt > EPISODE_GAP_MS
     this.lastSampledAt = now
-    this.severe = nextSevereKinds(this.severe, sample)
+    this.severe = severe
     const next: HostLoad = {
       severeSince: nextSevereSince(this.load.severeSince, this.severe, now, unwatched),
       diskAvailableBytes: this.severe.has('disk') && sample.diskAvailableBytes !== null
         ? roundCoarsely(sample.diskAvailableBytes)
         : null,
+      readings: loadReadings(this.severe, sample, memory, this.load.readings),
     }
     const changed = JSON.stringify(next) !== JSON.stringify(this.load)
     this.load = next

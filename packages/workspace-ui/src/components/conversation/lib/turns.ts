@@ -206,7 +206,9 @@ function isBlankAssistant(msg: Message): boolean {
 /** The messages `buildTurns` cuts a new turn at: a prompt, or a divider. */
 function opensTurn(message: Message): boolean {
   if (message.role === 'user') return !isAgentNotice(message.content)
-  return messageDividesThread(message)
+  // An update from a child wakes the parent as a prompt does, so its subject
+  // line leads the turn of the parent's message (docs/plans/meta-thread.md).
+  return !!message.relay || messageDividesThread(message)
 }
 
 export function itemKey(item: GroupedItem): string {
@@ -356,6 +358,18 @@ function isDivider(item: GroupedItem): boolean {
   return item.kind === 'system' && messageDividesThread(item.message)
 }
 
+/** The subject line of the parent's message about updates from its children. */
+function isRelay(item: GroupedItem): boolean {
+  return item.kind === 'system' && !!item.message.relay
+}
+
+/** A turn that is the parent's message about updates from its children. Its
+ *  subject line and its words are one entry, so what the turn ran goes after
+ *  the words, never between them. */
+export function isRelayTurn(turn: Turn): boolean {
+  return !!turn.lead && isRelay(turn.lead)
+}
+
 /** A row that reports what someone did to the session. A divider opens its own
  *  turn, so inside a turn this is every other activity. */
 function isActivity(item: GroupedItem): boolean {
@@ -440,7 +454,7 @@ export function buildTurns(items: GroupedItem[], opts: { running: boolean }): Tu
       open(item, itemKey(item))
       continue
     }
-    if (item.kind === 'user' || isDivider(item)) {
+    if (item.kind === 'user' || isDivider(item) || isRelay(item)) {
       open(item, itemKey(item))
       continue
     }

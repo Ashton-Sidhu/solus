@@ -293,6 +293,31 @@ describe('merge readiness', () => {
     expect(approved.key).toBe('ready')
   })
 
+  test('a surface that did not read the reviews takes the host verdict, not zero approvals', () => {
+    // WHY: the project rail reads no reviews. It used to count zero approvals,
+    // so an approved pull request that GitHub could merge read "1 approving
+    // review required" and offered no move: auto-merge needs a held merge, and
+    // the merge waited for an approval that had already come.
+    const approved = mergeReadiness({
+      detail: detailOf({ requiredApprovingReviewCount: 1 }),
+      checks: checksOf('passing'),
+    })
+    expect(approved.key).toBe('ready')
+    expect(approved.action?.kind).toBe('merge')
+
+    // Still held: the host's own verdict speaks, and the move is to wait.
+    const heldDetail = detailOf({
+      mergeStateStatus: 'blocked',
+      requiredApprovingReviewCount: 1,
+      viewerActions: ['merge', 'enable-auto-merge'],
+    })
+    heldDetail.capabilities.actions = ['merge', 'enable-auto-merge']
+    const held = mergeReadiness({ detail: heldDetail, checks: checksOf('passing') })
+    expect(held.key).toBe('open')
+    expect(held.note).toBe('Merge requirements are still pending')
+    expect(held.action?.kind).toBe('enable-auto-merge')
+  })
+
   test('explains a host blocker when no numeric approval reason is available', () => {
     const blocked = mergeReadiness({
       detail: detailOf({ mergeStateStatus: 'blocked' }),

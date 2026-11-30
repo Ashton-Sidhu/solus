@@ -34,10 +34,8 @@
     open(target);
   }
 
-  const terminalRowLabel = $derived(
-    openIn.canCopySshCommand ? 'Copy SSH command' : openIn.isLocal ? 'Open in Terminal' : 'Open in Terminal (SSH)',
-  );
-  const terminalMenuLabel = $derived(openIn.canCopySshCommand ? 'Copy SSH command' : 'Terminal');
+  // The web client cannot start a terminal on this device: there the action copies the SSH command.
+  const terminalName = $derived(openIn.canCopySshCommand ? 'Copy SSH command' : 'Terminal');
 </script>
 
 <div class="flex items-stretch gap-px">
@@ -47,9 +45,9 @@
       key: 'open-in',
       label: openIn.isLoading
         ? 'Checking applications…'
-        : openIn.editor
-          ? `Open in ${openIn.editor.name}`
-          : terminalRowLabel,
+        : openIn.editor || !openIn.canCopySshCommand
+          ? `Open in ${openIn.editor?.name ?? 'Terminal'}`
+          : terminalName,
       icon: Code,
       phase: openIn.isLoading ? 'loading' : 'idle',
       disabled: !openIn.canOpen || !openIn.mayOpen(openIn.target) || !openIn.hasFolder || openIn.isLoading,
@@ -100,7 +98,7 @@
   >
     {#if openIn.canOpenTerminal || openIn.canCopySshCommand}<DropdownMenu.Item role="menuitemradio" aria-checked={openIn.target === 'terminal'} disabled={!openIn.mayOpen('terminal')} onSelect={() => choose('terminal')}>
       <TerminalAppLogo size={16} />
-      <span class="min-w-0 flex-1 truncate">{terminalMenuLabel}</span>
+      <span class="min-w-0 flex-1 truncate">{terminalName}</span>
       {#if openIn.target === 'terminal'}<Check size={16} />{/if}
     </DropdownMenu.Item>{/if}
     {#each openIn.editors as option (option.id)}
@@ -112,6 +110,8 @@
     {/each}
     {#if openIn.isLoading}
       <DropdownMenu.Item disabled>Checking installed editors…</DropdownMenu.Item>
+    {:else if openIn.hasToolsError}
+      <DropdownMenu.Item disabled>Could not load installed editors</DropdownMenu.Item>
     {/if}
   </DropdownMenu.Content>
 </DropdownMenu.Root>

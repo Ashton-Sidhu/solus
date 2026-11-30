@@ -1,5 +1,5 @@
 import { Menu, nativeImage, shell, clipboard, type BrowserWindow } from 'electron'
-import { conversationLinkAction } from './conversation-link-action'
+import { conversationLinkAction, defaultBrowserUrl } from './conversation-link-action'
 
 function createTemplateMenuIcon(svg: string): Electron.NativeImage {
   const icon = nativeImage.createFromDataURL(
@@ -41,14 +41,17 @@ export function attachContextMenu(win: BrowserWindow, getQuoteTabId: () => strin
       (url, sourceTabId) => win.webContents.send('solus:open-selected-link', url, sourceTabId),
     )
     if (openLink) menuItems.push(openLink)
+    const browserUrl = defaultBrowserUrl(linkUrl, params.selectionText, params.isEditable)
+    if (browserUrl) {
+      menuItems.push({ label: 'Open in default browser', click: () => void shell.openExternal(browserUrl) })
+    }
     if (linkUrl) {
       menuItems.push(
-        { label: 'Open in default browser', click: () => void shell.openExternal(linkUrl) },
         { type: 'separator' },
         { label: 'Copy Link', click: () => clipboard.writeText(linkUrl) },
       )
     }
-    if (openLink || linkUrl) menuItems.push({ type: 'separator' })
+    if (openLink || browserUrl) menuItems.push({ type: 'separator' })
 
     // Corrections come first — a right-click on a red-underlined word is asking
     // for the suggestion, not for the clipboard.

@@ -224,7 +224,8 @@
   const earlierProviders = $derived(listedProviderSession?.opensWith.provider === rowProvider
     ? listedProviderSession?.earlierProviders ?? tooltipSession?.earlierProviders
     : tooltipSession?.earlierProviders);
-  const showsProvider = $derived(!!providerMark(rowProvider) && isSidebarRowItemShown(layout, "provider"));
+  // A pin never shows its provider, whatever the layout says.
+  const showsProvider = $derived(!isPinned && !!providerMark(rowProvider) && isSidebarRowItemShown(layout, "provider"));
 
   // Which machine, on the same rule as the elapsed readout: with one session
   // under the row there is a single answer and the row states it. Several

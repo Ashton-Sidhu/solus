@@ -5,6 +5,12 @@ const { getDefaultConfig } = require("expo/metro-config");
 const { withUniwindConfig } = require("uniwind/metro");
 const extraThemes = require("./generated-uniwind-theme-names.json");
 
+// Lazy bundling names each split bundle by its path from this folder, so a dynamic import of a file in
+// ../../packages is requested as `/../../packages/...`. The URL drops the `../..`: Metro then fails to
+// find the file, or serves the same path under ./packages (T3's contracts/src/settings.ts for
+// `@solus/contracts/settings`). Release builds keep dynamic imports in the main bundle; dev does too.
+process.env.EXPO_NO_METRO_LAZY ??= "1";
+
 /** @type {import("expo/metro-config").MetroConfig} */
 const config = getDefaultConfig(__dirname);
 const workspaceRoot = __dirname;

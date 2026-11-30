@@ -2,13 +2,33 @@ import { act, type ComponentProps } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 import type { AppBarProps } from "../../components/ui/AppBar.types";
-import { ThreadHeader } from "./ThreadHeader";
+import { overflowMenu, ThreadHeader } from "./ThreadHeader";
 
 const openFiles = vi.fn();
-const terminalMenu = vi.hoisted(() => vi.fn(() => ({ title: "Terminal" })));
+
+function threadHeaderProps(): ComponentProps<typeof ThreadHeader> {
+  return {
+    title: "Session",
+    subtitle: "",
+    hasThreadCwd: true,
+    inspectorMode: null,
+    onOpenFilesInspector: openFiles,
+    gitControls: {
+      environmentId: "host",
+      threadId: "session",
+      canOpenFiles: true,
+      currentBranch: "main",
+      gitStatus: null,
+      gitOperationLabel: null,
+      onPull: async () => {},
+      onRunAction: async () => null,
+    },
+  };
+}
+const terminalMenu = vi.hoisted(() => vi.fn(() => ({ title: "Terminal", icon: "terminal", items: [] })));
 vi.mock("./ThreadGitControls", () => ({
   threadTerminalMenu: terminalMenu,
-  useThreadGitMenuDefinition: () => ({ title: "Git controls" }),
+  useThreadGitMenuDefinition: () => ({ title: "Git controls", icon: "git", items: [] }),
 }));
 vi.mock("gt-react-native", () => ({
   useGT: () => (s: string) => s,
@@ -30,30 +50,17 @@ vi.mock("../../components/ui/AppBar", () => ({
         </button>
       ))}
       {props.menus?.map((menu) => (
-        <span key={menu.title}>{menu.title}</span>
+        <span key={menu.title}>
+          {menu.title}
+          {menu.items.map((item) => `[${item.title}]`).join("")}
+        </span>
       ))}
     </div>
   ),
 }));
 
 it("opens files and shows Git for a checkout without terminal controls", () => {
-  const props: ComponentProps<typeof ThreadHeader> = {
-    title: "Session",
-    subtitle: "",
-    hasThreadCwd: true,
-    inspectorMode: null,
-    onOpenFilesInspector: openFiles,
-    gitControls: {
-      environmentId: "host",
-      threadId: "session",
-      canOpenFiles: true,
-      currentBranch: "main",
-      gitStatus: null,
-      gitOperationLabel: null,
-      onPull: async () => {},
-      onRunAction: async () => null,
-    },
-  };
+  const props = threadHeaderProps();
   const container = document.createElement("div");
   const root = createRoot(container);
   try {
@@ -72,4 +79,35 @@ it("opens files and shows Git for a checkout without terminal controls", () => {
   } finally {
     act(() => root.unmount());
   }
+});
+
+it("keeps the bar short: Git and MCP share one More actions menu", () => {
+  const mcpMenu = { title: "MCP servers", icon: "point.3.connected.trianglepath.dotted" as const, items: [] };
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  try {
+    act(() => root.render(<ThreadHeader {...threadHeaderProps()} mcpMenu={mcpMenu} />));
+    expect(container.textContent).toBe("Open filesMore actions[Git controls][MCP servers]");
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
+it("puts each menu's status line at the top of its submenu", () => {
+  const toggle = vi.fn();
+  const menu = overflowMenu("More actions", [
+    { title: "Git controls", icon: "terminal", items: [] },
+    {
+      title: "MCP servers",
+      icon: "point.3.connected.trianglepath.dotted",
+      status: "1 on in solus",
+      items: [{ id: "mcp-a", title: "Linear", selected: true, onPress: toggle }],
+    },
+  ]);
+  expect(menu.icon).toBe("ellipsis");
+  const mcp = menu.items[1]!;
+  expect("items" in mcp && mcp.items.map((item) => [item.title, "disabled" in item && item.disabled === true])).toEqual([
+    ["1 on in solus", true],
+    ["Linear", false],
+  ]);
 });

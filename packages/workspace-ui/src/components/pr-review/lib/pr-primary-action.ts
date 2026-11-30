@@ -108,7 +108,9 @@ export function prPrimaryAction(
       label: move.label,
       short: MOVE_SHORT[move.kind],
       glyph: MOVE_GLYPH[move.kind],
-      tone: move.kind === 'resolve-conflicts' ? 'negative' : 'primary',
+      // Merge lands the pull request, so it is green as on the host; the
+      // accent is for the moves that only bring the merge closer.
+      tone: move.kind === 'resolve-conflicts' ? 'negative' : move.kind === 'merge' ? 'positive' : 'primary',
       title: MOVE_TITLES[move.kind],
     }
   }

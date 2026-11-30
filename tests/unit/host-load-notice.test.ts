@@ -79,4 +79,48 @@ describe('machine load dismissals', () => {
     expect(hostLoadNotice(load, ['disk'], 'Studio')?.description).toContain('3.0 GB left')
     expect(hostLoadNotice(load, [], 'Studio')).toBeNull()
   })
+
+  test('the notice shows the readings behind each cause, with the main number beside the title', () => {
+    const GiB = 1024 ** 3
+    const load: HostLoad = {
+      severeSince: { memory: 1, disk: 2 },
+      diskAvailableBytes: 3 * GiB,
+      readings: {
+        memory: { availableBytes: 1 * GiB, totalBytes: 32 * GiB, stalledPercent: null, pressureLevel: 4 },
+        disk: { availableBytes: 3 * GiB, totalBytes: 500 * GiB, warnBelowBytes: 5 * GiB },
+      },
+    }
+    const notice = hostLoadNotice(load, ['memory', 'disk'], 'Studio')!
+    expect(notice.headline).toBe('97%')
+    expect(notice.metrics.map(({ label, value }) => [label, value])).toEqual([
+      ['Memory in use', '31 GB of 32 GB · 97%'],
+      ['Memory pressure', 'Critical'],
+      ['Disk free', '3.0 GB of 500 GB'],
+    ])
+    // The bar marks where the disk becomes severe, and the text does not repeat the free space.
+    expect(notice.metrics[2]!.limit).toBeCloseTo(0.99)
+    expect(notice.description).not.toContain('3.0 GB')
+  })
+
+  test('a CPU without PSI shows its load average against the limit', () => {
+    const load: HostLoad = {
+      severeSince: { cpu: 1 },
+      diskAvailableBytes: null,
+      readings: { cpu: { utilization: 1, cpuCount: 16, waitingPercent: null, loadPerCpu: 4.5 } },
+    }
+    const notice = hostLoadNotice(load, ['cpu'], 'Workshop')!
+    expect(notice.headline).toBe('100%')
+    expect(notice.metrics.map(({ label, value, fill, limit }) => [label, value, fill, limit])).toEqual([
+      ['Load per CPU', '4.5', 0.75, 0.5],
+      ['CPU in use', '100% · 16 CPUs', 1, null],
+    ])
+  })
+
+  test('an older host without readings still names the free disk space', () => {
+    const load: HostLoad = { severeSince: { disk: 1 }, diskAvailableBytes: 3 * 1024 ** 3 }
+    const notice = hostLoadNotice(load, ['disk'], 'Studio')!
+    expect(notice.metrics).toEqual([])
+    expect(notice.headline).toBe('3.0 GB')
+    expect(notice.description).toContain('3.0 GB left')
+  })
 })

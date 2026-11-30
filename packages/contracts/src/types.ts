@@ -1528,9 +1528,10 @@ export interface Message {
   /** A system row that marks a context compaction. Live from the
    *  `context_compaction` stop event, and read back with the history. */
   compaction?: ContextCompaction
-  /** A system row above a parent's reply to updates from sessions it started:
-   *  the "From" line that names each session and its state. Built by the client
-   *  from the report or notice turn the host delivered (docs/plans/meta-thread.md). */
+  /** A system row that leads the parent's message about updates from sessions
+   *  it started: the subject line that names each session and what happened to
+   *  it. Built by the client from the report or notice the host delivered
+   *  (docs/plans/meta-thread.md). */
   relay?: import('./session-exchange').RelaySource[]
   /** A system row that is one activity the host recorded (plans/012 §5): a stop,
    *  a decision, a rename. Live from the `activity` event, and read back with the

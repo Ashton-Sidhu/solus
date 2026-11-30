@@ -17,6 +17,7 @@ import { requestInputFocus } from '../../lib/inputFocus'
 import { serverConnections } from '@solus/client-core/server-connections'
 import { localApi } from '@solus/client-core/local-api'
 import { prReviewGitCheckout } from './pr-review-checkout'
+import { repositoryContext } from '../prs/linked-pr'
 import type { PullRequestOpenTarget, WorkspaceContext } from './workspace.context.svelte'
 import { checkoutGit, checkoutPlace, folderLocation, runHost } from './run-location'
 
@@ -152,37 +153,56 @@ export class PrReviewActions {
   /**
    * Where a pull request opens, decided only from what this client already
    * holds: the route, the host it reads from, and the external page to fall
-   * back to. Null when the target names a repository this project does not
-   * read; the caller sends that link to the browser without asking the host.
+   * back to. A target that names its repository opens wherever that
+   * repository is read (`scopeOfRepository`), never in the browser only
+   * because the focused tab is another project.
    */
   private prReviewPlan(
     target: PullRequestOpenTarget,
     opts: { ctx?: IpcContext; serverId?: string },
   ) {
-    const ctx = opts.ctx ?? this.workspace.ctx
-    const serverId = opts.serverId ?? this.workspace.serverIdForContext(ctx)
-    const api = opts.serverId ? serverConnections.apiFor(opts.serverId) : this.workspace.apiForContext(ctx)
-    const cachedPr = this.workspace.pullRequests.projects.at(this.workspace.serverIdForContext(this.workspace.ctx), projectScopeOf(this.workspace.ctx.session))?.prFor(target.number) ?? null
-    const expectedRepo = target.expectedRepo
+    const callerCtx = opts.ctx ?? this.workspace.ctx
+    const serverId = opts.serverId ?? this.workspace.serverIdForContext(callerCtx)
+    const api = opts.serverId ? serverConnections.apiFor(opts.serverId) : this.workspace.apiForContext(callerCtx)
+    const namedRepo = target.expectedRepo
       ?? target.baseRepo
       ?? (target.url ? parseGitHubPullRequestUrl(target.url)?.baseRepo : undefined)
-      ?? cachedPr?.baseRepo
+    const ctx = namedRepo
+      ? this.scopeOfRepository(repositoryKeyOf(namedRepo), callerCtx, serverId, !!opts.ctx)
+      : callerCtx
+    const cachedPr = this.workspace.pullRequests.projects.at(serverId, projectScopeOf(ctx.session))?.prFor(target.number) ?? null
+    const expectedRepo = namedRepo ?? cachedPr?.baseRepo
     // The link the caller arrived with, or the pull request's own page. Nothing
     // is derived from a repository and a number: an external fallback Solus
     // guessed is worse than none, because the caller opens it on failure.
     const externalFallbackUrl = target.url?.trim() || cachedPr?.url
-    // A project learns its repository from the first pull request it sees.
-    // Until then the host decides, and a refusal still falls back below.
-    const projectRepository = this.workspace.pullRequests.projects.at(serverId, projectScopeOf(ctx.session))?.repositoryKey
-    const isOtherRepository = !!expectedRepo && !!projectRepository && repositoryKeyOf(expectedRepo) !== projectRepository
     return {
       ctx,
       serverId,
       api,
       externalFallbackUrl,
-      isOtherRepository,
       ref: this.prReviewRef(target.number, target.title ?? cachedPr?.title, ctx, serverId, expectedRepo),
     }
+  }
+
+  /**
+   * The scope a pull request of `repository` opens in on this host. A project
+   * that reads the repository comes first, because its checkout gives the
+   * review its source actions. Otherwise the pull request opens by its
+   * repository alone, which the host reads with no checkout.
+   */
+  private scopeOfRepository(repository: string, callerCtx: IpcContext, serverId: string, callerNamedProject: boolean): IpcContext {
+    const projects = this.workspace.pullRequests.projects
+    const callerRepository = projects.at(serverId, projectScopeOf(callerCtx.session))?.repositoryKey ?? null
+    if (callerRepository === repository) return callerCtx
+    const reading = projects.projectsReading(serverId, repository)
+    const project = reading.find((candidate) => candidate.checkoutContext) ?? reading[0]
+    if (project) return project.hostContext
+    // A project learns its repository from the first pull request it sees.
+    // Until then, a project the caller named is the caller's to vouch for:
+    // the host checks it, and a refusal falls back to the link's page.
+    if (callerNamedProject && callerRepository === null) return callerCtx
+    return repositoryContext(callerCtx, repository)
   }
 
   /** Open a PR from any surface. The surface opens at once, before any host
@@ -200,12 +220,7 @@ export class PrReviewActions {
       tab?: PrReviewTab
     } = {},
   ): Promise<void> {
-    const plan = this.prReviewPlan(target, opts)
-    const { ctx, serverId, api, ref, externalFallbackUrl } = plan
-    if (plan.isOtherRepository && externalFallbackUrl) {
-      void localApi.openExternal(externalFallbackUrl)
-      return
-    }
+    const { ctx, serverId, api, ref, externalFallbackUrl } = this.prReviewPlan(target, opts)
     const number = target.number
     // The row's verb picks the tab: an inbox row that says Review lands on the
     // diff, everything else on Activity.
@@ -242,8 +257,7 @@ export class PrReviewActions {
   /** Resolve the review target for a pointer at rest. Opening the Activity
    * tab starts its own reads. Failures stay silent until the user opens it. */
   warmPullRequest(target: PullRequestOpenTarget, opts: { ctx?: IpcContext; serverId?: string } = {}): void {
-    const { ctx, serverId, api, ref, isOtherRepository } = this.prReviewPlan(target, opts)
-    if (isOtherRepository) return
+    const { ctx, api, ref } = this.prReviewPlan(target, opts)
     void this.workspace.router.resolve(ref, {
       api,
       ipc: (cwd) => (cwd ? this.workspace.ctxForDirectory(cwd) : ctx),

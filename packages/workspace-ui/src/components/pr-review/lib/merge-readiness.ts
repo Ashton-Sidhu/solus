@@ -63,6 +63,8 @@ export interface MergeReadinessInput {
   /** Undefined when the surface has not read the threads — the project rail
    *  reads only what the host's detail says. */
   unresolvedCount?: number
+  /** Undefined when the surface has not read the reviews — the project rail.
+   *  The host's merge state then speaks for the approval requirement. */
   approvedReviewCount?: number
   openedTime?: string | null
   /** The workflow runs that wait for a maintainer, as last read. Undefined
@@ -305,7 +307,7 @@ function branchBlockers(
 
 /** The states that only ask for patience: CI, reviewers, the host itself. */
 function waitingBlockers(
-  { detail, checks, checksLoadFailed = false, unresolvedCount, approvedReviewCount = 0 }: MergeReadinessInput,
+  { detail, checks, checksLoadFailed = false, unresolvedCount, approvedReviewCount }: MergeReadinessInput,
   checksCurrent: boolean,
   workflowsWait: boolean,
 ): Blocker[] {
@@ -322,7 +324,10 @@ function waitingBlockers(
   if (unresolvedCount) {
     blockers.push(waiting('Review in progress', plural(unresolvedCount, 'unresolved thread'), true))
   }
-  const remainingApprovals = (detail.requiredApprovingReviewCount ?? 0) - approvedReviewCount
+  // Without the reviews there is no count to compare. Zero would hold an
+  // approved pull request forever, so the host's catch-all verdict decides.
+  const remainingApprovals =
+    approvedReviewCount === undefined ? 0 : (detail.requiredApprovingReviewCount ?? 0) - approvedReviewCount
   if (remainingApprovals > 0) {
     blockers.push(
       waiting('Review in progress', `${plural(remainingApprovals, 'approving review')} required`, true),

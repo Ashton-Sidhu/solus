@@ -141,8 +141,11 @@ it("keeps native paste slots across the file handoff, including partial provider
   expect(state.queue.preparingImageCount).toBe(2);
   act(() => { void state.queue.pasteImages(["a"], 2); });
   expect(state.queue.preparingImageCount).toBe(1);
+  // The written file shows in its placeholder until the attachment takes its place.
+  expect(state.queue.preparingImageUris).toEqual(["a"]);
   act(() => state.previews[0]!());
   expect(state.queue.preparingImageCount).toBe(0);
+  expect(state.queue.preparingImageUris).toEqual([]);
   await state.finish(true);
   expect(state.queue.preparingImageCount).toBe(0);
 });

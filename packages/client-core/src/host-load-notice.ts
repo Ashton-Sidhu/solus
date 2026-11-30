@@ -1,4 +1,4 @@
-import { HOST_LOAD_KINDS, type HostLoad, type HostLoadKind } from '@solus/contracts/host-resources'
+import { HOST_LOAD_KINDS, HOST_LOAD_SEVERE, type HostLoad, type HostLoadKind } from '@solus/contracts/host-resources'
 import { z } from 'zod'
 
 /**
@@ -114,6 +114,23 @@ export function nextHostLoadDismissalExpiry(dismissals: readonly HostLoadDismiss
 export interface HostLoadNotice {
   title: string
   description: string
+  /** The main number of the first cause, short enough to sit beside the title. Null for an older host. */
+  headline: string | null
+  /** The readings behind the causes, in the order of the causes. Empty for an older host. */
+  metrics: HostLoadMetric[]
+}
+
+/** One reading in a notice. */
+export interface HostLoadMetric {
+  kind: HostLoadKind
+  label: string
+  value: string
+  /** How full the bar is, 0 to 1; null shows no bar. */
+  fill: number | null
+  /** Where the bar becomes severe, 0 to 1; null when the bar has no limit. */
+  limit: number | null
+  /** What the limit is and where the reading comes from. */
+  detail: string | null
 }
 
 function formatBytes(bytes: number): string {
@@ -143,7 +160,8 @@ function causeExplanation(kind: HostLoadKind, load: HostLoad): string {
     case 'memory':
       return 'Agents keep waiting while the system frees memory, so they may stop responding. Stopping an agent helps the rest.'
     case 'disk':
-      return load.diskAvailableBytes === null
+      // The disk reading shows the free space, so the text does not repeat it.
+      return load.diskAvailableBytes === null || load.readings?.disk
         ? 'Agents fail once the disk is full. Remove worktrees you no longer need.'
         : `${formatBytes(load.diskAvailableBytes)} left where Solus keeps its data and worktrees. Agents fail once it is full. Remove worktrees you no longer need.`
     case 'cpu':
@@ -151,12 +169,129 @@ function causeExplanation(kind: HostLoadKind, load: HostLoad): string {
   }
 }
 
-/** The text of one named host's notice. */
+const percent = (fraction: number) => `${Math.round(fraction * 100)}%`
+const clamp = (value: number) => Math.min(1, Math.max(0, value))
+const MEMORY_PRESSURE = new Map([[1, 'Normal'], [2, 'Warning'], [4, 'Critical']])
+
+function causeMetrics(kind: HostLoadKind, load: HostLoad): HostLoadMetric[] {
+  const metrics: HostLoadMetric[] = []
+  const add = (metric: Omit<HostLoadMetric, 'kind'>) => metrics.push({ kind, ...metric })
+  switch (kind) {
+    case 'memory': {
+      const memory = load.readings?.memory
+      if (!memory) break
+      if (memory.availableBytes !== null && memory.totalBytes > 0) {
+        const used = clamp((memory.totalBytes - memory.availableBytes) / memory.totalBytes)
+        add({
+          label: 'Memory in use',
+          value: `${formatBytes(memory.totalBytes - memory.availableBytes)} of ${formatBytes(memory.totalBytes)} · ${percent(used)}`,
+          fill: used,
+          limit: null,
+          detail: null,
+        })
+      }
+      if (memory.stalledPercent !== null) {
+        add({
+          label: 'Memory stalled',
+          value: `${memory.stalledPercent}% of the last 10 s`,
+          fill: clamp(memory.stalledPercent / 100),
+          limit: HOST_LOAD_SEVERE.memoryStalledPercent / 100,
+          detail: `Warns at ${HOST_LOAD_SEVERE.memoryStalledPercent}% · Linux memory pressure`,
+        })
+      }
+      if (memory.pressureLevel !== null) {
+        add({
+          label: 'Memory pressure',
+          value: MEMORY_PRESSURE.get(memory.pressureLevel) ?? `Level ${memory.pressureLevel}`,
+          fill: null,
+          limit: null,
+          detail: `macOS pressure level ${memory.pressureLevel} of ${HOST_LOAD_SEVERE.darwinMemoryLevel}`,
+        })
+      }
+      break
+    }
+    case 'disk': {
+      const disk = load.readings?.disk
+      if (!disk || disk.totalBytes <= 0) break
+      add({
+        label: 'Disk free',
+        value: `${formatBytes(disk.availableBytes)} of ${formatBytes(disk.totalBytes)}`,
+        fill: clamp(1 - disk.availableBytes / disk.totalBytes),
+        limit: clamp(1 - disk.warnBelowBytes / disk.totalBytes),
+        detail: `Warns below ${formatBytes(disk.warnBelowBytes)} · the disk of the Solus data folder`,
+      })
+      break
+    }
+    case 'cpu': {
+      const cpu = load.readings?.cpu
+      if (!cpu) break
+      if (cpu.waitingPercent !== null) {
+        add({
+          label: 'CPU waiting',
+          value: `${cpu.waitingPercent}% of the last minute`,
+          fill: clamp(cpu.waitingPercent / 100),
+          limit: HOST_LOAD_SEVERE.cpuWaitingPercent / 100,
+          detail: `Warns at ${HOST_LOAD_SEVERE.cpuWaitingPercent}% · Linux CPU pressure`,
+        })
+      } else if (cpu.loadPerCpu !== null) {
+        // The bar ends at twice the limit, so the limit is at its middle.
+        add({
+          label: 'Load per CPU',
+          value: `${cpu.loadPerCpu}`,
+          fill: clamp(cpu.loadPerCpu / (HOST_LOAD_SEVERE.loadPerCpu * 2)),
+          limit: 0.5,
+          detail: `Warns at ${HOST_LOAD_SEVERE.loadPerCpu} · one-minute load average`,
+        })
+      }
+      if (cpu.utilization !== null) {
+        add({
+          label: 'CPU in use',
+          value: `${percent(cpu.utilization)} · ${cpu.cpuCount} CPUs`,
+          fill: clamp(cpu.utilization),
+          limit: null,
+          detail: null,
+        })
+      }
+      break
+    }
+  }
+  return metrics
+}
+
+/** The number a person reads first: memory in use, free disk, CPU in use. */
+function causeHeadline(kind: HostLoadKind, load: HostLoad): string | null {
+  switch (kind) {
+    case 'memory': {
+      const memory = load.readings?.memory
+      if (!memory) return null
+      if (memory.availableBytes !== null && memory.totalBytes > 0) {
+        return percent(clamp((memory.totalBytes - memory.availableBytes) / memory.totalBytes))
+      }
+      if (memory.stalledPercent !== null) return `${memory.stalledPercent}%`
+      return memory.pressureLevel === null ? null : (MEMORY_PRESSURE.get(memory.pressureLevel) ?? null)
+    }
+    case 'disk': {
+      const available = load.readings?.disk?.availableBytes ?? load.diskAvailableBytes
+      return available === null ? null : formatBytes(available)
+    }
+    case 'cpu': {
+      const cpu = load.readings?.cpu
+      if (!cpu) return null
+      if (cpu.utilization !== null) return percent(cpu.utilization)
+      if (cpu.waitingPercent !== null) return `${cpu.waitingPercent}%`
+      return cpu.loadPerCpu === null ? null : `${cpu.loadPerCpu}×`
+    }
+  }
+}
+
+/** The text and readings of one named host's notice. */
 export function hostLoadNotice(load: HostLoad, kinds: readonly HostLoadKind[], hostLabel: string): HostLoadNotice | null {
   const [first] = kinds
   if (first === undefined) return null
   return {
     title: causeTitle(first, hostLabel),
     description: kinds.map((kind) => causeExplanation(kind, load)).join(' '),
+    headline: causeHeadline(first, load),
+    metrics: kinds.flatMap((kind) => causeMetrics(kind, load)),
   }
 }

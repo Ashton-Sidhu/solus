@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { conversationLinkAction } from '@solus/desktop-main/conversation-link-action'
+import { conversationLinkAction, defaultBrowserUrl } from '@solus/desktop-main/conversation-link-action'
 
 describe('native conversation link action', () => {
   test('opens the selected address from the original conversation', () => {
@@ -24,6 +24,16 @@ describe('native conversation link action', () => {
     )
     Reflect.apply(action!.click!, undefined, [])
     expect(opened).toEqual(['https://developers.cloudflare.com/containers/'])
+  })
+
+  test('offers the default browser for a link or a selected address, and nothing else', () => {
+    // WHY: a selected address offered only the Solus browser pane, while a
+    // link offered both. The default browser must follow the same evidence.
+    expect(defaultBrowserUrl('https://example.com/a', 'Example', false)).toBe('https://example.com/a')
+    expect(defaultBrowserUrl(null, ' https://logging.us.internal.ai ', false)).toBe('https://logging.us.internal.ai')
+    expect(defaultBrowserUrl(null, 'See https://example.com', false)).toBeNull()
+    expect(defaultBrowserUrl(null, '', false)).toBeNull()
+    expect(defaultBrowserUrl(null, 'https://example.com', true)).toBeNull()
   })
 
   test('does not add a conversation action to input fields or other selections', () => {

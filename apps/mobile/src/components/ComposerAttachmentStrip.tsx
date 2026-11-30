@@ -13,6 +13,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { Paths } from "expo-file-system";
 import { Image, Pressable, ScrollView, View } from "react-native";
+import Animated, { FadeOut, ReduceMotion } from "react-native-reanimated";
 
 import { AppText as Text } from "./ui/AppText";
 import { AppActivityIndicator } from "./ui/AppActivityIndicator";
@@ -25,7 +26,7 @@ import {
   type DraftComposerImageAttachment,
 } from "../lib/composerImages";
 import { resolveOwnedComposerAttachmentFileUri } from "../lib/composerAttachmentFiles";
-import { rememberDraftImage } from "../lib/sentImageHandoff";
+import { loadedDraftImage, rememberDraftImage } from "../lib/sentImageHandoff";
 import { VideoAttachmentTile } from "./VideoAttachmentTile";
 import { type MediaActionsSource } from "../lib/mediaActionsSource";
 import { PresentationSource } from "./ui/NativePresentation";
@@ -53,6 +54,8 @@ export interface ComposerAttachmentStripProps {
   readonly removeButtonPlacement?: "overlay" | "gutter";
   /** Pasted images still being prepared, shown as placeholders after the attachments. */
   readonly pendingImageCount?: number;
+  /** Solus: the files of those pasted images that the editor already wrote; their placeholders show them. */
+  readonly pendingImageUris?: ReadonlyArray<string>;
 }
 
 type ComposerAttachmentThumbnailProps = {
@@ -71,6 +74,34 @@ type ComposerAttachmentThumbnailProps = {
 };
 
 const noTransferSubscription = () => () => {};
+const TILE_PROGRESS_EXITING = FadeOut.duration(200).reduceMotion(ReduceMotion.System);
+
+/**
+ * Solus: a dimmed layer over a tile's image while it loads or uploads, with the upload percentage
+ * when it is known. It fades out when the attachment is ready.
+ */
+function TileProgress(props: {
+  readonly percent?: number;
+  readonly compact?: boolean;
+  readonly borderRadius: number;
+}) {
+  return (
+    <Animated.View
+      pointerEvents="none"
+      exiting={TILE_PROGRESS_EXITING}
+      className="absolute inset-0 items-center justify-center bg-black/40"
+      style={{ borderRadius: props.borderRadius }}
+    >
+      {props.percent === undefined ? (
+        <AppActivityIndicator color="#ffffff" size="small" />
+      ) : (
+        <Text className={`${props.compact ? "text-2xs" : "text-xs"} font-t3-bold text-white`}>
+          {`${props.percent}%`}
+        </Text>
+      )}
+    </Animated.View>
+  );
+}
 
 export function ComposerAttachmentThumbnail(props: ComposerAttachmentThumbnailProps) {
   const gt = useGT();
@@ -90,9 +121,11 @@ export function ComposerAttachmentThumbnail(props: ComposerAttachmentThumbnailPr
   );
   const progress = hostProgress ?? (upload?.status === "uploading" ? upload.progress : undefined);
   const percent = progress === undefined ? undefined : Math.floor(progress * 100);
+  const isUploading =
+    failure === undefined && (hostUploading || (upload !== undefined && upload.status !== "ready"));
   return (
     <View style={{ width: props.size, height: props.size }}>
-      <ComposerAttachmentContent {...props} />
+      <ComposerAttachmentContent {...props} showsProgress={isUploading} />
       {failure !== undefined ? (
         <View
           pointerEvents="none"
@@ -100,39 +133,37 @@ export function ComposerAttachmentThumbnail(props: ComposerAttachmentThumbnailPr
           style={{ borderRadius: props.borderRadius }}
         />
       ) : null}
-      {hostUploading || failure !== undefined || (upload && upload.status !== "ready") ? (
-        <Pressable
-          accessibilityRole={failure !== undefined ? "button" : "text"}
+      {isUploading ? (
+        <View
+          accessible
+          accessibilityRole="text"
           accessibilityLabel={
-            failure !== undefined
-              ? gt("Retry uploading {name}", { name: props.attachment.name })
-              : percent === undefined
-                ? gt("Uploading {name}", { name: props.attachment.name })
-                : gt("Uploading {name}, {percent}%", {
-                    name: props.attachment.name,
-                    percent: percent,
-                  })
+            percent === undefined
+              ? gt("Uploading {name}", { name: props.attachment.name })
+              : gt("Uploading {name}, {percent}%", { name: props.attachment.name, percent: percent })
           }
+          pointerEvents="none"
+          className="absolute inset-0"
+        >
+          <TileProgress percent={percent} compact={props.compact} borderRadius={props.borderRadius} />
+        </View>
+      ) : null}
+      {failure !== undefined ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={gt("Retry uploading {name}", { name: props.attachment.name })}
           accessibilityHint={failure}
-          disabled={failure === undefined || (props.attachment.uploadFailure !== undefined && !props.onRetryHostAttachment)}
+          disabled={props.attachment.uploadFailure !== undefined && !props.onRetryHostAttachment}
           onPress={retry}
           className="absolute bottom-0.5 left-0.5 flex-row items-center gap-0.5 rounded-full bg-black/70 px-1 py-0.5"
         >
           <SymbolView
-            name={failure !== undefined ? "arrow.clockwise" : "arrow.up"}
+            name="arrow.clockwise"
             size={props.compact ? 8 : 10}
             tintColor="#ffffff"
             type="monochrome"
           />
-          {!props.compact ? (
-            <Text className="text-2xs text-white">
-              {failure !== undefined
-                ? gt("Retry")
-                : percent === undefined
-                  ? gt("Uploading…")
-                  : `${percent}%`}
-            </Text>
-          ) : null}
+          {!props.compact ? <Text className="text-2xs text-white">{gt("Retry")}</Text> : null}
         </Pressable>
       ) : null}
     </View>
@@ -171,7 +202,10 @@ function useComposerImagePreviewUri(attachment: DraftComposerImageAttachment): s
 }
 
 function ComposerImageAttachment(
-  props: ComposerAttachmentThumbnailProps & { readonly attachment: DraftComposerImageAttachment },
+  props: ComposerAttachmentThumbnailProps & {
+    readonly attachment: DraftComposerImageAttachment;
+    readonly showsProgress: boolean;
+  },
 ) {
   const gt = useGT();
   const { attachment } = props;
@@ -179,9 +213,13 @@ function ComposerImageAttachment(
   const style = { width: props.size, height: props.size, borderRadius: props.borderRadius };
   const previewUri = useComposerImagePreviewUri(attachment);
   // Solus: a pasted image's tile takes over from its placeholder, so it keeps the spinner until the
-  // image is decoded rather than showing an empty tile for those frames.
+  // image is decoded rather than showing an empty tile for those frames. An image that already
+  // loaded once, as when the composer switches to its compact row, shows no spinner.
   const [settledUri, setSettledUri] = useState<string | null>(null);
-  const loading = previewUri !== null && settledUri !== previewUri;
+  const loading =
+    previewUri !== null &&
+    settledUri !== previewUri &&
+    loadedDraftImage(attachment.id)?.uri !== previewUri;
   const sourceIdentifier = `draft-image:${attachment.id}`;
   return (
     <PresentationSource identifier={sourceIdentifier}>
@@ -219,17 +257,17 @@ function ComposerImageAttachment(
           }}
           onLoadEnd={() => setSettledUri(previewUri)}
         />
-        {loading ? (
-          <View pointerEvents="none" className="absolute inset-0 items-center justify-center">
-            <AppActivityIndicator />
-          </View>
+        {loading && !props.showsProgress ? (
+          <TileProgress compact={props.compact} borderRadius={props.borderRadius} />
         ) : null}
       </Pressable>
     </PresentationSource>
   );
 }
 
-function ComposerAttachmentContent(props: ComposerAttachmentThumbnailProps) {
+function ComposerAttachmentContent(
+  props: ComposerAttachmentThumbnailProps & { readonly showsProgress: boolean },
+) {
   const { attachment } = props;
   // The document picker types every pick as a plain file, so a picture arrives here as one.
   if (attachment.type === "image" || imageMimeType(attachment) !== null) {
@@ -341,6 +379,7 @@ export function ComposerAttachmentStrip(props: ComposerAttachmentStripProps) {
   const removeButtonGutter = removeButtonPlacement === "gutter" ? 10 : 0;
 
   const pendingImageCount = props.pendingImageCount ?? 0;
+  const pendingImageUris = (props.pendingImageUris ?? []).slice(0, pendingImageCount);
   if (props.attachments.length === 0 && pendingImageCount === 0) {
     return null;
   }
@@ -394,7 +433,22 @@ export function ComposerAttachmentStrip(props: ComposerAttachmentStripProps) {
               </Pressable>
             </View>
           ))}
-          {Array.from({ length: pendingImageCount }, (_, index) => (
+          {pendingImageUris.map((uri) => (
+            <View
+              key={`pending-${uri}`}
+              accessibilityLabel={gt("Preparing pasted image")}
+              style={{ marginTop: removeButtonGutter }}
+            >
+              <Image
+                source={{ uri }}
+                style={{ width: size, height: size, borderRadius: radius }}
+                className="bg-subtle"
+                resizeMode="cover"
+              />
+              <TileProgress borderRadius={radius} />
+            </View>
+          ))}
+          {Array.from({ length: pendingImageCount - pendingImageUris.length }, (_, index) => (
             <View
               key={`pending-${index}`}
               accessibilityLabel={gt("Preparing pasted image")}
