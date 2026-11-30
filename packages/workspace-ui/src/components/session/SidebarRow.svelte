@@ -452,14 +452,20 @@
   invisible box still answers a click.
 -->
 {#snippet trailingSlot(pushesToEnd: boolean)}
+  {@const hasMark = !!mark || nestedMarks.length > 0}
+  {@const hasActions = !!(task.tabIds[0] || task.sessionId)}
+  {@const isEmptySlimSlot = isSlim && !hasMark}
   <!-- The slot reserves its column only while it holds a mark. Reserved-when-
        empty, it would take 28px and a gap out of the project line on every
        quiet row — and the actions cost nothing at rest, because they are out of
-       flow until the pointer arrives. -->
+       flow until the pointer arrives. Take an empty slim slot out of the
+       layout too, while keeping its actions reachable by keyboard. -->
   <span
-    class="relative flex h-5 shrink-0 items-center justify-end {pushesToEnd ? 'ml-auto' : ''} {mark || nestedMarks.length > 0
-      ? 'min-w-[1.75rem]'
-      : ''}"
+    class="h-5 shrink-0 items-center justify-end {pushesToEnd ? 'ml-auto' : ''} {hasMark ? 'min-w-[1.75rem]' : ''} {isEmptySlimSlot
+      ? hasActions
+        ? 'absolute flex pointer-coarse:relative pointer-fine:group-hover/row:relative pointer-fine:group-has-[:focus-visible]/row:relative'
+        : 'hidden'
+      : 'relative flex'}"
   >
     <span
       class="flex items-center pointer-fine:group-hover/row:pointer-events-none pointer-fine:group-hover/row:absolute pointer-fine:group-hover/row:right-0 pointer-fine:group-hover/row:opacity-0 pointer-fine:group-has-[:focus-visible]/row:pointer-events-none pointer-fine:group-has-[:focus-visible]/row:absolute pointer-fine:group-has-[:focus-visible]/row:right-0 pointer-fine:group-has-[:focus-visible]/row:opacity-0"
@@ -469,7 +475,7 @@
 
     <!-- A session with no conversation here still owns its completion state,
          so completion and archive remain available. -->
-    {#if task.tabIds[0] || task.sessionId}
+    {#if hasActions}
       <span
         class="pointer-events-none absolute inset-y-0 right-0 -mr-1 flex items-center gap-px opacity-0 pointer-coarse:pointer-events-auto pointer-coarse:static pointer-coarse:opacity-100 pointer-fine:group-hover/row:pointer-events-auto pointer-fine:group-hover/row:static pointer-fine:group-hover/row:opacity-100 pointer-fine:group-has-[:focus-visible]/row:pointer-events-auto pointer-fine:group-has-[:focus-visible]/row:static pointer-fine:group-has-[:focus-visible]/row:opacity-100"
       >

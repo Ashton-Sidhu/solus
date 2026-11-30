@@ -28,7 +28,7 @@
           <ProviderMark {mark} size={12} transparent />
         </span>
       {/each}
-      <span class="relative flex shrink-0">
+      <span class="relative flex w-3 shrink-0 justify-center">
         <ProviderMark mark={activeMark} size={12} transparent />
       </span>
     </span>
