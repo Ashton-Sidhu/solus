@@ -648,13 +648,6 @@
 {:catch}
   <p role="alert">Could not load the command palette.</p>
 {/await}
-<!-- Continue on another host: the action bar, the palette, and the context menu open it. -->
-{#if session.continuations.dialogTabId && session.tabs[session.continuations.dialogTabId]}
-  {@const continueTabId = session.continuations.dialogTabId}
-  {#await import("@solus/workspace-ui/components/servers/ContinueOnHostDialog.svelte") then module}
-    <module.default tabId={continueTabId} />
-  {/await}
-{/if}
 {#if hasMountedShareDialog}
   {#await loadShareDialog() then module}
     {@const ShareDialog = module.default}

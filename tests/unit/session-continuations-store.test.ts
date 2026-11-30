@@ -24,6 +24,7 @@ runes.$state = Object.assign(<T>(value: T) => value, { snapshot: <T>(value: T) =
 afterAll(() => Object.assign(runes, previousRunes))
 
 const { SessionContinuations } = await import('@solus/workspace-ui/contexts/workspace/session-continuations.store.svelte')
+const { continueHostList, pickContinueHost } = await import('@solus/workspace-ui/components/servers/lib/continue-on-host-picker')
 const { continueOnHostBlockedReason, continuationNotice } = await import('@solus/workspace-ui/components/servers/lib/continue-on-host')
 const { folderLocation, runHost, workingPlace } = await import('@solus/workspace-ui/contexts/workspace/run-location')
 
@@ -183,14 +184,18 @@ describe('the action rules', () => {
     expect(continueOnHostBlockedReason({ mayDrive: true, readOnlyReason: null, continuation: failed })).toBeNull()
   })
 
-  test('the store applies the rules to the tab and opens no dialog for a blocked action', () => {
+  test('the store applies the rules to the tab and opens no picker for a blocked action', () => {
     const { continuations, session } = harness()
     session.status = 'running'
     expect(continuations.blockedReason('tab-1')).toBeNull()
+    continuations.openPicker('tab-1')
+    expect(continuations.pickerTabId).toBe('tab-1')
+    continuations.closePicker()
+    expect(continuations.pickerTabId).toBeNull()
     continuations.applyEvent('host-a', 'session-1', PENDING)
     toastsShown.length = 0
-    continuations.openDialog('tab-1')
-    expect(continuations.dialogTabId).toBeNull()
+    continuations.openPicker('tab-1')
+    expect(continuations.pickerTabId).toBeNull()
     expect(toastsShown).toEqual(['Continues on Studio after this turn'])
   })
 
@@ -208,3 +213,43 @@ describe('the action rules', () => {
     expect(continuationNotice(failed('failed'), names)).toEqual({ kind: 'caution', text: 'Could not continue on Studio.' })
   })
 })
+
+describe('the Run on picker in its continue mode', () => {
+  // WHY: docs/plans/continue-on-another-host.md §6. The host list is the Run on
+  // picker, listing only hosts: the session's host marked current, then each host
+  // its host reaches, one that cannot take the session disabled with its one-word
+  // reason. A pick asks the session's host to continue there; nothing else does.
+  const CURRENT = { hostId: 'host-a', label: 'Laptop', os: 'macos' as const }
+
+  test('lists the current host first, then the targets, a disabled one with its reason', () => {
+    const list = continueHostList(CURRENT, { state: 'ready', targets: [
+      { hostId: 'install-b', label: 'Studio', os: 'macos', reason: null },
+      { hostId: 'install-c', label: 'Build box', os: 'linux', reason: 'Offline' },
+      { hostId: 'install-d', label: 'Gaming rig', os: 'windows', reason: 'Codex not signed in' },
+    ] })
+    expect(list).toEqual({ state: 'ready', rows: [
+      { hostId: 'host-a', label: 'Laptop', os: 'macos', reason: null, isCurrent: true },
+      { hostId: 'install-b', label: 'Studio', os: 'macos', reason: null, isCurrent: false },
+      { hostId: 'install-c', label: 'Build box', os: 'linux', reason: 'Offline', isCurrent: false },
+      { hostId: 'install-d', label: 'Gaming rig', os: 'windows', reason: 'Codex not signed in', isCurrent: false },
+    ] })
+    expect(continueHostList(CURRENT, { state: 'loading' })).toEqual({ state: 'loading' })
+    expect(continueHostList(CURRENT, { state: 'failed', message: 'Host A did not answer' })).toEqual({ state: 'failed', message: 'Host A did not answer' })
+  })
+
+  test('a pick on a host that can take the session calls sessionContinue; the current host and a disabled one do not', async () => {
+    const { continuations, continueRequests, answer } = harness()
+    await continuations.loadTargets('tab-1')
+    const list = continueHostList(CURRENT, continuations.targetsFor('tab-1'))
+    if (list.state !== 'ready') throw new Error('The targets did not load')
+    const [current, studio] = list.rows
+    expect(await pickContinueHost(continuations, 'tab-1', current!)).toBe(false)
+    expect(await pickContinueHost(continuations, 'tab-1', { ...studio!, reason: 'Offline' })).toBe(false)
+    expect(continueRequests).toEqual([])
+    const picked = pickContinueHost(continuations, 'tab-1', studio!)
+    answer(PENDING)
+    expect(await picked).toBe(true)
+    expect(continueRequests).toEqual([{ sessionId: 'session-1', targetHostId: 'install-b' }])
+  })
+})
+

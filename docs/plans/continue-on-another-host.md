@@ -214,8 +214,13 @@ sub-steps of today's sync card: fetch, preflight, checkout, thread, records.
   while a continuation is `pending` or `continuing`, or for a person without
   `drive.prompt`. Mid-turn it stays enabled and makes a `pending` continuation.
 - Command palette and `SessionContextMenu.svelte`: the same action.
-- `ContinueOnHostDialog.svelte` in `components/servers/`: targets from a store,
-  each disabled with its reason, keyboard navigable, focus back to the composer.
+- The host list is the Run on picker (`RunOnPicker.svelte`) in its `continue`
+  mode, opened from the host icon of the action row (the palette and the session
+  menu open it there too): the session's host marked current, then the targets
+  from a store, each that cannot take the session disabled with its reason. A
+  pick calls `sessionContinue`. The picker keeps its keyboard handling and gives
+  focus back to the composer. Mobile uses the draft's Environment screen in the
+  same mode.
 - The `continue-host` question card in `components/conversation/`.
 - A notice above the composer, a prose callout with one line: `pending` (info,
   **Keep here**), `continuing` (info, no step), `failed` (caution, a short
@@ -254,7 +259,7 @@ header. Name them in Solus words. On `continued`, call `moveConversation`. Show 
 - Antigravity: an import of agy files, and the fall back to handoff when agy
   refuses them.
 - The tool: a host named by words matches one target; accept; decline; no match.
-- Desktop, web, and mobile: the action replaces the picker; the dialog or sheet;
+- Desktop, web, and mobile: the action replaces the picker; the host picker in its continue mode;
   the card; the notice; the follow on `continued`.
 - A Lab case with the Replay provider: continue host A to host B mid-turn, with an
   edit after the turn, where B cannot dial A; then a prompt on A pulls.
@@ -396,7 +401,7 @@ Not verified yet. These need real hosts, a browser, and a device:
 - The desktop and web UI: the action, the dialog, the card, the notice, the
   follow on `continued`, and the `sync` setup step with Retry.
 - The mobile UI on iOS and Android: the header, palette, and long-press
-  entries, the sheet, the card, the notice, and the follow on `continued`.
+  entries, the Environment screen in its continue mode, the card, the notice, and the follow on `continued`.
 - A manifest v3 session with two codebase members, one of them with no remote,
   between two real hosts.
 - Antigravity: one turn after the copy that asks for a word from before it

@@ -19,7 +19,7 @@ export function continueOnHostCommands(workspace: CommandWorkspace): Command[] {
     group: 'General',
     icon: HostIcon,
     keywords: ['host', 'machine', 'continue', 'run on', 'computer', 'session', 'transfer'],
-    run: () => workspace.continuations.openDialog(tabId),
+    run: () => workspace.continuations.openPicker(tabId),
   }
   const reason = workspace.continuations.blockedReason(tabId)
   if (reason) command.detail = reason

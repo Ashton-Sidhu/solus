@@ -33,7 +33,7 @@
   import { openPromptStash, stashedPromptCount } from "../input/lib/prompt-stash.store.svelte";
   import { sessionComposerMode } from "../../contexts/sharing/resource-roles";
   import DiffSummaryCard from "../conversation/DiffSummaryCard.svelte";
-  import type { SessionAction } from "./lib/session-actions";
+  import { continueOnHostAnchor, type SessionAction } from "./lib/session-actions";
   import "./SessionActionRow.css";
   import { checkoutGit, runHost, workingPlace } from "../../contexts/workspace/run-location";
   import RunOnPicker from "../servers/RunOnPicker.svelte";
@@ -150,6 +150,14 @@
   let reviewFilesOpen = $state(false);
   let isActionListOpen = $state(false);
   let rootEl: HTMLDivElement | null = $state(null);
+  // The Run on picker in its continue mode opens from the host icon: from the icon itself,
+  // and from the palette and the session menu, which name this tab in the store.
+  const isContinuePickerOpen = $derived(session.continuations.pickerTabId === tabId);
+  function setContinuePickerOpen(next: boolean): void {
+    if (!next && isContinuePickerOpen) session.continuations.closePicker();
+  }
+  // The icon when it is on screen; the row, when the actions are folded into their list.
+  const continueAnchor = $derived(isContinuePickerOpen ? continueOnHostAnchor(rootEl) : null);
   // The changed-files popover anchors to its row icon by id.
   const rowId = $props.id();
   const filesAnchorId = `${rowId}-files`;
@@ -275,7 +283,7 @@
         icon: HostIcon,
         shortcut: "",
         disabledReason: continueBlockedReason ?? undefined,
-        run: () => session.continuations.openDialog(tabId),
+        run: () => session.continuations.openPicker(tabId),
       });
     }
     if (hasAgentSession) {
@@ -356,6 +364,19 @@
   class="session-action-root pointer-events-none absolute inset-x-4 top-0 bottom-[var(--solus-composer-height,0px)] z-[6] [contain:layout]"
 >
   <div class="relative mx-auto h-full max-w-(--solus-reading-max)">
+    {#if sess && offersContinue}
+      <!-- Continue on another host: the Run on picker's list of hosts, with no button of its own. -->
+      <RunOnPicker
+        run={sess.run}
+        requesterId={tabId}
+        mode="continue"
+        variant="menu"
+        onRun={() => {}}
+        onDismiss={() => requestInputFocus({ tabId })}
+        anchor={continueAnchor}
+        bind:open={() => isContinuePickerOpen, setContinuePickerOpen}
+      />
+    {/if}
     {#if isActionListOpen}
       <div class="pointer-events-auto absolute inset-x-0 bottom-0.5">
         <SessionActionList actions={listActions} onClose={closeActionList} />

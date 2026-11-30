@@ -931,13 +931,17 @@ Ported from T3 Code PR #44775 at nightly `v0.1.14-nightly.20261130.5479`
 another host", never move or handoff, and the copy on the source host is not
 read-only.
 
-- **Sheet.** `ContinueOnHostSheet` (route `ContinueOnHost`) is T3's
-  `ThreadHandoffSheet`. Its hosts come from `sessionContinuationTargets` on the
-  session's host (`continuationTargetsQuery`), each disabled with the host's
-  reason ("Offline", "Not reachable", or "<Agent> not signed in") and marked with
-  its operating system; the sheet has no other text. A pick calls `sessionContinue`.
-  T3's project picker and link creation are not ported: a Solus target is a
-  host the source host already reaches, and the host restores the code.
+- **Host picker.** There is no sheet of its own: the entries open the
+  Environment screen that a draft uses to change its host
+  (`NewTaskEnvironmentPickerRouteScreen`, route `NewTaskEnvironment`), with
+  `continueOn: { environmentId, threadId }`. In that mode it lists the session's
+  host, checked, then the hosts from `sessionContinuationTargets` on the
+  session's host (`continuationTargetsQuery`, `continuePickerRows`), each one
+  that cannot take the session disabled with its reason ("Offline", "Not
+  reachable", "<Agent> not signed in", "<Agent> not installed") in the row's
+  muted line, with no connection details. A pick calls `sessionContinue`. T3's
+  project picker and link creation are not ported: a Solus target is a host
+  the source host already reaches, and the host restores the code.
 - **Entry points.** The long-press menu of a session row
   (`continue-on-host`), the command palette (`continueOnHost`), and a Solus
   action in the thread header (plan decision 2; upstream has no header entry).

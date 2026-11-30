@@ -58,6 +58,33 @@ export function continueTargetRows(
   }))
 }
 
+/**
+ * A row of the host picker in its continue mode (the draft's Environment
+ * screen): the session's host first, marked current, then each target, a
+ * host that cannot take the session disabled with its reason.
+ */
+export interface ContinuePickerRow {
+  hostId: string
+  label: string
+  reason: string | null
+  isCurrent: boolean
+  disabled: boolean
+}
+
+export function continuePickerRows(
+  current: { hostId: string; label: string },
+  targets: readonly SessionContinuationTarget[],
+  block: ContinueBlock | null,
+  startingHostId: string | null,
+): ContinuePickerRow[] {
+  return [
+    { ...current, reason: null, isCurrent: true, disabled: startingHostId !== null },
+    ...continueTargetRows(targets, block, startingHostId).map(({ target, disabled }) => ({
+      hostId: target.hostId, label: target.label, reason: target.reason, isCurrent: false, disabled,
+    })),
+  ]
+}
+
 /** The target that Continue on an agent's card uses: the person's pick, else the host the agent named. Null when it cannot take the session. */
 export function continueHostChoice(ask: ContinueHostAsk, pickedHostId: string | null): SessionContinuationTarget | null {
   const hostId = pickedHostId ?? ask.chosenHostId

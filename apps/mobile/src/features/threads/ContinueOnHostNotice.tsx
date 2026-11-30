@@ -125,7 +125,7 @@ function ContinuationNotice(props: {
       </>
     ) : continuation.state === "failed" && mayDrive ? (
       <>
-        <Button label={gt("Try again")} size="compact" onPress={() => navigation.navigate("ContinueOnHost", props.threadRef)} />
+        <Button label={gt("Try again")} size="compact" onPress={() => navigation.navigate("NewTaskEnvironment", { continueOn: props.threadRef })} />
         {dismiss}
       </>
     ) : null;

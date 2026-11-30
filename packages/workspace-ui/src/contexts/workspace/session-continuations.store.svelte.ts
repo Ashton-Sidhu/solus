@@ -79,8 +79,8 @@ export class SessionContinuations {
   private readonly revisions = new Map<string, number>()
   private readonly targetRequests = new Map<string, number>()
   private readonly following = new Set<string>()
-  /** The tab whose Continue on another host dialog is open. */
-  dialogTabId = $state<string | null>(null)
+  /** The tab whose Continue on another host picker is open: the Run on picker in its continue mode, on that tab's action row. */
+  pickerTabId = $state<string | null>(null)
 
   constructor(
     private readonly workspace: ContinuationsWorkspace,
@@ -160,19 +160,18 @@ export class SessionContinuations {
     return (session && this.targetsBySession.get(session.id)) ?? { state: 'loading' }
   }
 
-  /** Open the dialog for the tab; an action that cannot run says why instead. */
-  openDialog(tabId: string): void {
+  /** Open the picker for the tab; an action that cannot run says why instead. */
+  openPicker(tabId: string): void {
     const reason = this.blockedReason(tabId)
     if (reason) {
       toasts.info(reason)
       return
     }
-    this.dialogTabId = tabId
-    void this.loadTargets(tabId)
+    this.pickerTabId = tabId
   }
 
-  closeDialog(): void {
-    this.dialogTabId = null
+  closePicker(): void {
+    this.pickerTabId = null
   }
 
   /** Read the targets the source host reaches; the client's own hosts when the source cannot answer. */

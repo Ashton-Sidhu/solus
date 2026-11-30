@@ -440,7 +440,7 @@ export function CommandPalette(props: {
           kind: "action",
           title: gt("Continue on another host"),
           searchTerms: ["continue", "host", "machine", "run on", "elsewhere"],
-          run: () => navigation.navigate("ContinueOnHost", activeThreadRef),
+          run: () => navigation.navigate("NewTaskEnvironment", { continueOn: activeThreadRef }),
         });
       }
     }

@@ -1,4 +1,9 @@
 import { draftPathOnHost, prepareDraftCheckout, type DraftAttachmentSource } from "../../solus/draft-checkout";
+import { useAtomValue } from "@effect/atom-react";
+import { continuePickerRows } from "@solus-mobile/features/conversation/lib/session-continuation";
+import { sessionDetailAtom } from "../../solus/session-detail";
+import { continuationTargetsQuery, useContinueBlock } from "../../solus/session-continuation";
+import { useEnvironmentQuery } from "../../state/query";
 import { StackActions, type StaticScreenProps } from "@react-navigation/native";
 import { useSessionController, useSessionStore } from "../../solus/use-session-controller";
 import { useDraftStart } from "../../solus/use-draft-start";
@@ -71,22 +76,48 @@ function EnvironmentPickerRow(props: {
   isLast: boolean;
   onPress: () => void;
 }) {
-  const gt = useGT();
   const messages = useMessages();
-  const [expanded, setExpanded] = useState(false);
   const environment = props.environment;
   const connection = {
     phase: environment.connectionState,
     error: environment.connectionError,
     traceId: environment.connectionErrorTraceId,
   };
-  const status = environmentStatusText(connection, messages);
+  return (
+    <PickerRow
+      {...props}
+      detail={environmentStatusText(connection, messages)}
+      connection={{ phase: connection.phase, error: environment.connectionError, environmentId: props.environmentId }}
+    />
+  );
+}
+
+/**
+ * One row of the Environment screen: the machine, its name, a muted line under it,
+ * and the check of the current one. A draft's row shows the host's connection with
+ * its details; the continue mode's row shows only why a host cannot take the session.
+ */
+function PickerRow(props: {
+  title: string;
+  /** The muted line under the name; none for a host that can take the session in the continue mode. */
+  detail: string | null;
+  /** The host's connection on this phone: the status dot and the details. */
+  connection?: { phase: ReturnType<typeof useSolusWorkspace>["environments"][number]["connectionState"]; error: string | null | undefined; environmentId: EnvironmentId };
+  selected: boolean;
+  disabled: boolean;
+  isLast: boolean;
+  onPress: () => void;
+}) {
+  const gt = useGT();
+  const [expanded, setExpanded] = useState(false);
+  const connection = props.connection;
+  const status = props.detail;
   return (
     <View className={cn("bg-grouped-card", !props.isLast && "border-b border-border-subtle")}>
       <View className="flex-row items-center">
         <Pressable
           accessibilityRole="radio"
-          accessibilityLabel={`${props.title}, ${status}`}
+          accessibilityLabel={status ? `${props.title}, ${status}` : props.title}
           accessibilityState={{ checked: props.selected }}
           disabled={props.disabled}
           onPress={props.onPress}
@@ -101,17 +132,20 @@ function EnvironmentPickerRow(props: {
             <Text className="text-base font-t3-medium text-foreground" numberOfLines={1}>
               {props.title}
             </Text>
-            <View className="flex-row items-center gap-1.5">
-              <ConnectionStatusDot state={connection.phase} pulse={false} size={6} />
-              <Text className="shrink text-xs text-foreground-muted" numberOfLines={2}>
-                {status}
-              </Text>
-            </View>
+            {status ? (
+              <View className="flex-row items-center gap-1.5">
+                {connection ? <ConnectionStatusDot state={connection.phase} pulse={false} size={6} /> : null}
+                <Text className="shrink text-xs text-foreground-muted" numberOfLines={2}>
+                  {status}
+                </Text>
+              </View>
+            ) : null}
           </View>
           {props.selected ? (
             <SymbolView name="checkmark" size={16} tintColorClassName="accent-icon" />
           ) : null}
         </Pressable>
+        {connection ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={
@@ -129,16 +163,17 @@ function EnvironmentPickerRow(props: {
             tintColorClassName="accent-icon-muted"
           />
         </Pressable>
+        ) : null}
       </View>
-      {expanded ? (
+      {expanded && connection ? (
         <View className="gap-3 px-4 pb-4">
           <Text className="text-sm text-foreground-muted">
-            {environment.connectionError ?? status}
+            {connection.error ?? status}
           </Text>
-          {connection?.phase !== "connected" ? (
+          {connection.phase !== "connected" ? (
             <Button
               label={gt("Reconnect now")}
-              onPress={() => void solus.connections.retry(props.environmentId)}
+              onPress={() => void solus.connections.retry(connection.environmentId)}
             />
           ) : null}
         </View>
@@ -186,11 +221,100 @@ function PickerSurface(props: { readonly children: ReactNode }) {
   );
 }
 
+type DraftEnvironmentParams = { draftId: string; environmentId: string; source?: DraftAttachmentSource; codebaseId?: string | null };
+
+/**
+ * The Environment screen: the host of a draft, or, with `continueOn`, the host a
+ * started session continues on (docs/plans/continue-on-another-host.md §7).
+ */
 export function NewTaskEnvironmentPickerRouteScreen({
   route,
 }: StaticScreenProps<
-  { draftId: string; environmentId: string; source?: DraftAttachmentSource; codebaseId?: string | null } | undefined
+  DraftEnvironmentParams | { continueOn: { environmentId: string; threadId: string } } | undefined
 >) {
+  const params = route.params;
+  return params && "continueOn" in params
+    ? <ContinueEnvironmentPicker {...params.continueOn} />
+    : <DraftEnvironmentPicker route={{ params }} />;
+}
+
+/** The continue mode: the session's host, marked current, then the hosts its host reaches; a pick asks it to continue there. */
+function ContinueEnvironmentPicker(props: { environmentId: string; threadId: string }) {
+  const { environmentId, threadId } = props;
+  const gt = useGT();
+  const navigation = useNavigation();
+  const insets = useSafeAreaInsets();
+  const directory = useSolusWorkspace();
+  // The screen holds the session's watch, so it knows a continuation that is under way.
+  const store = useAtomValue(sessionDetailAtom(environmentId, threadId));
+  const block = useContinueBlock(environmentId, threadId);
+  const targets = useEnvironmentQuery(continuationTargetsQuery({ environmentId: EnvironmentId.make(environmentId), input: threadId }));
+  const [starting, setStarting] = useState<string | null>(null);
+  const current = directory.environments.find((environment) => environment.environmentId === environmentId);
+  const rows = continuePickerRows(
+    { hostId: environmentId, label: current?.environmentLabel ?? gt("This host") },
+    targets.data ?? [],
+    block,
+    starting,
+  );
+  const choose = async (hostId: string) => {
+    if (!store) return;
+    void Haptics.selectionAsync();
+    setStarting(hostId);
+    const failure = await store.controller.continueOnHost(hostId).then(
+      () => null,
+      (error: Error) => error.message || gt("Could not continue on that host."),
+    );
+    setStarting(null);
+    if (failure !== null) {
+      Dialog.alert(gt("Could not continue on that host."), failure);
+      return;
+    }
+    // Dismissed meanwhile, a plain goBack would pop the screen underneath instead.
+    if (navigation.isFocused()) navigation.goBack();
+  };
+  return (
+    <View className="flex-1 bg-sheet" collapsable={false}>
+      <AppBar title={gt("Continue on another host")} hideBottomBorder onBack={() => navigation.goBack()} />
+      <ScreenContent>
+        <ScrollView
+          contentInsetAdjustmentBehavior="automatic"
+          contentContainerStyle={{
+            paddingBottom: Math.max(insets.bottom, 16) + 16,
+            paddingHorizontal: 16,
+            paddingTop: 16,
+          }}
+          showsVerticalScrollIndicator={false}
+        >
+          {targets.data === null && targets.error ? (
+            <Text className="text-sm text-foreground-muted">{targets.error}</Text>
+          ) : targets.data === null ? (
+            <AppActivityIndicator accessibilityLabel={gt("Loading hosts")} />
+          ) : (
+            <PickerSurface>
+              {rows.map((row, index) => (
+                <PickerRow
+                  key={row.hostId}
+                  title={row.label}
+                  detail={row.reason}
+                  selected={row.isCurrent}
+                  disabled={row.disabled || !store}
+                  isLast={index === rows.length - 1}
+                  onPress={() => (row.isCurrent ? navigation.goBack() : void choose(row.hostId))}
+                />
+              ))}
+            </PickerSurface>
+          )}
+          {targets.data !== null && rows.length === 1 ? (
+            <Text className="pt-3 text-sm text-foreground-muted">{gt("No other host")}</Text>
+          ) : null}
+        </ScrollView>
+      </ScreenContent>
+    </View>
+  );
+}
+
+function DraftEnvironmentPicker({ route }: { route: { params: DraftEnvironmentParams | undefined } }) {
   const gt = useGT();
   const flow = useNewTaskFlow();
   const navigation = useNavigation();

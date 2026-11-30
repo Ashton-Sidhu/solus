@@ -1,5 +1,4 @@
 import { useNavigation } from "@react-navigation/native";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
 
 import type { AppBarAction } from "../../components/ui/AppBar.types";
@@ -23,10 +22,7 @@ export function useContinueOnHostAction(hostId: string, sessionId: string, hidde
     disabled: block !== null,
     overflowOnly: true,
     onPress: () =>
-      navigation.navigate("ContinueOnHost", {
-        environmentId: EnvironmentId.make(hostId),
-        threadId: ThreadId.make(sessionId),
-      }),
+      navigation.navigate("NewTaskEnvironment", { continueOn: { environmentId: hostId, threadId: sessionId } }),
   };
   if (block === null) return action;
   return { ...action, subtitle: continueBlockText(block, gt) };

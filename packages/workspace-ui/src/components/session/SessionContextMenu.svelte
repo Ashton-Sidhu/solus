@@ -200,7 +200,10 @@
   function continueOnHost() {
     const targetTabId = tabId;
     onClose();
-    if (targetTabId) session.continuations.openDialog(targetTabId);
+    if (!targetTabId) return;
+    // The picker opens on the session's action row: the tab comes on screen first.
+    session.selectTab(targetTabId);
+    session.continuations.openPicker(targetTabId);
   }
 
   async function continueWorktree() {

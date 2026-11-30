@@ -1,7 +1,7 @@
 import { expect, it } from 'vite-plus/test'
 import type { SessionContinuation, SessionContinuationTarget } from '@solus/contracts/session-continuation'
 import type { StatusCardState } from '@solus/contracts/types'
-import { answeredContinueHost, continueBlock, continueHostChoice, continueTargetRows, continuedKey, syncSetupCardView } from './session-continuation'
+import { answeredContinueHost, continueBlock, continueHostChoice, continuePickerRows, continueTargetRows, continuedKey, syncSetupCardView } from './session-continuation'
 
 const win: SessionContinuationTarget = { hostId: 'win', label: 'Windows box', os: 'windows', reason: null }
 const lab: SessionContinuationTarget = { hostId: 'lab', label: 'Lab', os: 'linux', reason: 'Offline' }
@@ -25,6 +25,18 @@ it("disables a host with the host's reason, every host while the session is bloc
   expect(continueTargetRows([win, lab], null, null).map((row) => row.disabled)).toEqual([false, true])
   expect(continueTargetRows([win, lab], continueBlock({ continuation: pending, mayDrive: true, hasUnsentPrompts: false }), null).map((row) => row.disabled)).toEqual([true, true])
   expect(continueTargetRows([win, lab], null, 'win').map((row) => row.disabled)).toEqual([true, true])
+})
+
+// The draft's Environment screen in its continue mode: the session's host checked first, a host that cannot take it disabled with its reason.
+it('lists the current host first, then the targets, each that cannot take the session disabled with its reason', () => {
+  const rows = continuePickerRows({ hostId: 'mac', label: 'Mac' }, [win, lab], null, null)
+  expect(rows).toEqual([
+    { hostId: 'mac', label: 'Mac', reason: null, isCurrent: true, disabled: false },
+    { hostId: 'win', label: 'Windows box', reason: null, isCurrent: false, disabled: false },
+    { hostId: 'lab', label: 'Lab', reason: 'Offline', isCurrent: false, disabled: true },
+  ])
+  // While one starts, nothing else is pressed.
+  expect(continuePickerRows({ hostId: 'mac', label: 'Mac' }, [win, lab], null, 'win').map((row) => row.disabled)).toEqual([true, true, true])
 })
 
 it("chooses the agent's host on the card until the person picks another, never one that cannot take the session", () => {

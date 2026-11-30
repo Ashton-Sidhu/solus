@@ -35,3 +35,8 @@ export function filterSessionActions(
   ];
 }
 
+
+/** Where the continue picker opens: the action row's host icon, or the row itself when its actions are folded into their list. */
+export function continueOnHostAnchor(row: HTMLElement | null): HTMLElement | null {
+  return row?.querySelector<HTMLElement>('[data-session-action="continue-on-host"]') ?? row
+}
