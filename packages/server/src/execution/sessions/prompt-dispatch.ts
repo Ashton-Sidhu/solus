@@ -90,7 +90,9 @@ export function isWrittenByAPerson(options: Pick<PromptOptions, 'sender' | 'via'
 export class PromptDispatch {
   refusedHead: ((sessionId: string) => string | null) | null = null
 
-  assertSessionCurrent(sessionId: string): void {
+  /** A prompt that syncs first (`SessionSync.isBehind`) takes the newer copy, so it is not refused. */
+  assertSessionCurrent(sessionId: string, options?: Pick<PromptOptions, 'knownHead' | 'receivedTransferId'>): void {
+    if (options && this.rt.sessionSync?.isBehind(sessionId, options)) return
     if (this.refusedHead?.(sessionId)) {
       throw new TurnRefusedError('SESSION_DIVERGED', 'This host has a different session history. Fork the local session to keep its turns.')
     }
@@ -150,8 +152,8 @@ export class PromptDispatch {
    * before their provider starts. It names the turn's organization, and on an
    * attached machine the Solus API accepts the session for the actor's person.
    */
-  async admitTurn(ctx: TurnAdmissionContext, actor: Actor): Promise<void> {
-    this.assertSessionCurrent(ctx.session.sessionId)
+  async admitTurn(ctx: TurnAdmissionContext, actor: Actor, options?: Pick<PromptOptions, 'knownHead' | 'receivedTransferId'>): Promise<void> {
+    this.assertSessionCurrent(ctx.session.sessionId, options)
     if (!this.admission) return
     const organizationId = await admitTurnOrganization(ctx, actor, this.admission)
     const account = insightsAccountOf(actor)
@@ -174,7 +176,7 @@ export class PromptDispatch {
     if (!proposedSessionId) {
       throw new Error('No sessionId provided — rejecting to prevent misrouting')
     }
-    this.assertSessionCurrent(proposedSessionId)
+    this.assertSessionCurrent(proposedSessionId, options)
     // No seat, no turn: refused here, before the prompt is echoed or queued, so the
     // client can show the connect card instead of a bubble that never answers.
     const provider = ctx.session.provider ?? resolveSessionLineageById(proposedSessionId)?.active.provider

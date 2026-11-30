@@ -50,7 +50,7 @@ async function sourceRepository() {
   const head = await repositories.named(repository).commit({ expectedHead: null, message: 'turn', entries: [{ path: 'threads/thread/main/0', file: payload }] })
   const transfers = new SessionBundleTransfers(repositories)
   const start = async () => {
-    const started = await transfers.start(name, repository, null, 'person-one')
+    const started = await transfers.start(name, repository, null)
     if (started.state !== 'ready' || !started.downloadSecret) throw new Error('expected a ready transfer with a download secret')
     return { ...started, downloadSecret: started.downloadSecret }
   }
@@ -110,18 +110,12 @@ test('the bundle route refuses a wrong secret, serves the stream and a Range, an
 })
 
 /** Host B's view of Host A: the RPC answers from real transfers, and HTTP at `httpUrl`. */
-function hostsFor(answer: SessionRepositoryBundleResult, httpUrl: string, transfers: InstanceType<typeof SessionBundleTransfers>, chunkCalls: { count: number }): RemoteHosts {
+function hostsFor(answer: SessionRepositoryBundleResult, httpUrl: string): RemoteHosts {
   const remote = {
     hostId: 'host-a', installationId: 'host-a', label: 'Host A',
     call: (_what: string, request: () => Promise<unknown>) => request(),
     httpUrl: () => httpUrl,
-    api: {
-      sessionRepositoryBundle: async () => answer,
-      sessionRepositoryBundleChunk: async ({ transferId, offset }: { transferId: string; offset: number }) => {
-        chunkCalls.count++
-        return transfers.chunk(transferId, offset, 'person-one')
-      },
-    },
+    api: { sessionRepositoryBundle: async () => answer },
   } as unknown as RemoteHost
   return { find: async () => remote, connect: () => remote } as unknown as RemoteHosts
 }
@@ -133,20 +127,18 @@ async function fetchInto(hosts: RemoteHosts, name: string): Promise<string> {
   return outFile
 }
 
-// WHY: an older host has no stream route. Host B must still get the bundle from it.
-test('Host B uses the chunk RPC when the host has no bundle route', async () => {
+// WHY: every host has the stream route (docs/plans/continue-on-another-host.md decision 15).
+// An answer that is not the bundle is a failed pull, never a file of other bytes.
+test('Host B refuses an answer of the bundle route that is not the bundle', async () => {
   const source = await sourceRepository()
-  const older = await listen(createServer((_request, response) => { response.writeHead(404).end('{"error":"not found"}') }))
-  // An older host that serves the web client answers an unknown path with its page.
-  const withClient = await listen(createServer((_request, response) => { response.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html>') }))
+  const missing = await listen(createServer((_request, response) => { response.writeHead(404).end('{"error":"not found"}') }))
+  const page = await listen(createServer((_request, response) => { response.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html>') }))
   try {
-    for (const httpUrl of [older, withClient]) {
+    for (const httpUrl of [missing, page]) {
       const answer = await source.start()
-      const chunkCalls = { count: 0 }
-      const outFile = await fetchInto(hostsFor(answer, httpUrl, source.transfers, chunkCalls), source.name)
-      expect(chunkCalls.count).toBeGreaterThan(0)
-      const target = new SessionRepositories(join(root, `${source.name}-target-${sequence}`))
-      expect(await target.named(source.repository).fetchBundle(outFile)).toBe(source.head)
+      const outFile = join(root, `${source.name}-${++sequence}.bundle`)
+      await expect(fetchSessionBundle(hostsFor(answer, httpUrl), { account: null, isOwner: true }, { sessionId: source.name, have: null, wantedHead: null, sourceHostId: 'host-a', outFile, signal: new AbortController().signal, actor: HOST_ACTOR }))
+        .rejects.toMatchObject({ reason: 'source-offline' })
     }
   } finally {
     await source.transfers.stop()
@@ -177,9 +169,7 @@ test('Host B continues a dropped stream with a Range from its last byte', async 
     response.end(bundle.subarray(start))
   }))
   try {
-    const chunkCalls = { count: 0 }
-    const outFile = await fetchInto(hostsFor(answer, flaky, source.transfers, chunkCalls), source.name)
-    expect(chunkCalls.count).toBe(0)
+    const outFile = await fetchInto(hostsFor(answer, flaky), source.name)
     expect(requests).toHaveLength(2)
     expect(requests.every(({ authorization }) => authorization === `Bearer ${answer.downloadSecret}`)).toBe(true)
     expect(requests[0]!.range).toBeUndefined()

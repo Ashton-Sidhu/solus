@@ -33,7 +33,6 @@ export const RPC_PLANES = {
   prompt: 'execution',
   sessionPrepare: 'execution',
   sessionRepositoryBundle: 'execution',
-  sessionRepositoryBundleChunk: 'execution',
   sessionRepositoryReceive: 'execution',
   sessionNewerCopy: 'execution',
   sessionContinuationTargets: 'execution',

@@ -595,7 +595,7 @@ export class SessionRuntime extends EventEmitter {
 
   async runTurn(request: SessionRunRequest, deviceId?: string): Promise<SessionRunLifecycle> {
     if (this.isShuttingDown) throw new Error('The host is shutting down')
-    this.dispatch.assertSessionCurrent(request.sessionId)
+    this.dispatch.assertSessionCurrent(request.sessionId, request.options)
     // Existing automation runs, watch wakes, and agent follow-ups drain with
     // their parent work. User submissions, new automation triggers, and new
     // watch probes are gated separately.
@@ -792,7 +792,7 @@ export class SessionRuntime extends EventEmitter {
    * stop only this session.
    */
   stopSession(sessionId: string, actor: Actor, agent?: AgentVia): boolean {
-    if (this.sessionSync?.stop(sessionId)) return true
+    if (this.sessionSync?.stopWarmup(sessionId)) return true
     // Read first: stopping the parent settles the messages that name its children.
     const children = actor.user && !agent ? this.orchestration?.childrenAtWork(sessionId) ?? [] : []
     const stopped = this.interruptSession(sessionId, actor, agent)

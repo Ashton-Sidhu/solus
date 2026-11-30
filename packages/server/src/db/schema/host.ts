@@ -38,3 +38,4 @@ export const saved_metrics_queries = host.savedMetricsQueries.sqlite
 export const turn_flags = host.turnFlags.sqlite
 export const session_storage = host.sessionStorage.sqlite
 export const session_storage_turns = host.sessionStorageTurns.sqlite
+export const session_newer_copies = host.sessionNewerCopies.sqlite

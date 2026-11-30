@@ -281,6 +281,7 @@ function archiveTurn(rt: SessionRuntime, request: SessionRunRequest, run: Sessio
     threadId,
     projectPath: workTree,
     workTree,
+    folders: rt.sessionFolders.checkpointTargets(sessionId),
     partial: status !== 'completed',
     endedAt,
     model: run.input.model,

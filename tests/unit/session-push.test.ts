@@ -61,7 +61,7 @@ function codeStore(events: string[]) {
 }
 
 let serial = 0
-async function fixture(schemaVersion: 1 | 2 = 2) {
+async function fixture(schemaVersion: 2 | 3 = 3) {
   const folder = join(root, String(++serial))
   const repos = new SessionRepositories(join(folder, 'local'))
   const repository = repositoryName('local', 'test-session')
@@ -71,9 +71,10 @@ async function fixture(schemaVersion: 1 | 2 = 2) {
   db.exec(`CREATE TABLE session_storage (session_id TEXT PRIMARY KEY, repository TEXT, head TEXT, turn_count INTEGER,
     cloud_scope TEXT, pushed_head TEXT, reported_head TEXT, push_due_at INTEGER, push_attempts INTEGER DEFAULT 0,
     push_error_reason TEXT, push_refused_head TEXT, pushed_bytes INTEGER NOT NULL DEFAULT 0, push_stopped INTEGER NOT NULL DEFAULT 0)`)
-  const manifest = { ...emptySessionManifest('test-session', 'local'), schemaVersion }
+  // SAFETY: a test of an older repository writes a manifest with another version number.
+  const manifest = { ...emptySessionManifest('test-session', 'local'), schemaVersion } as ReturnType<typeof emptySessionManifest>
   manifest.turns.push({ operationId: 'one', endedAt: 1, provider: 'codex', threadId: 'thread', partial: false,
-    head: null, snapshots: [], bundle: null, hasDiff: false })
+    code: [] })
   const first = await repos.named(repository).commit({ expectedHead: null, message: 'first', entries: [{ path: 'manifest.json', content: JSON.stringify(manifest) }] })
   db.prepare('INSERT INTO session_storage (session_id, repository, head, turn_count) VALUES (?, ?, ?, 1)').run('test-session', repository, first)
   const reports: string[] = []
@@ -113,7 +114,7 @@ async function turnsWithBundles(f: Awaited<ReturnType<typeof fixture>>): Promise
     const stored = await repository.storeCodeBundle(file)
     bundles.push(stored.sha256)
     manifest.turns.push({ operationId: `turn-${turn}`, endedAt: turn + 1, provider: 'codex', threadId: 'thread', partial: false,
-      head: null, snapshots: [], bundle: { kind: 'stored', ...stored, refs: {} }, hasDiff: false })
+      code: [{ repository: 'app', head: { sha: null, branch: null }, snapshots: [], bundle: { kind: 'stored', ...stored, refs: {} } }] })
     head = await repository.commit({ expectedHead: head, message: `turn ${turn}`, entries: [
       { path: `threads/thread/main/${turn}.0`, content: `turn ${turn}\n` }, { path: 'manifest.json', content: JSON.stringify(manifest) },
     ] })
@@ -183,9 +184,9 @@ test('next push advances main', async () => {
   await pusher.idle()
   const manifest = emptySessionManifest('test-session', 'local')
   manifest.turns.push({ operationId: 'one', endedAt: 1, provider: 'codex', threadId: 'thread', partial: false,
-    head: null, snapshots: [], bundle: null, hasDiff: false })
+    code: [] })
   manifest.turns.push({ operationId: 'two', endedAt: 2, provider: 'codex', threadId: 'thread', partial: false,
-    head: null, snapshots: [], bundle: null, hasDiff: false })
+    code: [] })
   const second = await f.repos.named(f.repository).commit({ expectedHead: f.first, message: 'second', entries: [
     { path: 'manifest.json', content: JSON.stringify(manifest) },
   ] })
@@ -377,10 +378,9 @@ test('a push past 900 MiB stops with a clear reason and the session continues on
   f.db.close()
 }, 20_000)
 
-// WHY: a version 1 repository can hold files that Artifacts refuses. It stays on its host
-// and moves only by the host path.
-test('resume does not push a repository that began on manifest version 1', async () => {
-  const f = await fixture(1)
+// WHY: this release reads no older manifest. A repository that began on one stays on its host.
+test('resume does not push a repository that began on an older manifest version', async () => {
+  const f = await fixture(2)
   const pusher = new SessionPusher(f.deps)
   pusher.resume()
   await pusher.idle()

@@ -35,9 +35,17 @@ export class AcpThreadPlaces {
     return this.places[threadId]?.[place]
   }
 
+  /** The place the thread ran in last, with its agent session there. */
+  last(threadId: string): { place: string; agentSessionId: string } | undefined {
+    const entry = Object.entries(this.places[threadId] ?? {}).at(-1)
+    return entry ? { place: entry[0], agentSessionId: entry[1] } : undefined
+  }
+
+  /** The place goes last: it is where the thread ran last. */
   record(threadId: string, place: string, agentSessionId: string): void {
-    if (this.places[threadId]?.[place] === agentSessionId) return
-    this.places[threadId] = { ...this.places[threadId], [place]: agentSessionId }
+    const places = Object.entries(this.places[threadId] ?? {})
+    if (places.at(-1)?.[0] === place && places.at(-1)?.[1] === agentSessionId) return
+    this.places[threadId] = Object.fromEntries([...places.filter(([known]) => known !== place), [place, agentSessionId]])
     try {
       mkdirSync(dirname(this.file), { recursive: true })
       writeFileSync(this.file, JSON.stringify(this.places), { mode: 0o600 })

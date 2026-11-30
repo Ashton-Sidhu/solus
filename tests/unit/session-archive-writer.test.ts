@@ -3,7 +3,7 @@ import { DatabaseSync } from './helpers/bun-sqlite'
 import { spawnSync } from 'node:child_process'
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { SessionManifest } from '@solus/server/sync/sessions/session-manifest'
 import type { ThreadFile, TurnEnd } from '@solus/server/sync/sessions/session-archive-writer'
@@ -176,21 +176,10 @@ describe('session archive writer', () => {
     const repository = repositories.named(REPOSITORY())
     const head = await repository.head()
     const manifest = await readManifest(repositories)
-    expect(manifest.turns[0]).toMatchObject({ hasDiff: false })
-    expect(manifest.turns[0].hasRows).toBeUndefined()
-    expect(manifest.turns[0].rowCount).toBeUndefined()
+    expect(manifest.turns[0].code).toEqual([])
     expect(manifest.threads[0].files[0].parts).toEqual(['0.0'])
     expect(git(repository.path, ['ls-tree', '-r', '--name-only', head!]).split('\n').sort()).toEqual(['manifest.json', `threads/${THREAD}/main/0.0`])
     await writer.stop()
-  })
-  // WHY: no repository is written again. A host must still read the manifest of a turn
-  // made before row files existed, and of a turn that has a row file and a patch.
-  test('a manifest of an older commit still parses, with and without row and diff facts', () => {
-    const turn = { operationId: 'old', endedAt: 1, provider: 'codex', threadId: THREAD, partial: false, head: null, snapshots: [], bundle: null }
-    const manifest = manifestSchema.parse({ schemaVersion: 1, session: { id: SESSION, organizationId: 'local' }, threads: [], project: null,
-      turns: [{ ...turn, hasDiff: false }, { ...turn, operationId: 'with-files', hasDiff: true, hasRows: true, rowCount: 4 }] })
-    expect(manifest.turns[0].hasRows).toBeUndefined()
-    expect(manifest.turns[1]).toMatchObject({ hasDiff: true, hasRows: true, rowCount: 4 })
   })
   // WHY: a bundle requested at turn end must include the commit even while its transcript is still being captured.
   test('the per-session wait includes an in-progress capture and commit', async () => {
@@ -239,8 +228,8 @@ describe('session archive writer', () => {
       startedBy: { kind: 'session', sessionId: 'parent' } })
     expect(manifest.lineage).toEqual([{ threadId: THREAD, provider: 'claude-code', startedAs: 'fork' }])
     expect(manifest.threads[0].startedAs).toBe('fork')
-    expect(manifest.sessionPaths?.turnPaths).toContain('changed.txt')
-    expect(manifest.sessionPaths?.sessionChangedFiles).toContain('changed.txt')
+    expect(manifest.repositories[0]!.sessionPaths.turnPaths).toContain('changed.txt')
+    expect(manifest.repositories[0]!.sessionPaths.sessionChangedFiles).toContain('changed.txt')
     expect(manifest.lastProjectRoot).toBe(workTree)
   })
   // WHY: another host continues the provider thread from these bytes. A file that
@@ -377,9 +366,10 @@ describe('session archive writer', () => {
     const manifest = await readManifest(repositories)
     expect(given.map((turn) => [turn.turnIndex, turn.snapshots])).toEqual([[0, [1]], [1, [1]]])
     expect(pendingCount()).toBe(0)
-    expect(manifest.project).toEqual({ repositoryKey: null, baseSha: git(hostA, ['rev-parse', 'HEAD']), ownsWorktree: false })
-    expect(manifest.turns.map((turn) => [turn.snapshots.map((snapshot) => snapshot.index), turn.bundle?.kind, turn.hasDiff]))
-      .toEqual([[[0], 'stored', false], [[1], 'stored', false]])
+    expect(manifest.repositories).toEqual([{ name: basename(hostA), working: true, repositoryKey: null, remoteUrl: origin,
+      baseSha: git(hostA, ['rev-parse', 'HEAD']), ownsWorktree: false, sessionPaths: expect.anything() }])
+    expect(manifest.turns.map((turn) => turn.code.map((code) => [code.repository, code.snapshots.map((snapshot) => snapshot.index), code.bundle?.kind])))
+      .toEqual([[[basename(hostA), [0], 'stored']], [[basename(hostA), [1], 'stored']]])
 
     const hostB = tempDir('host-b')
     git(hostB, ['clone', origin, '.'])
@@ -387,22 +377,131 @@ describe('session archive writer', () => {
     const spec = `refs/solus/sessions/${SESSION}/bundle/*:refs/solus/sessions/${SESSION}/bundle/*`
     for (const turn of [0, 1]) {
       const bundle = join(tempDir('bundle'), `${turn}.bundle`)
-      const stored = manifest.turns[turn].bundle
-      if (stored?.kind !== 'stored') throw new Error('The turn has no stored bundle.')
-      await repositories.named(REPOSITORY()).writeCodeBundle(stored.sha256, bundle)
+      const code = manifest.turns[turn]!.code[0]!
+      if (code.bundle?.kind !== 'stored') throw new Error('The turn has no stored bundle.')
+      await repositories.named(REPOSITORY()).writeCodeBundle(code.bundle.sha256, bundle)
       git(hostB, ['fetch', bundle, spec])
-      expect(git(hostB, ['rev-parse', `${bundleRef(SESSION, `${turn}/to`)}^{tree}`])).toBe(manifest.turns[turn].snapshots[0].toTreeSha)
+      expect(git(hostB, ['rev-parse', `${bundleRef(SESSION, `${turn}/to`)}^{tree}`])).toBe(code.snapshots[0]!.toTreeSha)
     }
     // The patch of a turn is the mirror's, not the commit's.
     expect(git(repositories.named(REPOSITORY()).path, ['ls-tree', '-r', '--name-only', head!])).not.toContain('diff/')
     // WHY: Artifacts refuses a large file, so a bundle is not a file of `main`; its code ref keeps it.
     const files = git(repositories.named(REPOSITORY()).path, ['ls-tree', '-r', '--name-only', head!])
     expect(files).not.toContain('code/')
-    for (const turn of manifest.turns) {
-      if (turn.bundle?.kind !== 'stored') continue
-      const blob = git(repositories.named(REPOSITORY()).path, ['rev-parse', `refs/solus/code/${turn.bundle.sha256}:bundle`])
+    for (const { bundle } of manifest.turns.flatMap((turn) => turn.code)) {
+      if (bundle?.kind !== 'stored') continue
+      const blob = git(repositories.named(REPOSITORY()).path, ['rev-parse', `refs/solus/code/${bundle.sha256}:bundle`])
       expect(git(repositories.named(REPOSITORY()).path, ['rev-list', '--objects', 'refs/heads/main'])).not.toContain(blob)
     }
+  })
+
+  // WHY: work after the last turn travels with the session (docs/plans/continue-on-another-host.md
+  // decision 10): an edit of a tracked file and a new file that no turn made. An ignored file
+  // stays, and a checkpoint with nothing new writes no commit.
+  test('a checkpoint carries an edit and an untracked file, leaves an ignored file out, and writes nothing when nothing changed', async () => {
+    const origin = tempDir('checkpoint-origin')
+    git(origin, ['init', '--bare', '--initial-branch=main'])
+    const hostA = tempDir('checkpoint-host-a')
+    git(hostA, ['clone', origin, '.'])
+    git(hostA, ['config', 'user.email', 'test@example.com'])
+    git(hostA, ['config', 'user.name', 'Test'])
+    writeFileSync(join(hostA, 'tracked.txt'), 'first\n')
+    writeFileSync(join(hostA, '.gitignore'), 'ignored.txt\n')
+    git(hostA, ['add', '.'])
+    git(hostA, ['commit', '-m', 'base'])
+    git(hostA, ['push', 'origin', 'HEAD:main'])
+    const transcript = join(tempDir('checkpoint-thread'), 'thread.jsonl')
+    const repositories = new Repositories(tempDir('checkpoint-repositories'))
+    const writer = new Writer({ repositories, threadFiles: oneThreadFile(transcript),
+      sessionPlace: async () => ({ organizationId: 'local', workTree: hostA, folders: [] }) })
+    const target = { sessionId: SESSION, workTree: hostA }
+    await checkpoints.beginTurnCheckpoint(target)
+    writeFileSync(join(hostA, 'turn.txt'), 'written in the turn\n')
+    appendFileSync(transcript, '{"turn":1}\n')
+    await checkpoints.endTurnCheckpoint(target, { partial: false })
+    await writer.turnEnded(turnEnd({ workTree: hostA }))
+    await writer.idle()
+
+    writeFileSync(join(hostA, 'tracked.txt'), 'edited after the turn\n')
+    writeFileSync(join(hostA, 'new.txt'), 'made after the turn\n')
+    writeFileSync(join(hostA, 'ignored.txt'), 'never travels\n')
+    await writer.checkpoint(SESSION)
+    const manifest = await readManifest(repositories)
+    expect(manifest.turns).toHaveLength(1)
+    const code = manifest.checkpoint!.code
+    expect(code.map((entry) => entry.repository)).toEqual([basename(hostA)])
+    expect(manifest.checkpoint!.at).toBeGreaterThan(manifest.turns[0]!.endedAt)
+
+    // A second clone gets the checkpoint tree from the bundles alone.
+    const hostB = tempDir('checkpoint-host-b')
+    git(hostB, ['clone', origin, '.'])
+    const spec = `refs/solus/sessions/${SESSION}/bundle/*:refs/solus/sessions/${SESSION}/bundle/*`
+    for (const { bundle } of [...manifest.turns[0]!.code, ...code]) {
+      if (bundle?.kind !== 'stored') continue
+      const file = join(tempDir('checkpoint-bundle'), 'code.bundle')
+      await repositories.named(REPOSITORY()).writeCodeBundle(bundle.sha256, file)
+      git(hostB, ['fetch', file, spec])
+    }
+    const tree = code[0]!.treeSha
+    expect(git(hostB, ['show', `${tree}:tracked.txt`])).toBe('edited after the turn')
+    expect(git(hostB, ['show', `${tree}:new.txt`])).toBe('made after the turn')
+    expect(git(hostB, ['ls-tree', '-r', '--name-only', tree]).split('\n')).not.toContain('ignored.txt')
+
+    const head = await repositories.named(REPOSITORY()).head()
+    await writer.checkpoint(SESSION)
+    expect(await repositories.named(REPOSITORY()).head()).toBe(head)
+    expect(storageRow()?.head).toBe(head)
+    await writer.stop()
+  })
+
+  // WHY: a session in a codebase works in more than one repository (decision 11). Each one
+  // it changed travels, and a member with no remote carries its whole history.
+  test('a turn in a codebase carries each repository, and a member with no remote carries its history', async () => {
+    const origin = tempDir('codebase-origin')
+    git(origin, ['init', '--bare', '--initial-branch=main'])
+    const working = tempDir('codebase-working')
+    const member = tempDir('codebase-member')
+    git(working, ['clone', origin, '.'])
+    git(member, ['init', '--initial-branch=main'])
+    for (const folder of [working, member]) {
+      git(folder, ['config', 'user.email', 'test@example.com'])
+      git(folder, ['config', 'user.name', 'Test'])
+      writeFileSync(join(folder, 'base.txt'), 'base\n')
+      git(folder, ['add', '.'])
+      git(folder, ['commit', '-m', 'base'])
+    }
+    git(working, ['push', 'origin', 'HEAD:main'])
+    const transcript = join(tempDir('codebase-thread'), 'thread.jsonl')
+    const repositories = new Repositories(tempDir('codebase-repositories'))
+    const writer = new Writer({ repositories, threadFiles: oneThreadFile(transcript) })
+    const folders = [{ path: member, repositoryPath: member, name: 'member' }]
+    const target = { sessionId: SESSION, workTree: working, folders: () => folders }
+    await checkpoints.beginTurnCheckpoint(target)
+    writeFileSync(join(working, 'working.txt'), 'working\n')
+    writeFileSync(join(member, 'member.txt'), 'member\n')
+    appendFileSync(transcript, '{"turn":1}\n')
+    await checkpoints.endTurnCheckpoint(target, { partial: false })
+    await writer.turnEnded(turnEnd({ workTree: working, folders }))
+    await writer.idle()
+
+    const manifest = await readManifest(repositories)
+    expect(manifest.repositories.map((entry) => [entry.name, entry.working, entry.remoteUrl])).toEqual([
+      [basename(working), true, origin], ['member', false, null],
+    ])
+    expect(manifest.turns[0]!.code.map((code) => [code.repository, code.snapshots.length, code.bundle?.kind])).toEqual([
+      [basename(working), 1, 'stored'], ['member', 1, 'stored'],
+    ])
+    // An empty repository takes the member's bundle: it needs no commit from a remote.
+    const memberCode = manifest.turns[0]!.code[1]!
+    if (memberCode.bundle?.kind !== 'stored') throw new Error('The member has no stored bundle.')
+    const file = join(tempDir('codebase-bundle'), 'member.bundle')
+    await repositories.named(REPOSITORY()).writeCodeBundle(memberCode.bundle.sha256, file)
+    const empty = tempDir('codebase-empty')
+    git(empty, ['init'])
+    git(empty, ['fetch', file, `refs/solus/sessions/${SESSION}/bundle/*:refs/solus/sessions/${SESSION}/bundle/*`])
+    expect(git(empty, ['rev-parse', `${memberCode.snapshots[0]!.sha}^{tree}`])).toBe(memberCode.snapshots[0]!.toTreeSha)
+    expect(git(empty, ['cat-file', '-e', `${manifest.repositories[1]!.baseSha}^{commit}`])).toBe('')
+    await writer.stop()
   })
 
   // WHY: Artifacts refuses a file above 32 MiB. A long thread must go in pieces that

@@ -1,6 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises'
 import type { ChildProcess } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { readFile } from 'node:fs/promises'
@@ -56,6 +56,9 @@ import { buildHandoff, composeHandoffSeed } from '../session-handoff'
 import { mcpElicitResult, mcpElicitationResponse, normalizeMcpElicitationRequest } from '../codex/codex-permissions'
 
 const log = createLogger('AcpBackend', 'acp-backend.ts')
+
+/** The thread files that are the agent's own, under its place: another host resumes the agent session from them. */
+const NATIVE_PREFIX = 'agent/'
 
 type JsonValue = z.core.util.JSONType
 
@@ -948,18 +951,44 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
   }
 
   /**
-   * The session cloud copy of a thread (docs/plans/portable-sessions.md): Solus's own history of
-   * it, which only grows. The agent's session files stay in its profile; a host that continues the
-   * thread has no agent session for it, so the thread goes on there by handoff (`continueSession`).
+   * The files of a thread that another host continues it with (docs/plans/continue-on-another-host.md
+   * decision 12): Solus's own history of it, which only grows, and the agent's own files of the
+   * session in the place it ran last, under `NATIVE_PREFIX`. With those, the other host resumes the
+   * agent session natively; without them, or when the agent refuses them, the thread goes on there
+   * by handoff (`continueSession`).
    */
   async threadFiles(threadId: string): Promise<ThreadFile[]> {
     const path = this.history.file(threadId)
-    return existsSync(path) ? [{ key: 'history', relativePath: this.history.fileName(threadId), path }] : []
+    const files: ThreadFile[] = existsSync(path) ? [{ key: 'history', relativePath: this.history.fileName(threadId), path }] : []
+    const last = this.places.last(threadId)
+    if (!last || !this.agent.exportSession) return files
+    const outDir = join(this.historyDirectory, `.${this.id}-exports`, threadId)
+    const exported = await this.agent.exportSession(last.place, last.agentSessionId, outDir).catch((error) => {
+      log.warn('acp_session_export_failed', { provider: this.id, threadId, error: error instanceof Error ? error.message : String(error) })
+      return []
+    })
+    for (const file of exported) {
+      const key = `native-${createHash('sha256').update(file.relativePath).digest('hex').slice(0, 16)}`
+      files.push({ key, relativePath: `${NATIVE_PREFIX}${file.relativePath}`, path: file.path, whole: true })
+    }
+    return files
   }
 
+  /** Solus's history goes to its folder; the agent's own files go to the place of the seat, which then holds the agent session. */
   async importThread(request: ThreadImportRequest): Promise<ThreadImportResult> {
     mkdirSync(this.historyDirectory, { recursive: true })
-    return importThreadFiles(this.historyDirectory, request.files, request.signal, request.replaceConflicts)
+    const native = request.files.filter((file) => file.relativePath.startsWith(NATIVE_PREFIX))
+    const history = request.files.filter((file) => !file.relativePath.startsWith(NATIVE_PREFIX))
+    const result = await importThreadFiles(this.historyDirectory, history, request.signal, request.replaceConflicts)
+    if (!native.length || !this.agent.placeOf) return result
+    const place = this.agent.placeOf(request.seat)
+    const files = native.map((file) => ({ ...file, relativePath: file.relativePath.slice(NATIVE_PREFIX.length), whole: true }))
+    mkdirSync(place, { recursive: true })
+    const nativeResult = await importThreadFiles(place, files, request.signal, true)
+    const agentSessionId = files.map((file) => this.agent.sessionOfFile?.(file.relativePath) ?? null).find(Boolean)
+    if (agentSessionId) this.places.record(request.threadId, place, agentSessionId)
+    log.info('acp_session_imported', { provider: this.id, threadId: request.threadId, files: files.length, agentSessionId: agentSessionId ?? null })
+    return { files: [...result.files, ...nativeResult.files.map((file) => ({ ...file, relativePath: `${NATIVE_PREFIX}${file.relativePath}` }))], bytesWritten: result.bytesWritten + nativeResult.bytesWritten }
   }
 
   async loadSession(threadId: string, _projectPath?: string, limit?: number): Promise<SessionLoadMessage[]> {

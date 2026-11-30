@@ -538,6 +538,19 @@ export const sessionStorageTurns = defineTable('session_storage_turns', {
   facts: json({ notNull: true }),
 }, { indexes: [{ name: 'session_storage_turns_by_session', columns: ['session_id', 'created_at'] }] })
 
+/**
+ * The note that another host has a newer copy of a session
+ * (docs/plans/continue-on-another-host.md decision 14): a host that served or
+ * pushed it sets it. A prompt on this host syncs from `host_id` first; the sync
+ * clears the note.
+ */
+export const sessionNewerCopies = defineTable('session_newer_copies', {
+  session_id: text({ primaryKey: true }),
+  /** Installation id of the host with the newer copy. */
+  host_id: text({ notNull: true }),
+  noted_at: bigint({ notNull: true }),
+})
+
 /** Every host table, in declaration order. */
 export const HOST_TABLES = [
   transcriptIndex, sessionMessages, sessionFiles, sessionKeys, sessionLineageMembers, sessionThreadAliases,
@@ -545,5 +558,5 @@ export const HOST_TABLES = [
   outboxOps, deliveryQueue, transcriptMirrorRows, activityMirrorRows,
   kv, projects, taskFolders, memberFolder, automations, automationRuns, browserProfiles,
   integration, integrationConnection, integrationServerFacts, mcpTask, integrationResourceWatch, notificationPrObservations, savedMetricsQueries, turnFlags,
-  sessionStorage, sessionStorageTurns,
+  sessionStorage, sessionStorageTurns, sessionNewerCopies,
 ] as const

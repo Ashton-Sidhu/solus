@@ -34,6 +34,7 @@ import type { AcpInitializeResult, AcpToolCall } from './acp-protocol'
 import type { AcpPlanTool, AcpStepsTool, AcpToolPresentation } from './acp-turn-normalizer'
 import { TOOL_CALL, TOOL_SEARCH } from '../tools/deferred-tool-proxy'
 import { antigravityChildCalls } from './antigravity-children'
+import { antigravitySessionOfFile, exportAntigravitySession } from './antigravity-session-files'
 
 /** The Antigravity CLI's command. A managed install is found under this name too (`cli-env.ts`). */
 export const ANTIGRAVITY_COMMAND = 'agy'
@@ -203,6 +204,10 @@ export const antigravityAgent: AcpAgent = {
   planTool: antigravityPlanTool,
   // agy keeps a session in its profile's `conversations` folder; a profile without it gets the thread by handoff.
   hasThread: (profile, agentSessionId) => /^[\w-]+$/.test(agentSessionId) && managedPath(profile, [ANTIGRAVITY_APP_DATA_DIR, 'conversations', `${agentSessionId}.db`], 'file') !== null,
+  // Another host resumes a session from these files (docs/plans/continue-on-another-host.md decision 12).
+  exportSession: exportAntigravitySession,
+  sessionOfFile: antigravitySessionOfFile,
+  placeOf: (seat) => antigravityProfileOf({ seat }),
   // A recurring `schedule`, or a command, that agy keeps running after the prompt answers.
   startsDaemon: (toolCall) => daemonInputSchema.safeParse(toolCall.rawInput).success,
   isBackgroundCommand: (toolCall) => toolCall.kind === 'execute' &&

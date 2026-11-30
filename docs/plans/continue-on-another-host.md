@@ -262,6 +262,32 @@ header. Name them in Solus words. On `continued`, call `moveConversation`. Show 
    - **Mobile** (§7).
 3. Merge, the Lab case, the user docs (`docs/user/saving-sessions.md`).
 
+## Session repository notes
+
+What the host side of §5 rows 3 to 7 does, where the plan left a choice:
+
+- **Which members travel.** A repository travels when the session has a
+  snapshot base in it: the working repository, and each member that a turn of
+  the session changed (`folder-turn-snapshots.ts` gives it its base then). A
+  member that the session never changed gets no base and does not travel:
+  `turn-checkpoints-repositories.test.ts` keeps a left-alone repository free of
+  refs and sidecars at each turn, and that rule stays.
+- **Manifest version 3** (`session-manifest.ts`): `repositories` names each one
+  (`name`, `working`, `repositoryKey`, `remoteUrl` without credentials, `baseSha`,
+  `ownsWorktree`, `sessionPaths`); each turn has `code`, one entry for each
+  repository it captured; `checkpoint` holds the last checkpoint. A thread file
+  can be `whole` (agy's database): a capture that changed it carries it all.
+- **A member with no remote** starts on the target as an empty repository in the
+  projects folder, on the unborn branch `solus/unborn`, and its first bundle
+  carries its whole history.
+- **The note** is the table `session_newer_copies` (migration 0023). The sync
+  pulls from the note's host before the client's `sourceHostId`.
+- **A sync that moved the session** continues the imported thread, also for a
+  sender that did not name it (the note, a `nextPrompt`).
+- **`receivedBundle`** is an optional dependency of `SessionSync`: the receive
+  store wires it. Without it, a `receivedTransferId` fails the sync with
+  `no-repository`.
+
 ## Phase 0 results
 
 Run on 2026-11-30 with agy 1.5.20 (the managed install), in throwaway folders

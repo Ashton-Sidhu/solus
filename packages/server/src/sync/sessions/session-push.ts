@@ -15,6 +15,7 @@ import { DelegationError } from '../delegations'
 import type { SessionCloudIdentity, SessionRemoteAccess } from './session-remote-access'
 import type { SessionRepositories, SessionRepository } from './session-repository'
 import { sessionCloudIdentity } from './session-cloud-identity'
+import { lastHeadOf, workingRepositoryOf } from './session-manifest'
 
 const log = createLogger('SessionPush', 'session-push.ts')
 const rowSchema = z.object({ session_id: z.string(), repository: z.string(), head: z.string().nullable(), turn_count: z.number(),
@@ -132,7 +133,7 @@ export class SessionPusher {
     if (!row?.head || row.push_refused_head || row.push_stopped) return
     if ((row.push_due_at ?? 0) > this.now()) { this.wake((row.push_due_at ?? 0) - this.now()); return }
     // A session that began on an older format stays on its host and moves only by the host path.
-    if (await this.deps.repositories.named(row.repository).firstManifestVersion().catch(() => null) !== 2) return
+    if (await this.deps.repositories.named(row.repository).firstManifestVersion().catch(() => null) !== 3) return
     const target = await this.target(sessionId)
     if (!target) return
     this.database().prepare('UPDATE session_storage SET cloud_scope = ? WHERE session_id = ?').run(target.identity.cloudScope, sessionId)
@@ -162,9 +163,10 @@ export class SessionPusher {
       if (!(await repository.manifestChange(head)).writesManifest) return true
       const manifest = await repository.readManifest(head)
       const lastTurn = manifest.turns.at(-1)
+      const working = workingRepositoryOf(manifest)
       const card: SessionRepositoryCard = { title: manifest.session.title ?? null, provider: target.provider,
-        model: manifest.session.model ?? null, repositoryKey: manifest.project?.repositoryKey ?? null,
-        branch: lastTurn?.head?.branch ?? null, lastActivityAt: lastTurn?.endedAt ?? this.now() }
+        model: manifest.session.model ?? null, repositoryKey: working?.repositoryKey ?? null,
+        branch: working ? lastHeadOf(manifest, working.name)?.branch ?? null : null, lastActivityAt: lastTurn?.endedAt ?? this.now() }
       const result = await this.deps.access.report({ hostId: target.hostId, sessionId, event: 'pushed', head, syncedTurn: row.turn_count, card }, target.identity)
       if (result !== 'accepted') { this.defer(sessionId, 60 * 60_000, 'The session head was not reported.'); return false }
       this.database().prepare('UPDATE session_storage SET reported_head = ?, push_attempts = 0, push_due_at = NULL, push_error_reason = NULL WHERE session_id = ?')
