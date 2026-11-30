@@ -218,7 +218,7 @@
   <SubagentGroup messages={item.messages} {tabId} {skipMotion} />
 {:else if item.kind === "system"}
   {#if item.message.relay}
-    <RelaySubject messageId={item.message.id} sources={item.message.relay} timestamp={item.message.timestamp} {tabId} />
+    <RelaySubject sources={item.message.relay} timestamp={item.message.timestamp} />
   {:else if item.message.activity}
     <ActivityDivider
       activity={item.message.activity}

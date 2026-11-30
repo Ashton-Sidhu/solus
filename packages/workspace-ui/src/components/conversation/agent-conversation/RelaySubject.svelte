@@ -1,68 +1,37 @@
 <script lang="ts">
   import type { RelaySource } from "@solus/contracts/session-exchange";
-  import { getSurfaceContext } from "../../../contexts";
-  import { runHost } from "../../../contexts/workspace/run-location";
-  import AgentLinkRow from "../AgentLinkRow.svelte";
+  import { sessionReferenceHref } from "@solus/contracts/session-link";
+  import AgentStateMark from "../AgentStateMark.svelte";
+  import MarkdownLink from "../MarkdownLink.svelte";
   import { formatMessageTime } from "../../../lib/sessionUtils";
-  import RelayChips from "./RelayChips.svelte";
-  import { openAgentSession } from "./lib/agent-conversation";
-  import { relayLink, relayTitle } from "./lib/relay";
+  import { relayMark, relayTitle } from "./lib/relay";
 
   /**
    * The head of the parent's message about sessions it started: each session
-   * as the agent card's row shows it, with what it did and when ("Reported
-   * back · 11:21 AM") and what it linked during the turn. The parent's own
-   * words follow at once, as its reply to the person: the row says what the
-   * message is about, never who speaks (docs/plans/meta-thread.md). A click
-   * opens the session; Cmd-click opens it beside this conversation. With no
-   * workspace (a session record), the rows only show.
+   * as the session chip that every session reference uses, what it did, and
+   * when: "Mobile reported back · 11:21 AM" (docs/plans/meta-thread.md). The
+   * chip opens the session. A mark shows only where the person must look, so
+   * none reads as a status of the parent's words.
    */
   interface Props {
-    /** The row's id: the message rail's stop for this update. */
-    messageId: string;
     sources: RelaySource[];
     timestamp: number;
-    tabId?: string;
   }
-  let { messageId, sources, timestamp, tabId }: Props = $props();
-
-  const workspace = getSurfaceContext().workspace;
-  const callerServerId = $derived(workspace && tabId ? runHost(workspace.sessionFor(tabId)?.run) : undefined);
-  const time = $derived(formatMessageTime(timestamp));
-
-  function open(source: RelaySource, split: boolean) {
-    if (!workspace || !source.provider) return;
-    void openAgentSession(
-      { sessionId: source.sessionId, cwd: "" },
-      source.provider,
-      source.serverId ?? callerServerId,
-      {
-        resume: (resumed, opts) => workspace.opening.resumeSession(resumed, opts),
-        openInSplit: () => workspace.openChatSurface(source.sessionId),
-      },
-      { split },
-    );
-  }
+  let { sources, timestamp }: Props = $props();
 </script>
 
-<!-- The row's own inset is pulled back, so its avatar lines up with the words below. -->
-<div class="-mx-2 flex min-w-0 flex-col" data-testid="relay-subject" data-nav-msg-id={messageId}>
-  {#each sources as source (source.sessionId)}
-    {@const link = relayLink(source.state)}
-    {@const canOpen = !!workspace && !!source.provider}
-    <AgentLinkRow
-      provider={source.provider ?? ""}
-      {link}
-      title={relayTitle(source)}
-      detail="{link.label} · {time}"
-      ariaLabel="Open {relayTitle(source)}"
-      data-state={link.standing}
-      onOpen={canOpen ? () => open(source, false) : undefined}
-      onOpenSecondary={canOpen ? () => open(source, true) : undefined}
-    >
-      {#snippet below()}
-        {#if workspace && tabId}<RelayChips {source} {tabId} />{/if}
-      {/snippet}
-    </AgentLinkRow>
+<div class="flex min-h-6 min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-chrome-dense text-(--solus-text-tertiary)" data-testid="relay-subject">
+  {#each sources as source, index (source.sessionId)}
+    {@const state = relayMark(source.state)}
+    <span class="inline-flex min-w-0 items-center gap-1.5">
+      {#if source.provider}
+        <MarkdownLink href={sessionReferenceHref({ sessionId: source.sessionId, provider: source.provider, title: relayTitle(source), cwd: "", ...(source.serverId && { serverId: source.serverId }) })}>{relayTitle(source)}</MarkdownLink>
+      {:else}
+        <span class="truncate font-medium text-(--solus-text-secondary)">{relayTitle(source)}</span>
+      {/if}
+      <span class="shrink-0">{state.verb}</span>
+      {#if source.state !== "completed"}<AgentStateMark mark={state.mark} label={state.verb} />{/if}{#if index < sources.length - 1}<span aria-hidden="true">,</span>{/if}
+    </span>
   {/each}
+  <span class="tabular-nums">· {formatMessageTime(timestamp)}</span>
 </div>

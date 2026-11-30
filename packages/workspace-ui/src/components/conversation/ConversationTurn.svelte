@@ -12,6 +12,7 @@
   import { sessionArtifactsStore } from "../../contexts/sessions/session-artifacts.store.svelte";
   import { turnReplyCards } from "./lib/turn-reply-cards";
   import { NO_BURST, type UserBurst } from "./lib/user-burst";
+  import RelayEntry from "./agent-conversation/RelayEntry.svelte";
   import { type Turn, type GroupedItem, isRelayTurn, itemKey, needsLiveRow, shouldAnimateTurnEntry, visibleTurnBody } from "./lib/turns";
   import { backgroundWorkEntries, describeBackgroundWait, settledBackgroundWait } from "./lib/activity-summary";
   import BackgroundWorkRow from "./BackgroundWorkRow.svelte";
@@ -145,9 +146,7 @@
 <!-- The parent's message about its children is one entry: its subject line
    and its words stay together, so what the turn ran follows the words. -->
 {@const relayTurn = isRelayTurn(turn)}
-{#if turn.lead}
-  {@render transcriptItem(turn.lead, skipMotion, burst)}
-{/if}
+{#snippet turnContent()}
 {#if settledSetupCard}
   <StatusCard card={settledSetupCard} {skipMotion} />
 {/if}
@@ -245,6 +244,17 @@
 {/if}
 {#if hasSummaryRow && relayTurn}
   {@render summaryRow()}
+{/if}
+{/snippet}
+<!-- The parent's message about its children is one entry of the meta thread:
+   a rail runs down its head, its words, and what the turn ran. -->
+{#if relayTurn && turn.lead?.kind === "system"}
+  <RelayEntry message={turn.lead.message} {tabId}>{@render turnContent()}</RelayEntry>
+{:else}
+  {#if turn.lead}
+    {@render transcriptItem(turn.lead, skipMotion, burst)}
+  {/if}
+  {@render turnContent()}
 {/if}
 <TurnImageGallery messages={turn.images} {serverId} />
 {#if !live}

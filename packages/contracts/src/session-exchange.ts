@@ -542,6 +542,9 @@ export interface RelaySource {
    *  them is the work of this turn. No `until` while the exchange is open. */
   since?: number
   until?: number
+  /** The id of the session's agent card in this transcript, so the parent's
+   *  message can show that card's open question. Filled by the client. */
+  cardId?: string
 }
 
 /** What happened to a session, as the subject line of the parent's message

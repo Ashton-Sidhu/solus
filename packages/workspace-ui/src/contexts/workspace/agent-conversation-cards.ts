@@ -162,11 +162,12 @@ class CardIndex {
   /** The source as its card knows it: its name, its host, and when this
    *  conversation sent the message the update answers. */
   named(source: RelaySource): RelaySource {
-    const ref = ((source.messageId && this.card(source.messageId)) || this.latestCard(source.sessionId))?.agentConversationRef
-    if (!ref) return source
+    const card = (source.messageId && this.card(source.messageId)) || this.latestCard(source.sessionId)
+    const ref = card?.agentConversationRef
+    if (!card || !ref) return source
     const exchange = ref.exchanges.find((candidate) => candidate.messageId === source.messageId)
     return {
-      ...source, title: ref.title, provider: source.provider ?? ref.provider,
+      ...source, title: ref.title, provider: source.provider ?? ref.provider, cardId: card.id,
       ...(ref.serverId && { serverId: ref.serverId }),
       ...(exchange && { since: exchange.dispatchedAt }),
       ...(exchange?.settledAt !== undefined && { until: exchange.settledAt }),

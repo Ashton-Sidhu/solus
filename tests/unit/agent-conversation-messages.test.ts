@@ -17,7 +17,8 @@ import {
   cardTaskId,
 } from '@solus/workspace-ui/components/conversation/agent-conversation/lib/agent-conversation'
 import { AgentConversationCards, TranscriptAgentConversations } from '@solus/workspace-ui/contexts/workspace/agent-conversation-cards'
-import { relayLink, turnArtifacts } from '@solus/workspace-ui/components/conversation/agent-conversation/lib/relay'
+import { relayTone, turnArtifacts } from '@solus/workspace-ui/components/conversation/agent-conversation/lib/relay'
+import { relayRequests } from '@solus/workspace-ui/components/conversation/agent-conversation/lib/relay-entry'
 import type { SessionArtifact } from '@solus/contracts/session-artifacts'
 
 // WHY: one conversation's agent cards are built in one place, live from the
@@ -302,13 +303,33 @@ describe('a card rebuilt from its transcript', () => {
     expect(turnArtifacts(linked, { sessionId: child, state: 'completed' })).toEqual([])
   })
 
-  // WHY: the head of the parent's message is the agent card's row, so it reads
-  // as the agent cards do. It says what the session did, and its standing
-  // decides the row's tone: a failure is red, a question waits on the person.
-  test("the head of the parent's message says what each session did, with the agent card's standing", () => {
-    expect(relayLink('completed')).toEqual({ standing: 'done', mark: { kind: 'glyph', status: 'finished' }, label: 'Reported back' })
-    expect(relayLink('failed')).toMatchObject({ standing: 'failed', label: 'Failed' })
-    expect(relayLink('question')).toMatchObject({ standing: 'live', mark: { status: 'question' }, label: 'Asks you a question' })
+  // WHY: the rail beside the parent's message tells the person at a glance
+  // whether the entry needs them: the accent for a question, red for a
+  // failure, quiet for a report. Need wins over failure.
+  test("the rail beside the parent's message takes the tone of what needs the person", () => {
+    const of = (...states: Array<'completed' | 'failed' | 'interrupted' | 'question' | 'permission'>) => relayTone(states.map((state, index) => ({ sessionId: `s${index}`, state })))
+    expect(of('completed')).toBe('report')
+    expect(of('completed', 'failed')).toBe('failed')
+    expect(of('interrupted')).toBe('failed')
+    expect(of('failed', 'question')).toBe('needs-you')
+    expect(of('permission')).toBe('needs-you')
+  })
+
+  // WHY: a question a child waits on is answered under the parent's words, so
+  // the person does not scroll back to the card. Once it is answered anywhere,
+  // the card no longer waits and the entry shows nothing.
+  test("a question its session still waits on shows under the parent's message, and goes once answered", () => {
+    const request = { kind: 'question' as const, question: { questionId: 'q1', questions: [] } }
+    const tab = session()
+    const cards = new AgentConversationCards()
+    cards.apply(tab, { phase: 'dispatched', sessionId: child, messageId: first, origin: 'created', prompt: 'Mutations', provider: 'codex', title: 'Optimistic UI', cwd: '', dispatchedAt: 1 })
+    cards.apply(tab, { phase: 'awaiting_input', sessionId: child, messageId: first, request })
+    const notice = formatSessionNotice({ messageId: first, sessionId: child, kind: 'question', questionId: 'q1', questions: [{ question: 'Toast?', options: [] }] })
+    const relay = cards.relayRow(tab, notice, 'prompt-1', 2)!
+    expect(relay.relay).toMatchObject([{ sessionId: child, cardId: tab.messages[0]!.id }])
+    expect(relayRequests(relay.relay!, tab.messages)).toMatchObject([{ request, ref: { sessionId: child } }])
+    cards.apply(tab, { phase: 'answered', sessionId: child, messageId: first, answerText: 'Toast' })
+    expect(relayRequests(relay.relay!, tab.messages)).toEqual([])
   })
 
   test('ordinary user text is not a report', () => {

@@ -161,7 +161,7 @@
       {:else if item.kind === "subagent-group"}
         <ToolGroupItem tools={item.messages} skipMotion />
       {:else if item.kind === "system" && item.message.relay}
-        <RelaySubject messageId={item.message.id} sources={item.message.relay} timestamp={item.message.timestamp} />
+        <RelaySubject sources={item.message.relay} timestamp={item.message.timestamp} />
       {:else if item.kind === "system" && item.message.compaction}
         {@const compaction = compactionDividerText(item.message.compaction)}
         <TranscriptDivider timestamp={item.message.timestamp} skipMotion>{#snippet glyph()}<Minimize2Icon size={12} />{/snippet}{compaction.label}{#if compaction.detail}{` · ${compaction.detail}`}{/if}</TranscriptDivider>

@@ -1,6 +1,6 @@
 import { artifactLinkedAt, type SessionArtifact } from '@solus/contracts/session-artifacts'
 import { RELAY_STATE_VERBS, type RelaySource } from '@solus/contracts/session-exchange'
-import type { AgentLinkStatus, AgentStanding, AgentStateMark } from '../../lib/agent-link'
+import type { AgentStateMark } from '../../lib/agent-link'
 
 const RELAY_MARKS = {
   completed: { kind: 'glyph', status: 'finished' },
@@ -12,22 +12,25 @@ const RELAY_MARKS = {
   rate_limited: { kind: 'glyph', status: 'limit' },
 } satisfies { [state in RelaySource['state']]: AgentStateMark }
 
-const RELAY_STANDINGS = {
-  completed: 'done',
-  failed: 'failed',
-  interrupted: 'stopped',
-  question: 'live',
-  plan: 'live',
-  permission: 'live',
-  rate_limited: 'live',
-} satisfies { [state in RelaySource['state']]: AgentStanding }
+/** The mark and the verb of one session in the head of the parent's message
+ *  about it: what it did, or what it waits on (docs/plans/meta-thread.md). */
+export function relayMark(state: RelaySource['state']) {
+  return { mark: RELAY_MARKS[state], verb: RELAY_STATE_VERBS[state] }
+}
 
-/** The session as the agent card's row shows it at the top of the parent's
- *  message about it: standing, mark, and what it did ("Reported back"), so the
- *  row reads as the agent cards do (docs/plans/meta-thread.md). */
-export function relayLink(state: RelaySource['state']): AgentLinkStatus {
-  const verb = RELAY_STATE_VERBS[state]
-  return { standing: RELAY_STANDINGS[state], mark: RELAY_MARKS[state], label: verb.charAt(0).toUpperCase() + verb.slice(1) }
+const NEEDS_PERSON: ReadonlySet<RelaySource['state']> = new Set(['question', 'plan', 'permission', 'rate_limited'])
+
+/** The tone of the rail beside the parent's message: the accent when a session
+ *  needs the person, red when one failed or was stopped, else a plain report. */
+export function relayTone(sources: readonly RelaySource[]): 'needs-you' | 'failed' | 'report' {
+  if (sources.some((source) => NEEDS_PERSON.has(source.state))) return 'needs-you'
+  if (sources.some((source) => source.state === 'failed' || source.state === 'interrupted')) return 'failed'
+  return 'report'
+}
+
+/** Whether a session's update waits on the person, so its card's question can show. */
+export function relayNeedsPerson(source: RelaySource): boolean {
+  return NEEDS_PERSON.has(source.state)
 }
 
 /** A session's name in the line: its card's title, else the start of its id. */
