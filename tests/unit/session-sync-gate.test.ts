@@ -6,6 +6,7 @@ import { basename, isAbsolute, join } from 'node:path'
 import type { SessionRuntime } from '@solus/server/execution/session-runtime'
 import type { SessionManifest } from '@solus/server/sync/sessions/session-manifest'
 import type { SessionSyncDeps, SessionSyncRequest, SyncProgress } from '@solus/server/execution/sessions/session-sync'
+import { z } from 'zod'
 import { DatabaseSync } from './helpers/bun-sqlite'
 
 const root = mkdtempSync(join(tmpdir(), 'solus-session-sync-gate-'))
@@ -236,6 +237,15 @@ test('a pushed file is the source of a sync, with no host dialed', async () => {
   expect(await syncOnce(sync, { sessionId, knownHead: null, receivedTransferId: 'transfer-2' })).toMatchObject({ state: 'failed', reason: 'no-repository' })
   expect(await syncOnce(sync, { sessionId, knownHead: null, receivedTransferId: 'transfer-1' })).toMatchObject({ state: 'current', head })
   expect(told).toEqual([])
+  // The host log names the source, so a reader on another surface can tell a push from a dial.
+  const fetchedEntries = () => readFileSync(process.env.SOLUS_DEV_LOG!, 'utf8').split('\n').filter(Boolean)
+    .map((line) => z.object({ msg: z.string().optional(), sessionId: z.string().optional(), source: z.string().optional(), sourceHostId: z.string().nullable().optional() }).parse(JSON.parse(line)))
+    .filter((entry) => entry.msg === 'session_sync_fetched' && entry.sessionId === sessionId)
+  ;(await import('@solus/server/logger')).flushLogs()
+  // An append handed to the filesystem before the flush lands a moment later.
+  for (let tries = 0; tries < 40 && fetchedEntries().length === 0; tries++) await new Promise((resolve) => setTimeout(resolve, 50))
+  const fetched = fetchedEntries()
+  expect(fetched).toEqual([{ msg: 'session_sync_fetched', sessionId, source: 'push', sourceHostId: null }])
 })
 
 // WHY: a codebase session works in several repositories (decision 11), and the work

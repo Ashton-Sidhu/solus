@@ -228,6 +228,8 @@ export class SessionSync {
         set('fetch', 'done')
         return { state: 'current', head: local.head }
       }
+      // Where the bytes came from: a pushed file, the cloud copy, or a host this one dialed.
+      if (fetched.state === 'ready') log.info('session_sync_fetched', { sessionId, source: fetched.source, sourceHostId: fetched.source === 'host' ? sourceHostId ?? null : null })
       if (fetched.state !== 'ready') throw new SessionSyncError(fetched.state === 'diverged' ? 'diverged' : fetched.state === 'commit-failed' ? 'commit-failed' : 'no-repository', `The source returned ${fetched.state}.`)
       const repository = local?.repository ?? sessionRepositoryName('staging', sessionId)
       const staged = new SessionRepositories(stagingRoot).named(repository, signal)
