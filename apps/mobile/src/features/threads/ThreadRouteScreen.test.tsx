@@ -125,6 +125,7 @@ vi.mock("../../solus/use-draft-start", () => ({
   }),
 }));
 vi.mock("../../solus/use-mcp-project-menu", () => ({ useMcpProjectMenu: () => null }));
+vi.mock("./useContinueOnHostAction", () => ({ useContinueOnHostAction: () => null }));
 vi.mock("../../solus/CheckoutGit", () => ({
   useCheckoutGitControls: () => ({ environmentId: "host", threadId: "session" }),
   useFolderBranch: () => ({ data: { isRepo: state.hasGitRepository } }),

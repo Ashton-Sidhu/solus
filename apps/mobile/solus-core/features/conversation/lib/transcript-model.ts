@@ -43,7 +43,8 @@ export type TranscriptItem =
   | { kind: 'browser_snapshot'; id: string; snapshot: BrowserSnapshotRef }
   | { kind: 'image'; id: string; path: string }
   | ToolItem
-  | { kind: 'host_question'; id: string; question: PendingQuestion }
+  /** `answers` is set on an answered `continue-host` card: it stays as one line (T3 #44775). */
+  | { kind: 'host_question'; id: string; question: PendingQuestion; answers?: Readonly<Record<string, string>> }
   /** Another Solus session this conversation sent work to (`agent-cards.ts`). */
   | AgentItem
   | { kind: 'notice'; id: string; text: string; tone: 'error' | 'info' }
@@ -598,6 +599,8 @@ export class TranscriptModel {
     for (const question of this.questions) {
       if (!hasOwnCard(question) || next.some(q => q.questionId === question.questionId && hasOwnCard(q))) continue
       const id = `host-question:${question.questionId}`
+      const shown = this.items.get(id)
+      if (shown?.kind === 'host_question' && shown.answers) continue
       this.items.delete(id)
       this.order = this.order.filter(key => key !== id)
       this.orderChanged = true
@@ -642,6 +645,7 @@ export class TranscriptModel {
         this.metaChanged = true
         return true
       case 'question_answered':
+        this.keepAnsweredCard(event.answer.questionId, event.answer.answers)
         this.resolveRequest(event.answer.questionId)
         return true
       case 'agent_conversation_update':
@@ -1083,6 +1087,13 @@ export class TranscriptModel {
     this.order = [...this.order.slice(0, -1), id, lastId]
     this.orderChanged = true
     return id
+  }
+
+  /** An answered `continue-host` card stays where it was, collapsed to its answer. */
+  private keepAnsweredCard(questionId: string, answers: Readonly<Record<string, string>>): void {
+    const id = `host-question:${questionId}`
+    const item = this.items.get(id)
+    if (item?.kind === 'host_question' && item.question.kind === 'continue-host') this.replace({ ...item, answers })
   }
 
   private resolveRequest(questionId: string, decision?: PermissionDecision): void {

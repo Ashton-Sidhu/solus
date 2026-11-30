@@ -56,6 +56,7 @@ import {
 import { useThreadSearch } from "../../state/queries";
 import { requestThreadMessageJump } from "../threads/threadMessageJump";
 import { useCanShareWithGuest } from "../threads/useCanShareWithGuest";
+import { useCanContinueOnHost, useContinueBlock } from "../../solus/session-continuation";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { serverEnvironment } from "../../state/server";
@@ -295,6 +296,14 @@ export function CommandPalette(props: {
     triageEnvironmentId !== null &&
     serverConfigs.get(triageEnvironmentId)?.environment.capabilities.triage === true;
   const canShareWithGuest = useCanShareWithGuest(activeThreadRef?.environmentId ?? null, activeThreadRef?.threadId);
+  // The open thread's continuation: the action hides while one is under way or the session cannot continue.
+  const mayContinueOnHost = useCanContinueOnHost(activeThreadRef?.environmentId ?? null, activeThreadRef?.threadId);
+  const continueBlock = useContinueBlock(
+    activeThreadRef?.environmentId ?? "",
+    activeThreadRef?.threadId ?? "",
+    activeThreadRef !== null,
+  );
+  const canContinueOnHost = mayContinueOnHost && continueBlock === null;
   const contentMatchByKey = new Map(
     search.matches
       .filter((match) => match.source === "user" || match.source === "assistant")
@@ -425,6 +434,15 @@ export function CommandPalette(props: {
           run: () => navigation.navigate("ThreadGuestShare", activeThreadRef),
         });
       }
+      if (canContinueOnHost) {
+        actions.push({
+          key: "continueOnHost",
+          kind: "action",
+          title: gt("Continue on another host"),
+          searchTerms: ["continue", "host", "machine", "run on", "elsewhere"],
+          run: () => navigation.navigate("ContinueOnHost", activeThreadRef),
+        });
+      }
     }
     const openProjects = projects.filter((project) => project.archivedAt == null);
     const projectItems: CommandPaletteItem[] = [
@@ -503,6 +521,7 @@ export function CommandPalette(props: {
     environments.length,
     canTriage,
     canShareWithGuest,
+    canContinueOnHost,
     navigation,
     projects,
     runCommand,
