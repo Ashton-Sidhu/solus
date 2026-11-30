@@ -34,23 +34,13 @@ function appendPathEntries(target: string[], seen: Set<string>, rawPath: string 
   }
 }
 
-interface PathEntries {
-  ordered: string[]
-  seen: Set<string>
-}
-
-function baseEntries(): PathEntries {
+function mergeCliPath(loginPath?: string): string {
   const ordered: string[] = []
   const seen = new Set<string>()
+  // Keep the shell's tool order. A Dock launch often has /usr/bin first.
+  appendPathEntries(ordered, seen, loginPath)
   appendPathEntries(ordered, seen, process.env.PATH)
-  return { ordered, seen }
-}
-
-/** The usual install folders, for a login shell that names none of them. They
- *  come after its PATH: a version manager's folders must stay ahead of
- *  `~/.local/bin`, or a wrapper there that runs `mise x codex -- codex` finds
- *  itself again and never starts the tool. */
-function appendFallbackEntries({ ordered, seen }: PathEntries): string {
+  // Keep version-manager folders ahead of fallback wrappers in ~/.local/bin.
   appendPathEntries(ordered, seen, isWindows ? windowsFallbackPath() : `${homedir()}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin`)
   return ordered.join(PATH_SEPARATOR)
 }
@@ -72,20 +62,16 @@ function windowsFallbackPath(): string {
 }
 
 function computeCliPathSync(): string {
-  const entries = baseEntries()
   for (const cmd of PATH_PROBE_COMMANDS) {
     try {
       // SIGKILL: `execSync` waits for the shell to exit, and a shell can ignore SIGTERM.
       const discovered = execSync(cmd, { encoding: 'utf-8', timeout: 3000, killSignal: 'SIGKILL' }).trim()
-      if (discovered) {
-        appendPathEntries(entries.ordered, entries.seen, discovered)
-        break // First login shell that answers is authoritative — don't pay for the rest.
-      }
+      if (discovered) return mergeCliPath(discovered)
     } catch {
       // Keep trying fallbacks.
     }
   }
-  return appendFallbackEntries(entries)
+  return mergeCliPath()
 }
 
 /** One probe's stdout, or null when it printed nothing, failed, or ran out of
@@ -119,15 +105,11 @@ function probeShell(cmd: string, timeoutMs: number): Promise<string | null> {
 
 /** Exported for its test; production callers go through `warmCliPath`. */
 export async function computeCliPathAsync(commands: readonly string[] = PATH_PROBE_COMMANDS, timeoutMs = 3000): Promise<string> {
-  const entries = baseEntries()
   for (const cmd of commands) {
     const discovered = await probeShell(cmd, timeoutMs)
-    if (discovered) {
-      appendPathEntries(entries.ordered, entries.seen, discovered)
-      break // First login shell that answers is authoritative — don't pay for the rest.
-    }
+    if (discovered) return mergeCliPath(discovered)
   }
-  return appendFallbackEntries(entries)
+  return mergeCliPath()
 }
 
 // The login shell's environment, between NUL-delimited markers: a profile that

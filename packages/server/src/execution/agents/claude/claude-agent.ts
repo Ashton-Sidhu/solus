@@ -18,7 +18,7 @@ import { createLogger } from '../../../logger'
 import { realPathOf } from '../../../paths'
 import { resolveHomePath } from '../../../platform/paths'
 import { endTreeAfterExit } from '../../../platform/process-tree'
-import { agentExecutables, findOnPath, launchedProcess, startableCommand, warmCliPath, type ProcessUser } from '../../../cli-env'
+import { agentExecutables, findOnPath, getCliPath, launchedProcess, startableCommand, warmCliPath, type ProcessUser } from '../../../cli-env'
 import { solusPluginsDir } from '../plugins'
 import { claudeUsageFromApi, parseClaudeUsageReport } from './claude-usage'
 import { gatewayDiscoveryWaitMs } from './claude-models'
@@ -183,8 +183,8 @@ export interface ClaudeSeat {
 }
 
 /**
- * The child environment. The host login is the host process env as it stands:
- * the CLI reads its own defaults, and an API key the host runs on still applies.
+ * The child environment. The host login keeps the host process env and uses
+ * the resolved CLI PATH on macOS and Linux. The host's API key still applies.
  * A member's seat starts from the member's clean environment
  * (plans/019-acting-identity.md), so no API key, token, key agent or helper the
  * server carries answers for them.
@@ -195,6 +195,7 @@ export interface ClaudeSeat {
  */
 export function claudeEnv(seat?: ClaudeSeat): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...(seat?.env ?? process.env), CLAUDE_CODE_ENABLE_TASKS: '0', CLAUDE_CODE_ENTRYPOINT: 'solus' }
+  if (!seat?.env && process.platform !== 'win32') env.PATH = getCliPath()
   const configuredBinary = seat?.binaryPath
   const binary = configuredBinary && configuredBinary !== 'claude' ? configuredBinary
     : seat?.user ? null : findOnPath('claude', env.PATH ?? '')

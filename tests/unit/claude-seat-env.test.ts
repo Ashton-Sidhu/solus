@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { warmCliPath } from '@solus/server/cli-env'
 import { claudeConfigDir, claudeEnv } from '@solus/server/execution/agents/claude/claude-agent'
 
 // Step 2 plan §3.3 step 4: a member's turn runs on their own login and on nothing the
@@ -40,6 +41,18 @@ describe('claudeEnv', () => {
     const env = claudeEnv()
     expect(env.ANTHROPIC_API_KEY).toBe('host-key')
     expect(env.CLAUDE_CONFIG_DIR).toBe('/host/.claude')
+  })
+
+  test.skipIf(process.platform === 'win32')('Claude host launches use the resolved CLI PATH', async () => {
+    const cliPath = await warmCliPath()
+    const launchPath = process.env.PATH
+    process.env.PATH = '/usr/bin:/bin'
+    try {
+      expect(claudeEnv().PATH).toBe(cliPath)
+      expect(claudeEnv({ home: '/host/.claude', isHostLogin: true }).PATH).toBe(cliPath)
+    } finally {
+      process.env.PATH = launchPath
+    }
   })
 
   // An inherited entrypoint (Solus started from a Claude Code session) must not label Solus's turns.

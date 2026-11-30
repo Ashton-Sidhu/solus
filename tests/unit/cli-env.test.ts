@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { computeCliPathAsync, importLoginShellEnv, loginShellEnvToImport } from '@solus/server/cli-env'
 
 // POSIX login-shell probe: Windows has no login shell to read.
@@ -33,24 +33,34 @@ test.skipIf(process.platform === 'win32')('the PATH probe runs where the server 
 })
 
 // POSIX login-shell probe: Windows has no login shell to read.
-test.skipIf(process.platform === 'win32')('the PATH probe reads the login shell PATH, not the PATH Solus was launched with', () => {
+test.skipIf(process.platform === 'win32')('the login shell PATH takes priority on cold and warm launches', () => {
   // WHY: a Dock launch has only a minimal PATH, and the probe exists to find the
   // tools a profile adds. Double-quoted under `/bin/sh -c`, `$PATH` expanded to
   // the launch PATH before zsh started, so the probe echoed back what it had.
   const node = Bun.which('node')
   if (!node) throw new Error('This test requires Node.js.')
   const home = mkdtempSync(join(tmpdir(), 'solus-path-probe-'))
-  // A system zprofile can replace PATH after zshenv; the user's login profile runs last.
-  writeFileSync(join(home, '.zprofile'), 'export PATH=/probe/login:$PATH\n')
-  writeFileSync(join(home, '.zshrc'), 'export PATH=/probe/login:$PATH\n')
-  writeFileSync(join(home, '.bash_profile'), 'export PATH=/probe/login:$PATH\n')
-  const moduleUrl = new URL('../../packages/server/src/cli-env.ts', import.meta.url).href
-  const script = `const { computeCliPathAsync } = await import(${JSON.stringify(moduleUrl)}); process.stdout.write(await computeCliPathAsync())`
-  const result = Bun.spawnSync([node, '--input-type=module', '-e', script], {
-    env: { PATH: `${dirname(node)}:/usr/bin:/bin`, HOME: home, ZDOTDIR: home },
-  })
   try {
-    expect(result.stdout.toString().split(':')).toContain('/probe/login')
+    // A system profile can replace PATH. Set it in each user profile the probe can read.
+    for (const profile of ['.zprofile', '.zshrc', '.bash_profile']) {
+      writeFileSync(join(home, profile), 'export PATH=/probe/login:/usr/bin:/bin\n')
+    }
+    const moduleUrl = new URL('../../packages/server/src/cli-env.ts', import.meta.url).href
+    const expected = ['/probe/login', '/usr/bin', '/bin', '/probe/app', join(home, '.local/bin')]
+    for (const warm of [false, true]) {
+      const script = `
+        const { getCliPath, warmCliPath } = await import(${JSON.stringify(moduleUrl)})
+        if (${warm}) await warmCliPath()
+        process.stdout.write(getCliPath())
+      `
+      const result = Bun.spawnSync([node, '--input-type=module', '-e', script], {
+        env: { PATH: '/usr/bin:/bin:/probe/app', HOME: home, ZDOTDIR: home },
+      })
+      expect(result.exitCode).toBe(0)
+      const folders = result.stdout.toString().split(':')
+      expect(folders.slice(0, expected.length)).toEqual(expected)
+      expect(new Set(folders).size).toBe(folders.length)
+    }
   } finally {
     rmSync(home, { recursive: true, force: true })
   }

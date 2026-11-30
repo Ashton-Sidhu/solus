@@ -101,6 +101,7 @@ Solus resolves the primary working directory and granted folders for each turn. 
 
 ## 4. Install, sign-in, and seats
 
+- **Command PATH:** use the shared launch environment from `server/src/cli-env.ts`. On macOS and Linux, Solus searches the host's login shell PATH first, then the Solus process PATH, then the fallback install folders. If the login shell gives no PATH, Solus starts with the process PATH. Windows starts with the process PATH.
 - **Managed install:** write a software adapter in `server/src/updates/` (copy `antigravity-software-adapter.ts`), and add it to `update-status-service.ts`. Check the download with its published digest.
 - **Host setup:** add the setup step in `transport/handlers/setup-handlers.ts` (`SETUP_AGENTS`), `SetupAgent` and the `install-<command>` step in `types.ts`, the host capability flag (`agents.<command>`), and the onboarding row in `workspace-ui/.../servers/lib/host-onboarding.ts`.
 - **Seats:** add the provider's folders and files to the tables in `execution/seats/seat-manager.ts` (`SEAT_FOLDERS`, `LOGIN_FILES`, `CREDENTIAL_FILES`). Add the sign-in flow in `seat-login.ts` and `seat-connect.ts`. Add the `/login` command in `contracts/src/agent-auth.ts`.
