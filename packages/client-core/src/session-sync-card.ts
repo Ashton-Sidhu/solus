@@ -1,5 +1,7 @@
 import type { SessionSyncFailure } from '@solus/contracts/rpc'
+import type { SessionContinuationFailure } from '@solus/contracts/session-continuation'
 import type { StatusCardState } from '@solus/contracts/types'
+import { SESSION_SYNC_SETUP_STEP } from '@solus/contracts/setup-card'
 
 /** The host publishes one sync card for each session, with this id prefix. */
 const SESSION_SYNC_CARD_PREFIX = 'session-sync-'
@@ -8,6 +10,18 @@ const SESSION_SYNC_CARD_PREFIX = 'session-sync-'
  *  (docs/plans/portable-sessions.md §19, Part D), for `sessionId` when named. */
 export function isSessionSyncCard(card: Pick<StatusCardState, 'id'>, sessionId?: string): boolean {
   return sessionId ? card.id === `${SESSION_SYNC_CARD_PREFIX}${sessionId}` : card.id.startsWith(SESSION_SYNC_CARD_PREFIX)
+}
+
+/**
+ * How a host's sync of `sessionId` ended in one card, or null while it runs or
+ * when the card shows no sync. A host publishes the sync in one of two places
+ * (docs/plans/continue-on-another-host.md decision 13): the `session-sync-<id>`
+ * card of a `sessionPrepare`, or the `sync` step of a turn's setup card.
+ */
+export function sessionSyncEnd(card: Pick<StatusCardState, 'id' | 'status' | 'steps'>, sessionId: string): 'done' | 'error' | null {
+  if (isSessionSyncCard(card, sessionId)) return card.status === 'done' || card.status === 'error' ? card.status : null
+  const step = card.steps?.find((entry) => entry.id === SESSION_SYNC_SETUP_STEP.id)
+  return step?.status === 'done' || step?.status === 'error' ? step.status : null
 }
 
 /** The names a sync card speaks in. The host knows only ids; the client knows labels. */
@@ -69,13 +83,42 @@ export function sessionSyncFailureText(reason: SessionSyncFailure, names: Sessio
 }
 
 /**
+ * Why a continuation failed, in one short sentence for the line "Could not
+ * continue on {host}." above the composer, on desktop, web, and mobile. The
+ * target is that line's host, so the reason names it only as "there". Null when
+ * the line needs no reason.
+ */
+export function continuationFailureReason(reason: SessionContinuationFailure, names: Pick<SessionSyncCardNames, 'sourceHost' | 'provider'>): string | null {
+  const { sourceHost, provider } = names
+  const reasons = {
+    'not-signed-in': 'It is not signed in to Solus.',
+    'commit-failed': 'The last turn was not saved.',
+    'provider-unavailable': `${provider} is not installed there.`,
+    'seat-required': `${provider} is not connected there.`,
+    'model-unavailable': 'The model is not available there.',
+    'provider-too-old': `${provider} is too old there.`,
+    'source-offline': `${sourceHost} is offline.`,
+    'no-repository': `${sourceHost} has no saved copy yet.`,
+    'no-project-checkout': 'The project has no remote to clone.',
+    diverged: 'Its copy has other turns.',
+    'code-restore': 'The code could not be restored.',
+    'thread-conflict': 'Its copy of the conversation differs.',
+    interrupted: 'It was stopped.',
+    failed: null,
+    'target-unreachable': 'It is not reachable.',
+    'background-work': 'Background work still runs.',
+  } satisfies Record<SessionContinuationFailure, string | null>
+  return reasons[reason]
+}
+
+/**
  * The sync card as the client shows it: each step with its label, the title
  * named for the hosts, and a failed step that says why and what to do. Any
  * other card returns unchanged.
  */
 export function sessionSyncCardView(card: StatusCardState, names: SessionSyncCardNames): StatusCardState {
-  if (!isSessionSyncCard(card)) return card
   const failure = card.syncFailureReason ? sessionSyncFailureText(card.syncFailureReason, names) : null
+  if (!isSessionSyncCard(card)) return syncSetupStepView(card, failure, names)
   const title = card.status === 'error'
     ? `Could not sync to ${names.runHost}`
     : card.status === 'done' ? 'Session ready' : `Syncing from ${names.sourceHost}`
@@ -92,4 +135,23 @@ export function sessionSyncCardView(card: StatusCardState, names: SessionSyncCar
   const hostDetail = card.steps.find((step) => step.status === 'error')?.detail
   if (failure && hostDetail && !card.output?.length) shown.output = [hostDetail]
   return shown
+}
+
+/**
+ * The `sync` step of a turn's setup card (docs/plans/continue-on-another-host.md
+ * decision 13): its parts named as the sync card names its steps, and a failed
+ * step that says why. A card with no `sync` step returns unchanged.
+ */
+function syncSetupStepView(card: StatusCardState, failure: SessionSyncFailureText | null, names: SessionSyncCardNames): StatusCardState {
+  if (!card.steps.some((step) => step.id === SESSION_SYNC_SETUP_STEP.id)) return card
+  return {
+    ...card,
+    steps: card.steps.map((step) => {
+      if (step.id !== SESSION_SYNC_SETUP_STEP.id) return step
+      const shown = { ...step }
+      if (step.substeps) shown.substeps = step.substeps.map((part) => ({ ...part, label: sessionSyncStepLabel(part.id, names) ?? part.label }))
+      if (step.status === 'error' && failure) shown.detail = failure.message
+      return shown
+    }),
+  }
 }

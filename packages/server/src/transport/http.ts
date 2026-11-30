@@ -31,6 +31,7 @@ import { registerRunnerRoutes, type RunnerDeliveryIntake } from './runner-routes
 import { registerSessionRepositoryRoutes, type SessionRepositoryRoutes } from './session-repository-routes'
 import { registerSessionBundleRoute } from './session-bundle-route'
 import { SESSION_BUNDLE_ROUTE_PREFIX, type SessionBundleTransfers } from '../sync/sessions/session-bundle-transfers'
+import type { SessionBundleReceipts } from '../sync/sessions/session-bundle-receipts'
 import { delegateFromPresentedToken, type DelegationScope } from '../sync/delegations'
 import { createTokenBucketRateLimiter } from './rate-limit'
 import { filePathsToAttachments } from './attachment-utils'
@@ -117,6 +118,8 @@ export interface HttpServerOptions {
   sessionRepositories?: SessionRepositoryRoutes
   /** The session bundle stream to another host (docs/plans/session-storage.md §8). The download secret is the credential. */
   sessionBundles?: Pick<SessionBundleTransfers, 'download'>
+  /** The session bundle pushes from another host (docs/plans/continue-on-another-host.md decision 5). The upload secret is the credential. */
+  sessionBundleReceipts?: Pick<SessionBundleReceipts, 'upload'>
   /** The device hub proxy's video routes (docs/plans/native-devices.md, D2). The token is the credential. */
   deviceHub?: { serve(token: string, route: string, signal: AbortSignal, request?: Request): Promise<Response> }
   /** Long-form voice transcription implementation supplied by the host. */
@@ -616,7 +619,7 @@ export function buildHttpServer(opts: HttpServerOptions = {}): BuiltHttpServer {
 
   registerRunnerRoutes(app, opts)
   registerSessionRepositoryRoutes(app, opts)
-  registerSessionBundleRoute(app, opts.sessionBundles)
+  registerSessionBundleRoute(app, opts.sessionBundles, opts.sessionBundleReceipts)
 
   app.post('/auth/revoke', async (c) => {
     if (!verifySessionToken(readBearer(c))) return c.json({ error: 'Unauthorized' }, 401)

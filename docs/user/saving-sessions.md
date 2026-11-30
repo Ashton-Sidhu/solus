@@ -49,11 +49,22 @@ Where Solus reads a session from depends on the setting and on the kind of compu
 Other differences when the copy is off:
 
 - **Search** looks only in the hosts that are on now. If a host does not answer, Solus says that the search is incomplete.
-- **Continue on another host** (Run on) needs the first host to be on, because the second host copies the session from it. With the copy on, the second host can also take the session from Solus Cloud, if your Solus Cloud stores sessions.
+- **Continue on another host** needs the first host to be on when the copy is off. With the copy on, the second host can take the session from Solus Cloud while the first host is off, if your Solus Cloud stores sessions. See [Continue on another host](#continue-on-another-host).
 - **A stopped cloud machine** shows its sessions when it starts again.
 - **The phone** keeps the last page of each session that it opened, so you can see it before the host answers. It does not get a session from Solus Cloud.
 
 When Solus cannot read a session because its computer is off and there is no copy, it says: "Solus Cloud has no copy of this session. It is stored only on the machine that ran it."
+
+## Continue on another host
+
+**Continue on another host** moves a started session to another of your hosts. Its next turn runs there.
+
+- **Where to start it:** on desktop and web, the host icon in the session action bar, the command palette, or the session's context menu. On the phone, the thread header menu, the command palette, or a long press on the session in the list. An agent can also ask for it with a card; the session moves only when you click **Continue**.
+- **What moves:** the conversation and the code of each repository of the session, with your edits since the last turn and new files that Git does not ignore. A repository of the codebase that no turn changed is copied from its remote on the second host. A session that works in the project's own folder, not in a worktree of its own, takes only the files it changed; the host list then says how many other changed files stay on the first host.
+- **How it moves:** the host the session is on now sends the session to the host you choose. The second host does not need to reach the first one.
+- **During a turn:** the session continues there when the turn ends. **Keep here** cancels. A new prompt on the first host before that also cancels.
+- **If it fails:** the session stays where it was, and the notice above the composer says why, with **Try again**.
+- **After it moves:** the conversation follows the session to the second host. A prompt that you send later on the first host gets the newer turns from the second host first.
 
 ## When you change the setting
 

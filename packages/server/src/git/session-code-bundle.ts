@@ -56,10 +56,7 @@ async function treeOf(repoRoot: string, commit: string): Promise<string> {
   return runAsync('git', ['rev-parse', `${commit}^{tree}`], repoRoot)
 }
 
-/**
- * Write the bundle of `state` to `outFile`. The bundle refs exist in the project
- * only while Git reads them; the snapshot refs keep the objects.
- */
+/** Write the bundle of `state` to `outFile`. */
 export async function writeTurnCodeBundle(repoRoot: string, state: TurnCodeState, outFile: string): Promise<TurnCodeBundle> {
   const refs = new Map<string, string>()
   let previous = state.previousCommit
@@ -74,12 +71,44 @@ export async function writeTurnCodeBundle(repoRoot: string, state: TurnCodeState
     previous = snapshot.sha
   }
   if (state.headSha) refs.set(bundleRef(state.sessionId, 'head'), state.headSha)
-  if (!refs.size) return { kind: 'empty' }
+  return writeCodeBundle(repoRoot, refs, state.carried, outFile)
+}
 
+/** The code state of a checkpoint (docs/plans/continue-on-another-host.md decision 10). */
+export interface CheckpointCodeState {
+  sessionId: string
+  /** The commit of the live tree. */
+  commit: string
+  headSha: string | null
+  /** Commits that an earlier bundle of this session carried. */
+  carried: string[]
+}
+
+/** A commit of the live tree at a checkpoint, after `parent`: the last snapshot of the session, or its base. */
+export async function checkpointCommit(repoRoot: string, sessionId: string, treeSha: string, parent: string, at: number): Promise<string> {
+  const date = `@${Math.floor(at / 1000)} +0000`
+  return runAsync('git', ['commit-tree', treeSha, '-p', parent, '-m', `solus-snapshot sid=${sessionId} checkpoint`],
+    repoRoot, { env: { ...WRAP_AUTHOR_ENV, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date } })
+}
+
+/** Write the bundle of a checkpoint: its commit and the branch tip, less what origin and the earlier bundles hold. */
+export async function writeCheckpointCodeBundle(repoRoot: string, state: CheckpointCodeState, outFile: string): Promise<TurnCodeBundle> {
+  const refs = new Map([[bundleRef(state.sessionId, 'checkpoint'), state.commit]])
+  if (state.headSha) refs.set(bundleRef(state.sessionId, 'head'), state.headSha)
+  return writeCodeBundle(repoRoot, refs, state.carried, outFile)
+}
+
+/**
+ * Write a bundle of `refs`, less origin and `carried`. A repository with no
+ * `origin` gets its whole history in its first bundle. The refs exist in the
+ * project only while Git reads them; the snapshot refs keep the objects.
+ */
+async function writeCodeBundle(repoRoot: string, refs: Map<string, string>, carried: string[], outFile: string): Promise<TurnCodeBundle> {
+  if (!refs.size) return { kind: 'empty' }
   try {
     for (const [ref, sha] of refs) await runAsync('git', ['update-ref', ref, sha], repoRoot)
     try {
-      await runAsync('git', ['bundle', 'create', outFile, ...refs.keys(), '--not', '--remotes=origin', ...state.carried], repoRoot, { timeout: BUNDLE_TIMEOUT_MS })
+      await runAsync('git', ['bundle', 'create', outFile, ...refs.keys(), '--not', '--remotes=origin', ...carried], repoRoot, { timeout: BUNDLE_TIMEOUT_MS })
     } catch (error) {
       // Git refuses a bundle with no object: every ref is in known history.
       if (error instanceof Error && /empty bundle/i.test(error.message)) return { kind: 'empty' }

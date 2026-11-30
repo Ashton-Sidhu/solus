@@ -39,7 +39,16 @@ export interface SessionContinuationTarget {
 }
 
 export interface SessionContinuationTargetsRequest { sessionId: string }
-export interface SessionContinuationTargetsResult { targets: SessionContinuationTarget[] }
+export interface SessionContinuationTargetsResult {
+  targets: SessionContinuationTarget[]
+  /**
+   * The changed and untracked files that stay on the session's host: in each
+   * repository where the session works in a shared checkout (not its own
+   * worktree), those that are not the session's own changed paths. Absent or 0:
+   * nothing stays, and the picker shows no note.
+   */
+  stayingChangedFiles?: number
+}
 
 export interface SessionContinueRequest {
   sessionId: string
@@ -81,3 +90,41 @@ export interface ContinueHostAsk {
   reason?: string
   targets: SessionContinuationTarget[]
 }
+
+/** The answer of a `continue-host` card: the chosen target, or a decline. */
+export type ContinueHostAnswer =
+  | { status: 'chosen'; hostId: string }
+  | { status: 'declined' }
+
+/** The answers a client sends with `respondQuestion` for a `continue-host` card. */
+export function continueHostAnswers(answer: ContinueHostAnswer): Record<string, string> {
+  return answer.status === 'declined' ? { status: 'declined' } : { status: 'chosen', hostId: answer.hostId }
+}
+
+/** The answer in `respondQuestion` answers, or null when they are not a `continue-host` answer. */
+export function parseContinueHostAnswers(answers: Readonly<Record<string, string>>): ContinueHostAnswer | null {
+  if (answers.status === 'declined') return { status: 'declined' }
+  if (answers.status === 'chosen' && answers.hostId) return { status: 'chosen', hostId: answers.hostId }
+  return null
+}
+
+/** The label of the chosen host, which the host adds when it records a `continue-host` answer. */
+export const CONTINUE_HOST_LABEL_KEY = 'hostLabel'
+
+/**
+ * What an answered `continue-host` card says, on every client: the host the
+ * session continued on ("Continued on {host}"), or that it stayed ("Stayed
+ * here"). Null when the answers are not a `continue-host` answer.
+ */
+export function continueHostOutcome(
+  answers: Readonly<Record<string, string>>,
+  targets: readonly SessionContinuationTarget[] = [],
+): { kind: 'chosen'; label: string } | { kind: 'declined' } | null {
+  if (Object.keys(answers).some((key) => key !== 'status' && key !== 'hostId' && key !== CONTINUE_HOST_LABEL_KEY)) return null
+  const answer = parseContinueHostAnswers(answers)
+  if (!answer) return null
+  if (answer.status === 'declined') return { kind: 'declined' }
+  const label = targets.find((target) => target.hostId === answer.hostId)?.label ?? answers[CONTINUE_HOST_LABEL_KEY] ?? answer.hostId
+  return { kind: 'chosen', label }
+}
+

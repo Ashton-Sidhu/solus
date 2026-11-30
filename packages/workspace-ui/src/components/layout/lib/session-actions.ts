@@ -10,6 +10,8 @@ export type SessionAction = {
   /** Formatted default shortcut, or "" when the action has none. */
   shortcut: string;
   count?: number;
+  /** Set when the action cannot run now: why not, in words. It stays in the row and the list. */
+  disabledReason?: string;
   run: () => void;
 };
 
@@ -33,3 +35,8 @@ export function filterSessionActions(
   ];
 }
 
+
+/** Where the continue picker opens: the action row's host icon, or the row itself when its actions are folded into their list. */
+export function continueOnHostAnchor(row: HTMLElement | null): HTMLElement | null {
+  return row?.querySelector<HTMLElement>('[data-session-action="continue-on-host"]') ?? row
+}

@@ -8,6 +8,7 @@ import type { SessionRepositoryTokenResponse } from '@solus/contracts/session-re
 import type { Actor } from '../../admission/actor'
 import { GitRemote } from '../../sync/git-storage/git-remote'
 import { fileDigest, SessionRepository } from '../../sync/sessions/session-repository'
+import { storedCodeBundles } from '../../sync/sessions/session-manifest'
 import { SessionSyncError, type SessionSource, type SessionSourceRequest, type SourceBundle } from './session-sync'
 
 export type SessionReadAccess = (sessionId: string, actor: Actor, signal: AbortSignal) => Promise<SessionRepositoryTokenResponse | null>
@@ -105,8 +106,8 @@ async function fetchCodeBundles(
   fetchImpl: typeof fetch,
 ): Promise<void> {
   const file = `${outFile}.code`
-  for (const { bundle } of (await copy.readManifest(head)).turns) {
-    if (bundle?.kind !== 'stored' || await copy.hasCodeBundle(bundle.sha256) || await local?.hasCodeBundle(bundle.sha256)) continue
+  for (const bundle of storedCodeBundles(await copy.readManifest(head))) {
+    if (await copy.hasCodeBundle(bundle.sha256) || await local?.hasCodeBundle(bundle.sha256)) continue
     const url = await getCodeUrl({ sessionId, sha256: bundle.sha256, bytes: bundle.bytes }, actor, signal)
     if (!url) throw new SessionSyncError('code-restore', 'A session code bundle is not in Solus Cloud.')
     const response = await fetchImpl(url, { signal })

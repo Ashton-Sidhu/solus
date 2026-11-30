@@ -24,7 +24,7 @@ import { buildSystemPrompt } from '../agents/system-hint'
 import { portableSessionPathNote } from '../agents/runtime-instructions'
 import { taskIdForSession } from '../../data/tasks/task-sessions'
 import { SessionShelf } from '../../data/sessions/session-states'
-import { organizationOfSession, sessionIsOrganizationWork } from '../../data/sessions/session-records'
+import { getSessionRecord, organizationOfSession, sessionIsOrganizationWork } from '../../data/sessions/session-records'
 import { workspaceToolContext } from '../../data/workspace/tool-context'
 import { DEFAULT_EXECUTION_PREFERENCES } from '@solus/contracts/settings'
 import { ANY_ORGANIZATION, LOCAL_ORGANIZATION_ID } from '../../admission/principal'
@@ -44,7 +44,7 @@ import { HOST_ACTOR, ownerKeyOf, type Actor } from '../../admission/actor'
 import { integrationToolbox } from '../../integrations/integration-tools'
 import { appOperationAgentTools } from '../agents/tools/app-tools'
 import { withActorScope } from '../seats/acting-identity'
-import { AGENT_SETUP_STEP, CODEBASE_COPY_STEP_LABEL, WORKTREE_SETUP_STEPS, worktreeSetupCardId } from '@solus/contracts/setup-card'
+import { AGENT_SETUP_STEP, CODEBASE_COPY_STEP_LABEL, SESSION_SYNC_SETUP_STEP, WORKTREE_SETUP_STEPS, worktreeSetupCardId } from '@solus/contracts/setup-card'
 import { GithubConnectionRequiredError } from '../../providers/github/connection-required'
 import { getDefaultBranch, recreateMissingWorktree } from '../../git/worktree-manager'
 import { accountConnectionsUrl } from '../../vault/account-reads'
@@ -57,6 +57,7 @@ import type { SessionRuntime, SessionRunRequest, SessionRunLifecycle } from '../
 import { taskSystemContext, logNewSessionPrompt } from './run-task-context'
 import { taskFolderStages, type CreateSessionTaskFolder, type CreatedSessionTaskFolder, type TaskFolderTurn } from './session-task-folders'
 import type { SessionFoldersTurn } from './session-folders'
+import type { SyncedSession } from './session-sync'
 import type { TaskFolderPlan } from '../../git/task-folder-plan'
 
 const log = createLogger('SessionRuntime', 'run-launcher.ts')
@@ -464,7 +465,90 @@ export class RunLauncher {
     return projectRoot ? [...new Set([...granted, resolveHomePath(projectRoot)])] : granted
   }
 
+  /**
+   * The `sync` setup step (docs/plans/continue-on-another-host.md decision 13):
+   * a turn on a host that is behind makes it current before anything else.
+   * Stop ends it. A failure fails the turn with `recovery: 'sync'`, and Retry
+   * runs the same prompt, which syncs again. A sync that moved the session here
+   * moves the run to its restored folder. Null when the host is current.
+   */
+  private async syncSession(request: SessionRunRequest, turn: Turn): Promise<{ step: StatusCardStep; pathNote?: { from: string; to: string } } | null> {
+    const sync = this.rt.sessionSync
+    const { sessionId, options, input } = request
+    // A fork's first prompt syncs the session it branches from.
+    const syncSessionId = input.forked && options.forkSourceSessionId ? options.forkSourceSessionId : sessionId
+    if (!sync || !sync.isBehind(syncSessionId, options)) return null
+    const step: StatusCardStep = { ...SESSION_SYNC_SETUP_STEP, status: 'active', startedAt: Date.now() }
+    const agent: StatusCardStep = { ...AGENT_SETUP_STEP, status: 'pending' }
+    const card = (): StatusCardState => ({
+      id: worktreeSetupCardId(sessionId),
+      title: step.status === 'error' ? 'Session sync failed' : `${SESSION_SYNC_SETUP_STEP.label}…`,
+      icon: 'server', status: step.status === 'error' ? 'error' : 'active', steps: [{ ...step }, { ...agent }],
+    })
+    const controller = new AbortController()
+    this.pendingSetupControllers.get(sessionId)?.abort(new Error('Interrupted'))
+    this.pendingSetupControllers.set(sessionId, controller)
+    const releaseSync = turn.onStop(() => { controller.abort(new Error('Interrupted')); return true })
+    this.rt.publish(sessionId, { type: 'status_card', card: card() })
+    try {
+      const result = await sync.sync({
+        sessionId: syncSessionId, knownHead: options.knownHead ?? null, sourceHostId: options.sourceHostId,
+        receivedTransferId: options.receivedTransferId, repository: request.repository?.repository,
+      }, request.actor ?? HOST_ACTOR, request.repository?.deviceId ?? request.deviceId, controller.signal, (substeps) => {
+        step.substeps = substeps
+        this.rt.publish(sessionId, { type: 'status_card', card: card() })
+      })
+      if (controller.signal.aborted) throw new Error('Interrupted')
+      if (result.state === 'failed') {
+        Object.assign(step, { status: 'error', endedAt: Date.now(), detail: result.message })
+        const failed = card()
+        failed.recovery = 'sync'
+        failed.syncFailureReason = result.reason
+        this.failedSetupPrompts.set(sessionId, options)
+        this.rt.statuses.endTurn(sessionId, 'failed', turn)
+        this.rt.publish(sessionId, { type: 'status_card', card: failed })
+        throw new Error(result.message)
+      }
+      Object.assign(step, { status: 'done', endedAt: Date.now() })
+      if (syncSessionId === sessionId) await this.continueHere(request, result.synced)
+      return { step, pathNote: result.synced?.pathNote }
+    } finally {
+      releaseSync()
+      if (this.pendingSetupControllers.get(sessionId) === controller) this.pendingSetupControllers.delete(sessionId)
+    }
+  }
+
+  /**
+   * After its sync the run works where the session is on this host: the folder
+   * the sync restored, on the thread it imported; for a host that was current
+   * already, its own checkout of the session. The sender's context can name the
+   * paths of another host (a continuation's `nextPrompt` comes from the source host).
+   */
+  private async continueHere(request: SessionRunRequest, synced: SyncedSession | undefined): Promise<void> {
+    const { sessionId, input } = request
+    if (synced) {
+      Object.assign(input, { workingDirectory: synced.cwd, projectPath: synced.projectRoot ?? synced.cwd, gitContext: synced.checkout })
+      // A sender that did not know the thread (the newer copy note, a continuation's next prompt) continues it too.
+      if (input.provider === synced.provider && !input.forked) {
+        input.agentSessionId = synced.threadId
+        request.target = { kind: 'session', sessionId }
+      }
+      if (synced.checkout) this.rt.publish(sessionId, { type: 'git_context', cwd: synced.cwd, gitContext: synced.checkout })
+    } else {
+      const checkout = this.rt.sessionCheckouts.getGitContext(sessionId)
+      const record = checkout?.worktreePath ? null : await getSessionRecord(ANY_ORGANIZATION, sessionId).catch(() => null)
+      const cwd = checkout?.worktreePath ?? record?.cwd
+      if (!cwd) return
+      Object.assign(input, { workingDirectory: cwd, projectPath: checkout?.repoRoot ?? record?.projectRoot ?? cwd, gitContext: checkout ?? null })
+    }
+    // The session has its folder here: the run makes no worktree and copies no repository.
+    input.worktreeBaseBranch = null
+    input.worktreeRepositories = null
+    request.repository = undefined
+  }
+
   private async launchRun(request: SessionRunRequest, turnTraceId: string, turn: Turn, releaseLaunch: () => void): Promise<StartedRun> {
+    const synced = await this.syncSession(request, turn)
     await this.rt.sessionCheckouts.finishHeldMove(request.sessionId)
     request = this.rt.sessionCheckouts.continueInMovedCheckout(request)
     // More than one prompt can be queued before the first fork turn obtains
@@ -599,14 +683,17 @@ export class RunLauncher {
       : null
     const copiesMembersOnly = !repositoryRun && !!codebaseCopy && await codebaseCopy.needsCopy(input.codebaseId ?? null, request.actor ?? HOST_ACTOR)
     const setupSteps: StatusCardStep[] = [
-      ...(repositoryRun || copiesMembersOnly ? [{ id: 'repository', label: codebaseCopy ? CODEBASE_COPY_STEP_LABEL : 'Preparing repository' }] : []),
-      ...(makesWorktree ? WORKTREE_SETUP_STEPS : []),
-      AGENT_SETUP_STEP,
-    ].map((step): StatusCardStep => ({ ...step, status: 'pending' }))
+      ...(synced ? [synced.step] : []),
+      ...[
+        ...(repositoryRun || copiesMembersOnly ? [{ id: 'repository', label: codebaseCopy ? CODEBASE_COPY_STEP_LABEL : 'Preparing repository' }] : []),
+        ...(makesWorktree ? WORKTREE_SETUP_STEPS : []),
+        AGENT_SETUP_STEP,
+      ].map((step): StatusCardStep => ({ ...step, status: 'pending' })),
+    ]
     // Inline status card mirroring the pre-run setup. The renderer clears it
     // once the session leaves 'connecting'; a failed card is kept until the
     // user retries setup or explicitly chooses the project directory.
-    let setupCardActive = false
+    let setupCardActive = !!synced
     // The person stopped the worktree setup to work in the project folder.
     let worksLocally = false
     let createdWorktreePath: string | undefined
@@ -736,7 +823,7 @@ export class RunLauncher {
           await codebaseCopy.addRoots(sessionId, input.codebaseId ?? null, request.actor ?? HOST_ACTOR)
         }
         setStep('repository', codebaseCopy ? { status: 'done', substeps: codebaseCopy.snapshot() } : { status: 'done' })
-        announceStep(setupSteps[1].id)
+        announceStep(setupSteps[setupSteps.findIndex((step) => step.id === 'repository') + 1]!.id)
         publishSetupCard()
       } catch (e) {
         if (setupController.signal.aborted) {
@@ -809,7 +896,7 @@ export class RunLauncher {
         onStep: (update) => {
           setupCardActive = true
           setStep('repository', update)
-          if (update.status === 'done') announceStep(setupSteps[1].id)
+          if (update.status === 'done') announceStep(setupSteps[setupSteps.findIndex((step) => step.id === 'repository') + 1]!.id)
           publishSetupCard()
         },
       })
@@ -1239,7 +1326,7 @@ export class RunLauncher {
         extraInstructions: effectiveInput.extraInstructions,
         modelInstructions: effectiveInput.modelInstructions,
       })
-      const pathNote = this.rt.sessionSync?.takeNote(sessionId)
+      const pathNote = synced?.pathNote
       const systemPrompt = [
         userInstructions,
         options.systemPrompt,

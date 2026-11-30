@@ -10,6 +10,7 @@
     Check as CheckIcon,
     GitFork as GitForkIcon,
     GitFork as TreeStructureIcon,
+    Server as HostIcon,
     MessagesSquare as ChatsIcon,
     Copy as CopyIcon,
     Link as LinkIcon,
@@ -31,6 +32,7 @@
   import { requestInputFocus } from "../../lib/inputFocus";
   import * as ContextMenu from "../ui/context-menu";
   import { sessionPinAction } from "./lib/session-actions";
+  import { CONTINUE_ON_HOST_LABEL } from "../servers/lib/continue-on-host";
   import { selectSessionRename } from "./lib/session-context-menu";
   import { SNOOZE_CHOICES, snoozeUntilFor } from "./lib/snooze";
   import { askInsights } from "../insights/lib/ask-insights";
@@ -190,6 +192,18 @@
     const targetTabId = tabId;
     onClose();
     if (targetTabId) await session.opening.forkTab(targetTabId);
+  }
+
+  const offersContinue = $derived(!!tabId && session.continuations.offers(tabId));
+  const continueBlockedReason = $derived(offersContinue && tabId ? session.continuations.blockedReason(tabId) : null);
+
+  function continueOnHost() {
+    const targetTabId = tabId;
+    onClose();
+    if (!targetTabId) return;
+    // The picker opens on the session's action row: the tab comes on screen first.
+    session.selectTab(targetTabId);
+    session.continuations.openPicker(targetTabId);
   }
 
   async function continueWorktree() {
@@ -516,6 +530,12 @@
           {#if !isContinuingWorktree}
             <ContextMenu.Shortcut>{comboHint("global.continue-worktree")}</ContextMenu.Shortcut>
           {/if}
+        </ContextMenu.Item>
+      {/if}
+      {#if offersContinue}
+        <ContextMenu.Item disabled={!!continueBlockedReason} title={continueBlockedReason ?? undefined} onSelect={continueOnHost}>
+          <HostIcon />
+          {CONTINUE_ON_HOST_LABEL}
         </ContextMenu.Item>
       {/if}
       <ContextMenu.Separator />

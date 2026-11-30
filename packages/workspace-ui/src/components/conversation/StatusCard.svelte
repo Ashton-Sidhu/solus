@@ -26,6 +26,8 @@
     /** Keep the steps open once done: the last step is the result to read (adding a machine over SSH). */
     keepsStepsOpen?: boolean;
     onRetry?: () => void;
+    /** The `sync` setup step failed: the turn runs again, with its sync. */
+    onRetrySync?: () => void;
     onWorkLocally?: () => void;
     onCancel?: () => void;
     /** A session sync failed for want of a seat: open the connect flow. */
@@ -36,7 +38,7 @@
     stepAddon?: Snippet<[StatusCardStep]>;
   }
 
-  let { card, skipMotion = false, keepsStepsOpen = false, onRetry, onWorkLocally, onCancel, onConnectSeat, connectSeatLabel = "Connect", stepAddon }: Props = $props();
+  let { card, skipMotion = false, keepsStepsOpen = false, onRetry, onRetrySync, onWorkLocally, onCancel, onConnectSeat, connectSeatLabel = "Connect", stepAddon }: Props = $props();
   const syncAction = $derived(card.status === "error" && card.syncFailureReason ? sessionSyncFailureAction(card.syncFailureReason) : null);
 
   // A card the client makes has no host times: its step times are what this
@@ -103,6 +105,9 @@
       {#if isError && card.recovery === "worktree"}
         {#if onWorkLocally}<TranscriptCardAction pill kind="ghost" onclick={onWorkLocally}>Work locally</TranscriptCardAction>{/if}
         {#if onRetry}<TranscriptCardAction pill kind="primary" onclick={onRetry}>Retry setup</TranscriptCardAction>{/if}
+      {/if}
+      {#if isError && card.recovery === "sync" && onRetrySync}
+        <TranscriptCardAction pill kind="primary" onclick={onRetrySync}>Retry</TranscriptCardAction>
       {/if}
       {#if canWorkLocally}
         <TranscriptCardAction pill kind="ghost" onclick={onWorkLocally}>Work locally</TranscriptCardAction>

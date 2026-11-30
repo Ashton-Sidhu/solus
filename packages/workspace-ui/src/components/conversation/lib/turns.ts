@@ -1,6 +1,7 @@
 import { cutText } from '@solus/contracts/text-cut'
 import { isQuestionTool } from '@solus/contracts/question-history'
 import { isSecretTool } from '@solus/contracts/secret-request'
+import { continueHostOutcome } from '@solus/contracts/session-continuation'
 import type { User } from '@solus/contracts/user'
 import type { Activity } from '@solus/contracts/activity'
 import type { Message, SessionStatus } from '@solus/contracts/types'
@@ -12,6 +13,8 @@ import { isSavedHtmlArtifact } from './artifact-group'
 export type GroupedItem =
   | { kind: 'question'; message: Message }
   | { kind: 'secret-receipt'; message: Message }
+  /** An answered `continue-host` card: one line, "Continued on {host}" or "Stayed here". */
+  | { kind: 'continue-host-answer'; message: Message }
   | { kind: 'user'; message: Message }
   | { kind: 'assistant'; message: Message }
   /** Thoughts between two prose blocks with no tool call beside them. Once a
@@ -123,6 +126,14 @@ function flushActivity(grouping: Grouping): void {
   grouping.activity = []
 }
 
+/** An answered `continue-host` card is its own one-line item; every other answer is a question. */
+function answerKind(message: Message): 'question' | 'continue-host-answer' {
+  return message.questionAnswer && continueHostOutcome(message.questionAnswer.answers) ? 'continue-host-answer' : 'question'
+}
+
+/** The items that report that the turn asked, when the turn folds away. */
+const ANSWER_KINDS: ReadonlySet<GroupedItem['kind']> = new Set(['question', 'secret-receipt', 'continue-host-answer'])
+
 /** Group `messages[start..end)` into `grouping`. */
 export function groupInto(grouping: Grouping, messages: Message[], start: number, end: number): void {
   const result = grouping.items
@@ -135,7 +146,7 @@ export function groupInto(grouping: Grouping, messages: Message[], start: number
       result.push({ kind: 'mcp-app', message: msg })
     } else if (msg.questionAnswer || (msg.role === 'tool' && isQuestionTool(msg.toolName) && msg.toolStatus !== 'running')) {
       flushActivity(grouping)
-      result.push({ kind: 'question', message: msg })
+      result.push({ kind: answerKind(msg), message: msg })
     } else if (msg.role === 'tool' && isSecretTool(msg.toolName) && msg.secretOutcomes) {
       flushActivity(grouping)
       result.push({ kind: 'secret-receipt', message: msg })
@@ -502,7 +513,7 @@ export function buildTurns(items: GroupedItem[], opts: { running: boolean }): Tu
       // An answered question folds away with the rest of the work, so the row
       // has to report that the turn asked — otherwise a decision the reader
       // made disappears from the transcript once the turn ends.
-      if (item.kind === 'question' || item.kind === 'secret-receipt') turn.tools.push(item.message)
+      if (ANSWER_KINDS.has(item.kind) && 'message' in item) turn.tools.push(item.message)
     }
 
     // Only a notice at the very end closed the run; one in the middle is a

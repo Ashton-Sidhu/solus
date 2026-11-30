@@ -312,7 +312,6 @@ export interface SolusAPI {
   prompt(ctx: IpcContext, options: PromptOptions): Promise<PromptDispatchResult>
   sessionPrepare(request: import('./rpc').SessionPrepareRequest): Promise<import('./rpc').SessionPrepareResult>
   sessionRepositoryBundle(request: import('./rpc').SessionRepositoryBundleRequest): Promise<import('./rpc').SessionRepositoryBundleResult>
-  sessionRepositoryBundleChunk(request: import('./rpc').SessionRepositoryBundleChunkRequest): Promise<import('./rpc').SessionRepositoryBundleChunkResult>
   /** Host to host: open a push of a session repository (docs/plans/continue-on-another-host.md decision 5). */
   sessionRepositoryReceive(request: import('./session-continuation').SessionRepositoryReceiveRequest): Promise<import('./session-continuation').SessionRepositoryReceiveResult>
   /** Host to host: the caller holds a newer copy of the session (decision 14). */

@@ -174,6 +174,7 @@ export const TOOL_ACCESS = {
   send_session: { action: 'drive.prompt', resource: inputId('session', 'session_id') },
   stop_session: { action: 'drive.prompt', resource: sessionIdOrCaller },
   fork_session: { action: 'drive.prompt', resource: sessionIdOrCaller },
+  continue_on_host: ownSession('drive.prompt'),
   organize_session: { action: 'edit', resource: sessionIdOrCaller },
   queue_session: { action: 'drive.prompt', resource: sessionIdOrCaller },
   list_sessions: { permission: 'host.sessions.read' },

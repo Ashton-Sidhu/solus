@@ -49,6 +49,8 @@
   import QueuedPromptGroup from "./queued/QueuedPromptGroup.svelte";
   import SuggestionGroup from "./suggestions/SuggestionGroup.svelte";
   import SessionStatusCard from "./SessionStatusCard.svelte";
+  import ContinuationNotice from "./ContinuationNotice.svelte";
+  import ContinueHostCard from "./ContinueHostCard.svelte";
   import SessionCloudRead from "./SessionCloudRead.svelte";
 
   import type { TaskLinkContext } from "../tasks/link-control/lib/task-link-control";
@@ -887,6 +889,7 @@
           <!-- A finished setup card belongs to the turn its send started, so the
                last turn draws it; this slot is for setup that runs or failed. -->
           <SessionStatusCard {sess} {tabId} onCancel={stopRun} />
+          <ContinuationNotice {sess} {tabId} />
 
           {#if sess.permissionQueue.length > 0}
             <PermissionCard
@@ -913,6 +916,11 @@
               <!-- add_host's Sign in card: the session host closes it when the new host reports the sign-in. -->
               {#key sess.questionQueue[0].questionId}
                 <HostProvidersCard tabId={tab.id} request={sess.questionQueue[0]} ask={sess.questionQueue[0].hostProviders} />
+              {/key}
+            {:else if sess.questionQueue[0].kind === "continue-host" && sess.questionQueue[0].continueHost}
+              <!-- continue_on_host's card: Continue or Not now answers with respondQuestion. -->
+              {#key sess.questionQueue[0].questionId}
+                <ContinueHostCard tabId={tab.id} request={sess.questionQueue[0]} ask={sess.questionQueue[0].continueHost} />
               {/key}
             {:else if sess.questionQueue[0].kind === "cloud-machine" && sess.questionQueue[0].cloudMachine}
               <!-- A cloud machine tool's card: it collects the choice and answers with respondQuestion.

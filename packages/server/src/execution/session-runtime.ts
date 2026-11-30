@@ -53,6 +53,7 @@ import { SessionTaskFolders } from './sessions/session-task-folders'
 import { PromptDispatch } from './sessions/prompt-dispatch'
 import { hasOpenBackgroundQuery } from './sessions/background-work'
 import { Turns } from './sessions/turns'
+import type { SessionContinuations } from './sessions/session-continuations'
 import type { SessionArchiveWriter } from '../sync/sessions/session-archive-writer'
 import type { SessionSync } from './sessions/session-sync'
 
@@ -128,6 +129,9 @@ export interface SessionRunRequest {
   /** The repository to copy before the run starts: a Run on send to a host
    *  that has no checkout yet. Kept only in memory, as it can hold a credential. */
   repository?: RepositoryRun
+  /** The paired device that sent the prompt. A sync that must clone the project
+   *  writes the checkout for it, as a copy of `repository` does. */
+  deviceId?: string
   /** The other members of the run's codebase to copy before the run starts.
    *  Kept only in memory, as it can hold a credential. */
   codebaseCopy?: CodebaseCopyRun
@@ -282,6 +286,8 @@ export class SessionRuntime extends EventEmitter {
   /** Writes each ended turn to the session repository (docs/plans/portable-sessions.md); wired once the host boots. */
   sessionArchive: Pick<SessionArchiveWriter, 'turnEnded'> | null = null
   sessionSync: SessionSync | null = null
+  /** The continuation of each session on another host (docs/plans/continue-on-another-host.md); wired once the host boots. */
+  continuations: SessionContinuations | null = null
   /** Server-side per-session needs-attention state; outlives connected clients
    *  and persists across restarts. Fed by `setStatus` transitions; read by the
    *  `listAttention` RPC and broadcast on the `attention-changed` topic. */
@@ -459,6 +465,13 @@ export class SessionRuntime extends EventEmitter {
     this.sessionSync = sessionSync
   }
 
+  /** A `pending` continuation starts when its session is idle: each status change asks, and each queue change (a queued run settles after its status). */
+  useSessionContinuations(continuations: SessionContinuations): void {
+    this.continuations = continuations
+    this.on('session-status', ({ sessionId }: { sessionId: string }) => continuations.sessionStatusChanged(sessionId))
+    this.on('event', (sessionId: string, event: NormalizedEvent) => { if (event.type === 'session_queue') continuations.sessionStatusChanged(sessionId) })
+  }
+
   useMcpTaskHolds(holds: (sessionId: string) => boolean): void {
     this.mcpTaskHolds = holds
   }
@@ -595,7 +608,7 @@ export class SessionRuntime extends EventEmitter {
 
   async runTurn(request: SessionRunRequest, deviceId?: string): Promise<SessionRunLifecycle> {
     if (this.isShuttingDown) throw new Error('The host is shutting down')
-    this.dispatch.assertSessionCurrent(request.sessionId)
+    this.dispatch.assertSessionCurrent(request.sessionId, request.options)
     // Existing automation runs, watch wakes, and agent follow-ups drain with
     // their parent work. User submissions, new automation triggers, and new
     // watch probes are gated separately.
@@ -792,7 +805,7 @@ export class SessionRuntime extends EventEmitter {
    * stop only this session.
    */
   stopSession(sessionId: string, actor: Actor, agent?: AgentVia): boolean {
-    if (this.sessionSync?.stop(sessionId)) return true
+    if (this.sessionSync?.stopWarmup(sessionId)) return true
     // Read first: stopping the parent settles the messages that name its children.
     const children = actor.user && !agent ? this.orchestration?.childrenAtWork(sessionId) ?? [] : []
     const stopped = this.interruptSession(sessionId, actor, agent)

@@ -1,0 +1,1 @@
+ALTER TABLE `session_storage` ADD `newer_copy_host_id` text;

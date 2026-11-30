@@ -1,9 +1,12 @@
 import { afterAll, expect, mock, test } from 'bun:test'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
-import { isAbsolute, join } from 'node:path'
+import { basename, isAbsolute, join } from 'node:path'
 import type { SessionRuntime } from '@solus/server/execution/session-runtime'
+import type { SessionManifest } from '@solus/server/sync/sessions/session-manifest'
+import type { SessionSyncDeps, SessionSyncRequest, SyncProgress } from '@solus/server/execution/sessions/session-sync'
+import { z } from 'zod'
 import { DatabaseSync } from './helpers/bun-sqlite'
 
 const root = mkdtempSync(join(tmpdir(), 'solus-session-sync-gate-'))
@@ -25,126 +28,21 @@ const { SessionSync, SessionSyncError } = await import('@solus/server/execution/
 const { HOST_ACTOR } = await import('@solus/server/admission/actor')
 const { getDb, closeDb } = await import('@solus/server/db')
 const { SessionRepositories, sessionRepositoryName } = await import('@solus/server/sync/sessions/session-repository')
+const { SessionArchiveWriter } = await import('@solus/server/sync/sessions/session-archive-writer')
 const { emptySessionManifest } = await import('@solus/server/sync/sessions/session-manifest')
 const { getSessionRecord } = await import('@solus/server/data/sessions/session-records')
 const { beginTurnCheckpoint, endTurnCheckpoint } = await import('@solus/server/git/turn-checkpoints')
-const { getSessionBaseSha, listTurnSnapshots, snapshotLiveTree } = await import('@solus/server/git/session-snapshots')
-const { writeTurnCodeBundle } = await import('@solus/server/git/session-code-bundle')
+const { snapshotLiveTree } = await import('@solus/server/git/session-snapshots')
 const { actAsHostForTests } = await import('@solus/server/execution/seats/acting-identity')
 actAsHostForTests()
 getDb().prepare('INSERT INTO session_storage (session_id, repository, head) VALUES (?, ?, ?)').run('one', 'session-test', 'a'.repeat(40))
-getDb().prepare('INSERT INTO session_storage (session_id, repository, head) VALUES (?, ?, ?)').run('two', 'session-test', 'a'.repeat(40))
 
-// WHY: a current host starts a turn from one storage row. It must not dial
-// another host or start Git work when the client names the same head.
-test('equal or absent heads do not fetch', () => {
-  let fetches = 0
-  // SAFETY: the gate stops before it uses any runtime method in this test.
-  const runtime = {} as SessionRuntime
-  const sync = new SessionSync(runtime, {
-    repositories: new SessionRepositories(root),
-    providerInstalled: async () => true,
-    fetchBundle: async () => { fetches++; return { state: 'no-repository' } },
-    prepareCheckout: async () => { throw new Error('Unexpected checkout') },
-  })
-  expect(sync.prepare({ sessionId: 'one', knownHead: 'a'.repeat(40) }, HOST_ACTOR)).toEqual({ state: 'current', head: 'a'.repeat(40) })
-  expect(sync.prepare({ sessionId: 'one', knownHead: null }, HOST_ACTOR)).toEqual({ state: 'current', head: 'a'.repeat(40) })
-  expect(fetches).toBe(0)
-})
+const quiet: SyncProgress = () => {}
 
-// WHY: a stale client head must not block a turn when the source confirms that
-// this host already has the newest commit.
-test('a stale client head can find this host current', async () => {
-  const runtime = { publish: () => {} } as SessionRuntime
-  const sync = new SessionSync(runtime, {
-    repositories: new SessionRepositories(root), providerInstalled: async () => true,
-    fetchBundle: async () => ({ state: 'current' }),
-    prepareCheckout: async () => { throw new Error('Unexpected checkout') },
-  })
-  expect(sync.prepare({ sessionId: 'one', knownHead: 'b'.repeat(40), sourceHostId: 'source' }, HOST_ACTOR)).toEqual({ state: 'started' })
-  expect(await sync.wait('one')).toEqual({ state: 'current', head: 'a'.repeat(40) })
-})
-
-// WHY: two prepare calls for one session must share work, and Stop must reach
-// the fetch before any local repository or checkout can change.
-test('different heads join one sync and Stop aborts it', async () => {
-  let fetches = 0
-  let started: (() => void) | undefined
-  const entered = new Promise<void>((resolve) => { started = resolve })
-  const events: string[] = []
-  // SAFETY: fetch stops before the remaining runtime methods are reached.
-  const runtime = { publish: (_sessionId: string, event: { type: string }) => events.push(event.type) } as SessionRuntime
-  const sync = new SessionSync(runtime, {
-    repositories: new SessionRepositories(root),
-    providerInstalled: async () => true,
-    fetchBundle: async ({ signal }) => {
-      fetches++
-      started?.()
-      await new Promise<void>((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }))
-      return { state: 'no-repository' }
-    },
-    prepareCheckout: async () => { throw new Error('Unexpected checkout') },
-  })
-  const request = { sessionId: 'two', knownHead: 'b'.repeat(40), sourceHostId: 'source' }
-  expect(sync.prepare(request, HOST_ACTOR)).toEqual({ state: 'started' })
-  expect(sync.prepare(request, HOST_ACTOR)).toEqual({ state: 'started' })
-  const work = sync.wait('two')
-  await entered
-  expect(fetches).toBe(1)
-  expect(sync.stop('two')).toBe(true)
-  expect(await work).toMatchObject({ state: 'failed', reason: 'interrupted' })
-  expect(events).toContain('status_card')
-  expect(sync.localHead('two')).toBe('a'.repeat(40))
-})
-
-// WHY: a second host adopts the same session id and native provider bytes.
-// The repository head becomes current only after the import and record write.
-test('a projectless session sync imports its thread and record at the same id', async () => {
-  const sessionId = 'portable-chat'
-  const threadId = 'thread-portable-chat'
-  const repository = sessionRepositoryName('local', sessionId)
-  const source = new SessionRepositories(join(root, 'source'))
-  const manifest = emptySessionManifest(sessionId, 'local')
-  manifest.session.title = 'Portable chat'
-  manifest.session.model = 'test-model'
-  manifest.session.reasoningEffort = 'low'
-  manifest.lineage = [{ threadId, provider: 'claude-code', startedAs: 'start' }]
-  manifest.threads = [{ threadId, provider: 'claude-code', startedAs: 'start', files: [
-    { key: 'main', relativePath: 'thread.jsonl', length: 6, parts: [0] },
-  ] }]
-  manifest.turns = [{ operationId: 'turn-one', endedAt: Date.now(), provider: 'claude-code', threadId, partial: false, head: null, snapshots: [], bundle: null, hasDiff: false }]
-  const head = await source.named(repository).commit({ expectedHead: null, message: 'turn', entries: [
-    { path: `threads/${threadId}/main/0`, content: 'hello\n' },
-    { path: 'manifest.json', content: JSON.stringify(manifest) },
-  ] })
-  let imported = ''
-  const events: string[] = []
-  // SAFETY: these are the exact methods that the projectless sync calls.
-  const runtime = {
-    publish: (_sessionId: string, event: { type: string }) => events.push(event.type),
-    getMetadataFor: () => ({ available: true }),
-    seatForTurn: async () => null,
-    backendFor: () => ({ importThread: async (request: { files: Array<{ path: string }> }) => {
-      imported = readFileSync(request.files[0]!.path, 'utf8')
-      return { files: [{ relativePath: 'thread.jsonl', status: 'written', bytes: imported.length }], bytesWritten: imported.length }
-    } }),
-  } as SessionRuntime
-  const sync = new SessionSync(runtime, {
-    repositories: new SessionRepositories(join(root, 'destination')),
-    providerInstalled: async () => true,
-    fetchBundle: async ({ outFile }) => {
-      await source.named(repository).bundleSince(null, outFile)
-      return { state: 'ready', repositoryPath: outFile, head }
-    },
-    prepareCheckout: async () => { throw new Error('Projectless sync must not prepare a checkout') },
-  })
-  expect(sync.prepare({ sessionId, knownHead: head, sourceHostId: 'source' }, HOST_ACTOR)).toEqual({ state: 'started' })
-  expect(await sync.wait(sessionId)).toEqual({ state: 'current', head })
-  expect(imported).toBe('hello\n')
-  expect(getDb().prepare('SELECT head, turn_count FROM session_storage WHERE session_id = ?').get(sessionId)).toEqual({ head, turn_count: 1 })
-  expect((await getSessionRecord('local', sessionId))?.sessionId).toBe(sessionId)
-  expect(events).toContain('status_card')
-})
+/** Run one sync to its end, as a turn's setup step does. */
+function syncOnce(sync: InstanceType<typeof SessionSync>, request: SessionSyncRequest, progress: SyncProgress = quiet, signal = new AbortController().signal) {
+  return sync.sync(request, HOST_ACTOR, undefined, signal, progress)
+}
 
 function git(cwd: string, args: string[]): string {
   const result = spawnSync('git', args, { cwd, encoding: 'utf8' })
@@ -152,141 +50,380 @@ function git(cwd: string, args: string[]): string {
   return result.stdout.trim()
 }
 
-// WHY: a second host must run the next turn from the same tree and provider
-// thread, with the same Solus session id and a local head that names that tree.
-// Version 1 keeps the code bundle in `main`; version 2 keeps it under its code ref, and the host bundle carries that ref.
-for (const schemaVersion of [1, 2] as const) test(`a project sync of manifest version ${schemaVersion} restores the exact tree and binds the same session id`, async () => {
-  const sessionId = `portable-project-${schemaVersion}`
-  const threadId = `thread-portable-project-${schemaVersion}`
-  const base = join(root, `project-v${schemaVersion}`)
-  mkdirSync(base)
-  const origin = join(base, 'origin.git')
-  mkdirSync(origin)
-  git(origin, ['init', '--bare', '--initial-branch=main'])
-  const hostA = join(base, 'host-a')
-  mkdirSync(hostA)
-  git(hostA, ['clone', origin, '.'])
-  git(hostA, ['config', 'user.name', 'Test'])
-  git(hostA, ['config', 'user.email', 'test@example.com'])
-  writeFileSync(join(hostA, 'base.txt'), 'base\n')
-  git(hostA, ['add', '.'])
-  git(hostA, ['commit', '-m', 'base'])
-  git(hostA, ['push', 'origin', 'HEAD:main'])
-  const projects = join(root, 'projects')
-  mkdirSync(projects, { recursive: true })
-  const hostB = join(projects, `repo${schemaVersion}`)
-  mkdirSync(hostB)
-  git(hostB, ['clone', origin, '.'])
-  git(hostB, ['remote', 'set-url', 'origin', `https://github.com/acme/repo${schemaVersion}.git`])
-  const workA = join(base, 'work-a')
-  git(hostA, ['worktree', 'add', '-b', 'session-branch', workA, 'HEAD'])
-  await beginTurnCheckpoint({ sessionId, workTree: workA })
-  writeFileSync(join(workA, 'turn.txt'), 'portable change\n')
-  await endTurnCheckpoint({ sessionId, workTree: workA }, { userMessagePreview: 'change' })
-  const snapshots = await listTurnSnapshots(hostA, sessionId)
-  const codeBundle = join(base, 'code.bundle')
-  const bundle = await writeTurnCodeBundle(hostA, {
-    sessionId, snapshots, previousCommit: getSessionBaseSha(hostA, sessionId)!, headSha: git(workA, ['rev-parse', 'HEAD']), carried: [],
-  }, codeBundle)
-  expect(bundle.kind).toBe('written')
+/** A repository with one commit, as a person's clone or a member with no remote. */
+function repositoryAt(path: string, origin?: string): string {
+  mkdirSync(path, { recursive: true })
+  if (origin) git(path, ['clone', origin, '.'])
+  else git(path, ['init', '--initial-branch=main'])
+  git(path, ['config', 'user.name', 'Test'])
+  git(path, ['config', 'user.email', 'test@example.com'])
+  writeFileSync(join(path, 'base.txt'), 'base\n')
+  git(path, ['add', '.'])
+  git(path, ['commit', '-m', 'base'])
+  if (origin) git(path, ['push', 'origin', 'HEAD:main'])
+  return path
+}
+
+function bareAt(path: string): string {
+  mkdirSync(path, { recursive: true })
+  git(path, ['init', '--bare', '--initial-branch=main'])
+  return path
+}
+
+/** A projectless session repository with one turn of one thread. */
+async function chatRepository(sessionId: string, threadId: string, provider = 'claude-code') {
   const repository = sessionRepositoryName('local', sessionId)
-  const source = new SessionRepositories(join(base, 'source-project'))
-  const manifest = { ...emptySessionManifest(sessionId, 'local'), schemaVersion }
-  manifest.session.title = 'Portable project'
-  manifest.project = { repositoryKey: `github.com/acme/repo${schemaVersion}`, baseSha: getSessionBaseSha(hostA, sessionId)!, ownsWorktree: true }
-  manifest.lastProjectRoot = hostA
-  manifest.sessionPaths = { turnPaths: ['turn.txt'], sessionChangedFiles: ['turn.txt'] }
-  manifest.lineage = [{ threadId, provider: 'claude-code', startedAs: 'start' }]
-  manifest.threads = [{ threadId, provider: 'claude-code', startedAs: 'start', files: [
-    { key: 'main', relativePath: 'thread.jsonl', length: 6, parts: [0] },
-  ] }]
-  manifest.turns = [{ operationId: 'turn-one', endedAt: Date.now(), provider: 'claude-code', threadId, partial: false,
-    head: { sha: git(workA, ['rev-parse', 'HEAD']), branch: 'session-branch' }, snapshots,
-    bundle: schemaVersion === 1 ? bundle : { kind: 'stored', ...await source.named(repository).storeCodeBundle(codeBundle), refs: bundle.kind === 'written' ? bundle.refs : {} },
-    hasDiff: false }]
+  const source = new SessionRepositories(join(root, `source-${sessionId}`))
+  const manifest: SessionManifest = emptySessionManifest(sessionId, 'local')
+  manifest.session.title = 'Portable chat'
+  manifest.session.model = 'test-model'
+  manifest.session.reasoningEffort = 'low'
+  manifest.lineage = [{ threadId, provider, startedAs: 'start' }]
+  manifest.threads = [{ threadId, provider, startedAs: 'start', files: [{ key: 'main', relativePath: 'thread.jsonl', length: 6, parts: ['0.0'] }] }]
+  manifest.turns = [{ operationId: 'turn-one', endedAt: Date.now(), provider, threadId, partial: false, code: [] }]
   const head = await source.named(repository).commit({ expectedHead: null, message: 'turn', entries: [
-    { path: `threads/${threadId}/main/0`, content: 'hello\n' },
-    ...schemaVersion === 1 ? [{ path: 'code/0.bundle', file: codeBundle }] : [],
+    { path: `threads/${threadId}/main/0.0`, content: 'hello\n' },
     { path: 'manifest.json', content: JSON.stringify(manifest) },
   ] })
-  let imported = ''
-  let checkoutPath = ''
-  // SAFETY: these are the exact runtime methods used by this one sync.
-  const runtime = {
-    publish: () => {}, getMetadataFor: () => ({ available: true }), seatForTurn: async () => null,
-    backendFor: () => ({ importThread: async (request: { files: Array<{ path: string }>; cwd: string }) => {
-      imported = readFileSync(request.files[0]!.path, 'utf8')
-      expect(existsSync(request.cwd)).toBe(true)
-      return { files: [{ relativePath: 'thread.jsonl', status: 'written', bytes: imported.length }], bytesWritten: imported.length }
+  const fetchBundle: SessionSyncDeps['fetchBundle'] = async ({ outFile }) => {
+    // WHY: the transfer writes only into the sync's disposable directory, never the process directory.
+    expect(isAbsolute(outFile)).toBe(true)
+    await source.named(repository).bundleSince(null, outFile)
+    return { state: 'ready', repositoryPath: outFile, head, source: 'host' }
+  }
+  return { repository, source, manifest, head, fetchBundle }
+}
+
+/** A runtime with the methods a sync calls; `imported` gets each imported file's text. */
+function syncRuntime(imported: string[] = [], importStatus: 'written' | 'conflict' = 'written', publish: SessionRuntime['publish'] = () => {}): SessionRuntime {
+  // SAFETY: these are the runtime methods that a sync calls.
+  return {
+    publish, getMetadataFor: () => ({ available: true }), seatForTurn: async () => null,
+    sessionPermissionModes: { set: () => {} },
+    backendFor: () => ({ importThread: async (request: { files: Array<{ path: string; relativePath: string }> }) => {
+      for (const file of request.files) imported.push(readFileSync(file.path, 'utf8'))
+      return { files: request.files.map((file) => ({ relativePath: file.relativePath, status: importStatus, bytes: 0 })), bytesWritten: 0 }
     } }),
-    sessionCheckouts: { getGitContext: () => undefined, setSessionGitEnvironment: (_id: string, path: string) => { checkoutPath = path } },
-  } as SessionRuntime
-  const sync = new SessionSync(runtime, {
-    repositories: new SessionRepositories(join(base, 'destination-project')),
+    sessionCheckouts: { getGitContext: () => undefined, setSessionGitEnvironment: () => {} },
+  } as unknown as SessionRuntime
+}
+
+const noCheckout = async (): Promise<string> => { throw new Error('No checkout expected') }
+
+// WHY: a current host starts a turn from one storage row. It must not dial
+// another host or start Git work when the client names the same head.
+test('equal or absent heads do not fetch', () => {
+  let fetches = 0
+  const sync = new SessionSync({} as SessionRuntime, {
+    repositories: new SessionRepositories(root),
     providerInstalled: async () => true,
+    fetchBundle: async () => { fetches++; return { state: 'no-repository' } },
+    prepareCheckout: noCheckout,
+  })
+  expect(sync.isBehind('one', { knownHead: 'a'.repeat(40) })).toBe(false)
+  expect(sync.isBehind('one', { knownHead: null })).toBe(false)
+  expect(sync.prepare({ sessionId: 'one', knownHead: 'a'.repeat(40) }, HOST_ACTOR)).toEqual({ state: 'current', head: 'a'.repeat(40) })
+  expect(fetches).toBe(0)
+})
+
+// WHY: a stale client head must not block a turn when the source confirms that
+// this host already has the newest commit.
+test('a stale client head can find this host current', async () => {
+  const sync = new SessionSync(syncRuntime(), {
+    repositories: new SessionRepositories(root), providerInstalled: async () => true,
+    fetchBundle: async () => ({ state: 'current' }),
+    prepareCheckout: noCheckout,
+  })
+  expect(sync.isBehind('one', { knownHead: 'b'.repeat(40) })).toBe(true)
+  expect(await syncOnce(sync, { sessionId: 'one', knownHead: 'b'.repeat(40), sourceHostId: 'source' })).toEqual({ state: 'current', head: 'a'.repeat(40) })
+})
+
+// WHY: `sessionPrepare` only warms a host. A second call joins it, and Stop reaches
+// the fetch before any local repository or checkout can change.
+test('a warm-up sync is shared by a second prepare and Stop ends it', async () => {
+  getDb().prepare('INSERT INTO session_storage (session_id, repository, head) VALUES (?, ?, ?)').run('two', 'session-test', 'a'.repeat(40))
+  let fetches = 0
+  let entered!: () => void
+  const started = new Promise<void>((resolve) => { entered = resolve })
+  let ended!: (reason: string) => void
+  const failure = new Promise<string>((resolve) => { ended = resolve })
+  const runtime = syncRuntime([], 'written', (_sessionId, event) => {
+    if (event.type === 'status_card' && event.card.syncFailureReason) ended(event.card.syncFailureReason)
+  })
+  const sync = new SessionSync(runtime, {
+    repositories: new SessionRepositories(root), providerInstalled: async () => true,
+    fetchBundle: async ({ signal }) => {
+      fetches++
+      entered()
+      await new Promise<void>((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }))
+      return { state: 'no-repository' }
+    },
+    prepareCheckout: noCheckout,
+  })
+  const request = { sessionId: 'two', knownHead: 'b'.repeat(40), sourceHostId: 'source' }
+  expect(sync.prepare(request, HOST_ACTOR)).toEqual({ state: 'started' })
+  expect(sync.prepare(request, HOST_ACTOR)).toEqual({ state: 'started' })
+  await started
+  expect(fetches).toBe(1)
+  expect(sync.stopWarmup('two')).toBe(true)
+  expect(await failure).toBe('interrupted')
+  expect(sync.localHead('two')).toBe('a'.repeat(40))
+})
+
+// WHY: a second host adopts the same session id and native provider bytes, for
+// every provider that can import its thread (Antigravity included, decision 12).
+// The repository head becomes current only after the import and record write.
+for (const provider of ['claude-code', 'antigravity']) test(`a projectless ${provider} session sync imports its thread and record at the same id`, async () => {
+  const sessionId = `portable-chat-${provider}`
+  const { head, fetchBundle } = await chatRepository(sessionId, `thread-${sessionId}`, provider)
+  const imported: string[] = []
+  const events: string[] = []
+  const sync = new SessionSync(syncRuntime(imported), {
+    repositories: new SessionRepositories(join(root, `destination-${sessionId}`)), providerInstalled: async () => true,
+    fetchBundle, prepareCheckout: noCheckout,
+  })
+  const result = await syncOnce(sync, { sessionId, knownHead: head, sourceHostId: 'source' }, (substeps) => events.push(substeps.map((step) => `${step.id}:${step.status}`).join(',')))
+  expect(result).toMatchObject({ state: 'current', head, synced: { provider, threadId: `thread-${sessionId}`, projectRoot: null } })
+  expect(imported).toEqual(['hello\n'])
+  expect(getDb().prepare('SELECT head, turn_count FROM session_storage WHERE session_id = ?').get(sessionId)).toEqual({ head, turn_count: 1 })
+  expect((await getSessionRecord('local', sessionId))?.sessionId).toBe(sessionId)
+  expect(events.at(-1)).toBe('fetch:done,preflight:done,checkout:done,thread:done,records:done')
+})
+
+// WHY: a host that served or pushed the session holds a note (decision 14). A prompt
+// with no `knownHead` must still pull from that host first, and the note must go once
+// this host is current. The source hears that this host has the newer copy now.
+test('the newer copy note makes a prompt with no known head pull from its host, and clears', async () => {
+  const sessionId = 'portable-note'
+  const { head, fetchBundle } = await chatRepository(sessionId, 'thread-portable-note')
+  // This host served the session before: it has a copy, with no head yet.
+  getDb().prepare('INSERT INTO session_storage (session_id, repository) VALUES (?, ?)').run(sessionId, sessionRepositoryName('local', sessionId))
+  const asked: Array<string | undefined> = []
+  const told: string[] = []
+  const sync = new SessionSync(syncRuntime(), {
+    repositories: new SessionRepositories(join(root, 'destination-note')), providerInstalled: async () => true,
+    fetchBundle: async (request) => { asked.push(request.sourceHostId); return fetchBundle(request) },
+    sessionNewerCopy: async (sourceHostId, id) => { told.push(`${sourceHostId}:${id}`) },
+    prepareCheckout: noCheckout,
+  })
+  expect(sync.isBehind(sessionId, {})).toBe(false)
+  sync.markNewerCopy(sessionId, 'host-with-newer-copy')
+  expect(sync.newerCopyOf(sessionId)).toBe('host-with-newer-copy')
+  expect(sync.isBehind(sessionId, {})).toBe(true)
+  expect(await syncOnce(sync, { sessionId, knownHead: null })).toMatchObject({ state: 'current', head })
+  expect(asked).toEqual(['host-with-newer-copy'])
+  expect(sync.newerCopyOf(sessionId)).toBeNull()
+  expect(sync.isBehind(sessionId, {})).toBe(false)
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  expect(told).toEqual([`host-with-newer-copy:${sessionId}`])
+})
+
+// WHY: a source host that pushed the session (decision 5) needs no connection back.
+// The sync reads the pushed file and dials no host.
+test('a pushed file is the source of a sync, with no host dialed', async () => {
+  const sessionId = 'portable-pushed'
+  const { head, fetchBundle } = await chatRepository(sessionId, 'thread-portable-pushed')
+  const pushed = join(root, 'pushed.bundle')
+  await fetchBundle({ sessionId, have: null, wantedHead: null, sourceHostId: undefined, outFile: pushed, signal: new AbortController().signal, actor: HOST_ACTOR })
+  const told: string[] = []
+  const sync = new SessionSync(syncRuntime(), {
+    repositories: new SessionRepositories(join(root, 'destination-pushed')), providerInstalled: async () => true,
+    fetchBundle: async () => { throw new Error('A pushed sync dials no host') },
+    receivedBundle: (transferId, id) => transferId === 'transfer-1' && id === sessionId ? pushed : null,
+    sessionNewerCopy: async (sourceHostId) => { told.push(sourceHostId) },
+    prepareCheckout: noCheckout,
+  })
+  expect(sync.isBehind(sessionId, { receivedTransferId: 'transfer-1' })).toBe(true)
+  expect(await syncOnce(sync, { sessionId, knownHead: null, receivedTransferId: 'transfer-2' })).toMatchObject({ state: 'failed', reason: 'no-repository' })
+  expect(await syncOnce(sync, { sessionId, knownHead: null, receivedTransferId: 'transfer-1' })).toMatchObject({ state: 'current', head })
+  expect(told).toEqual([])
+  // The host log names the source, so a reader on another surface can tell a push from a dial.
+  const fetchedEntries = () => readFileSync(process.env.SOLUS_DEV_LOG!, 'utf8').split('\n').filter(Boolean)
+    .map((line) => z.object({ msg: z.string().optional(), sessionId: z.string().optional(), source: z.string().optional(), sourceHostId: z.string().nullable().optional() }).parse(JSON.parse(line)))
+    .filter((entry) => entry.msg === 'session_sync_fetched' && entry.sessionId === sessionId)
+  ;(await import('@solus/server/logger')).flushLogs()
+  // An append handed to the filesystem before the flush lands a moment later.
+  for (let tries = 0; tries < 40 && fetchedEntries().length === 0; tries++) await new Promise((resolve) => setTimeout(resolve, 50))
+  const fetched = fetchedEntries()
+  expect(fetched).toEqual([{ msg: 'session_sync_fetched', sessionId, source: 'push', sourceHostId: null }])
+})
+
+// WHY: a codebase session works in several repositories (decision 11), and the work
+// after its last turn travels too (decision 10). The second host must get each
+// repository: the working one from its clone, a member with a remote cloned from
+// it, and a member with no remote from its bundles alone, each with the tree the
+// session left, and the working one with the checkpoint tree.
+test('a codebase session restores each repository, a member with no remote, and the checkpoint tree', async () => {
+  const sessionId = 'portable-codebase'
+  const threadId = 'thread-portable-codebase'
+  const base = join(root, 'codebase')
+  const appOrigin = bareAt(join(base, 'app.git'))
+  const libOrigin = bareAt(join(base, 'lib.git'))
+  const app = repositoryAt(join(base, 'host-a', 'app'), appOrigin)
+  const lib = repositoryAt(join(base, 'host-a', 'lib'), libOrigin)
+  const notes = repositoryAt(join(base, 'host-a', 'notes'))
+  const workA = join(base, 'host-a', 'app-work')
+  git(app, ['worktree', 'add', '-b', 'session-branch', workA, 'HEAD'])
+  const folders = [{ path: lib, repositoryPath: lib, name: 'lib' }, { path: notes, repositoryPath: notes, name: 'notes' }]
+  const transcript = join(base, 'thread.jsonl')
+  const hostA = new SessionRepositories(join(base, 'host-a-repositories'))
+  const writer = new SessionArchiveWriter({
+    repositories: hostA,
+    threadFiles: async () => [{ key: 'main', relativePath: 'thread.jsonl', path: transcript }],
+    sessionPlace: async () => ({ organizationId: 'local', workTree: workA, folders }),
+  })
+  const target = { sessionId, workTree: workA, folders: () => folders }
+  await beginTurnCheckpoint(target)
+  writeFileSync(join(workA, 'turn.txt'), 'written in the turn\n')
+  writeFileSync(join(lib, 'lib.txt'), 'member with a remote\n')
+  writeFileSync(join(notes, 'notes.txt'), 'member with no remote\n')
+  appendFileSync(transcript, 'hello\n')
+  await endTurnCheckpoint(target, { userMessagePreview: 'change' })
+  await writer.turnEnded({ sessionId, organizationId: 'local', provider: 'claude-code', threadId, projectPath: workA, workTree: workA, folders, partial: false })
+  writeFileSync(join(workA, 'turn.txt'), 'edited after the turn\n')
+  writeFileSync(join(workA, 'after.txt'), 'made after the turn\n')
+  await writer.checkpoint(sessionId)
+  await writer.stop()
+  const repository = sessionRepositoryName('local', sessionId)
+  const head = (await hostA.named(repository).head())!
+  const liveTree = await snapshotLiveTree(workA, app)
+  // Host B is another machine: it has no row of this session.
+  getDb().prepare('DELETE FROM session_storage WHERE session_id = ?').run(sessionId)
+
+  const projects = join(root, 'projects')
+  const cloned: string[] = []
+  const adopted: string[] = []
+  const sync = new SessionSync(syncRuntime(), {
+    repositories: new SessionRepositories(join(base, 'host-b-repositories')), providerInstalled: async () => true,
     fetchBundle: async ({ outFile }) => {
-      await source.named(repository).bundleSince(null, outFile)
+      await hostA.named(repository).bundleSince(null, outFile)
       return { state: 'ready', repositoryPath: outFile, head }
     },
-    prepareCheckout: async () => { throw new Error('The existing checkout must be used') },
+    prepareCheckout: async (dispatch) => {
+      const path = join(projects, `${basename(dispatch.cloneUrl, '.git')}-b`)
+      if (!existsSync(path)) { mkdirSync(path, { recursive: true }); git(path, ['clone', dispatch.cloneUrl, '.']) }
+      cloned.push(dispatch.cloneUrl)
+      return path
+    },
+    adoptFolder: async (_id, path) => { adopted.push(path) },
   })
-  expect(sync.prepare({ sessionId, knownHead: head, sourceHostId: 'source', repository: {
-    cloneUrl: `https://github.com/acme/repo${schemaVersion}.git`,
-    files: [{ path: '.worktreeinclude', contentBase64: Buffer.from('local.env\n').toString('base64') },
-      { path: 'local.env', contentBase64: Buffer.from('LOCAL=1\n').toString('base64') }],
-  } }, HOST_ACTOR)).toEqual({ state: 'started' })
-  expect(await sync.wait(sessionId)).toEqual({ state: 'current', head })
-  expect(readFileSync(join(checkoutPath, 'local.env'), 'utf8')).toBe('LOCAL=1\n')
-  rmSync(join(checkoutPath, 'local.env'))
-  rmSync(join(checkoutPath, '.worktreeinclude'))
-  expect(await snapshotLiveTree(checkoutPath, hostB)).toBe(snapshots.at(-1)!.toTreeSha)
-  expect(imported).toBe('hello\n')
-  expect((await getSessionRecord('local', sessionId))?.sessionId).toBe(sessionId)
+  const result = await syncOnce(sync, { sessionId, knownHead: head, sourceHostId: 'host-a', repository: { cloneUrl: appOrigin } })
+  if (result.state !== 'current' || !result.synced) throw new Error(`The sync failed: ${JSON.stringify(result)}`)
+  expect(cloned.sort()).toEqual([appOrigin, libOrigin].sort())
+  expect(await snapshotLiveTree(result.synced.cwd, result.synced.projectRoot!)).toBe(liveTree)
+  expect(readFileSync(join(result.synced.cwd, 'turn.txt'), 'utf8')).toBe('edited after the turn\n')
+  expect(readFileSync(join(result.synced.cwd, 'after.txt'), 'utf8')).toBe('made after the turn\n')
+  expect(adopted).toHaveLength(2)
+  const libCopy = adopted.find((path) => existsSync(join(path, 'lib.txt')))
+  const notesCopy = adopted.find((path) => existsSync(join(path, 'notes.txt')))
+  expect(libCopy && readFileSync(join(libCopy, 'lib.txt'), 'utf8')).toBe('member with a remote\n')
+  expect(notesCopy && readFileSync(join(notesCopy, 'notes.txt'), 'utf8')).toBe('member with no remote\n')
   expect(sync.localHead(sessionId)).toBe(head)
-  expect(sync.takeNote(sessionId)).toEqual({ from: hostA, to: hostB })
-  expect(sync.takeNote(sessionId)).toBeUndefined()
-})
+  expect(result.synced.pathNote).toEqual({ from: workA, to: result.synced.projectRoot! })
+}, 30_000)
+
+// WHY: the codebase travels with the session (decision 11), and a repository that no turn
+// changed stays free of refs and sidecars on its host (turn-checkpoints-repositories.test.ts).
+// A member the session never changed is a light entry; the target copies it from its remote at
+// the commit it had, or the branch tip with a warning when the remote lacks that commit. One with
+// no remote stays on its host with a warning. Neither fails the sync.
+test('the members a session never changed travel as light entries and are copied from their remotes', async () => {
+  const sessionId = 'portable-unchanged-members'
+  const threadId = 'thread-portable-unchanged-members'
+  const base = join(root, 'unchanged')
+  const appOrigin = bareAt(join(base, 'app.git'))
+  const libOrigin = bareAt(join(base, 'lib.git'))
+  const docsOrigin = bareAt(join(base, 'docs.git'))
+  const vendorOrigin = bareAt(join(base, 'vendor.git'))
+  const app = repositoryAt(join(base, 'host-a', 'app'), appOrigin)
+  const lib = repositoryAt(join(base, 'host-a', 'lib'), libOrigin)
+  const docs = repositoryAt(join(base, 'host-a', 'docs'), docsOrigin)
+  const vendor = repositoryAt(join(base, 'host-a', 'vendor'), vendorOrigin)
+  const scratch = repositoryAt(join(base, 'host-a', 'scratch'))
+  // A commit that host A never pushed: the target takes the branch tip instead.
+  writeFileSync(join(vendor, 'local.txt'), 'never pushed\n')
+  git(vendor, ['add', '.'])
+  git(vendor, ['commit', '-m', 'local only'])
+  const vendorTip = git(vendor, ['rev-parse', 'HEAD~1'])
+  const docsHead = git(docs, ['rev-parse', 'HEAD'])
+  const folders = [lib, docs, vendor, scratch].map((path) => ({ path, repositoryPath: path, name: basename(path) }))
+  const transcript = join(base, 'thread.jsonl')
+  const hostA = new SessionRepositories(join(base, 'host-a-repositories'))
+  const writer = new SessionArchiveWriter({ repositories: hostA, threadFiles: async () => [{ key: 'main', relativePath: 'thread.jsonl', path: transcript }] })
+  const target = { sessionId, workTree: app, folders: () => folders }
+  await beginTurnCheckpoint(target)
+  writeFileSync(join(lib, 'lib.txt'), 'changed in the turn\n')
+  appendFileSync(transcript, 'hello\n')
+  await endTurnCheckpoint(target, { userMessagePreview: 'change' })
+  await writer.turnEnded({ sessionId, organizationId: 'local', provider: 'claude-code', threadId, projectPath: app, workTree: app, folders, partial: false })
+  await writer.stop()
+  const repository = sessionRepositoryName('local', sessionId)
+  const head = (await hostA.named(repository).head())!
+  const manifest = await hostA.named(repository).readManifest(head)
+  expect(manifest.repositories.map((entry) => entry.name)).toEqual(['app', 'lib'])
+  expect(manifest.unchangedMembers).toEqual([
+    { name: 'docs', repositoryKey: null, remoteUrl: docsOrigin, branch: 'main', headSha: docsHead },
+    { name: 'vendor', repositoryKey: null, remoteUrl: vendorOrigin, branch: 'main', headSha: git(vendor, ['rev-parse', 'HEAD']) },
+    { name: 'scratch', repositoryKey: null, remoteUrl: null, branch: 'main', headSha: git(scratch, ['rev-parse', 'HEAD']) },
+  ])
+  // The left-alone repositories got nothing written on host A.
+  for (const path of [docs, vendor, scratch]) {
+    expect(git(path, ['for-each-ref', 'refs/solus'])).toBe('')
+    expect(existsSync(join(path, '.git', 'solus', 'sessions'))).toBe(false)
+  }
+  getDb().prepare('DELETE FROM session_storage WHERE session_id = ?').run(sessionId)
+
+  const projects = join(root, 'projects')
+  const adopted: string[] = []
+  const rows: Array<{ id: string; status: string; detail?: string }> = []
+  const sync = new SessionSync(syncRuntime(), {
+    repositories: new SessionRepositories(join(base, 'host-b-repositories')), providerInstalled: async () => true,
+    fetchBundle: async ({ outFile }) => {
+      await hostA.named(repository).bundleSince(null, outFile)
+      return { state: 'ready', repositoryPath: outFile, head }
+    },
+    prepareCheckout: async (dispatch) => {
+      const path = join(projects, `unchanged-${basename(dispatch.cloneUrl, '.git')}`)
+      if (!existsSync(path)) { mkdirSync(path, { recursive: true }); git(path, ['clone', dispatch.cloneUrl, '.']) }
+      return path
+    },
+    adoptFolder: async (_id, path) => { adopted.push(path) },
+  })
+  const result = await syncOnce(sync, { sessionId, knownHead: head, sourceHostId: 'host-a', repository: { cloneUrl: appOrigin } },
+    (substeps) => { rows.splice(0, rows.length, ...substeps) })
+  expect(result).toMatchObject({ state: 'current', head })
+  const copyOf = (file: string) => adopted.find((path) => existsSync(join(path, file)))
+  expect(readFileSync(join(copyOf('lib.txt')!, 'lib.txt'), 'utf8')).toBe('changed in the turn\n')
+  const docsCopy = adopted.find((path) => path.includes('unchanged-docs'))!
+  expect(git(docsCopy, ['rev-parse', 'HEAD'])).toBe(docsHead)
+  const vendorCopy = adopted.find((path) => path.includes('unchanged-vendor'))!
+  expect(git(vendorCopy, ['rev-parse', 'HEAD'])).toBe(vendorTip)
+  expect(adopted).toHaveLength(3)
+  expect(rows.filter((row) => row.status === 'warning').map((row) => [row.id, row.detail])).toEqual([
+    ['member:vendor', expect.stringContaining('It uses the tip of main.')],
+    ['member:scratch', 'No remote to copy from. It stays on its host.'],
+  ])
+  expect(rows.find((row) => row.id === 'records')?.status).toBe('done')
+}, 30_000)
 
 // WHY: a failed preflight, source read, or provider import must never move the
 // local head. Each failure has a stable reason for the client's setup card.
 test('preflight, offline source, divergence, and thread conflict keep the repository unchanged', async () => {
   const sessionId = 'portable-failures'
-  const threadId = 'thread-portable-failures'
-  const repository = sessionRepositoryName('local', sessionId)
-  const source = new SessionRepositories(join(root, 'failure-source'))
-  const manifest = emptySessionManifest(sessionId, 'local')
-  manifest.lineage = [{ threadId, provider: 'claude-code', startedAs: 'start' }]
-  manifest.threads = [{ threadId, provider: 'claude-code', files: [{ key: 'main', relativePath: 'thread.jsonl', length: 6, parts: [0] }] }]
-  manifest.turns = [{ operationId: 'one', endedAt: Date.now(), provider: 'claude-code', threadId, partial: false, head: null, snapshots: [], bundle: null, hasDiff: false }]
-  const head = await source.named(repository).commit({ expectedHead: null, message: 'turn', entries: [
-    { path: `threads/${threadId}/main/0`, content: 'hello\n' }, { path: 'manifest.json', content: JSON.stringify(manifest) },
-  ] })
+  const { repository, fetchBundle, head } = await chatRepository(sessionId, 'thread-portable-failures')
   const destination = join(root, 'failure-destination')
-  const request = { sessionId, knownHead: head, sourceHostId: 'source' }
-  const sourceBundle = async ({ outFile }: { outFile: string }) => {
-    // WHY: the transfer writes only into the sync's disposable directory, never the process directory.
-    expect(isAbsolute(outFile)).toBe(true)
-    await source.named(repository).bundleSince(null, outFile)
-    return { state: 'ready' as const, repositoryPath: outFile, head }
-  }
-  const runtimeFor = (importStatus: 'written' | 'conflict') => ({
-    publish: () => {}, getMetadataFor: () => ({ available: true }), seatForTurn: async () => null,
-    backendFor: () => ({ importThread: async () => ({ files: [{ relativePath: 'thread.jsonl', status: importStatus, bytes: 0 }], bytesWritten: 0 }) }),
-  }) as SessionRuntime
   const cases = [
-    { reason: 'provider-unavailable', installed: false, fetchBundle: sourceBundle, importStatus: 'written' as const },
+    { reason: 'provider-unavailable', installed: false, fetchBundle, importStatus: 'written' as const },
     { reason: 'source-offline', installed: true, fetchBundle: async () => { throw new SessionSyncError('source-offline', 'Host A is offline.') }, importStatus: 'written' as const },
     { reason: 'diverged', installed: true, fetchBundle: async () => ({ state: 'diverged' as const }), importStatus: 'written' as const },
-    { reason: 'thread-conflict', installed: true, fetchBundle: sourceBundle, importStatus: 'conflict' as const },
+    { reason: 'thread-conflict', installed: true, fetchBundle, importStatus: 'conflict' as const },
   ]
   for (const entry of cases) {
-    const sync = new SessionSync(runtimeFor(entry.importStatus), {
+    const sync = new SessionSync(syncRuntime([], entry.importStatus), {
       repositories: new SessionRepositories(destination), providerInstalled: async () => entry.installed,
-      fetchBundle: entry.fetchBundle,
-      prepareCheckout: async () => { throw new Error('No project checkout expected') },
+      fetchBundle: entry.fetchBundle, prepareCheckout: noCheckout,
     })
-    expect(sync.prepare(request, HOST_ACTOR)).toEqual({ state: 'started' })
-    expect(await sync.wait(sessionId)).toMatchObject({ state: 'failed', reason: entry.reason })
+    expect(await syncOnce(sync, { sessionId, knownHead: head, sourceHostId: 'source' })).toMatchObject({ state: 'failed', reason: entry.reason })
     expect(sync.localHead(sessionId)).toBeNull()
     expect(existsSync(new SessionRepositories(destination).named(repository).path)).toBe(false)
   }
@@ -302,57 +439,40 @@ test('code restore reports its typed failure without a worktree', async () => {
   const manifest = emptySessionManifest(sessionId, 'local')
   manifest.lineage = [{ threadId, provider: 'claude-code', startedAs: 'start' }]
   manifest.threads = [{ threadId, provider: 'claude-code', files: [] }]
-  manifest.project = { repositoryKey: 'github.com/acme/missing-code', baseSha: 'a'.repeat(40), ownsWorktree: true }
+  manifest.repositories = [{ name: 'missing-code', working: true, repositoryKey: 'github.com/acme/missing-code', remoteUrl: null,
+    baseSha: 'a'.repeat(40), ownsWorktree: true, sessionPaths: { turnPaths: [], sessionChangedFiles: [] } }]
   manifest.turns = [{ operationId: 'one', endedAt: Date.now(), provider: 'claude-code', threadId, partial: false,
-    head: { sha: 'b'.repeat(40), branch: 'session' }, snapshots: [], bundle: { kind: 'empty' }, hasDiff: false }]
+    code: [{ repository: 'missing-code', head: { sha: 'b'.repeat(40), branch: 'session' }, snapshots: [], bundle: { kind: 'empty' } }] }]
   const head = await source.named(repository).commit({ expectedHead: null, message: 'turn', entries: [{ path: 'manifest.json', content: JSON.stringify(manifest) }] })
   const checkout = join(root, 'missing-code-checkout')
   mkdirSync(checkout)
   git(checkout, ['init'])
-  // SAFETY: code restore fails before any backend import or checkout binding.
-  const runtime = { publish: () => {}, getMetadataFor: () => ({ available: true }), seatForTurn: async () => null,
-    backendFor: () => ({ importThread: async () => ({ files: [], bytesWritten: 0 }) }),
-    sessionCheckouts: { getGitContext: () => undefined } } as SessionRuntime
-  const sync = new SessionSync(runtime, {
+  const sync = new SessionSync(syncRuntime(), {
     repositories: new SessionRepositories(join(root, 'code-failure-destination')), providerInstalled: async () => true,
     fetchBundle: async ({ outFile }) => { await source.named(repository).bundleSince(null, outFile); return { state: 'ready', repositoryPath: outFile, head } },
     prepareCheckout: async () => checkout,
   })
-  expect(sync.prepare({ sessionId, knownHead: head, sourceHostId: 'source', repository: { cloneUrl: 'https://github.com/acme/missing-code.git' } }, HOST_ACTOR)).toEqual({ state: 'started' })
-  expect(await sync.wait(sessionId)).toMatchObject({ state: 'failed', reason: 'code-restore' })
+  expect(await syncOnce(sync, { sessionId, knownHead: head, sourceHostId: 'source', repository: { cloneUrl: 'https://github.com/acme/missing-code.git' } }))
+    .toMatchObject({ state: 'failed', reason: 'code-restore' })
   expect(sync.localHead(sessionId)).toBeNull()
   expect(git(checkout, ['worktree', 'list', '--porcelain']).split('worktree ').length).toBe(2)
 })
 
-// WHY: Stop is available on every setup step. It must leave the source
+// WHY: Stop is available on every sync sub-step. It must leave the source
 // repository untouched and never mark the destination current.
 test('Stop interrupts every sync step before the local head advances', async () => {
   const sessionId = 'portable-stop-steps'
-  const threadId = 'thread-stop-steps'
-  const repository = sessionRepositoryName('local', sessionId)
-  const source = new SessionRepositories(join(root, 'stop-source'))
-  const manifest = emptySessionManifest(sessionId, 'local')
-  manifest.lineage = [{ threadId, provider: 'claude-code', startedAs: 'start' }]
-  manifest.threads = [{ threadId, provider: 'claude-code', files: [] }]
-  manifest.turns = [{ operationId: 'one', endedAt: Date.now(), provider: 'claude-code', threadId, partial: false, head: null, snapshots: [], bundle: null, hasDiff: false }]
-  const head = await source.named(repository).commit({ expectedHead: null, message: 'turn', entries: [{ path: 'manifest.json', content: JSON.stringify(manifest) }] })
-  for (const stopAt of ['preflight', 'fetch', 'checkout', 'thread', 'records']) {
-    let sync!: InstanceType<typeof SessionSync>
-    // SAFETY: the fake backend writes no provider files; the test stops before records.
-    const runtime = {
-      publish: (_id: string, event: { type: string; card: { steps: Array<{ id: string; status: string }> } }) => {
-        if (event.type === 'status_card' && event.card.steps.some((step) => step.id === stopAt && step.status === 'active')) sync.stop(sessionId)
-      },
-      getMetadataFor: () => ({ available: true }), seatForTurn: async () => null,
-      backendFor: () => ({ importThread: async () => ({ files: [], bytesWritten: 0 }) }),
-    } as SessionRuntime
-    sync = new SessionSync(runtime, {
+  const { fetchBundle, head } = await chatRepository(sessionId, 'thread-stop-steps')
+  for (const stopAt of ['fetch', 'preflight', 'checkout', 'thread', 'records']) {
+    const controller = new AbortController()
+    const sync = new SessionSync(syncRuntime(), {
       repositories: new SessionRepositories(join(root, 'stop-destination')), providerInstalled: async () => true,
-      fetchBundle: async ({ outFile }) => { await source.named(repository).bundleSince(null, outFile); return { state: 'ready', repositoryPath: outFile, head } },
-      prepareCheckout: async () => { throw new Error('No checkout expected') },
+      fetchBundle, prepareCheckout: noCheckout,
     })
-    expect(sync.prepare({ sessionId, knownHead: head, sourceHostId: 'source' }, HOST_ACTOR)).toEqual({ state: 'started' })
-    expect(await sync.wait(sessionId)).toMatchObject({ state: 'failed', reason: 'interrupted' })
+    const result = await syncOnce(sync, { sessionId, knownHead: head, sourceHostId: 'source' }, (substeps) => {
+      if (substeps.some((step) => step.id === stopAt && step.status === 'active')) controller.abort(new Error('Interrupted'))
+    }, controller.signal)
+    expect(result).toMatchObject({ state: 'failed', reason: 'interrupted' })
     expect(sync.localHead(sessionId)).toBeNull()
   }
   expect((await getSessionRecord('local', sessionId))?.sessionId).toBeUndefined()
@@ -363,41 +483,25 @@ test('a full projectless sync can fetch a file remote', async () => {
   const { fetchSessionArtifacts } = await import('@solus/server/execution/sessions/session-artifacts-source')
   const { pathToFileURL } = await import('node:url')
   const sessionId = 'portable-cloud-chat'
-  const threadId = 'thread-portable-cloud-chat'
-  const repository = sessionRepositoryName('local', sessionId)
-  const source = new SessionRepositories(join(root, 'source-cloud-chat'))
-  const manifest = emptySessionManifest(sessionId, 'local')
-  manifest.lineage = [{ threadId, provider: 'claude-code', startedAs: 'start' }]
-  manifest.threads = [{ threadId, provider: 'claude-code', files: [{ key: 'main', relativePath: 'thread.jsonl', length: 6, parts: [0] }] }]
-  manifest.turns = [{ operationId: 'one', endedAt: Date.now(), provider: 'claude-code', threadId, partial: false, head: null, snapshots: [], bundle: null, hasDiff: false }]
-  const head = await source.named(repository).commit({ expectedHead: null, message: 'turn', entries: [
-    { path: `threads/${threadId}/main/0`, content: 'hello\n' }, { path: 'manifest.json', content: JSON.stringify(manifest) },
-  ] })
-  let imported = ''
-  const runtime = {
-    publish: () => {}, getMetadataFor: () => ({ available: true }), seatForTurn: async () => null,
-    backendFor: () => ({ importThread: async (request: { files: Array<{ path: string }> }) => {
-      imported = readFileSync(request.files[0]!.path, 'utf8')
-      return { files: [{ relativePath: 'thread.jsonl', status: 'written', bytes: imported.length }], bytesWritten: imported.length }
-    } }),
-  } as SessionRuntime
-  const sync = new SessionSync(runtime, {
+  const { repository, source, head } = await chatRepository(sessionId, 'thread-portable-cloud-chat')
+  const imported: string[] = []
+  const sync = new SessionSync(syncRuntime(imported), {
     repositories: new SessionRepositories(join(root, 'destination-cloud-chat')), providerInstalled: async () => true,
     fetchBundle: request => fetchSessionArtifacts(async () => ({
       repository, remote: pathToFileURL(source.named(repository).path).href, token: '',
       expiresAt: new Date(Date.now() + 60_000).toISOString(), storageScope: 'test',
       head, syncedTurn: 1, lastRunHostId: 'host-a', runningHostId: null,
     }), async () => null, null, request),
-    prepareCheckout: async () => { throw new Error('Projectless sync must not prepare a checkout') },
+    prepareCheckout: noCheckout,
   })
-  expect(sync.prepare({ sessionId, knownHead: head }, HOST_ACTOR)).toEqual({ state: 'started' })
-  expect(await sync.wait(sessionId)).toEqual({ state: 'current', head })
-  expect(imported).toBe('hello\n')
+  expect(await syncOnce(sync, { sessionId, knownHead: head })).toMatchObject({ state: 'current', head })
+  expect(imported).toEqual(['hello\n'])
   expect(sync.localHead(sessionId)).toBe(head)
 })
 
 // WHY: after a refused push, choosing the cloud copy must clear the refusal and keep the local turns reachable.
-test('preparing the newer cloud copy retains refused turns and admits another prompt', async () => {
+// A prompt that syncs first is not refused: it takes the newer copy.
+test('syncing the newer cloud copy retains refused turns and admits another prompt', async () => {
   const { fetchSessionArtifacts } = await import('@solus/server/execution/sessions/session-artifacts-source')
   const { pathToFileURL } = await import('node:url')
   const { PromptDispatch } = await import('@solus/server/execution/sessions/prompt-dispatch')
@@ -409,37 +513,34 @@ test('preparing the newer cloud copy retains refused turns and admits another pr
   const local = new SessionRepositories(localRoot)
   const manifest = emptySessionManifest(sessionId, 'local')
   manifest.lineage = [{ threadId, provider: 'claude-code', startedAs: 'start' }]
-  manifest.threads = [{ threadId, provider: 'claude-code', files: [{ key: 'main', relativePath: 'thread.jsonl', length: 5, parts: [0] }] }]
-  manifest.turns = [{ operationId: 'base', endedAt: 1, provider: 'claude-code', threadId, partial: false, head: null, snapshots: [], bundle: null, hasDiff: false }]
+  manifest.threads = [{ threadId, provider: 'claude-code', files: [{ key: 'main', relativePath: 'thread.jsonl', length: 5, parts: ['0.0'] }] }]
+  manifest.turns = [{ operationId: 'base', endedAt: 1, provider: 'claude-code', threadId, partial: false, code: [] }]
   const base = await remote.named(repository).commit({ expectedHead: null, message: 'base', entries: [
-    { path: `threads/${threadId}/main/0`, content: 'base\n' }, { path: 'manifest.json', content: JSON.stringify(manifest) },
+    { path: `threads/${threadId}/main/0.0`, content: 'base\n' }, { path: 'manifest.json', content: JSON.stringify(manifest) },
   ] })
   const firstBundle = join(root, 'refused-base.bundle')
   await remote.named(repository).bundleSince(null, firstBundle)
   await local.named(repository).fetchBundle(firstBundle)
   const localHead = await local.named(repository).commit({ expectedHead: base, message: 'local turn', entries: [{ path: 'local-turn', content: 'ours' }] })
-  manifest.turns.push({ operationId: 'remote', endedAt: 2, provider: 'claude-code', threadId, partial: false, head: null, snapshots: [], bundle: null, hasDiff: false })
+  manifest.turns.push({ operationId: 'remote', endedAt: 2, provider: 'claude-code', threadId, partial: false, code: [] })
   const cloudHead = await remote.named(repository).commit({ expectedHead: base, message: 'cloud turn', entries: [{ path: 'manifest.json', content: JSON.stringify(manifest) }] })
   getDb().prepare('INSERT INTO session_storage (session_id, repository, head, turn_count, push_refused_head) VALUES (?, ?, ?, 2, ?)')
     .run(sessionId, repository, localHead, cloudHead)
-  const dispatch = new PromptDispatch({} as SessionRuntime)
-  dispatch.refusedHead = id => id === sessionId && (getDb().prepare('SELECT push_refused_head FROM session_storage WHERE session_id = ?').get(id) as { push_refused_head: string | null })?.push_refused_head || null
-  expect(() => dispatch.assertSessionCurrent(sessionId)).toThrow()
-  const runtime = {
-    publish: () => {}, getMetadataFor: () => ({ available: true }), seatForTurn: async () => null,
-    backendFor: () => ({ importThread: async () => ({ files: [{ relativePath: 'thread.jsonl', status: 'written', bytes: 5 }], bytesWritten: 5 }) }),
-  } as SessionRuntime
-  const sync = new SessionSync(runtime, {
+  const sync = new SessionSync(syncRuntime(), {
     repositories: local, providerInstalled: async () => true,
     fetchBundle: request => fetchSessionArtifacts(async () => ({
       repository, remote: pathToFileURL(remote.named(repository).path).href, token: '',
       expiresAt: new Date(Date.now() + 60_000).toISOString(), storageScope: 'test',
       head: cloudHead, syncedTurn: 2, lastRunHostId: 'host-a', runningHostId: null,
     }), async () => null, local.named(repository).path, { ...request, have: null }),
-    prepareCheckout: async () => { throw new Error('No project checkout expected') },
+    prepareCheckout: noCheckout,
   })
-  expect(sync.prepare({ sessionId, knownHead: cloudHead }, HOST_ACTOR)).toEqual({ state: 'started' })
-  expect(await sync.wait(sessionId)).toEqual({ state: 'current', head: cloudHead })
+  // SAFETY: the dispatch reads only `sessionSync` of the runtime here.
+  const dispatch = new PromptDispatch({ sessionSync: sync } as unknown as SessionRuntime)
+  dispatch.refusedHead = id => id === sessionId && (getDb().prepare('SELECT push_refused_head FROM session_storage WHERE session_id = ?').get(id) as { push_refused_head: string | null })?.push_refused_head || null
+  expect(() => dispatch.assertSessionCurrent(sessionId)).toThrow()
+  expect(() => dispatch.assertSessionCurrent(sessionId, { knownHead: cloudHead })).not.toThrow()
+  expect(await syncOnce(sync, { sessionId, knownHead: cloudHead })).toMatchObject({ state: 'current', head: cloudHead })
   expect(sync.localHead(sessionId)).toBe(cloudHead)
   expect((getDb().prepare('SELECT push_refused_head FROM session_storage WHERE session_id = ?').get(sessionId) as { push_refused_head: string | null }).push_refused_head).toBeNull()
   await expect(dispatch.admitTurn({ session: { sessionId } }, HOST_ACTOR)).resolves.toBeUndefined()

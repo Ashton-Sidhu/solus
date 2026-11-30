@@ -6,7 +6,7 @@ import { pipeline } from 'node:stream/promises'
 import { storageRepositoryName } from '../../data/storage-repository-name'
 import { GitRemote, type CheckedPushResult } from '../git-storage/git-remote'
 import { GitRepository, repositoryPath, type GitFileEntry } from '../git-storage/git-repository'
-import { sessionManifestSchema, type SessionManifest, type SessionManifestThreadFile } from './session-manifest'
+import { sessionManifestSchema, storedCodeBundles, type SessionManifest, type SessionManifestThreadFile } from './session-manifest'
 
 /**
  * The local copies of session repositories (docs/plans/portable-sessions.md §5
@@ -48,7 +48,7 @@ export async function fileDigest(path: string): Promise<{ sha256: string; bytes:
 
 /** The SHA-256 of each stored code bundle in `manifest`. */
 function storedBundles(manifest: SessionManifest | null): Set<string> {
-  return new Set((manifest?.turns ?? []).flatMap((turn) => turn.bundle?.kind === 'stored' ? [turn.bundle.sha256] : []))
+  return new Set(storedCodeBundles(manifest).map((bundle) => bundle.sha256))
 }
 
 export interface TurnCommit {
@@ -89,12 +89,12 @@ export class SessionRepository extends GitRepository {
     super(path, { signal, timeoutMs: GIT_TIMEOUT_MS, subject: 'session repository' })
   }
 
-  /** The manifest of `commit`, including phase-1 manifests with absent sync fields. */
+  /** The manifest of `commit`. A manifest of an older version is refused. */
   async readManifest(commit: string): Promise<SessionManifest> {
     return sessionManifestSchema.parse(JSON.parse(await this.readText(commit, 'manifest.json')))
   }
 
-  /** Write a provider file by joining its byte ranges in manifest order. */
+  /** Write a provider file by joining its pieces in manifest order. */
   async writeThreadFile(commit: string, threadId: string, file: SessionManifestThreadFile, outFile: string): Promise<void> {
     await rm(outFile, { force: true })
     await this.appendFiles(commit, file.parts.map((part) => `threads/${threadId}/${file.key}/${part}`), outFile)
@@ -209,11 +209,8 @@ export class SessionRepository extends GitRepository {
       ? this.git(['rev-parse', '--verify', '--quiet', `${sha}:manifest.json`]).then((id) => id.trim(), () => null) : null))
     if (!blob || blob === parentBlob) return { writesManifest: false, addedBundles: [] }
     const known = storedBundles(parent && parentBlob ? await this.readManifest(parent) : null)
-    const addedBundles = new Map<string, { sha256: string; bytes: number }>()
-    for (const turn of (await this.readManifest(commit)).turns) {
-      if (turn.bundle?.kind === 'stored' && !known.has(turn.bundle.sha256)) addedBundles.set(turn.bundle.sha256, { sha256: turn.bundle.sha256, bytes: turn.bundle.bytes })
-    }
-    return { writesManifest: true, addedBundles: [...addedBundles.values()] }
+    const addedBundles = storedCodeBundles(await this.readManifest(commit)).filter((bundle) => !known.has(bundle.sha256))
+    return { writesManifest: true, addedBundles }
   }
 
   /** The schema version of the oldest manifest of `main`; null with none. */

@@ -55,6 +55,8 @@ export class SessionRequestQueue {
 
   get size(): number { return new Set([...this.queues.keys(), ...this.claimed.keys()]).size }
   get(sessionId: string): QueuedRequest[] | undefined { return this.queues.get(sessionId) }
+  /** Whether an entry of the session runs now: it left the queue at its claim and is held until its turn settles. */
+  isRunning(sessionId: string): boolean { return (this.claimed.get(sessionId)?.length ?? 0) > 0 }
   values(): IterableIterator<QueuedRequest[]> { return this.queues.values() }
 
   enqueue(entry: QueuedRequest, position: 'first' | 'last' = 'last'): void {

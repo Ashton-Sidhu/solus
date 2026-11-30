@@ -104,9 +104,10 @@ async function bootCoreAsHost(opts: BootCoreOptions): Promise<BootCore> {
   phaseDone('server_booted')
   // Recovery belongs to the execution host, after tools and seats are ready.
   // Do not make client connection or first paint wait on provider setup.
+  // A continuation starts after the turns that the restart continues (docs/plans/continue-on-another-host.md decision 8).
   void sessionRuntime.restarts.recoverSessionsAfterRestart().catch((error) => {
     log.error('restart_recovery_failed', { error: String(error) })
-  })
+  }).finally(() => sessionRuntime.continuations?.recover())
 
   // Session lists and search are answered from the index, so every machine
   // keeps one. A host's first sweep reads its transcripts into it.

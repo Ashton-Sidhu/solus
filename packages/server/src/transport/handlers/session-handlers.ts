@@ -48,7 +48,6 @@ import { recordingRetention } from '../../browser/recording-retention'
 import { getIndexedSession } from '../../db/session-indexer'
 import { ORCHESTRATION_LIMITS } from '@solus/contracts/session-exchange'
 import { promptImageRefSchema } from '../../data/assets/attachment-store'
-import { queuePromptAfterSessionSync } from './session-sync-prompt'
 import { receiveSessionCodebase } from './codebase-handlers'
 
 const log = createLogger('main', 'session-handlers')
@@ -412,7 +411,8 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
     // after it, so the client holds the replay as the turn so far; an answer
     // first makes the client apply the whole turn as live events.
     await deps.clientEvents?.delivered(clientId)
-    return { ...watched, ...sessionState, ...(execution && { execution }) }
+    const continuation = sessionRuntime.continuations?.current(sessionId)
+    return { ...watched, ...sessionState, ...(execution && { execution }), ...(continuation && { continuation }) }
   })
 
   server.register('unwatchSession', (args, handlerCtx) => {
@@ -539,10 +539,9 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
     const sessionId = ctx.session.sessionId
     log.info('rpc_prompt', { sessionId })
     if (!sessionId) throw new Error('No sessionId provided — prompt rejected')
+    // New instructions win over a continuation the person accepted before (docs/plans/continue-on-another-host.md decision 6).
+    sessionRuntime.continuations?.admitPrompt(sessionId)
     const forkPointId = await prepareResponseFork(ctx, handlerCtx)
-    if (!forkPointId && queuePromptAfterSessionSync(server, sessionRuntime, ctx, options, handlerCtx)) {
-      return { disposition: 'queued' as const }
-    }
     // The sender watches the session before its run can publish. The client
     // sends the prompt without waiting for its watch reply, and the two
     // requests run at the same time here, so the watch can be later.
@@ -555,7 +554,7 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
     // A link visitor's turn keeps tool approvals with the people on the session (host-sharing.md §4.1).
     if (handlerCtx.principal.kind === 'guest') ctx.session.permissionMode = 'supervised'
     await claimSession(sessionId, handlerCtx, ctx.session.workingDirectory)
-    await sessionRuntime.dispatch.admitTurn(ctx, handlerCtx.actor)
+    await sessionRuntime.dispatch.admitTurn(ctx, handlerCtx.actor, options)
     await checkTurnPolicy(ctx)
     // A recording sent to an agent is part of the transcript now, so the
     // retention sweep must not delete it. A failure here must not fail the turn.
@@ -592,11 +591,12 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
   server.register('retry', async (args, handlerCtx) => {
     const [ctx, options] = args
     log.info('rpc_retry', { sessionId: ctx.session.sessionId })
+    sessionRuntime.continuations?.admitPrompt(ctx.session.sessionId)
     const forkPointId = await prepareResponseFork(ctx, handlerCtx)
     placeDispatchCheckout(ctx, handlerCtx)
     resolveChat(ctx, handlerCtx.principal)
     if (handlerCtx.principal.kind === 'guest') ctx.session.permissionMode = 'supervised'
-    await sessionRuntime.dispatch.admitTurn(ctx, handlerCtx.actor)
+    await sessionRuntime.dispatch.admitTurn(ctx, handlerCtx.actor, options)
     await checkTurnPolicy(ctx)
     return sessionRuntime.dispatch.retry(ctx, options, handlerCtx.clientId, handlerCtx.actor, handlerCtx.deviceId, forkPointId)
   })

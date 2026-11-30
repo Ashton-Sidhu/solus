@@ -190,6 +190,8 @@ export class SessionBootstrap {
         attachRuntime: true,
       }).catch(() => null)
       if (watched?.execution) ctx.sessions.adoptExecution(runHost(session.run), sessionId, watched.execution)
+      // A continuation can change while the host was away; the reply says where it is now.
+      if (watched) ctx.continuations.applyWatchReply(session, watched.continuation)
 
       void ctx.queue.refresh(tabId).catch(() => null)
 

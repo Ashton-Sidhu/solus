@@ -29,14 +29,16 @@ const { isRunOnHostLocked } = await import('@solus/workspace-ui/components/serve
 const { folderLocation, openFolder, runHost, workingPlace } = await import('@solus/workspace-ui/contexts/workspace/run-location')
 
 // A started session's run host changes between turns
-// (docs/plans/portable-sessions.md §10). The pick moves the tab at once; the
-// new host syncs in the background; the prompt carries the newest head.
+// (docs/plans/portable-sessions.md §10). The change moves the tab at once. An
+// online source host runs a continuation itself
+// (docs/plans/continue-on-another-host.md), so the client asks the new host to
+// sync only for a pending fork or a source host that is gone or offline.
 
 const ON_A = folderLocation({ serverId: 'host-a', path: '/a/solus' })
 const ON_B = openFolder(ON_A, { serverId: 'host-b', path: '/b/solus' })
 const REPOSITORY: DispatchRepository = { cloneUrl: 'https://github.com/solus-sh/solus.git' }
 
-function harness(opts: { turns?: SessionHostTurn[]; forked?: boolean; prepareResult?: SessionPrepareResult; cloud?: SessionCloudHead; runningServerId?: string; showsCloudCopy?: boolean } = {}) {
+function harness(opts: { turns?: SessionHostTurn[]; forked?: boolean; prepareResult?: SessionPrepareResult; cloud?: SessionCloudHead; runningServerId?: string; showsCloudCopy?: boolean; offlineHosts?: string[] } = {}) {
   let turns = new SessionHostTurns(opts.turns ?? [{ serverId: 'host-a', head: 'head-3', syncedTurn: 3 }])
   const session = {
     id: opts.forked ? 'fork-1' : 'session-1',
@@ -78,6 +80,7 @@ function harness(opts: { turns?: SessionHostTurn[]; forked?: boolean; prepareRes
   }
   const changes = new RunHostChanges(workspace, (tabId) => { refreshed.push(tabId) }, {
     resolveId: (serverId) => serverId,
+    isUnreachable: (serverId) => (opts.offlineHosts ?? []).includes(serverId),
     hostTurnsFor: () => turns,
     readMeta: async (serverId, sessionId) => {
       reads.push(`${serverId}:${sessionId}`)
@@ -123,10 +126,21 @@ describe('Run on for a started session', () => {
     expect(isRunOnHostLocked(undefined)).toBe(true)
   })
 
-  test('a pick moves the tab at once and prepares the new host with the newest head, its host, and the repository', async () => {
-    // WHY: the pick must not wait for the network (flow first). The new host
-    // gets what it needs to sync without a checkout of its own.
-    const { changes, session, prepared, watched, reads } = harness()
+  test('a change while the source host is online moves the tab and asks no sync', async () => {
+    // WHY: decision 4. The source host runs the continuation and pushes the
+    // session; a second sync from the client would race it.
+    const { changes, session, prepared } = harness()
+    expect(changes.change('tab-1', ON_B)).toBe(true)
+    expect(runHost(session.run)).toBe('host-b')
+    await settle()
+    expect(prepared).toEqual([])
+  })
+
+  test('a change while the source host is offline moves the tab at once and prepares the new host with the newest head, its host, and the repository', async () => {
+    // WHY: the change must not wait for the network (flow first). An offline
+    // source cannot push, so the new host syncs from the cloud copy, with
+    // what it needs and no checkout of its own.
+    const { changes, session, prepared, watched, reads } = harness({ offlineHosts: ['host-a'] })
     expect(changes.change('tab-1', ON_B)).toBe(true)
     // Synchronous: the tab is on the new host before any reply.
     expect(runHost(session.run)).toBe('host-b')
@@ -145,7 +159,7 @@ describe('Run on for a started session', () => {
   test('a host that is current already is adopted where it keeps the session', async () => {
     // WHY: a host that ran the session before has its own worktree there; the
     // next turn must run in it, not in the project folder the pick named.
-    const { changes, session, metaByHost, refreshed } = harness({ prepareResult: { state: 'current', head: 'head-3' } })
+    const { changes, session, metaByHost, refreshed } = harness({ prepareResult: { state: 'current', head: 'head-3' }, offlineHosts: ['host-a'] })
     metaByHost.set('host-b', { sessionId: 'session-1', cwd: '/b/solus/.worktrees/s1', head: 'head-3', syncedTurn: 3 } as SessionMeta)
     changes.change('tab-1', ON_B)
     await settle()
@@ -154,13 +168,46 @@ describe('Run on for a started session', () => {
   })
 
   test('the sync card that ends done adopts the new host', async () => {
-    const { changes, session, metaByHost } = harness()
+    const { changes, session, metaByHost } = harness({ offlineHosts: ['host-a'] })
     metaByHost.set('host-b', { sessionId: 'session-1', cwd: '/b/restored', head: 'head-3', syncedTurn: 3 } as SessionMeta)
     changes.change('tab-1', ON_B)
     await settle()
     changes.syncCardChanged('host-b', 'session-1', { id: 'session-sync-session-1', title: '', status: 'done', steps: [] })
     await settle()
     expect(workingPlace(session.run).path).toBe('/b/restored')
+  })
+
+  test('the sync step of a turn setup card that ends done confirms the new host', async () => {
+    // WHY: decision 13. A prompt to a host that is behind syncs as its turn's
+    // `sync` setup step, with no sync card; the tab must keep that host after a reload.
+    const { changes, session } = harness({ offlineHosts: ['host-a'] })
+    changes.change('tab-1', ON_B)
+    await settle()
+    expect(changes.persistedLocation(session)).toBe(ON_A)
+    changes.syncCardChanged('host-b', 'session-1', { id: 'remote-dispatch-session-1', title: '', status: 'active', steps: [{ id: 'sync', label: 'Syncing session', status: 'done' }] })
+    expect(changes.persistedLocation(session)).toBe(session.run.location)
+  })
+})
+
+describe('the follow on a continuation', () => {
+  test('the tab moves to the current target where it keeps the session, with no sync, and a reload keeps it there', async () => {
+    // WHY: decision 4. The target is current when the source host reports
+    // `continued`; the next prompt must go there, and nothing may sync again.
+    const { changes, session, prepared, metaByHost, watched } = harness()
+    metaByHost.set('host-b', { sessionId: 'session-1', cwd: '/b/solus/.worktrees/s1', head: 'head-4', syncedTurn: 4 } as SessionMeta)
+    expect(await changes.follow('tab-1', 'host-b')).toBe(true)
+    expect(workingPlace(session.run)).toEqual({ serverId: 'host-b', path: '/b/solus/.worktrees/s1' })
+    expect(watched).toEqual(['host-b'])
+    expect(prepared).toEqual([])
+    expect(runHost({ location: changes.persistedLocation(session) })).toBe('host-b')
+  })
+
+  test('a tab that moved while the target was read is left where it is', async () => {
+    const { changes, session } = harness()
+    const following = changes.follow('tab-1', 'host-b')
+    session.run.location = openFolder(ON_A, { serverId: 'host-c', path: '/c/solus' })
+    expect(await following).toBe(false)
+    expect(runHost(session.run)).toBe('host-c')
   })
 })
 
@@ -253,7 +300,7 @@ describe('the cloud as the source', () => {
 
   test('a current host loads the conversation into a tab that opened from the cloud with none', async () => {
     // WHY: a cloud-only session shows its conversation once a machine that has it is selected.
-    const { changes, session, metaByHost, resumedInto } = harness({ prepareResult: { state: 'current', head: CLOUD_HEAD } as SessionPrepareResult, cloud: CLOUD })
+    const { changes, session, metaByHost, resumedInto } = harness({ prepareResult: { state: 'current', head: CLOUD_HEAD } as SessionPrepareResult, cloud: CLOUD, offlineHosts: ['host-a'] })
     session.messages = []
     metaByHost.set('host-b', { sessionId: 'session-1', serverId: 'host-b', cwd: '/b/solus', head: CLOUD_HEAD, syncedTurn: 5 } as SessionMeta)
     changes.change('tab-1', ON_B)
@@ -288,7 +335,7 @@ describe('a tab that shows the cloud copy', () => {
   test('a current run host replaces the copy with its own conversation', async () => {
     // WHY: when a host that holds the session is ready, the live session takes
     // the copy's place in the same tab, with no reload and no second history.
-    const { changes, metaByHost, resumedInto, releasedCopies } = harness({ prepareResult: { state: 'current', head: CLOUD_HEAD } as SessionPrepareResult, cloud: CLOUD, showsCloudCopy: true })
+    const { changes, metaByHost, resumedInto, releasedCopies } = harness({ prepareResult: { state: 'current', head: CLOUD_HEAD } as SessionPrepareResult, cloud: CLOUD, showsCloudCopy: true, offlineHosts: ['host-a'] })
     metaByHost.set('host-b', { sessionId: 'session-1', serverId: 'host-b', cwd: '/b/solus', head: CLOUD_HEAD, syncedTurn: 5 } as SessionMeta)
     changes.change('tab-1', ON_B)
     await settle()

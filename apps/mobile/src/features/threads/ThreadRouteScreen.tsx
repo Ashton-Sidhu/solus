@@ -21,6 +21,7 @@ import { useAndroidWorkspaceBack } from "../layout/workspace/useAndroidWorkspace
 import { useThreadScreenData } from "../../solus/use-thread-screen-data";
 import { useCheckoutGitControls } from "../../solus/CheckoutGit";
 import { useMcpProjectMenu } from "../../solus/use-mcp-project-menu";
+import { useContinueOnHostAction } from "./useContinueOnHostAction";
 import { isChat } from "@solus/contracts/chat";
 import { useSessionHasRunningServers } from "../running-servers/use-session-has-running-servers";
 import { ThreadHeader, ThreadNavigationHeader } from "./ThreadHeader";
@@ -230,6 +231,11 @@ function ThreadContent({
     sessionFolders,
     !draft && !route.inspectorPresentation,
   );
+  const continueAction = useContinueOnHostAction(
+    session.hostId,
+    session.id,
+    !!draft || !!route.inspectorPresentation,
+  );
   const onOpenRunningServers = hasServers
     ? () =>
         navigation.navigate("ThreadRunningServers", {
@@ -357,6 +363,7 @@ function ThreadContent({
           ) : !header.cwd || header.cwd === "~" || isChat(header.cwd) ? (
             <ThreadNavigationHeader
               {...header}
+              actions={continueAction ? [continueAction] : undefined}
               onReturnToThread={route.onReturnToThread}
               onOpenRunningServers={onOpenRunningServers}
             />
@@ -367,6 +374,7 @@ function ThreadContent({
               inspectorMode={mode}
               onFiles={() => openInspector("files")}
               onGit={draft ? undefined : () => openInspector("git")}
+              continueAction={continueAction}
               onReturnToThread={route.onReturnToThread}
               onOpenRunningServers={onOpenRunningServers}
             />
@@ -383,6 +391,7 @@ function ProjectThreadHeader(
     inspectorMode: ThreadInspectorMode | null;
     onFiles: () => void;
     onGit?: (() => void) | undefined;
+    continueAction: ReturnType<typeof useContinueOnHostAction>;
     onReturnToThread?: () => void;
     onOpenRunningServers?: () => void;
   },

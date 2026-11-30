@@ -1,6 +1,7 @@
 import { questionReply } from '@solus/contracts/question-history'
 import { addMachineOutcomeAnswers, hostProvidersSkipAnswers } from '@solus/contracts/add-machine'
 import { cloudMachineAnswers } from '@solus/contracts/cloud-machine-card'
+import { CONTINUE_HOST_LABEL_KEY, parseContinueHostAnswers } from '@solus/contracts/session-continuation'
 import { createLogger } from '../../logger'
 import { captureServerEvent } from '../../analytics'
 import { asyncQuestionStore } from '../../data/sessions/async-questions'
@@ -189,6 +190,13 @@ export class InputRequests {
     this.rt.sessionEmitter.resolveQuestion(pendingSessionId, questionId)
     if (isStandardQuestion(question) || (agent && question.agentAnswerableForm)) {
       this.recordQuestionAnswer(pendingSessionId, { questionId, questions: question.questions, answers }, actor, agent)
+    } else if (question.kind === 'continue-host') {
+      // The answered card stays in the conversation as one line, with the chosen host's label (docs/plans/continue-on-another-host.md decision 3).
+      const chosen = parseContinueHostAnswers(answers)
+      const label = chosen?.status === 'chosen' ? question.continueHost?.targets.find((target) => target.hostId === chosen.hostId)?.label : undefined
+      // Only the answer: the card's line says what happened, with no activity row beside it.
+      const answer = { questionId, questions: question.questions, answers: label ? { ...answers, [CONTINUE_HOST_LABEL_KEY]: label } : answers }
+      this.rt.publish(pendingSessionId, { type: 'question_answered', answer, timestamp: Date.now() })
     }
     this.clearPendingInputEvent(questionId)
     this.questionIdToSession.delete(questionId)

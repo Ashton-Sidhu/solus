@@ -4,6 +4,7 @@ import type { StatusCardState } from '@solus/contracts/types'
 import {
   isSessionSyncCard,
   sessionSyncCardView,
+  sessionSyncEnd,
   sessionSyncFailureAction,
   sessionSyncFailureText,
 } from '@solus/client-core/session-sync-card'
@@ -79,5 +80,52 @@ describe('the card as the client shows it', () => {
     expect(isSessionSyncCard(setup)).toBe(false)
     expect(isSessionSyncCard(card(), 's1')).toBe(true)
     expect(isSessionSyncCard(card(), 's2')).toBe(false)
+  })
+})
+
+describe('the sync step of a turn setup card', () => {
+  test('its parts read as the sync card steps, and a failed step says why', () => {
+    // WHY: docs/plans/continue-on-another-host.md decision 13. A prompt to a
+    // host that is behind syncs as a setup step of its turn; the person reads
+    // the same words that the sync card gives, on the setup card.
+    const setup: StatusCardState = {
+      id: 'remote-dispatch-tab-1',
+      title: 'Setting up',
+      icon: 'server',
+      status: 'error',
+      syncFailureReason: 'source-offline',
+      recovery: 'sync',
+      steps: [
+        { id: 'sync', label: 'Syncing session', status: 'error', substeps: [{ id: 'fetch', label: 'fetch', status: 'error' }, { id: 'checkout', label: 'checkout', status: 'pending' }] },
+        { id: 'agent', label: 'Start agent', status: 'pending' },
+      ],
+    }
+    const shown = sessionSyncCardView(setup, names)
+    expect(shown.title).toBe('Setting up')
+    expect(shown.steps[0]!.substeps!.map((part) => part.label)).toEqual(['Getting the session from Studio', 'Preparing the code'])
+    expect(shown.steps[0]!.detail).toContain('Studio is offline')
+    expect(shown.steps[1]).toBe(setup.steps[1]!)
+  })
+})
+
+describe('the end of a sync', () => {
+  test('reads the prepare card and the sync step of a turn setup card alike', () => {
+    // WHY: decision 13. A host publishes a prompt's sync as the `sync` step of
+    // the turn's setup card, and a prepare's sync as its own card. A reader
+    // that waits for one only (the follow of a continuation, the host adoption
+    // of a tab) never sees the other end, and waits or adopts nothing.
+    const card = (status: StatusCardState['status']): StatusCardState => ({ id: 'session-sync-s1', title: '', icon: 'server', status, steps: [] })
+    const setup = (status: StatusCardState['status']): StatusCardState => ({
+      id: 'remote-dispatch-s1', title: '', icon: 'server', status: 'active',
+      steps: [{ id: 'sync', label: 'Syncing session', status }, { id: 'agent', label: 'Start agent', status: 'pending' }],
+    })
+    expect(sessionSyncEnd(card('done'), 's1')).toBe('done')
+    expect(sessionSyncEnd(card('error'), 's1')).toBe('error')
+    expect(sessionSyncEnd(card('active'), 's1')).toBeNull()
+    expect(sessionSyncEnd(card('done'), 's2')).toBeNull()
+    expect(sessionSyncEnd(setup('done'), 's1')).toBe('done')
+    expect(sessionSyncEnd(setup('error'), 's1')).toBe('error')
+    expect(sessionSyncEnd(setup('active'), 's1')).toBeNull()
+    expect(sessionSyncEnd({ ...setup('done'), steps: [{ id: 'agent', label: 'Start agent', status: 'done' }] }, 's1')).toBeNull()
   })
 })

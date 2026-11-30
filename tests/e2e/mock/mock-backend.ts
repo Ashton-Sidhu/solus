@@ -23,6 +23,7 @@ import type { ProviderHistoryPage, SessionLoadMessage } from '@solus/contracts/s
 import type { AgentRunRequest } from '@solus/server/execution/agents/agent-runner'
 import type { ThreadFile } from '@solus/server/sync/sessions/session-archive-writer'
 import { importThreadFiles, type ThreadImportRequest, type ThreadImportResult } from '@solus/server/execution/agents/thread-import'
+import { beginTurnCheckpoint, endTurnCheckpoint, type CheckpointTarget } from '@solus/server/git/turn-checkpoints'
 
 const MOCK_SESSION_ID = 'mock-session-001'
 const MOCK_PLAN_TOOL_USE_ID = 'mock-plan-tool-001'
@@ -162,6 +163,8 @@ export class MockAgentBackend extends BaseAgentBackend implements AgentBackend {
   readonly id: AgentId = 'claude-code'
   readonly metadata: AgentMetadata = MOCK_METADATA
   readonly permissions: PermissionResponder
+  /** The checkpoint target of each session run, until its end checkpoint. */
+  private readonly checkpoints = new WeakMap<RunHandle, CheckpointTarget>()
 
   private permissionSeq = 0
   private pendingPermissions = new Map<string, { handle: RunHandle; sessionId: string | null; workUpdate?: { workId: string; title: string; docType: 'doc' | 'slides'; content: string } }>()
@@ -216,8 +219,20 @@ export class MockAgentBackend extends BaseAgentBackend implements AgentBackend {
     }
     this.pendingRuns.push(handle)
 
+    // A session turn is checkpointed at each end, as the Claude and Codex
+    // adapters do (`claude-backend.ts`): the session repository and a
+    // continuation read the code from these checkpoints.
+    const checkpoint: CheckpointTarget | null = request.persistence === 'session' && sessionState
+      ? { sessionId: sessionState.sessionId, workTree: request.cwd }
+      : null
+    if (checkpoint) this.checkpoints.set(handle, checkpoint)
+
     // Emit events asynchronously so the caller can register listeners first.
-    setImmediate(() => this._emitConversation(handle, request))
+    setImmediate(() => {
+      void (checkpoint ? beginTurnCheckpoint(checkpoint) : Promise.resolve())
+        .catch(() => {})
+        .then(() => this._emitConversation(handle, request))
+    })
 
     return handle
   }
@@ -464,6 +479,8 @@ export class MockAgentBackend extends BaseAgentBackend implements AgentBackend {
   /** Runs host tools in order with the context a provider adapter builds, then
    *  completes the turn with each result. */
   private async _runToolCalls(handle: RunHandle, request: AgentRunRequest, calls: Array<[string, MockToolInput]>): Promise<void> {
+    // The run's own thread: a resumed thread is not the mock's first one, and an event under another id reaches no session.
+    const thread = handle.agentSessionId ?? MOCK_SESSION_ID
     const context = {
       provider: this.id,
       cwd: request.cwd,
@@ -471,18 +488,18 @@ export class MockAgentBackend extends BaseAgentBackend implements AgentBackend {
       sessionId: () => handle.sessionId,
       abortSignal: handle.abortController.signal,
       parentToolUseId: () => undefined,
-      emit: (event: NormalizedEvent) => this.emit('normalized', MOCK_SESSION_ID, event),
+      emit: (event: NormalizedEvent) => this.emit('normalized', thread, event),
     }
     const results: string[] = []
     for (const [index, [name, input]] of calls.entries()) {
       if (handle.abortController.signal.aborted) return
       const agentTool = request.tools.find((candidate) => candidate.name === name)
       const toolId = `mock-agent-tool-${index}`
-      this.emit('normalized', MOCK_SESSION_ID, { type: 'tool_call', toolName: `mcp__solus__${name}`, toolId, index } satisfies NormalizedEvent)
+      this.emit('normalized', thread, { type: 'tool_call', toolName: `mcp__solus__${name}`, toolId, index } satisfies NormalizedEvent)
       const result = agentTool
         ? await executeAgentTool(agentTool, input, context)
         : { ok: false, text: `The host handed this run no ${name} tool.` }
-      this.emit('normalized', MOCK_SESSION_ID, { type: 'tool_call_complete', index, toolId, toolInput: JSON.stringify(input) } satisfies NormalizedEvent)
+      this.emit('normalized', thread, { type: 'tool_call_complete', index, toolId, toolInput: JSON.stringify(input) } satisfies NormalizedEvent)
       results.push(`${name}: ${result.ok ? 'ok' : 'failed'} — ${result.text}`)
     }
     this._completeRun(handle, results.join('\n'))
@@ -595,6 +612,25 @@ export class MockAgentBackend extends BaseAgentBackend implements AgentBackend {
     responseText: string,
     permissionDenials: Array<{ toolName: string; toolUseId: string }> = [],
     usage: UsageData = {},
+  ) {
+    if (handle.abortController.signal.aborted) return
+    const checkpoint = this.checkpoints.get(handle)
+    this.checkpoints.delete(handle)
+    if (!checkpoint) {
+      this._emitCompletion(handle, responseText, permissionDenials, usage)
+      return
+    }
+    // The turn's end checkpoint comes before its result, as the real adapters' `onTurnComplete`.
+    void endTurnCheckpoint(checkpoint, { userMessagePreview: handle.request?.prompt.slice(0, 200) })
+      .catch(() => null)
+      .then(() => this._emitCompletion(handle, responseText, permissionDenials, usage))
+  }
+
+  private _emitCompletion(
+    handle: RunHandle & { request?: AgentRunRequest },
+    responseText: string,
+    permissionDenials: Array<{ toolName: string; toolUseId: string }>,
+    usage: UsageData,
   ) {
     if (handle.abortController.signal.aborted) return
 

@@ -50,6 +50,7 @@
   <StatusCard
     card={sess.statusCard}
     onRetry={() => session.controls.recoverWorktreeSetup(tabId, false)}
+    onRetrySync={() => session.controls.retrySyncSetup(tabId)}
     onWorkLocally={() => session.controls.recoverWorktreeSetup(tabId, true)}
     {onCancel}
     onConnectSeat={connectSeat}

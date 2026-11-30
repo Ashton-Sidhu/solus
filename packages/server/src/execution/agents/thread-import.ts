@@ -6,7 +6,8 @@ import { pipeline } from 'node:stream/promises'
 import type { TurnSeat } from '../seats/seat-manager'
 import type { ProviderRuntime } from '../seats/provider-runtime'
 
-export interface ThreadImportFile { relativePath: string; path: string }
+/** `whole`: the provider changes the file in place, so an import replaces it. */
+export interface ThreadImportFile { relativePath: string; path: string; whole?: boolean }
 export interface ThreadImportRequest {
   sessionId: string
   threadId: string
@@ -60,7 +61,17 @@ async function isPrefix(source: string, destination: string, length: number, sig
   } finally { await Promise.all([src.close(), dst.close()]) }
 }
 
-/** Refuse conflicts: a sidecar in the provider folder can be mistaken for a thread file. */
+/** Write `source` at `destination` in one rename: a reader never sees half a file. */
+async function replaceFile(source: string, destination: string, signal?: AbortSignal): Promise<void> {
+  const temporary = join(dirname(destination), `.${randomUUID()}.tmp`)
+  try {
+    await pipeline(createReadStream(source), createWriteStream(temporary, { flags: 'wx', mode: 0o600 }), { signal })
+    signal?.throwIfAborted()
+    await rename(temporary, destination)
+  } finally { await rm(temporary, { force: true }) }
+}
+
+/** Refuse conflicts: a sidecar in the provider folder can be mistaken for a thread file. A `whole` file replaces the one there. */
 export async function importThreadFiles(root: string, files: ThreadImportFile[], signal?: AbortSignal, replaceConflicts = false): Promise<ThreadImportResult> {
   const result: ThreadImportResult = { files: [], bytesWritten: 0 }
   for (const file of files) {
@@ -75,15 +86,10 @@ export async function importThreadFiles(root: string, files: ThreadImportFile[],
     const old = await existing(destination)
     if (old && !old.isFile()) throw new Error(`Thread destination is not a file: ${file.relativePath}`)
     if (old) {
-      const matches = old.size <= sourceStat.size && await isPrefix(file.path, destination, old.size, signal)
+      const matches = !file.whole && old.size <= sourceStat.size && await isPrefix(file.path, destination, old.size, signal)
       if (!matches) {
-        if (!replaceConflicts) { result.files.push({ relativePath: file.relativePath, status: 'conflict', bytes: 0 }); continue }
-        const temporary = join(dirname(destination), `.${randomUUID()}.tmp`)
-        try {
-          await pipeline(createReadStream(file.path), createWriteStream(temporary, { flags: 'wx', mode: 0o600 }), { signal })
-          signal?.throwIfAborted()
-          await rename(temporary, destination)
-        } finally { await rm(temporary, { force: true }) }
+        if (!replaceConflicts && !file.whole) { result.files.push({ relativePath: file.relativePath, status: 'conflict', bytes: 0 }); continue }
+        await replaceFile(file.path, destination, signal)
         result.files.push({ relativePath: file.relativePath, status: 'written', bytes: sourceStat.size })
         result.bytesWritten += sourceStat.size
         continue
@@ -96,12 +102,7 @@ export async function importThreadFiles(root: string, files: ThreadImportFile[],
       continue
     }
     await mkdir(dirname(destination), { recursive: true, mode: 0o700 })
-    const temporary = join(dirname(destination), `.${randomUUID()}.tmp`)
-    try {
-      await pipeline(createReadStream(file.path), createWriteStream(temporary, { flags: 'wx', mode: 0o600 }), { signal })
-      signal?.throwIfAborted()
-      await rename(temporary, destination)
-    } finally { await rm(temporary, { force: true }) }
+    await replaceFile(file.path, destination, signal)
     result.files.push({ relativePath: file.relativePath, status: 'written', bytes: sourceStat.size })
     result.bytesWritten += sourceStat.size
   }

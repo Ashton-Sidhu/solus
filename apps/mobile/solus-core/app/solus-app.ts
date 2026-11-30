@@ -44,7 +44,8 @@ import { NativeDevices } from '../features/devices/native-devices'
 import { NativeBrowser } from '../features/browser/native-browser'
 import { HostAccess } from '../features/settings/host-access'
 import { PairApprovals } from '../features/settings/pair-approvals'
-import { AppSignIns } from '../features/settings/app-sign-in'
+import { AppSignIns, hostForInstallation } from '../features/settings/app-sign-in'
+import { continuedKey } from '../features/conversation/lib/session-continuation'
 import { LiveActivityPreference } from '../features/live-activity/live-activity-preference'
 import { PersonalSettingsStore } from '../features/settings/personal-settings'
 import { answerAgentPersonalRequests } from '@solus/client-core/agent-personal-requests'
@@ -257,6 +258,8 @@ export class SolusApp {
   private readonly readers = new Map<ConversationStore, number>()
   private readonly recent = new Map<ConversationStore, () => void>()
   private readonly conversations = new Map<string, ConversationStore>()
+  /** Finished continuations a conversation already followed (`continuedKey`). */
+  private readonly followedContinuations = new Set<string>()
   /** Each host's model list, read once per host per app run. */
   private readonly modelProfiles = new Map<string, Promise<void>>()
 
@@ -747,8 +750,8 @@ export class SolusApp {
   }
 
   /**
-   * The person chose another host to run the next turn of a started session
-   * (docs/plans/portable-sessions.md §10). The conversation opens on that host
+   * The session's next turn runs on another host: it continued there
+   * (`followContinuation`). The conversation opens on that host
    * at once, with the transcript it shows and its draft, and the one on the
    * host it leaves closes. That host syncs in the background when it is
    * behind; nothing waits for it. Null when the host cannot be reached.
@@ -765,6 +768,31 @@ export class SolusApp {
     this.saveDraft(hostId, record.sessionId, this.draft(controller.hostId, record.sessionId))
     this.saveDraft(controller.hostId, record.sessionId, '')
     this.closeConversation(store)
+    return moved
+  }
+
+  /** The id this phone keeps a host under, for the installation id that hosts name it by. */
+  hostIdForInstallation(installationId: string): string | null {
+    return hostForInstallation(this.registry.hosts().map((host) => {
+      // Only a ready host is asked for its answer: this dials no host.
+      const connection = this.connections.state(host.id)?.readiness === 'ready' ? this.connections.connection(host.id) : null
+      return { hostId: host.id, installationId: connection?.facts.value('serverInfo')?.installationId ?? host.installationId }
+    }), installationId)
+  }
+
+  /**
+   * The session continued on another host (docs/plans/continue-on-another-host.md
+   * §7): its conversation follows it there, once for each continuation. Null
+   * when it does not move: none finished, it already followed, or this phone
+   * cannot reach the target.
+   */
+  followContinuation(store: ConversationStore): ConversationStore | null {
+    const { continuation, run } = store.controller
+    const key = continuedKey(run.sessionId, continuation)
+    if (!key || !continuation || this.followedContinuations.has(key)) return null
+    const hostId = this.hostIdForInstallation(continuation.targetHostId)
+    const moved = hostId ? this.moveConversation(store, hostId) : null
+    if (moved) this.followedContinuations.add(key)
     return moved
   }
 

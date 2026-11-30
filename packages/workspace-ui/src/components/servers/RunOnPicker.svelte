@@ -8,7 +8,7 @@
   } from "@lucide/svelte";
   import { mergeProps } from "bits-ui";
   import { LOCAL_SERVER_ID } from "@solus/client-core/known-host";
-  import type { RunConfig } from "@solus/contracts/types";
+  import type { HostOperatingSystem, RunConfig } from "@solus/contracts/types";
   import {
     getClientShellContext,
     getWorkspaceContext,
@@ -40,6 +40,8 @@
     isCloudHost,
   } from "./lib/managed-host";
   import HostOperatingSystemIcon from "./HostOperatingSystemIcon.svelte";
+  import MarkdownAlert from "../ui/MarkdownAlert.svelte";
+  import { continueHostList, pickContinueHost, type ContinueHostRow } from "./lib/continue-on-host-picker";
   import { checkoutGit, checkoutPlace, codebaseOf, pendingClone, projectHome, projectRoot, refusesCodebase, runHost } from "../../contexts/workspace/run-location";
 
   interface Props {
@@ -82,6 +84,14 @@
      *  workspace dock, which has none. The open shortcut names a pane, so this
      *  is how the right picker knows the keystroke was meant for it. */
     paneId?: string;
+    /**
+     * `continue` lists only the hosts a started session can continue on
+     * (docs/plans/continue-on-another-host.md §6): its host, marked current, then
+     * the targets its host reaches, each that cannot take it disabled with its
+     * reason. `requesterId` is the session's tab. A pick asks the session's host
+     * to continue it there (`sessionContinue`) instead of calling `onRun`.
+     */
+    mode?: "run" | "continue";
   }
 
   let {
@@ -97,7 +107,9 @@
     paneId,
     open = $bindable(false),
     anchor = null,
+    mode = "run",
   }: Props = $props();
+  const isContinue = $derived(mode === "continue");
 
   const workspace = getWorkspaceContext();
   const draft = $derived(variant === "scope" ? undefined : workspace.drafts.sessionDrafts.get(requesterId));
@@ -132,7 +144,7 @@
   // Reachability, not merely a saved entry, decides whether there is a real
   // machine to run on — so an offline saved host never conjures the picker.
   const showPicker = $derived(
-    variant === "scope" || shouldShowRunOnPicker({
+    variant === "scope" || isContinue || shouldShowRunOnPicker({
       connectedRemoteIds: serversStore.connectedRemotes.map((host) => host.id),
       localHostId: hosts.device?.id ?? null,
       selectedHostId,
@@ -207,7 +219,7 @@
 
   // A host paired from the "Add a host" row becomes this run's host.
   $effect(() => {
-    if (variant === "scope") return;
+    if (variant === "scope" || isContinue) return;
     const pairedId = serversStore.consumeJustPaired(requesterId);
     if (!pairedId) return;
     const server = serversStore.servers.find(
@@ -224,7 +236,7 @@
     const handler = (event: Event) => {
       const detail = event instanceof CustomEvent ? event.detail : undefined;
       if ((detail?.paneId ?? null) !== (paneId ?? null)) return;
-      if (variant === "scope" || !showPicker || locked) return;
+      if (variant === "scope" || isContinue || !showPicker || locked) return;
       if (triggerEl && triggerEl.offsetParent === null) return;
       open = !open;
     };
@@ -282,7 +294,23 @@
     }
   }
 
+  // Continue mode: the session's host reads the targets as the list opens.
+  const continueList = $derived(isContinue
+    // The host's own name, never "Local": the session may run on a host that is not this device.
+    ? continueHostList({ hostId: selectedHostId, label: selectedServer?.label ?? "This host", os: selectedHostOs }, workspace.continuations.targetsFor(requesterId))
+    : null);
+
+  /** The current host closes the list, as in run mode; a host that can take the session continues it there. */
+  function chooseContinueHost(row: ContinueHostRow) {
+    open = false;
+    void pickContinueHost(workspace.continuations, requesterId, row);
+  }
+
   function handleOpenAutoFocus() {
+    if (isContinue) {
+      void workspace.continuations.loadTargets(requesterId);
+      return;
+    }
     const path = checkoutGit(run)?.repoRoot ?? checkoutPlace(run).path;
     if (variant !== "scope" && !locked && path && path !== "~") {
       const serverId = currentHostId;
@@ -314,25 +342,22 @@
   }
 </script>
 
-{#snippet serverRow(server: ServerItem)}
-  {@const action = actionFor(server)}
-  {@const isSelectedHost = action.kind === "current"}
-  {@const affinity = hostAffinityGlyph(server, serversStore.readinessFor(server.id))}
+{#snippet hostRow(row: { label: string; os?: HostOperatingSystem; cloud?: boolean; affinity?: ReturnType<typeof hostAffinityGlyph>; marks: ReturnType<typeof hostOrganizationMarks>; reason?: string | null; isCurrent: boolean; disabled: boolean }, select: () => void)}
   <!-- One line per host: its name, then a mark for each organization it
-       belongs to. A host that cannot take work is disabled. -->
-  {@const organizationMarks = hostOrganizationMarks(server.uplink?.organizationIds, serversStore.organizations)}
+       belongs to. A host that cannot take work is disabled, with its reason
+       when the list has one. -->
   <DropdownMenu.Item
-    data-menu-current={isSelectedHost ? "" : undefined}
-    disabled={!canRunOnHost(server.uplink) || (!!identitiesLoadingHostId && action.kind !== "current")}
-    onSelect={() => chooseServer(server)}
+    data-menu-current={row.isCurrent ? "" : undefined}
+    disabled={row.disabled}
+    onSelect={select}
   >
-    {#if affinity}
-      {@const HostIcon = affinity.icon}
-      <HostIcon size={14} class="shrink-0 {affinity.className}" />
-    {:else if !server.local && (server.os || isCloudHost(server.uplink))}
+    {#if row.affinity}
+      {@const HostIcon = row.affinity.icon}
+      <HostIcon size={14} class="shrink-0 {row.affinity.className}" />
+    {:else if row.os || row.cloud}
       <HostOperatingSystemIcon
-        os={server.os}
-        cloud={isCloudHost(server.uplink)}
+        os={row.os}
+        cloud={row.cloud}
         size={14}
         class="shrink-0 text-(--solus-text-tertiary)"
       />
@@ -342,8 +367,11 @@
         class="shrink-0 text-(--solus-text-tertiary)"
       />
     {/if}
-    <span class="min-w-0 flex-1 {variant === 'scope' ? 'whitespace-normal break-words' : 'truncate'}">{hostLabel(server)}</span>
-    {#each organizationMarks as organization (organization.organizationId)}
+    <span class="min-w-0 flex-1 {variant === 'scope' ? 'whitespace-normal break-words' : 'truncate'}">{row.label}</span>
+    {#if row.reason}
+      <span class="shrink-0 text-chrome-dense text-(--solus-text-tertiary)">{row.reason}</span>
+    {/if}
+    {#each row.marks as organization (organization.organizationId)}
       <span
         title={organization.name}
         aria-label={organization.name}
@@ -351,17 +379,30 @@
         >{organization.initial}</span
       >
     {/each}
-    {#if isSelectedHost}
+    {#if row.isCurrent}
       <CheckIcon size={14} class="shrink-0 text-(--solus-accent)" />
     {/if}
   </DropdownMenu.Item>
+{/snippet}
+
+{#snippet serverRow(server: ServerItem)}
+  {@const action = actionFor(server)}
+  {@render hostRow({
+    label: hostLabel(server),
+    os: server.local ? undefined : server.os,
+    cloud: !server.local && isCloudHost(server.uplink),
+    affinity: hostAffinityGlyph(server, serversStore.readinessFor(server.id)),
+    marks: hostOrganizationMarks(server.uplink?.organizationIds, serversStore.organizations),
+    isCurrent: action.kind === "current",
+    disabled: !canRunOnHost(server.uplink) || (!!identitiesLoadingHostId && action.kind !== "current"),
+  }, () => chooseServer(server))}
 {/snippet}
 
 <!-- Shown when there is a real choice about where work runs: a reachable
      remote, or a run that already names one. One machine has no choice, so the
      picker stays out of the way until a host connects. -->
 {#if showPicker}
-  {#if locked}
+  {#if locked && !isContinue}
     <TooltipUI.Root>
       <TooltipUI.Trigger>
         {#snippet child({ props: tooltipProps })}
@@ -525,17 +566,44 @@
         <!-- The footer spans the surface, so the rows scroll inside their own
              padded body rather than dragging it out of view. -->
         <div class="max-h-[288px] overflow-y-auto p-1.5">
-          <DropdownMenu.Label>{variant === "scope" ? "Settings host" : identitiesLoadingHostId ? "Loading project…" : "Run on"}</DropdownMenu.Label>
+          <DropdownMenu.Label>{isContinue ? "Continue on another host" : variant === "scope" ? "Settings host" : identitiesLoadingHostId ? "Loading project…" : "Run on"}</DropdownMenu.Label>
+          {#if continueList}
+            {#if continueList.state === "loading"}
+              <p role="status" class="truncate px-2 py-1.5 text-chrome-dense text-(--solus-text-tertiary)">Loading hosts</p>
+            {:else if continueList.state === "failed"}
+              <DropdownMenu.Item closeOnSelect={false} onSelect={() => void workspace.continuations.loadTargets(requesterId)}>
+                <RetryIcon size={14} class="shrink-0 text-(--solus-text-tertiary)" />
+                <span class="min-w-0 flex-1 truncate" title={continueList.message}>{continueList.message}</span>
+                <span class="shrink-0 text-chrome-dense text-(--solus-text-tertiary)">Retry</span>
+              </DropdownMenu.Item>
+            {:else}
+              {#each continueList.rows as row (row.hostId)}
+                {@render hostRow({ ...row, marks: [], disabled: row.reason !== null }, () => chooseContinueHost(row))}
+              {/each}
+              {#if continueList.rows.length === 1}
+                <p class="truncate px-2 py-1.5 text-chrome-dense text-(--solus-text-tertiary)">No other host</p>
+              {/if}
+              {#if continueList.stayingNote}
+                <div class="px-1 pt-1.5 text-chrome-dense" data-testid="continue-staying-note">
+                  <MarkdownAlert alertType="note">
+                    {#snippet content()}{continueList.stayingNote}{/snippet}
+                  </MarkdownAlert>
+                </div>
+              {/if}
+            {/if}
+          {/if}
           {#if draft && workspace.settings.hostBalancing.enabled}
             {#await import("./AutoBalanceRow.svelte") then { default: AutoBalanceRow }}
               <AutoBalanceRow {draft} />
             {/await}
           {/if}
-          {#each runOnHosts as server (server.id)}
-            {@render serverRow(server)}
-          {/each}
+          {#if !isContinue}
+            {#each runOnHosts as server (server.id)}
+              {@render serverRow(server)}
+            {/each}
+          {/if}
           <!-- A host not read yet is not offered (plans/033 §3 Q2): the picker says why. -->
-          {#if variant !== "scope"}
+          {#if variant !== "scope" && !isContinue}
             {#each serversStore.unreadHosts as unread (unread.answer)}
               {#if unread.state === "loading"}
                 <p role="status" class="truncate px-2 py-1.5 text-chrome-dense text-(--solus-text-tertiary)">{unread.text}</p>
@@ -548,7 +616,7 @@
               {/if}
             {/each}
           {/if}
-          {#if variant !== "scope"}
+          {#if variant !== "scope" && !isContinue}
           <DropdownMenu.Separator />
           {#if copiedFilesHome}
             <DropdownMenu.Item onSelect={configureCopiedFiles}>

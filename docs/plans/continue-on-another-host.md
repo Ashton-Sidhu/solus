@@ -1,6 +1,9 @@
 # Continue on another host
 
-Status: proposed, 2026-11-30. Revision 2, after the maintainer's review.
+Status: built, 2026-11-30. Revision 2, after the maintainer's review. The four
+branches of §9 step 2 are merged on `solus/continue-sessions-across-hosts-3` (last branch merge
+`f0d79b2d5`); see "Integration notes" for what the merge changed and what is not
+verified yet.
 
 Related: `docs/plans/run-on-codebases.md`, `docs/plans/running-turn-open.md`,
 `docs/plans/antigravity-provider.md`, `docs/plans/session-storage.md`,
@@ -77,8 +80,8 @@ switch in Solus (`agents/session-handoff.ts`). The session keeps its id on every
 6. **Accepted mid-turn, it waits.** While a turn runs, or the session is in
    `background`, the continuation is `pending`. It starts when the session is
    idle. A prompt sent after the person accepted cancels it: new instructions win.
-   A notice above the composer says "Continuing on <host> when this turn ends"
-   with **Keep it here**.
+   A notice above the composer says "Continues on <host> after this turn."
+   with **Keep here**.
 7. **The agent can name the next step.** With `nextPrompt`, the source host sends
    it to the target as a prompt after the transfer, for the person who accepted.
 8. **Durable state.** The continuation is a row in the host database. After a
@@ -94,7 +97,16 @@ switch in Solus (`agents/session-handoff.ts`). The session keeps its id on every
     checkpoint of each repository of the session: the whole worktree, untracked
     files included, ignored files left out, as a turn snapshot does now. A tree
     that has not changed since the last commit gives no checkpoint. The target
-    restores the checkpoint tree, not the last turn's end.
+    restores the checkpoint tree, not the last turn's end. For a session in its
+    own worktree, the whole worktree travels. For a session in a shared checkout
+    (the project's own folder, `ownsWorktree: false`), only the session's own
+    changed paths travel: the other changes in that checkout are the person's
+    and stay on the source host. The host picker then shows a note under its
+    rows, "{n} other changed files stay here." ("1 other changed file stays
+    here."), from `stayingChangedFiles` in the answer of
+    `sessionContinuationTargets`: the changed and untracked files of each such
+    repository that are not the session's own changed paths. The agent's card
+    shows no note.
 11. **The code state of a session is a set of repositories.** The manifest names
     each repository of the session: the working repository and each member of
     its codebase that the session uses, with its name, `repositoryKey`, base,
@@ -181,7 +193,10 @@ in the watch reply, and the event `session_continuation` for each change.
 
 `QuestionRequest.kind` gets `'continue-host'` with
 `continueHost: { chosenHostId?: string; reason?: string; targets: SessionContinuationTarget[] }`.
-The client answers with `respondQuestion` and the chosen `hostId`, or a decline.
+The client answers with `respondQuestion` and the answers of
+`continueHostAnswers` (`{ status: 'chosen', hostId }` or `{ status: 'declined' }`);
+the tool reads them with `parseContinueHostAnswers`. Both are in
+`session-continuation.ts`, and every client uses them.
 
 The setup card gets the step id `sync` (`contracts/src/setup-card.ts`), with the
 sub-steps of today's sync card: fetch, preflight, checkout, thread, records.
@@ -208,11 +223,22 @@ sub-steps of today's sync card: fetch, preflight, checkout, thread, records.
   while a continuation is `pending` or `continuing`, or for a person without
   `drive.prompt`. Mid-turn it stays enabled and makes a `pending` continuation.
 - Command palette and `SessionContextMenu.svelte`: the same action.
-- `ContinueOnHostDialog.svelte` in `components/servers/`: targets from a store,
-  each disabled with its reason, keyboard navigable, focus back to the composer.
+- The host list is the Run on picker (`RunOnPicker.svelte`) in its `continue`
+  mode, opened from the host icon of the action row (the palette and the session
+  menu open it there too): the session's host marked current, then the targets
+  from a store, each that cannot take the session disabled with its reason. A
+  pick calls `sessionContinue`. The picker keeps its keyboard handling and gives
+  focus back to the composer. Mobile uses the draft's Environment screen in the
+  same mode.
 - The `continue-host` question card in `components/conversation/`.
-- A notice above the composer for `pending` (**Keep it here**), `continuing` (its
-  step), and `failed` (**Try again**, **Dismiss**).
+- A notice above the composer, a prose callout with one line: `pending` (info,
+  **Keep here**), `continuing` (info, no step), `failed` (caution, a short
+  reason, **Try again**, **Dismiss**), and `continued` (note, **Open on <host>**
+  when this device reaches it, **Dismiss**). Desktop, web, and mobile use the
+  same words.
+- The answered `continue-host` card stays as one line, "Continued on <host>" or
+  "Stayed here": the host records the answer (`question_answered`, with the
+  chosen host's `hostLabel`).
 - On `continued`, the tab follows the session to the target host.
 - The `sync` setup step on the setup card, with Retry on a failed turn.
 - State in `session-continuations.store.svelte.ts`, not in components.
@@ -242,7 +268,7 @@ header. Name them in Solus words. On `continued`, call `moveConversation`. Show 
 - Antigravity: an import of agy files, and the fall back to handoff when agy
   refuses them.
 - The tool: a host named by words matches one target; accept; decline; no match.
-- Desktop, web, and mobile: the action replaces the picker; the dialog or sheet;
+- Desktop, web, and mobile: the action replaces the picker; the host picker in its continue mode;
   the card; the notice; the follow on `continued`.
 - A Lab case with the Replay provider: continue host A to host B mid-turn, with an
   edit after the turn, where B cannot dial A; then a prompt on A pulls.
@@ -261,6 +287,134 @@ header. Name them in Solus words. On `continued`, call `moveConversation`. Show 
    - **Desktop and web** (§6).
    - **Mobile** (§7).
 3. Merge, the Lab case, the user docs (`docs/user/saving-sessions.md`).
+
+## Session repository notes
+
+What the host side of §5 rows 3 to 7 does, where the plan left a choice:
+
+- **Which members travel.** Every `git` member of the session's codebase. One
+  with a snapshot base of the session (the working repository, and each member
+  a turn changed) travels whole: snapshots and bundles. One that no turn changed
+  is a light entry in `unchangedMembers` (name, `repositoryKey`, remote URL,
+  branch, HEAD sha), read with no write in it: `turn-checkpoints-repositories.test.ts`
+  keeps a left-alone repository free of refs and sidecars, and that rule stays.
+  The target copies a light member from its remote (or fetches the checkout it
+  has) into a worktree at that sha. A sha the remote lacks gives the branch tip
+  and a warning row; a member with no remote gives the warning row "No remote to
+  copy from. It stays on its host." Neither fails the sync.
+- **Manifest version 3** (`session-manifest.ts`): `repositories` names each one
+  (`name`, `working`, `repositoryKey`, `remoteUrl` without credentials, `baseSha`,
+  `ownsWorktree`, `sessionPaths`); `unchangedMembers` names the light ones; each turn has `code`, one entry for each
+  repository it captured; `checkpoint` holds the last checkpoint. A thread file
+  can be `whole` (agy's database): a capture that changed it carries it all.
+- **A member with no remote** starts on the target as an empty repository in the
+  projects folder, on the unborn branch `solus/unborn`, and its first bundle
+  carries its whole history.
+- **The note** is the column `session_storage.newer_copy_host_id` (sqlite
+  migration 0023; the `session_continuations` table is 0024), written by `SessionSync.markNewerCopy`. A host with no copy of the
+  session keeps no note. The sync pulls from the note's host before the
+  client's `sourceHostId`.
+- **After its sync** a run works where the session is on this host: the folder
+  the sync restored (or, when the host was current, its own checkout of the
+  session), with no worktree base and no repository copy. A sender's context
+  can name another host's paths (a continuation's `nextPrompt`). A sync that
+  moved the session continues the imported thread, also for a sender that did
+  not name it.
+- **`receivedBundle`** is an optional dependency of `SessionSync`: the receive
+  store wires it. Without it, a `receivedTransferId` fails the sync with
+  `no-repository`.
+
+## Phase 0 results
+
+Run on 2026-11-30 with agy 1.5.20 (the managed install), in throwaway folders
+and two throwaway profiles. The profiles signed in with the host's Google sign-in
+the way Solus does (`oauth-personal`, the launch environment of
+`antigravityEnvironment`). The folders were deleted after the run.
+
+1. Profile A, folder A: `session/new`, then one prompt on `gemini-3.8-flash-low`.
+   The account's quota was spent ("Individual quota reached", reset in about 76
+   hours), so agy answered with that notice and no model ran. agy wrote
+   `antigravity-acp/conversations/<id>.db` (WAL mode), `brain/<id>/` (transcripts
+   under `.system_generated/logs/`), and a row in `conversation_summaries.db`.
+   The database holds the folder of the session.
+2. Profile B, before the copy: `session/resume` of the id fails with
+   `-32603 Failed to read session <id>; retry, or load it with session/load`.
+3. The copy: `sqlite3 <db> ".backup <copy>"` after the process of profile A
+   exited, and `cp -R brain/<id>/`. Nothing else.
+4. Profile B, folder B: `session/load` replays the thread from the copy: the
+   user prompt and agy's answer. `session/resume` accepts the id, takes folder B
+   (agy's log: `Loading/Resuming session: <id>, cwd: <folder B>`), and a prompt
+   in it ends with `end_turn`.
+
+**Decision: the native path, with the handoff fall back.** agy takes a copied
+session in another profile and another folder, and replays its history from the
+copy. Not proven: that the model reads that history, because no model ran. The
+fall back covers a refusal: a resume that fails starts a new agy session with the
+handoff text, as for a lost place. Open: repeat one turn that asks for a word from
+before the copy after the quota resets.
+
+## Integration notes
+
+The merge of the four branches (2026-11-30) made these choices:
+
+- **Migrations.** Both host branches added sqlite migration 0023 for
+  `newer_copy_host_id`. 0023 is `0023_session_newer_copy_host`; the
+  `session_continuations` table is `0024_session_continuations`, generated
+  with `bun run db:generate`, so the journal and the snapshots agree.
+- **One owner each.** `SessionArchiveWriter.checkpoint`,
+  `SessionSync.markNewerCopy` and `newerCopyOf`, and the one `sessionNewerCopy`
+  handler come from the session repository branch. `SessionSyncDeps.receivedBundle`
+  reads `SessionBundleReceipts.receivedBundlePath` (`boot-server.ts`). The push
+  uses the `PUT` route only; the chunked RPC is gone.
+- **The end of a sync.** A host publishes a prompt's sync as the `sync` step of
+  the turn's setup card, and a prepare's sync as the `session-sync-<id>` card.
+  `sessionSyncEnd` (`client-core/session-sync-card.ts`) reads both. The
+  continuation's follower on the source host, `RunHostChanges.syncCardChanged`
+  on desktop and web, and the mobile conversation use it. A `sync` step that
+  ends while its turn runs only confirms the run host; the tab reads the
+  host's session info when the session is idle.
+- **Mobile long press.** The session list row reads the continuation of the
+  session's open conversation, with no new watch, and disables the entry with
+  the reason, as the header and the palette do. A session with no open
+  conversation leaves the entry enabled; its sheet then disables the hosts.
+- **Tool budget.** `continue_on_host` adds 918 bytes to the tool list;
+  `tests/unit/agent-context-budget.json` rose by exactly that.
+
+**Lab run (2026-11-30).** The cloud scenario `continue-on-host`
+(`packages/lab/scenarios/cloud/continue-on-host.ts`, with
+`SOLUS_SESSION_STORAGE=off`) passes 53 checks with the mock agent: A reaches B
+and B does not reach A; `pending` during a turn, then `continuing` and
+`continued`, seen by a second client; B has the same session id and head, the
+turns' edits, an edit and a new file after the last turn, and the thread file,
+and its sync read the pushed file; cancel by a prompt and by
+`sessionContinueCancel`; a prompt on A with no `knownHead` pulls from B first;
+a failure to an offline target leaves the session on A; a `pending` row runs
+after a restart of A; `continue_on_host` and its card. The run found four
+faults, fixed with unit tests: the manifest's remote URL (configured, not this
+host's `insteadOf` rewrite), one manifest name for one repository across
+hosts, the device of a sync that clones, and a continuation that started while
+a queued turn was starting. Recipe and limits:
+`.claude/skills/verify-multiplayer/features/continue-on-host.md`.
+
+**A session in a shared checkout (decided 2026-11-30).** A session that works
+in the project's own folder (no worktree of its own) restores only the paths its
+turns changed (`ownsWorktree: false`; `tests/unit/session-code-restore.test.ts`,
+"restores only the session paths from a shared checkout"). The person's other
+edits and new files there stay on the source, and the host picker says how many
+(decision 10).
+
+Not verified yet. These need real hosts, a browser, and a device:
+
+- The push over a real network and the `PUT /session-bundles/<transferId>`
+  route between two hosts.
+- The desktop and web UI: the action, the dialog, the card, the notice, the
+  follow on `continued`, and the `sync` setup step with Retry.
+- The mobile UI on iOS and Android: the header, palette, and long-press
+  entries, the Environment screen in its continue mode, the card, the notice, and the follow on `continued`.
+- A manifest v3 session with two codebase members, one of them with no remote,
+  between two real hosts.
+- Antigravity: one turn after the copy that asks for a word from before it
+  (Phase 0 left this open).
 
 ## 10. Not in this plan
 

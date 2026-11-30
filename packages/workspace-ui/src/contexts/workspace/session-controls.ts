@@ -46,6 +46,16 @@ export class SessionControls {
     requestInputFocus({ tabId })
   }
 
+  /** Retry on a turn whose `sync` setup step failed (docs/plans/continue-on-another-host.md
+   *  decision 13): the same prompt runs again, and its setup syncs again. */
+  retrySyncSetup(tabId: string): void {
+    const session = this.workspace.sessionFor(tabId)
+    if (!session || session.status !== 'failed' || session.statusCard?.recovery !== 'sync') return
+    session.statusCard = null
+    this.workspace.dispatch.retryLastMessage(tabId, true)
+    requestInputFocus({ tabId })
+  }
+
   /** The card leaves only once the host took the answer: a refused answer
    *  (a viewer on a shared session) leaves the request open for someone else.
    *  `feedback` goes with a denial to the agent that asked. */

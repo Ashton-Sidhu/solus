@@ -26,6 +26,8 @@ export interface RestoreSessionCodeInput {
   headSha: string
   ownsWorktree: boolean
   sessionPaths: string[]
+  /** The tree of a checkpoint newer than the last snapshot: the restore ends there (docs/plans/continue-on-another-host.md decision 10). */
+  checkpointTreeSha?: string
   previousWorktree?: { path: string; treeSha: string }
   signal?: AbortSignal
   onProgress?: (step: CodeRestoreStep) => void
@@ -104,7 +106,7 @@ export async function restoreSessionCode(input: RestoreSessionCodeInput): Promis
     }
     signal?.throwIfAborted()
     const worktreePath = checkout.worktreePath!
-    const lastTree = input.snapshots.at(-1)?.toTreeSha ?? await runAsync('git', ['rev-parse', `${input.baseSha}^{tree}`], projectRoot, { signal })
+    const lastTree = input.checkpointTreeSha ?? input.snapshots.at(-1)?.toTreeSha ?? await runAsync('git', ['rev-parse', `${input.baseSha}^{tree}`], projectRoot, { signal })
     let targetTree = lastTree
     if (!input.ownsWorktree) {
       const indexFile = join(scratch, 'index')
