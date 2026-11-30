@@ -81,3 +81,20 @@ export interface ContinueHostAsk {
   reason?: string
   targets: SessionContinuationTarget[]
 }
+
+/** The answer of a `continue-host` card: the chosen target, or a decline. */
+export type ContinueHostAnswer =
+  | { status: 'chosen'; hostId: string }
+  | { status: 'declined' }
+
+/** The answers a client sends with `respondQuestion` for a `continue-host` card. */
+export function continueHostAnswers(answer: ContinueHostAnswer): Record<string, string> {
+  return answer.status === 'declined' ? { status: 'declined' } : { status: 'chosen', hostId: answer.hostId }
+}
+
+/** The answer in `respondQuestion` answers, or null when they are not a `continue-host` answer. */
+export function parseContinueHostAnswers(answers: Readonly<Record<string, string>>): ContinueHostAnswer | null {
+  if (answers.status === 'declined') return { status: 'declined' }
+  if (answers.status === 'chosen' && answers.hostId) return { status: 'chosen', hostId: answers.hostId }
+  return null
+}
