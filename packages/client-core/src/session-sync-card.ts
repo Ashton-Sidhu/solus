@@ -11,6 +11,18 @@ export function isSessionSyncCard(card: Pick<StatusCardState, 'id'>, sessionId?:
   return sessionId ? card.id === `${SESSION_SYNC_CARD_PREFIX}${sessionId}` : card.id.startsWith(SESSION_SYNC_CARD_PREFIX)
 }
 
+/**
+ * How a host's sync of `sessionId` ended in one card, or null while it runs or
+ * when the card shows no sync. A host publishes the sync in one of two places
+ * (docs/plans/continue-on-another-host.md decision 13): the `session-sync-<id>`
+ * card of a `sessionPrepare`, or the `sync` step of a turn's setup card.
+ */
+export function sessionSyncEnd(card: Pick<StatusCardState, 'id' | 'status' | 'steps'>, sessionId: string): 'done' | 'error' | null {
+  if (isSessionSyncCard(card, sessionId)) return card.status === 'done' || card.status === 'error' ? card.status : null
+  const step = card.steps?.find((entry) => entry.id === SESSION_SYNC_SETUP_STEP.id)
+  return step?.status === 'done' || step?.status === 'error' ? step.status : null
+}
+
 /** The names a sync card speaks in. The host knows only ids; the client knows labels. */
 export interface SessionSyncCardNames {
   /** The host that has the newest turn, the one the session comes from. */

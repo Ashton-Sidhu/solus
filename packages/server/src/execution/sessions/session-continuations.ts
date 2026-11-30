@@ -5,6 +5,7 @@ import type { SessionContinuation, SessionContinuationFailure, SessionContinuati
 import type { AgentId, IpcContext, SessionRunInput, StatusCardState, WireNormalizedEvent } from '@solus/contracts/types'
 import { AGENT_BIN, isSessionBusyStatus, SETUP_AGENT_LABELS, type SetupAgent } from '@solus/contracts/types'
 import { SESSION_SYNC_SETUP_STEP } from '@solus/contracts/setup-card'
+import { sessionSyncEnd } from '@solus/client-core/session-sync-card'
 import type { Actor } from '../../admission/actor'
 import { getDb } from '../../db'
 import { createLogger } from '../../logger'
@@ -316,16 +317,12 @@ function syncOutcomeOf(sessionId: string, event: WireNormalizedEvent): SyncOutco
   if (event.type === 'status_change' && event.status === 'running') return { kind: 'done' }
   if (event.type !== 'status_card') return null
   const card: StatusCardState = event.card
-  if (card.id === `session-sync-${sessionId}`) {
-    if (card.status === 'done') return { kind: 'done' }
-    if (card.status === 'error') return { kind: 'failed', reason: card.syncFailureReason ?? 'failed', message: failedDetail(card) }
-    return null
-  }
-  // The `sync` setup step of the turn that `nextPrompt` started (decision 13).
+  // The `session-sync-<id>` card of a prepare, or the `sync` setup step of the turn that `nextPrompt` started (decision 13).
+  const end = sessionSyncEnd(card, sessionId)
+  if (end === 'done') return { kind: 'done' }
+  if (end !== 'error') return null
   const step = card.steps?.find((entry) => entry.id === SESSION_SYNC_SETUP_STEP.id)
-  if (step?.status === 'done') return { kind: 'done' }
-  if (step?.status === 'error') return { kind: 'failed', reason: card.syncFailureReason ?? 'failed', message: step.detail ?? failedDetail(card) }
-  return null
+  return { kind: 'failed', reason: card.syncFailureReason ?? 'failed', message: step?.detail ?? failedDetail(card) }
 }
 
 function failedDetail(card: StatusCardState): string {

@@ -24,7 +24,7 @@ const ACTOR: Actor = { principal: { kind: 'owner', via: 'local', deviceId: null,
 const HEAD = 'a'.repeat(40)
 const OLD_HEAD = 'b'.repeat(40)
 
-type SyncEnd = 'card-done' | 'card-error' | 'running' | 'current' | 'none'
+type SyncEnd = 'card-done' | 'card-error' | 'step-done' | 'step-error' | 'running' | 'current' | 'none'
 
 /** A target host as the source reaches it: it records each call and ends its sync as the test says. */
 function targetHost(options: { have?: string | null; syncEnd?: SyncEnd } = {}) {
@@ -38,6 +38,9 @@ function targetHost(options: { have?: string | null; syncEnd?: SyncEnd } = {}) {
     queueMicrotask(() => {
       if (end === 'card-done') emit(sessionId, { type: 'status_card', card: { id: `session-sync-${sessionId}`, title: 'Session ready', icon: 'server', status: 'done', steps: [] } })
       if (end === 'card-error') emit(sessionId, { type: 'status_card', card: { id: `session-sync-${sessionId}`, title: 'Session sync failed', icon: 'server', status: 'error', syncFailureReason: 'provider-unavailable', steps: [{ id: 'preflight', label: 'Checking provider', status: 'error', detail: 'Codex is not installed.' }] } })
+      // A prompt's sync is the `sync` step of the turn's setup card (decision 13).
+      if (end === 'step-done') emit(sessionId, { type: 'status_card', card: { id: `remote-dispatch-${sessionId}`, title: 'Setting up', icon: 'server', status: 'active', steps: [{ id: 'sync', label: 'Syncing session', status: 'done' }, { id: 'agent', label: 'Start agent', status: 'active' }] } })
+      if (end === 'step-error') emit(sessionId, { type: 'status_card', card: { id: `remote-dispatch-${sessionId}`, title: 'Session sync failed', icon: 'server', status: 'error', syncFailureReason: 'seat-required', steps: [{ id: 'sync', label: 'Syncing session', status: 'error', detail: 'Connect Codex.' }, { id: 'agent', label: 'Start agent', status: 'pending' }] } })
       if (end === 'running') emit(sessionId, { type: 'status_change', status: 'running', oldStatus: 'connecting' })
     })
   }
@@ -182,6 +185,22 @@ describe('a continuation', () => {
     expect(target.prompted[0]!.options).toMatchObject({ prompt: 'Run the tests.', knownHead: HEAD, sourceHostId: 'mac', receivedTransferId: 'received-1' })
     expect(target.prompted[0]!.ctx.session).toMatchObject({ sessionId, provider: 'codex', agentSessionId: 'thread' })
     expect(continuations.current(sessionId)?.state).toBe('continued')
+  })
+
+  test('with nextPrompt, the sync step of the turn setup card ends the follow, done or failed', async () => {
+    // WHY: decision 13. The target syncs a prompt as its turn's setup step, not
+    // on the prepare card; the follow must read that step or wait 30 minutes.
+    const done = targetHost({ syncEnd: 'step-done' })
+    const first = harness(done)
+    await first.continuations.continue({ sessionId, targetHostId: 'win', nextPrompt: 'Run the tests.' }, ACTOR)
+    await first.continuations.settled(sessionId)
+    expect(first.continuations.current(sessionId)?.state).toBe('continued')
+    first.continuations.dismiss(sessionId)
+
+    const failed = harness(targetHost({ syncEnd: 'step-error' }))
+    await failed.continuations.continue({ sessionId, targetHostId: 'win', nextPrompt: 'Run the tests.' }, ACTOR)
+    await failed.continuations.settled(sessionId)
+    expect(failed.continuations.current(sessionId)).toEqual({ state: 'failed', targetHostId: 'win', targetLabel: 'Windows', reason: 'seat-required', message: 'Connect Codex.' })
   })
 
   test('a prompt after acceptance cancels a pending continuation: new instructions win', async () => {

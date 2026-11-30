@@ -55,7 +55,7 @@ import { Listeners } from '../../lib/listeners'
 import { SessionSuggestionsFeed } from './session-suggestions'
 import { McpTasksFeed, ResourceWatchesFeed } from './session-records-feed'
 import { loweredPermissionMode, workPolicy } from '../policy/lib/policy-view'
-import { isSessionSyncCard } from '@solus/client-core/session-sync-card'
+import { sessionSyncEnd } from '@solus/client-core/session-sync-card'
 import { SESSION_DIVERGED } from '@solus/contracts/session-repositories'
 import type { SessionRunHosts } from '../threads/session-run-hosts'
 import type { CloudHistory } from '../threads/cloud-history'
@@ -1781,9 +1781,9 @@ export class ConversationController {
     this.run.noCodebase = false
   }
 
-  /** A sync card that ends makes this host current; a refused prompt's card says the session diverged. */
+  /** A sync that ends (its card, or a turn's `sync` setup step) makes this host current; a refused prompt's card says the session diverged. */
   private followStatusCard(card: StatusCardState): void {
-    if (card.status === 'done' && isSessionSyncCard(card, this.run.sessionId)) this.adoptHostHistory()
+    if (sessionSyncEnd(card, this.run.sessionId) === 'done') this.adoptHostHistory()
     if (card.promptRefusalCode === SESSION_DIVERGED) this.noteSessionDiverged()
   }
 

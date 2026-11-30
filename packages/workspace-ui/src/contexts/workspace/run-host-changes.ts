@@ -3,7 +3,7 @@ import type { SessionPrepareRequest, SessionPrepareResult } from '@solus/contrac
 import { serverConnections } from '@solus/client-core/server-connections'
 import { readSessionMeta } from '@solus/client-core/session-meta'
 import type { SessionCloudHead, SessionHostTurns, SessionSyncOrigin } from '@solus/client-core/session-heads'
-import { isSessionSyncCard } from '@solus/client-core/session-sync-card'
+import { sessionSyncEnd } from '@solus/client-core/session-sync-card'
 import { moveTabToHost, repoKeyForPath, syncRepository, type RunOnWorkspace } from '../../components/servers/run-on'
 import { isHostOffline } from '../../components/input/lib/run-host-row'
 import { serversStore } from '../connections/servers.store.svelte'
@@ -264,9 +264,9 @@ export class RunHostChanges {
     this.change(tabId, openFolder(session.run.location, { serverId: runningServerId, path: workingPlace(session.run).path }, { keepProject: true }))
   }
 
-  /** The run host's sync card for a session changed. */
+  /** A status card of the run host changed: its sync card, or a turn's setup card with a `sync` step. */
   syncCardChanged(serverId: string, sessionId: string, card: StatusCardState): void {
-    if (!isSessionSyncCard(card, sessionId) || card.status !== 'done') return
+    if (sessionSyncEnd(card, sessionId) !== 'done') return
     const tabId = this.workspace.tabIdForSession(sessionId)
     const session = tabId ? this.workspace.sessionFor(tabId) : undefined
     if (!tabId || !session || this.deps.resolveId(runHost(session.run)) !== serverId) return
@@ -282,6 +282,8 @@ export class RunHostChanges {
     const session = this.workspace.sessionFor(tabId)
     if (!session) return
     this.confirm(session.id)
+    // A turn's sync step ended: the turn runs where the host restored it, and its tab needs no read now.
+    if (session.status !== 'idle' && session.status !== 'completed') return
     const meta = await this.deps.readMeta(serverId, session.id).catch(() => null)
     if (!meta || this.workspace.sessionFor(tabId) !== session) return
     if (this.deps.resolveId(runHost(session.run)) !== serverId || session.status !== 'idle' && session.status !== 'completed') return

@@ -4,6 +4,7 @@ import type { StatusCardState } from '@solus/contracts/types'
 import {
   isSessionSyncCard,
   sessionSyncCardView,
+  sessionSyncEnd,
   sessionSyncFailureAction,
   sessionSyncFailureText,
 } from '@solus/client-core/session-sync-card'
@@ -104,5 +105,27 @@ describe('the sync step of a turn setup card', () => {
     expect(shown.steps[0]!.substeps!.map((part) => part.label)).toEqual(['Getting the session from Studio', 'Preparing the code'])
     expect(shown.steps[0]!.detail).toContain('Studio is offline')
     expect(shown.steps[1]).toBe(setup.steps[1]!)
+  })
+})
+
+describe('the end of a sync', () => {
+  test('reads the prepare card and the sync step of a turn setup card alike', () => {
+    // WHY: decision 13. A host publishes a prompt's sync as the `sync` step of
+    // the turn's setup card, and a prepare's sync as its own card. A reader
+    // that waits for one only (the follow of a continuation, the host adoption
+    // of a tab) never sees the other end, and waits or adopts nothing.
+    const card = (status: StatusCardState['status']): StatusCardState => ({ id: 'session-sync-s1', title: '', icon: 'server', status, steps: [] })
+    const setup = (status: StatusCardState['status']): StatusCardState => ({
+      id: 'remote-dispatch-s1', title: '', icon: 'server', status: 'active',
+      steps: [{ id: 'sync', label: 'Syncing session', status }, { id: 'agent', label: 'Start agent', status: 'pending' }],
+    })
+    expect(sessionSyncEnd(card('done'), 's1')).toBe('done')
+    expect(sessionSyncEnd(card('error'), 's1')).toBe('error')
+    expect(sessionSyncEnd(card('active'), 's1')).toBeNull()
+    expect(sessionSyncEnd(card('done'), 's2')).toBeNull()
+    expect(sessionSyncEnd(setup('done'), 's1')).toBe('done')
+    expect(sessionSyncEnd(setup('error'), 's1')).toBe('error')
+    expect(sessionSyncEnd(setup('active'), 's1')).toBeNull()
+    expect(sessionSyncEnd({ ...setup('done'), steps: [{ id: 'agent', label: 'Start agent', status: 'done' }] }, 's1')).toBeNull()
   })
 })

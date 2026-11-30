@@ -176,6 +176,17 @@ describe('Run on for a started session', () => {
     await settle()
     expect(workingPlace(session.run).path).toBe('/b/restored')
   })
+
+  test('the sync step of a turn setup card that ends done confirms the new host', async () => {
+    // WHY: decision 13. A prompt to a host that is behind syncs as its turn's
+    // `sync` setup step, with no sync card; the tab must keep that host after a reload.
+    const { changes, session } = harness({ offlineHosts: ['host-a'] })
+    changes.change('tab-1', ON_B)
+    await settle()
+    expect(changes.persistedLocation(session)).toBe(ON_A)
+    changes.syncCardChanged('host-b', 'session-1', { id: 'remote-dispatch-session-1', title: '', status: 'active', steps: [{ id: 'sync', label: 'Syncing session', status: 'done' }] })
+    expect(changes.persistedLocation(session)).toBe(session.run.location)
+  })
 })
 
 describe('the follow on a continuation', () => {
