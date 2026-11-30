@@ -74,12 +74,6 @@ export function continuationNoticeText(continuation: SessionContinuation | null,
   }
 }
 
-/** The answers of a `continue-host` card: the chosen host's installation id
- *  continues; any other answer declines, and Not now sends `decline`. */
-export function continueHostAnswers(choice: { hostId: string } | 'declined'): Record<string, string> {
-  return choice === 'declined' ? { decline: 'true' } : { hostId: choice.hostId }
-}
-
 /** The next target that can take the session, from `from` in steps of `delta`; `from` when there is none. */
 export function nextOpenTarget(targets: ReadonlyArray<{ reason: string | null }>, from: number, delta: 1 | -1): number {
   for (let step = 1; step <= targets.length; step++) {

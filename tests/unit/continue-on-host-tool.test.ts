@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events'
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { SessionContinuation, SessionContinuationTarget, SessionContinueRequest } from '@solus/contracts/session-continuation'
+import { continueHostAnswers, type SessionContinuation, type SessionContinuationTarget, type SessionContinueRequest } from '@solus/contracts/session-continuation'
 import type { AgentId, NormalizedEvent } from '@solus/contracts/types'
 import type { Actor } from '@solus/server/admission/actor'
 import type { AgentBackend } from '@solus/server/execution/agents/agent-backend'
@@ -136,7 +136,7 @@ describe('continue_on_host', () => {
     const card = await live.shown()
     expect(card.kind).toBe('continue-host')
     expect(card.continueHost).toEqual({ chosenHostId: 'win-1', reason: 'You are going to your Windows PC.', targets: TARGETS })
-    expect(await live.answer(card, { hostId: 'win-1' })).toBe(true)
+    expect(await live.answer(card, continueHostAnswers({ status: 'chosen', hostId: 'win-1' }))).toBe(true)
     const result = await run
     expect(result.ok).toBe(true)
     expect(JSON.parse(result.text)).toMatchObject({ continuing: true, host: { hostId: 'win-1' }, state: 'pending' })
@@ -151,7 +151,7 @@ describe('continue_on_host', () => {
     const card = await live.shown()
     expect(card.continueHost?.chosenHostId).toBeUndefined()
     expect(card.continueHost?.targets.map((target) => target.hostId)).toEqual(['lin-1', 'lin-2'])
-    await live.answer(card, { hostId: 'lin-1' })
+    await live.answer(card, continueHostAnswers({ status: 'chosen', hostId: 'lin-1' }))
     expect(JSON.parse((await run).text)).toMatchObject({ continuing: true, host: { hostId: 'lin-1' } })
   })
 
@@ -161,7 +161,7 @@ describe('continue_on_host', () => {
     const run = tool.continueOnHostAgentTool.execute({ reason: 'Continue elsewhere.' }, live.context)
     const card = await live.shown()
     expect(card.continueHost?.targets).toEqual(TARGETS)
-    await live.answer(card, { status: 'declined' })
+    await live.answer(card, continueHostAnswers({ status: 'declined' }))
     expect(JSON.parse((await run).text)).toMatchObject({ continuing: false, declined: true })
     expect(continued.length).toBe(before)
   })

@@ -6,7 +6,7 @@
    *  with that host, Not now declines. A closed card is one line. */
   import { Server as HostIcon } from "@lucide/svelte";
   import type { QuestionRequest } from "@solus/contracts/types";
-  import type { ContinueHostAsk } from "@solus/contracts/session-continuation";
+  import { continueHostAnswers, type ContinueHostAnswer, type ContinueHostAsk } from "@solus/contracts/session-continuation";
   import { requestExpiryText } from "@solus/contracts/types";
   import { getWorkspaceContext } from "../../contexts";
   import { canDriveSession } from "../../contexts/sharing/resource-roles";
@@ -15,7 +15,7 @@
   import { Button } from "../ui/button";
   import HostOperatingSystemIcon from "../servers/HostOperatingSystemIcon.svelte";
   import InterruptCard from "./InterruptCard.svelte";
-  import { continueHostAnswers, nextOpenTarget } from "../servers/lib/continue-on-host";
+  import { nextOpenTarget } from "../servers/lib/continue-on-host";
 
   interface Props {
     tabId: string;
@@ -40,7 +40,7 @@
   const closed = $derived(!!request.expired || !canDrive || isSending);
   let listEl: HTMLDivElement | null = $state(null);
 
-  async function send(choice: { hostId: string } | "declined"): Promise<void> {
+  async function send(choice: ContinueHostAnswer): Promise<void> {
     isSending = true;
     didFail = false;
     const answers = continueHostAnswers(choice);
@@ -119,11 +119,11 @@
           {#if isOneChoice && ask.targets.length > 1}
             <Button size="sm" variant="ghost" disabled={closed} onclick={() => (picked = chosenIndex)}>Another host…</Button>
           {/if}
-          <Button size="sm" variant="ghost" disabled={closed} onclick={() => void send("declined")}>Not now</Button>
+          <Button size="sm" variant="ghost" disabled={closed} onclick={() => void send({ status: "declined" })}>Not now</Button>
           <Button
             size="sm"
             disabled={closed || !selectedTarget || selectedTarget.reason !== null}
-            onclick={() => selectedTarget && void send({ hostId: selectedTarget.hostId })}
+            onclick={() => selectedTarget && void send({ status: "chosen", hostId: selectedTarget.hostId })}
           >Continue</Button>
         {/if}
       </div>

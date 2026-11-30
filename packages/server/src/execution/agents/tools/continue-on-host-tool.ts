@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { ContinueHostAsk, SessionContinuationTarget } from '@solus/contracts/session-continuation'
+import { parseContinueHostAnswers, type ContinueHostAsk, type SessionContinuationTarget } from '@solus/contracts/session-continuation'
 import type { Actor } from '../../../admission/actor'
 import type { SessionContinuations } from '../../sessions/session-continuations'
 import { answerToolQuestionWith } from '../../sessions/input-requests'
@@ -100,7 +100,8 @@ export const continueOnHostAgentTool: AgentTool<typeof continueOnHostFields> = {
       const questionId = `continue-host-${crypto.randomUUID()}`
       const answers = await askOnCard(context, questionId, ask, reason)
       if (!answers) return { ok: false, text: 'The run stopped before the person chose a host.' }
-      const chosen = answers.hostId ? targets.find((target) => target.hostId === answers.hostId && target.reason === null) : undefined
+      const answer = parseContinueHostAnswers(answers)
+      const chosen = answer?.status === 'chosen' ? targets.find((target) => target.hostId === answer.hostId && target.reason === null) : undefined
       if (!chosen) return { ok: true, text: JSON.stringify({ continuing: false, declined: true, note: 'The person declined. The session stays on this host. Do not ask again unless they ask you to.' }) }
       const continuation = await host.continuations.continue({
         sessionId, targetHostId: chosen.hostId, questionId,
