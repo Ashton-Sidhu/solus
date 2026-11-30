@@ -24,7 +24,7 @@ import { buildSystemPrompt } from '../agents/system-hint'
 import { portableSessionPathNote } from '../agents/runtime-instructions'
 import { taskIdForSession } from '../../data/tasks/task-sessions'
 import { SessionShelf } from '../../data/sessions/session-states'
-import { organizationOfSession, sessionIsOrganizationWork } from '../../data/sessions/session-records'
+import { getSessionRecord, organizationOfSession, sessionIsOrganizationWork } from '../../data/sessions/session-records'
 import { workspaceToolContext } from '../../data/workspace/tool-context'
 import { DEFAULT_EXECUTION_PREFERENCES } from '@solus/contracts/settings'
 import { ANY_ORGANIZATION, LOCAL_ORGANIZATION_ID } from '../../admission/principal'
@@ -510,7 +510,7 @@ export class RunLauncher {
         throw new Error(result.message)
       }
       Object.assign(step, { status: 'done', endedAt: Date.now() })
-      if (result.synced && syncSessionId === sessionId) this.continueSynced(request, result.synced)
+      if (syncSessionId === sessionId) await this.continueHere(request, result.synced)
       return { step, pathNote: result.synced?.pathNote }
     } finally {
       releaseSync()
@@ -518,17 +518,33 @@ export class RunLauncher {
     }
   }
 
-  /** The run continues in the folder the sync restored, on the thread it imported. */
-  private continueSynced(request: SessionRunRequest, synced: SyncedSession): void {
+  /**
+   * After its sync the run works where the session is on this host: the folder
+   * the sync restored, on the thread it imported; for a host that was current
+   * already, its own checkout of the session. The sender's context can name the
+   * paths of another host (a continuation's `nextPrompt` comes from the source host).
+   */
+  private async continueHere(request: SessionRunRequest, synced: SyncedSession | undefined): Promise<void> {
     const { sessionId, input } = request
-    Object.assign(input, { workingDirectory: synced.cwd, projectPath: synced.projectRoot ?? synced.cwd, gitContext: synced.checkout ?? input.gitContext })
-    // A sender that did not know the thread (the newer copy note, a continuation's next prompt) continues it too.
-    if (input.provider === synced.provider && !input.forked) {
-      input.agentSessionId = synced.threadId
-      request.target = { kind: 'session', sessionId }
+    if (synced) {
+      Object.assign(input, { workingDirectory: synced.cwd, projectPath: synced.projectRoot ?? synced.cwd, gitContext: synced.checkout })
+      // A sender that did not know the thread (the newer copy note, a continuation's next prompt) continues it too.
+      if (input.provider === synced.provider && !input.forked) {
+        input.agentSessionId = synced.threadId
+        request.target = { kind: 'session', sessionId }
+      }
+      if (synced.checkout) this.rt.publish(sessionId, { type: 'git_context', cwd: synced.cwd, gitContext: synced.checkout })
+    } else {
+      const checkout = this.rt.sessionCheckouts.getGitContext(sessionId)
+      const record = checkout?.worktreePath ? null : await getSessionRecord(ANY_ORGANIZATION, sessionId).catch(() => null)
+      const cwd = checkout?.worktreePath ?? record?.cwd
+      if (!cwd) return
+      Object.assign(input, { workingDirectory: cwd, projectPath: checkout?.repoRoot ?? record?.projectRoot ?? cwd, gitContext: checkout ?? null })
     }
+    // The session has its folder here: the run makes no worktree and copies no repository.
+    input.worktreeBaseBranch = null
+    input.worktreeRepositories = null
     request.repository = undefined
-    if (synced.checkout) this.rt.publish(sessionId, { type: 'git_context', cwd: synced.cwd, gitContext: synced.checkout })
   }
 
   private async launchRun(request: SessionRunRequest, turnTraceId: string, turn: Turn, releaseLaunch: () => void): Promise<StartedRun> {

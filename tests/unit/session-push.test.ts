@@ -70,7 +70,7 @@ async function fixture(schemaVersion: 2 | 3 = 3) {
   const db = new DatabaseSync(':memory:')
   db.exec(`CREATE TABLE session_storage (session_id TEXT PRIMARY KEY, repository TEXT, head TEXT, turn_count INTEGER,
     cloud_scope TEXT, pushed_head TEXT, reported_head TEXT, push_due_at INTEGER, push_attempts INTEGER DEFAULT 0,
-    push_error_reason TEXT, push_refused_head TEXT, pushed_bytes INTEGER NOT NULL DEFAULT 0, push_stopped INTEGER NOT NULL DEFAULT 0)`)
+    push_error_reason TEXT, push_refused_head TEXT, pushed_bytes INTEGER NOT NULL DEFAULT 0, push_stopped INTEGER NOT NULL DEFAULT 0, newer_copy_host_id TEXT)`)
   // SAFETY: a test of an older repository writes a manifest with another version number.
   const manifest = { ...emptySessionManifest('test-session', 'local'), schemaVersion } as ReturnType<typeof emptySessionManifest>
   manifest.turns.push({ operationId: 'one', endedAt: 1, provider: 'codex', threadId: 'thread', partial: false,

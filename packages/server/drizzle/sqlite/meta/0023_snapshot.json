@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "51db1933-77ed-4ede-ad5e-d4018868ea25",
+  "id": "78421ab5-e2de-4a2d-b9b2-d5e24d8ce3d7",
   "prevId": "16fa4d6b-c208-43b3-b86c-0a683e1101a4",
   "tables": {
     "acl_entry": {
@@ -7326,37 +7326,6 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
-    "session_newer_copies": {
-      "name": "session_newer_copies",
-      "columns": {
-        "session_id": {
-          "name": "session_id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "host_id": {
-          "name": "host_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "noted_at": {
-          "name": "noted_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
     "session_storage": {
       "name": "session_storage",
       "columns": {
@@ -7461,6 +7430,13 @@
           "notNull": true,
           "autoincrement": false,
           "default": 0
+        },
+        "newer_copy_host_id": {
+          "name": "newer_copy_host_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         }
       },
       "indexes": {},

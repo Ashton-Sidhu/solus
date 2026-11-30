@@ -10,7 +10,6 @@ import type { SessionPrepareRequest, SessionPrepareResult, SessionSyncFailure } 
 import { getDb } from '../../db'
 import { getSessionRecord, upsertOwnSessionRecord } from '../../data/sessions/session-records'
 import { readSessionStorage } from '../../data/sessions/session-storage'
-import { clearNewerCopy, newerCopyOf } from '../../data/sessions/session-newer-copies'
 import { existingDispatchCheckout } from '../../project-config/dispatch-checkouts'
 import { projectsRootFor, chatFolderFor } from '../../workspace'
 import { restoreSessionCode, CodeRestoreError } from '../../git/session-code-restore'
@@ -94,7 +93,7 @@ export interface SessionSyncDeps {
   /** The cloud copy, else the host the request names. */
   fetchBundle: SessionSource
   /** The bundle file of a push this host received; null when it has none with that id for the session. */
-  receivedBundle?(transferId: string, sessionId: string): Promise<string | null>
+  receivedBundle?(transferId: string, sessionId: string): string | null
   /** Tell the host this sync pulled from that this host has the newer copy now. Best effort. */
   sessionNewerCopy?(sourceHostId: string, sessionId: string, actor: Actor): Promise<void>
   prepareCheckout: PrepareDispatchCheckout
@@ -124,9 +123,23 @@ export class SessionSync {
     return readSessionStorage(sessionId)?.head ?? null
   }
 
+  /**
+   * Note that another host has a newer copy of the session (docs/plans/continue-on-another-host.md
+   * decision 14): this host served or pushed it there. A prompt here syncs from that host first.
+   * A host with no copy of the session keeps no note.
+   */
+  markNewerCopy(sessionId: string, hostId: string): void {
+    getDb().prepare('UPDATE session_storage SET newer_copy_host_id = ? WHERE session_id = ?').run(hostId, sessionId)
+  }
+
+  /** The host with a newer copy of the session; null when this host has no note. */
+  newerCopyOf(sessionId: string): string | null {
+    return readSessionStorage(sessionId)?.newerCopyHostId ?? null
+  }
+
   /** Whether a turn with these options must sync first: a pushed file, the newer copy note, or a head this host does not have. */
   isBehind(sessionId: string, options: Pick<PromptOptions, 'knownHead' | 'receivedTransferId'>): boolean {
-    if (options.receivedTransferId || newerCopyOf(sessionId)) return true
+    if (options.receivedTransferId || this.newerCopyOf(sessionId)) return true
     return !!options.knownHead && options.knownHead !== this.localHead(sessionId)
   }
 
@@ -198,7 +211,7 @@ export class SessionSync {
     const scratch = await mkdtemp(join(tmpdir(), 'solus-session-sync-'))
     const local = readSessionStorage(sessionId)
     const stagingRoot = join(scratch, 'repositories')
-    const sourceHostId = newerCopyOf(sessionId) ?? request.sourceHostId
+    const sourceHostId = this.newerCopyOf(sessionId) ?? request.sourceHostId
     let currentStep: Step = 'fetch'
     const newWorktrees: Array<{ projectRoot: string; path: string }> = []
     try {
@@ -332,7 +345,7 @@ export class SessionSync {
   private async fetch(request: SessionSyncRequest, sourceHostId: string | undefined, have: string | null, outFile: string, signal: AbortSignal, actor: Actor) {
     const { sessionId, receivedTransferId } = request
     if (!receivedTransferId) return this.deps.fetchBundle({ sessionId, have, wantedHead: request.knownHead, sourceHostId, outFile, signal, actor })
-    const path = await this.deps.receivedBundle?.(receivedTransferId, sessionId) ?? null
+    const path = this.deps.receivedBundle?.(receivedTransferId, sessionId) ?? null
     if (!path) throw new SessionSyncError('no-repository', 'The pushed session is not on this host.')
     return { state: 'ready' as const, repositoryPath: path, head: '', source: 'push' as const }
   }
@@ -432,6 +445,11 @@ export class SessionSync {
       if (result.files.some((file) => file.status === 'conflict')) throw new SessionSyncError('thread-conflict', `Thread ${member.threadId} differs on this host.`)
     }
   }
+}
+
+/** This host is current: its newer copy note goes. */
+function clearNewerCopy(sessionId: string): void {
+  getDb().prepare('UPDATE session_storage SET newer_copy_host_id = NULL WHERE session_id = ?').run(sessionId)
 }
 
 /** The provider a manifest names, when this release knows it. */

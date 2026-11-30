@@ -30,7 +30,6 @@ const { SessionRepositories, sessionRepositoryName } = await import('@solus/serv
 const { SessionArchiveWriter } = await import('@solus/server/sync/sessions/session-archive-writer')
 const { emptySessionManifest } = await import('@solus/server/sync/sessions/session-manifest')
 const { getSessionRecord } = await import('@solus/server/data/sessions/session-records')
-const { markNewerCopy, newerCopyOf } = await import('@solus/server/data/sessions/session-newer-copies')
 const { beginTurnCheckpoint, endTurnCheckpoint } = await import('@solus/server/git/turn-checkpoints')
 const { snapshotLiveTree } = await import('@solus/server/git/session-snapshots')
 const { actAsHostForTests } = await import('@solus/server/execution/seats/acting-identity')
@@ -196,7 +195,8 @@ for (const provider of ['claude-code', 'antigravity']) test(`a projectless ${pro
 test('the newer copy note makes a prompt with no known head pull from its host, and clears', async () => {
   const sessionId = 'portable-note'
   const { head, fetchBundle } = await chatRepository(sessionId, 'thread-portable-note')
-  markNewerCopy(sessionId, 'host-with-newer-copy')
+  // This host served the session before: it has a copy, with no head yet.
+  getDb().prepare('INSERT INTO session_storage (session_id, repository) VALUES (?, ?)').run(sessionId, sessionRepositoryName('local', sessionId))
   const asked: Array<string | undefined> = []
   const told: string[] = []
   const sync = new SessionSync(syncRuntime(), {
@@ -205,10 +205,13 @@ test('the newer copy note makes a prompt with no known head pull from its host, 
     sessionNewerCopy: async (sourceHostId, id) => { told.push(`${sourceHostId}:${id}`) },
     prepareCheckout: noCheckout,
   })
+  expect(sync.isBehind(sessionId, {})).toBe(false)
+  sync.markNewerCopy(sessionId, 'host-with-newer-copy')
+  expect(sync.newerCopyOf(sessionId)).toBe('host-with-newer-copy')
   expect(sync.isBehind(sessionId, {})).toBe(true)
   expect(await syncOnce(sync, { sessionId, knownHead: null })).toMatchObject({ state: 'current', head })
   expect(asked).toEqual(['host-with-newer-copy'])
-  expect(newerCopyOf(sessionId)).toBeNull()
+  expect(sync.newerCopyOf(sessionId)).toBeNull()
   expect(sync.isBehind(sessionId, {})).toBe(false)
   await new Promise((resolve) => setTimeout(resolve, 0))
   expect(told).toEqual([`host-with-newer-copy:${sessionId}`])
@@ -225,7 +228,7 @@ test('a pushed file is the source of a sync, with no host dialed', async () => {
   const sync = new SessionSync(syncRuntime(), {
     repositories: new SessionRepositories(join(root, 'destination-pushed')), providerInstalled: async () => true,
     fetchBundle: async () => { throw new Error('A pushed sync dials no host') },
-    receivedBundle: async (transferId, id) => transferId === 'transfer-1' && id === sessionId ? pushed : null,
+    receivedBundle: (transferId, id) => transferId === 'transfer-1' && id === sessionId ? pushed : null,
     sessionNewerCopy: async (sourceHostId) => { told.push(sourceHostId) },
     prepareCheckout: noCheckout,
   })

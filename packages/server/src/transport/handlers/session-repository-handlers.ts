@@ -1,6 +1,5 @@
 import { z } from 'zod'
 import { readSessionStorage } from '../../data/sessions/session-storage'
-import { markNewerCopy } from '../../data/sessions/session-newer-copies'
 import type { SessionBundleTransfers } from '../../sync/sessions/session-bundle-transfers'
 import type { SessionArchiveWriter } from '../../sync/sessions/session-archive-writer'
 import type { SolusServer } from '../server'
@@ -24,6 +23,7 @@ export function registerSessionRepositoryHandlers(server: SolusServer, transfers
   // The host that pulled the session holds the newer copy now (docs/plans/continue-on-another-host.md decision 14).
   server.register('sessionNewerCopy', ([request]) => {
     const { sessionId, hostId } = z.object({ sessionId: z.string().min(1).max(256), hostId: z.string().min(1).max(256) }).parse(request)
-    markNewerCopy(sessionId, hostId)
+    if (!runtime.sessionSync) throw new Error('Session sync is unavailable.')
+    runtime.sessionSync.markNewerCopy(sessionId, hostId)
   })
 }

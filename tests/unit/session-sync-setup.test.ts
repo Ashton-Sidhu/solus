@@ -153,6 +153,24 @@ describe('the sync setup step', () => {
     expect(steps.at(-1)![0]).toBe('agent')
   })
 
+  // WHY: a continuation's next prompt comes with the source host's context. After the
+  // sync, the run works in this host's folder of the session, and makes no worktree
+  // from the source's paths, also when the sync found this host current already.
+  test('after its sync a prompt with another host\'s paths runs in this host\'s folder', async () => {
+    const { upsertOwnSessionRecord } = await import('@solus/server/data/sessions/session-records')
+    await upsertOwnSessionRecord({ sessionId: 'from-source', provider: 'claude-code', projectPath: restoredDir, cwd: restoredDir, lastActivityAt: 1 })
+    const backend = holdingBackend()
+    const sync = scriptedSync([async () => ({ state: 'current', head: 'c'.repeat(40) })])
+    const { runtime } = runtimeWith(backend.value, sync.value)
+    const sourceContext = ctx('from-source')
+    sourceContext.session.workingDirectory = '/home/source/project'
+    sourceContext.session.projectPath = '/home/source/project'
+    sourceContext.session.worktreeBaseBranch = 'main'
+    const started = backend.nextStart()
+    await runtime.dispatch.submitPrompt(sourceContext, { prompt: 'Next step', receivedTransferId: 'transfer-1' }, { actor: HOST_ACTOR })
+    expect((await started).cwd).toBe(restoredDir)
+  })
+
   // WHY: Stop is available while the sync runs. It ends the sync, and no provider starts.
   test('Stop ends the sync, and no provider starts', async () => {
     const backend = holdingBackend()

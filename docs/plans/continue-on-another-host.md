@@ -280,10 +280,16 @@ What the host side of §5 rows 3 to 7 does, where the plan left a choice:
 - **A member with no remote** starts on the target as an empty repository in the
   projects folder, on the unborn branch `solus/unborn`, and its first bundle
   carries its whole history.
-- **The note** is the table `session_newer_copies` (migration 0023). The sync
-  pulls from the note's host before the client's `sourceHostId`.
-- **A sync that moved the session** continues the imported thread, also for a
-  sender that did not name it (the note, a `nextPrompt`).
+- **The note** is the column `session_storage.newer_copy_host_id` (migration
+  0023), written by `SessionSync.markNewerCopy`. A host with no copy of the
+  session keeps no note. The sync pulls from the note's host before the
+  client's `sourceHostId`.
+- **After its sync** a run works where the session is on this host: the folder
+  the sync restored (or, when the host was current, its own checkout of the
+  session), with no worktree base and no repository copy. A sender's context
+  can name another host's paths (a continuation's `nextPrompt`). A sync that
+  moved the session continues the imported thread, also for a sender that did
+  not name it.
 - **`receivedBundle`** is an optional dependency of `SessionSync`: the receive
   store wires it. Without it, a `receivedTransferId` fails the sync with
   `no-repository`.
