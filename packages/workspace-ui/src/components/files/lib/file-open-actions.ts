@@ -8,10 +8,10 @@ import { serverConnections } from '@solus/client-core/server-connections'
 import { hosts } from '../../../contexts/hosts/hosts.svelte'
 import { toAbsoluteFilePaths } from '../../../lib/changedFiles'
 import { remoteEditorFileUrl } from '@solus/contracts/local-editor-links'
-import { REMOTE_EDITOR_IDS, remoteEditorLink, savedEditorSshTarget, type SshTarget } from '../../../lib/remote-editor-link'
+import { REMOTE_EDITOR_IDS, remoteEditorLink, type SshTarget } from '../../../lib/remote-editor-link'
+import { remoteEditorTarget } from '../../../lib/remote-editor-target'
 import { toasts } from '../../../lib/toasts'
 import { downloadSignedFile } from '../../../lib/signed-file-download'
-import { forwardedHostsStore } from '../../connections/forwarded-hosts.store.svelte'
 
 interface EditorOption { id: EditorId; name: string }
 
@@ -57,12 +57,9 @@ export function fileOpenRoute(serverId: string): FileOpenRoute | null {
   }
   if (!canLaunchRemoteEditor()) return null
 
-  const device = hosts.device
-  const forward = device && forwardedHostsStore.hostsFor(device.id)?.find((entry) =>
-    entry.installationId === info.value.installationId && entry.route.source === 'ssh')
-  const target = (forward && savedEditorSshTarget(forward.sshTarget)) || info.value.sshTarget
+  const target = remoteEditorTarget(info.value)
   if (!target) return null
-  const tools = device?.tools
+  const tools = hosts.device?.tools
   const installed = tools?.state === 'ready'
     ? tools.value.editors.filter((editor) => REMOTE_EDITOR_IDS.some((id) => id === editor.id))
     : []

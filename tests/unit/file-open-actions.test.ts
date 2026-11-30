@@ -3,6 +3,7 @@ import type { IpcContext } from '@solus/contracts/types'
 import type { Permission } from '@solus/contracts/permissions'
 import type { LocalFileCopyAction, LocalFileCopyResult } from '@solus/contracts/local-file-copy'
 import type { AssetCreateUrlRequest } from '@solus/contracts/rpc'
+import { SvelteRunes } from './helpers/svelte-runes'
 
 let isLocal = false
 let permissions: Permission[] = []
@@ -82,6 +83,48 @@ test('Open with uses the saved SSH alias and never downloads a copy', async () =
   expect(openDesktopFile).not.toHaveBeenCalled()
   expect(openInEditor).not.toHaveBeenCalled()
   expect(assetCreateUrl).not.toHaveBeenCalled()
+})
+
+test('the Environment panel opens the worktree in Zed with the saved SSH alias alone', async () => {
+  advertisedTarget = undefined
+  savedTarget = 'studio'
+  const runes = new SvelteRunes()
+  try {
+    const source = 'packages/workspace-ui/src'
+    const harness = runes.module('editor-context', `
+      export { hosts } from ${JSON.stringify(SvelteRunes.file(`${source}/contexts/hosts/hosts.svelte.ts`))}
+      export const getWorkspaceContext = () => ({
+        runFor: () => ({ location: { checkout: { serverId: 'remote' } } }),
+        settings: { defaultEditor: 'zed' },
+      })
+      export const getSessionEnvironmentStore = () => ({
+        environmentFor: () => ({ cwd: '/work', checkout: { worktreePath: '/worktree' } }),
+      })
+      export const codebasesStore = { membersOf: () => [] }
+      export const requestInputFocus = () => {}
+    `)
+    const panel = `${source}/components/project-panel/lib`
+    const { OpenInEditor } = await import(runes.source('open-in-editor', `${panel}/open-in-editor.svelte.ts`, {
+      '@solus/contracts/chat': Bun.resolveSync('@solus/contracts/chat', fileActionsDirectory),
+      '@solus/client-core/host-policy': Bun.resolveSync('@solus/client-core/host-policy', fileActionsDirectory),
+      '@solus/client-core/local-api': Bun.resolveSync('@solus/client-core/local-api', fileActionsDirectory),
+      '../../../contexts': harness,
+      '../../../contexts/workspace/run-location': SvelteRunes.file(`${source}/contexts/workspace/run-location.ts`),
+      '../../../lib/inputFocus': harness,
+      '../../../lib/sessionUtils': SvelteRunes.file(`${source}/lib/sessionUtils.ts`),
+      '../../../lib/toasts': SvelteRunes.file(`${source}/lib/toasts.ts`),
+      '../../../lib/remote-editor-link': SvelteRunes.file(`${source}/lib/remote-editor-link.ts`),
+      '../../../lib/remote-editor-target': SvelteRunes.file(`${source}/lib/remote-editor-target.ts`),
+      './git-repositories': SvelteRunes.file(`${panel}/git-repositories.ts`),
+      './open-in': SvelteRunes.file(`${panel}/open-in.ts`),
+    }))
+    const editor = new OpenInEditor({ sourceId: 'tab', active: true })
+    expect(editor.canOpen).toBe(true)
+    await editor.open('zed', [editor.workingFolder])
+    expect(openExternal.mock.calls).toEqual([['zed://ssh/studio/worktree']])
+  } finally {
+    runes.dispose()
+  }
 })
 
 test('desktop Open and Reveal send only the authorized checkout bytes to the viewer', async () => {

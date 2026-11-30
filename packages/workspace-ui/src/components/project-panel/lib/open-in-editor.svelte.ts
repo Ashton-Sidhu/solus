@@ -8,6 +8,7 @@ import { requestInputFocus } from '../../../lib/inputFocus'
 import { hasSessionStarted } from '../../../lib/sessionUtils'
 import { toasts } from '../../../lib/toasts'
 import { REMOTE_EDITOR_IDS, remoteEditorLink } from '../../../lib/remote-editor-link'
+import { remoteEditorTarget } from '../../../lib/remote-editor-target'
 import { codebaseMembersOn } from './git-repositories'
 import { editorFolders, editorFoldersTooltip, openInTarget, type OpenInTarget } from './open-in'
 
@@ -37,7 +38,7 @@ export class OpenInEditor {
   readonly isLocal = $derived(hostPolicy.isClientMachine(this.host?.id))
   readonly #sshTarget = $derived.by(() => {
     const info = this.host?.serverInfo
-    return info?.state === 'ready' ? info.value.sshTarget : undefined
+    return info?.state === 'ready' ? remoteEditorTarget(info.value) : undefined
   })
   /** A local host opens apps through the desktop app; a remote host opens through an SSH link. */
   readonly canOpen = $derived(this.isLocal ? !!hosts.device?.hasDesktopHandlers : !!this.#sshTarget)
