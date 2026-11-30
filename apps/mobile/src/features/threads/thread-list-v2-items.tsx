@@ -71,7 +71,8 @@ import { buildThreadTitleRegenerationMenuItems } from "./thread-title-regenerati
 import { canTurnThreadIntoProject, turnThreadIntoProject } from "./turnThreadIntoProject";
 import { threadCanArchive } from "../home/threadArchive";
 import { useCanShareWithGuest } from "./useCanShareWithGuest";
-import { useCanContinueOnHost } from "../../solus/session-continuation";
+import { useCanContinueOnHost, useOpenContinueBlock } from "../../solus/session-continuation";
+import { continueBlockText } from "./continue-block-text";
 import {
   threadListV2ShowMoreAccessibilityLabel,
   resolveThreadListV2SnoozeGateExpiryMs,
@@ -826,6 +827,8 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   const canOperateThread = props.canOperateThread;
   const canShareWithGuest = useCanShareWithGuest(thread.environmentId, thread.id);
   const canContinueOnHost = useCanContinueOnHost(thread.environmentId, thread.id);
+  // As in the header and the palette: no new continuation while one is under way.
+  const continueBlock = useOpenContinueBlock(thread.environmentId, thread.id);
   const navigation = useNavigation();
   const handleRegenerateTitle = useCallback(
     () => onRegenerateThreadTitle(thread),
@@ -1011,7 +1014,17 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         ? [{ id: "share-guest", title: gt("Share with guest"), image: "person.badge.plus" }]
         : []),
       ...(canContinueOnHost
-        ? [{ id: "continue-on-host", title: gt("Continue on another host"), image: "arrow.up.right" }]
+        ? [
+            {
+              id: "continue-on-host",
+              title: gt("Continue on another host"),
+              image: "arrow.up.right",
+              ...(continueBlock !== null && {
+                subtitle: continueBlockText(continueBlock, gt),
+                attributes: { disabled: true },
+              }),
+            },
+          ]
         : []),
     ];
     if (snoozedRow) {
@@ -1090,6 +1103,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   }, [
     autoSettleMenuItems,
     canContinueOnHost,
+    continueBlock,
     canShareWithGuest,
     canUnsettle,
     pinMenuItems,
@@ -1141,7 +1155,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
           threadId: thread.id,
         });
       }
-      if (nativeEvent.event === "continue-on-host") {
+      if (nativeEvent.event === "continue-on-host" && continueBlock === null) {
         navigation.navigate("ContinueOnHost", {
           environmentId: thread.environmentId,
           threadId: thread.id,
@@ -1172,6 +1186,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       onNewThreadOnBranch,
       thread,
       navigation,
+      continueBlock,
       handleArchive,
       handleRegenerateTitle,
       handleRename,

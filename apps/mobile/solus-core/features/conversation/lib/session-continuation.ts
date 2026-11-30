@@ -1,5 +1,5 @@
 import type { SessionSyncFailure } from '@solus/contracts/rpc'
-import type { ContinueHostAsk, SessionContinuation, SessionContinuationFailure, SessionContinuationTarget } from '@solus/contracts/session-continuation'
+import { parseContinueHostAnswers, type ContinueHostAsk, type SessionContinuation, type SessionContinuationFailure, type SessionContinuationTarget } from '@solus/contracts/session-continuation'
 import { SESSION_SYNC_SETUP_STEP } from '@solus/contracts/setup-card'
 import type { StatusCardState } from '@solus/contracts/types'
 import { sessionSyncFailureText, sessionSyncStepLabel, type SessionSyncCardNames } from '@solus/client-core/session-sync-card'
@@ -57,8 +57,9 @@ export function continueHostChoice(ask: ContinueHostAsk, pickedHostId: string | 
 
 /** What an answered card says, from its `respondQuestion` answers. */
 export function answeredContinueHost(ask: ContinueHostAsk | undefined, answers: Readonly<Record<string, string>>): { kind: 'chosen'; label: string } | { kind: 'declined' } {
-  if (answers.status !== 'chosen' || !answers.hostId) return { kind: 'declined' }
-  return { kind: 'chosen', label: ask?.targets.find((target) => target.hostId === answers.hostId)?.label ?? answers.hostId }
+  const answer = parseContinueHostAnswers(answers)
+  if (answer?.status !== 'chosen') return { kind: 'declined' }
+  return { kind: 'chosen', label: ask?.targets.find((target) => target.hostId === answer.hostId)?.label ?? answer.hostId }
 }
 
 /** A failure that the target's sync gave, which `sessionSyncFailureText` names. */

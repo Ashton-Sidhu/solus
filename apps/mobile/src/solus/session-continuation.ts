@@ -17,12 +17,32 @@ import { solus, solusDirectoryAtom } from "./runtime";
  */
 
 const continuationAtom = atomFromConversation((store) => () => store.controller.continuation);
-const blockAtom = atomFromConversation((store) => () =>
+const blockOf = (store: ConversationStore) =>
   continueBlock({
     continuation: store.controller.continuation,
     mayDrive: store.controller.mayDrive,
     hasUnsentPrompts: store.controller.hasUnsentPrompts,
-  }),
+  });
+const blockAtom = atomFromConversation((store) => () => blockOf(store));
+
+/**
+ * The block of a conversation that this phone has open already, read without
+ * opening one: a list row must not watch its session. A session with no open
+ * conversation has no block here; its sheet reads the continuation and
+ * disables its hosts.
+ */
+const openBlockAtom = Atom.family((hostId: string) =>
+  Atom.family((sessionId: string) =>
+    Atom.make((get) => {
+      const store = solus.openConversation(hostId, sessionId);
+      if (!store) {
+        get.addFinalizer(solus.threads.changes.subscribe(() => get.refreshSelf()));
+        return null;
+      }
+      get.addFinalizer(store.meta.subscribe(() => get.setSelf(blockOf(store))));
+      return blockOf(store);
+    }).pipe(Atom.setIdleTTL(0)),
+  ),
 );
 
 /** The session's continuation, as its host reports it; null for none or a closed conversation. */
@@ -35,6 +55,11 @@ const NO_BLOCK = Atom.make(null);
 /** Why the open session cannot start a continuation now; null when it can. A draft or no session (`enabled` false) reads no conversation. */
 export function useContinueBlock(hostId: string, sessionId: string, enabled = true) {
   return useAtomValue(enabled ? blockAtom(hostId, sessionId) : NO_BLOCK) ?? null;
+}
+
+/** Why a session list row cannot start a continuation now, from its open conversation; null when none is open or it can. */
+export function useOpenContinueBlock(hostId: EnvironmentId | null, sessionId: string | undefined) {
+  return useAtomValue(hostId !== null && sessionId ? openBlockAtom(hostId)(sessionId) : NO_BLOCK) ?? null;
 }
 
 /**
