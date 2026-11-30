@@ -16,6 +16,9 @@ export const WORKTREE_SETUP_STEPS = [
 /** The label of the `repository` step of a Run on send that copies its codebase: each member is a sub-step. */
 export const CODEBASE_COPY_STEP_LABEL = 'Copying codebase'
 
+/** The setup step that makes a host current for a session before its provider starts (docs/plans/continue-on-another-host.md decision 13). */
+export const SESSION_SYNC_SETUP_STEP = { id: 'sync', label: 'Syncing session' } as const satisfies Pick<StatusCardStep, 'id' | 'label'>
+
 /** The last step of every host setup card: the workspace links and the agent starts. */
 export const AGENT_SETUP_STEP = { id: 'agent', label: 'Start agent' } as const satisfies Pick<StatusCardStep, 'id' | 'label'>
 

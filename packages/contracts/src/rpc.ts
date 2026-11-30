@@ -95,6 +95,8 @@ export interface SessionPrepareRequest {
   knownHead: string | null
   sourceHostId?: string
   repository?: DispatchRepository
+  /** A push this host received (`sessionRepositoryReceive`): the sync reads it instead of dialing a source. */
+  receivedTransferId?: string
 }
 export type SessionSyncFailure =
   | 'provider-unavailable' | 'seat-required' | 'model-unavailable' | 'provider-too-old'
@@ -120,6 +122,12 @@ export const RPC_INVOKE_METHODS = [
   'sessionPrepare',
   'sessionRepositoryBundle',
   'sessionRepositoryBundleChunk',
+  'sessionRepositoryReceive',
+  'sessionNewerCopy',
+  'sessionContinuationTargets',
+  'sessionContinue',
+  'sessionContinueCancel',
+  'sessionContinuationDismiss',
   'retry',
   'stopSession',
   'stopBackgroundTasks',

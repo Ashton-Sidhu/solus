@@ -313,6 +313,14 @@ export interface SolusAPI {
   sessionPrepare(request: import('./rpc').SessionPrepareRequest): Promise<import('./rpc').SessionPrepareResult>
   sessionRepositoryBundle(request: import('./rpc').SessionRepositoryBundleRequest): Promise<import('./rpc').SessionRepositoryBundleResult>
   sessionRepositoryBundleChunk(request: import('./rpc').SessionRepositoryBundleChunkRequest): Promise<import('./rpc').SessionRepositoryBundleChunkResult>
+  /** Host to host: open a push of a session repository (docs/plans/continue-on-another-host.md decision 5). */
+  sessionRepositoryReceive(request: import('./session-continuation').SessionRepositoryReceiveRequest): Promise<import('./session-continuation').SessionRepositoryReceiveResult>
+  /** Host to host: the caller holds a newer copy of the session (decision 14). */
+  sessionNewerCopy(request: import('./session-continuation').SessionNewerCopyRequest): Promise<void>
+  sessionContinuationTargets(request: import('./session-continuation').SessionContinuationTargetsRequest): Promise<import('./session-continuation').SessionContinuationTargetsResult>
+  sessionContinue(request: import('./session-continuation').SessionContinueRequest): Promise<import('./session-continuation').SessionContinuation>
+  sessionContinueCancel(request: import('./session-continuation').SessionContinueCancelRequest): Promise<void>
+  sessionContinuationDismiss(request: import('./session-continuation').SessionContinuationDismissRequest): Promise<void>
   retry(ctx: IpcContext, options: PromptOptions): Promise<void>
   sessionQueue(ctx: IpcContext): Promise<SessionQueueSnapshot>
   sessionQueueChange(ctx: IpcContext, mutation: SessionQueueMutation): Promise<SessionQueueSnapshot>

@@ -127,6 +127,12 @@ export const RESOURCE_LOCATORS = {
   // Sessions — driving
   prompt: ctxAt(0),
   sessionPrepare: sessionFieldAt(0, 'sessionId'),
+  sessionRepositoryReceive: sessionFieldAt(0, 'sessionId'),
+  sessionNewerCopy: sessionFieldAt(0, 'sessionId'),
+  sessionContinuationTargets: sessionFieldAt(0, 'sessionId'),
+  sessionContinue: sessionFieldAt(0, 'sessionId'),
+  sessionContinueCancel: sessionFieldAt(0, 'sessionId'),
+  sessionContinuationDismiss: sessionFieldAt(0, 'sessionId'),
   compactSession: ctxAt(0),
   retry: ctxAt(0),
   decideSessionPlan: ctxAt(0),

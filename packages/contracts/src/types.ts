@@ -867,7 +867,9 @@ export interface QuestionRequest {
    *  `host-link`: the Add machine card from `add_host`, with `hostLink`; the client answers it with `respondQuestion` and `addMachineOutcomeAnswers` (docs/plans/add-machine-card.md).
    *  `cloud-machine`: the machine card of a cloud machine tool, with `cloudMachine`; the client answers it with `respondQuestion` and `cloudMachineAnswers` (plans/035-cloud-machine-tools.md §6).
    *  `host-providers`: the Sign in card of `add_host`, with `hostProviders`; the session host closes it when the provider signs in, and a client answers it only to skip, with `hostProvidersSkipAnswers` (docs/host-provider-sign-in.md). */
-  kind?: 'standard' | 'mcp_form' | 'mcp_url' | 'secret' | 'host-link' | 'cloud-machine' | 'host-providers'
+  kind?: 'standard' | 'mcp_form' | 'mcp_url' | 'secret' | 'host-link' | 'cloud-machine' | 'host-providers' | 'continue-host'
+  /** `continue-host` only: the card of `continue_on_host`; the client answers it with `respondQuestion` and the chosen host id, or a decline (docs/plans/continue-on-another-host.md). */
+  continueHost?: import('./session-continuation').ContinueHostAsk
   /** `host-link` only: what the agent asks to add. */
   hostLink?: AddMachineAsk
   /** `host-providers` only: the new host and the provider that the work needs there. */
@@ -2009,7 +2011,7 @@ export interface StatusCardState {
   /** Explicit recovery choices: `worktree` after an isolated checkout fails to
    *  prepare; `connect-github` when a host could not clone without the account's
    *  GitHub connection, with `recoveryUrl` naming the account's Connections page. */
-  recovery?: 'worktree' | 'connect-github'
+  recovery?: 'worktree' | 'connect-github' | 'sync'
   recoveryUrl?: string
   /** Bounded setup output, oldest first. No provider transcript is included. */
   output?: string[]
@@ -2231,6 +2233,8 @@ export type NormalizedEvent =
    *  (docs/plans/codebases.md decision 13): the run names it from now on. A
    *  codebase that the host made is also a `codebase_formed` activity. */
   | { type: 'session_codebase'; codebaseId: string; name: string }
+  /** The session's continuation on its source host changed; null when it was cleared (docs/plans/continue-on-another-host.md). */
+  | { type: 'session_continuation'; continuation: import('./session-continuation').SessionContinuation | null }
   | { type: 'git_status'; cwd: string; state: GitState | null }
   /** `text` is what the person typed. `attachedFilePaths` names the files the
    *  composer put before it in the prompt, so every client shows them as chips. */
@@ -2315,6 +2319,8 @@ export interface PromptOptions {
   knownHead?: string | null
   /** Last run host when the host must sync before this turn. */
   sourceHostId?: string
+  /** A push this host received: the turn's sync setup reads it instead of dialing a source. */
+  receivedTransferId?: string
   /** Source session to sync before the first prompt of a fork. The head and host above refer to this source. */
   forkSourceSessionId?: string
   /** Explicit source of this turn for observability. Queue drain replaces it
@@ -2618,6 +2624,8 @@ export interface WatchSessionResult {
   sessionFolders?: SessionFolder[]
   /** The codebase of the session, now. Absent for none, a deleted one, or a failed read. A change later comes as `session_codebase`. */
   codebase?: { codebaseId: string; name: string }
+  /** The session's continuation on this host, now. Absent for none. A change later comes as `session_continuation`. */
+  continuation?: import('./session-continuation').SessionContinuation
   /** The running turn the watch replayed from its prompt, by the time that prompt was recorded.
    *  A history page that leaves out the same turn fits it (docs/plans/running-turn-open.md). */
   runningTurnStartedAt?: number
