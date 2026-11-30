@@ -28,6 +28,7 @@ export function bindAgentEventSubscriptions(session: WorkspaceContext): () => vo
     // and a sync that ends there makes it current.
     if (event.type === 'turn_settled') sessionListStore.noteTurnSettled(serverId, sessionId)
     else if (event.type === 'status_card') session.runHosts.syncCardChanged(serverId, sessionId, event.card)
+    else if (event.type === 'session_continuation') session.continuations.applyEvent(serverId, sessionId, event.continuation)
   })
   const unsubError = subscribeAllHosts('session.errorReceived', (serverId, { sessionId, error }) => {
     if (isOwnHost(serverId, sessionId)) session.eventReducer.handleError(sessionId, error)

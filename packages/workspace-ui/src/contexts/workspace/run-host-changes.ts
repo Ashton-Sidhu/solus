@@ -5,6 +5,7 @@ import { readSessionMeta } from '@solus/client-core/session-meta'
 import type { SessionCloudHead, SessionHostTurns, SessionSyncOrigin } from '@solus/client-core/session-heads'
 import { isSessionSyncCard } from '@solus/client-core/session-sync-card'
 import { moveTabToHost, repoKeyForPath, syncRepository, type RunOnWorkspace } from '../../components/servers/run-on'
+import { isHostOffline } from '../../components/input/lib/run-host-row'
 import { serversStore } from '../connections/servers.store.svelte'
 import { sessionListStore } from './session-list.store.svelte'
 import { RUNNER_NOT_HERE_READ_ONLY_REASON } from './machine-references'
@@ -22,6 +23,8 @@ export interface RunHostWorkspace extends RunOnWorkspace {
 /** The hosts and facts the run host changes use. Replaced in tests. */
 export interface RunHostDeps {
   resolveId(serverId: string): string
+  /** The host is gone, or this client cannot reach it now. */
+  isUnreachable(serverId: string): boolean
   hostTurnsFor(sessionId: string): SessionHostTurns
   /** What the cloud knows of a session; null when signed out or not in the cloud. */
   cloudHeadFor(sessionId: string): SessionCloudHead | null
@@ -43,6 +46,7 @@ export interface RunHostDeps {
 
 const registryDeps: RunHostDeps = {
   resolveId: (serverId) => serverConnections.resolveId(serverId),
+  isUnreachable: (serverId) => serverConnections.presenceOf(serverId) === 'gone' || isHostOffline(serversStore.readinessFor(serverId)),
   hostTurnsFor: (sessionId) => sessionListStore.hostTurnsFor(sessionId),
   cloudHeadFor: (sessionId) => sessionListStore.cloud.headFor(sessionId),
   runningServerFor: (sessionId) => sessionListStore.cloud.runningServerFor(sessionId),
@@ -79,10 +83,13 @@ function syncedSessionId(session: Session): string {
 
 /**
  * The one owner of a run host change for a started session or a pending fork
- * (docs/plans/portable-sessions.md §10). A pick moves the tab at once and
- * starts a sync on the new host in the background; nothing here blocks typing
- * or the send. A prompt sent meanwhile carries the newest head the client
- * knows, and the host holds it until its sync ends.
+ * (docs/plans/portable-sessions.md §10). A started session whose host is
+ * online continues on another host through its source host
+ * (docs/plans/continue-on-another-host.md), and the tab follows it here once
+ * the target is current. A change here moves the tab at once; it asks the new
+ * host to sync only for a pending fork, or when the source host is gone or
+ * offline (the cloud path). Nothing here blocks typing or the send. A prompt
+ * sent meanwhile carries the newest head the client knows.
  */
 export class RunHostChanges {
   /** Per session, where its tab was on a host that has the session, until the
@@ -99,19 +106,44 @@ export class RunHostChanges {
     private readonly deps: RunHostDeps = registryDeps,
   ) {}
 
-  /** A person chose another host in Run on for a started session. */
+  /**
+   * The tab's run moves to another host: a pending fork's Run on pick, a
+   * continuation while the source host is offline, a gone host's
+   * replacement, or the host that runs a turn now.
+   */
   change(tabId: string, location: RunLocation): boolean {
     const session = this.workspace.sessionFor(tabId)
     if (!session) return false
     const previous = session.run.location
     const repoKey = this.deps.repoKeyOf(previous)
+    const previousServerId = runHost({ location: previous })
+    // An online source host runs a continuation itself; the client asks no sync then.
+    const asksSync = session.forked || this.deps.isUnreachable(this.deps.resolveId(previousServerId))
     if (!moveTabToHost({ workspace: this.workspace, tabId, location }).ok) return false
     const known = this.unconfirmed.get(session.id)
     // Back on the host it came from: that host has the session already. A
     // pending fork has no conversation on any host yet, so it keeps its pick.
     if (known && runHost({ location: known }) === runHost(session.run)) this.unconfirmed.delete(session.id)
     else if (!known && !session.forked) this.unconfirmed.set(session.id, previous)
-    void this.prepare(tabId, { repoKey, previousServerId: runHost({ location: previous }) })
+    if (asksSync) void this.prepare(tabId, { repoKey, previousServerId })
+    return true
+  }
+
+  /**
+   * The session continued on `serverId` (docs/plans/continue-on-another-host.md
+   * decision 4): that host is current, so the tab moves there and works where
+   * it keeps the session. No sync is asked.
+   */
+  async follow(tabId: string, serverId: string): Promise<boolean> {
+    const session = this.workspace.sessionFor(tabId)
+    if (!session) return false
+    const sourceServerId = this.deps.resolveId(runHost(session.run))
+    if (sourceServerId === serverId) return false
+    const meta = await this.deps.readMeta(serverId, session.id).catch(() => null)
+    if (this.workspace.sessionFor(tabId) !== session || this.deps.resolveId(runHost(session.run)) !== sourceServerId) return false
+    const location = openFolder(session.run.location, { serverId, path: meta?.cwd ?? '~' }, { keepProject: true })
+    if (!moveTabToHost({ workspace: this.workspace, tabId, location }).ok) return false
+    this.confirm(session.id)
     return true
   }
 

@@ -1,0 +1,193 @@
+import { afterAll, describe, expect, mock, test } from 'bun:test'
+import type { Session } from '@solus/contracts/types'
+import type { SessionContinuation, SessionContinueRequest } from '@solus/contracts/session-continuation'
+
+/**
+ * Continue on another host (docs/plans/continue-on-another-host.md §6). The
+ * source host runs a continuation and reports its state; the client reads it
+ * from the watch reply and from events, asks for it, and moves the tab when
+ * the session `continued`. These tests hold the rules that keep the shown
+ * state true: a reply or event from another host is not this session's state,
+ * an RPC answer never undoes a newer event, and the tab follows only to a host
+ * this device reaches.
+ */
+
+const toastsShown: string[] = []
+mock.module('@solus/workspace-ui/lib/toasts', () => ({
+  toasts: { error: (message: string) => toastsShown.push(message), info: (message: string) => toastsShown.push(message), success: () => {} },
+}))
+mock.module('@solus/workspace-ui/contexts/connections/servers.store.svelte', () => ({ serversStore: {} }))
+mock.module('@solus/workspace-ui/contexts/sharing/resource-roles', () => ({ canDriveSession: () => true }))
+const runes = globalThis as unknown as { $state?: unknown }
+const previousRunes = { $state: runes.$state }
+runes.$state = Object.assign(<T>(value: T) => value, { snapshot: <T>(value: T) => value, raw: <T>(value: T) => value })
+afterAll(() => Object.assign(runes, previousRunes))
+
+const { SessionContinuations } = await import('@solus/workspace-ui/contexts/workspace/session-continuations.store.svelte')
+const { continueOnHostBlockedReason, continuationNoticeText } = await import('@solus/workspace-ui/components/servers/lib/continue-on-host')
+const { folderLocation, runHost, workingPlace } = await import('@solus/workspace-ui/contexts/workspace/run-location')
+
+const PENDING: SessionContinuation = { state: 'pending', targetHostId: 'install-b', targetLabel: 'Studio', acceptedAt: 1 }
+const CONTINUING: SessionContinuation = { state: 'continuing', targetHostId: 'install-b', targetLabel: 'Studio', step: 'transfer' }
+const CONTINUED: SessionContinuation = { state: 'continued', targetHostId: 'install-b', targetLabel: 'Studio', at: 2 }
+
+function harness(opts: { unreachable?: string[]; knownInstallations?: Record<string, string>; mayDrive?: boolean } = {}) {
+  const session = {
+    id: 'session-1',
+    agentSessionId: 'thread-1',
+    forked: false,
+    status: 'idle',
+    readOnlyReason: null,
+    run: { location: folderLocation({ serverId: 'host-a', path: '/a/solus' }) },
+  } as unknown as Session
+  const continueRequests: SessionContinueRequest[] = []
+  let answerContinue: (continuation: SessionContinuation) => void = () => {}
+  const followed: string[] = []
+  const changed: string[] = []
+  const workspace = {
+    sessionFor: (tabId: string) => (tabId === 'tab-1' ? session : undefined),
+    tabIdForSession: (sessionId: string) => (sessionId === 'session-1' ? 'tab-1' : undefined),
+    apiFor: () => ({
+      sessionContinuationTargets: async () => ({ targets: [{ hostId: 'install-b', label: 'Studio', os: 'macos' as const, reason: null }] }),
+      sessionContinue: (request: SessionContinueRequest) => {
+        continueRequests.push(request)
+        return new Promise<SessionContinuation>((resolve) => { answerContinue = resolve })
+      },
+      sessionContinueCancel: async () => {},
+      sessionContinuationDismiss: async () => {},
+    }),
+    runHosts: {
+      follow: async (tabId: string, serverId: string) => {
+        followed.push(`${tabId}:${serverId}`)
+        return true
+      },
+      change: (tabId: string, location: Session['run']['location']) => {
+        changed.push(`${tabId}:${runHost({ location })}:${workingPlace({ location }).path}`)
+        return true
+      },
+    },
+  }
+  const installations = opts.knownInstallations ?? { 'install-b': 'host-b' }
+  const continuations = new SessionContinuations(workspace, {
+    resolveId: (serverId) => serverId,
+    serverOfInstallation: (installationId) => installations[installationId] ?? null,
+    isUnreachable: (serverId) => (opts.unreachable ?? []).includes(serverId),
+    clientTargets: (sourceServerId) => [{ hostId: 'install-b', label: 'Studio', os: null, reason: sourceServerId === 'host-b' ? 'source' : null }],
+    mayDrive: () => opts.mayDrive ?? true,
+    knowsOtherHost: () => true,
+  })
+  return { continuations, session, continueRequests, answer: (continuation: SessionContinuation) => answerContinue(continuation), followed, changed }
+}
+
+async function settle(): Promise<void> {
+  for (let i = 0; i < 10; i++) await Promise.resolve()
+}
+
+describe('the state a client shows', () => {
+  test('the watch reply sets it, an event changes it, and a reply with none clears it', () => {
+    // WHY: running-turn-open rule 5. A tab that opens mid-continuation must
+    // show it at once, and a reply is the whole truth for that moment.
+    const { continuations, session } = harness()
+    continuations.applyWatchReply(session, PENDING)
+    expect(continuations.continuationFor('tab-1')).toEqual(PENDING)
+    continuations.applyEvent('host-a', 'session-1', CONTINUING)
+    expect(continuations.continuationFor('tab-1')).toEqual(CONTINUING)
+    continuations.applyWatchReply(session, undefined)
+    expect(continuations.continuationFor('tab-1')).toBeNull()
+  })
+
+  test('a state that another host reported is not the session state on its run host', () => {
+    // WHY: a continuation belongs to the session on its source host. After the
+    // tab moves, the old host's row must not show as the new host's.
+    const { continuations, session } = harness()
+    continuations.applyEvent('host-a', 'session-1', PENDING)
+    session.run.location = folderLocation({ serverId: 'host-b', path: '/b/solus' })
+    expect(continuations.continuationFor('tab-1')).toBeNull()
+  })
+
+  test('an RPC answer does not undo an event that arrived before it', async () => {
+    // WHY: the host can start the continuation (an event) before the client
+    // reads the answer of its own request; showing `pending` then would lie.
+    const { continuations, answer } = harness()
+    const asked = continuations.continueOn('tab-1', 'install-b')
+    continuations.applyEvent('host-a', 'session-1', CONTINUING)
+    answer(PENDING)
+    expect(await asked).toBe(true)
+    expect(continuations.continuationFor('tab-1')).toEqual(CONTINUING)
+  })
+
+  test('an RPC answer with no newer event is shown', async () => {
+    const { continuations, answer, continueRequests } = harness()
+    const asked = continuations.continueOn('tab-1', 'install-b', { questionId: 'q-1' })
+    answer(PENDING)
+    await asked
+    expect(continueRequests).toEqual([{ sessionId: 'session-1', targetHostId: 'install-b', questionId: 'q-1' }])
+    expect(continuations.continuationFor('tab-1')).toEqual(PENDING)
+  })
+})
+
+describe('the follow on `continued`', () => {
+  test('the tab moves to the target, named by its installation id, once', async () => {
+    // WHY: the target is current, so the next prompt must go there. A reply
+    // and an event for the same state must not start two moves.
+    const { continuations, session, followed } = harness()
+    continuations.applyEvent('host-a', 'session-1', CONTINUED)
+    continuations.applyWatchReply(session, CONTINUED)
+    await settle()
+    expect(followed).toEqual(['tab-1:host-b'])
+  })
+
+  test('a device that does not reach the target keeps the tab and says so', () => {
+    // WHY: moving to a host this device cannot reach would show an empty, dead tab.
+    const { continuations, followed } = harness({ knownInstallations: {} })
+    continuations.applyEvent('host-a', 'session-1', CONTINUED)
+    expect(followed).toEqual([])
+    expect(continuationNoticeText(continuations.continuationFor('tab-1'), { sourceHost: 'Laptop', provider: 'Claude', reachesTarget: continuations.reaches('install-b') }))
+      .toBe('This session continued on Studio. This device does not reach Studio.')
+  })
+})
+
+describe('a source host that is offline', () => {
+  test('lists the hosts this client reaches, and continues by moving the tab, which syncs from the cloud copy', async () => {
+    // WHY: an offline source cannot run a continuation; the cloud path is the
+    // one way left (plan §10), and it is RunHostChanges' to run.
+    const { continuations, continueRequests, changed } = harness({ unreachable: ['host-a'] })
+    await continuations.loadTargets('tab-1')
+    expect(continuations.targetsFor('tab-1')).toEqual({ state: 'ready', targets: [{ hostId: 'install-b', label: 'Studio', os: null, reason: null }] })
+    expect(await continuations.continueOn('tab-1', 'install-b')).toBe(true)
+    expect(continueRequests).toEqual([])
+    expect(changed).toEqual(['tab-1:host-b:~'])
+  })
+})
+
+describe('the action rules', () => {
+  test('a running turn leaves the action open; a continuation under way or no right to prompt closes it with a reason', () => {
+    // WHY: decision 6. Mid-turn the continuation waits for the turn, so the
+    // person can ask at once; a second request while one runs is refused.
+    expect(continueOnHostBlockedReason({ mayDrive: true, readOnlyReason: null, continuation: null })).toBeNull()
+    expect(continueOnHostBlockedReason({ mayDrive: true, readOnlyReason: null, continuation: PENDING })).toBe('Continuing on Studio when this turn ends')
+    expect(continueOnHostBlockedReason({ mayDrive: true, readOnlyReason: null, continuation: CONTINUING })).toBe('Continuing on Studio…')
+    expect(continueOnHostBlockedReason({ mayDrive: false, readOnlyReason: null, continuation: null })).toContain('may send prompts')
+    const failed: SessionContinuation = { state: 'failed', targetHostId: 'install-b', targetLabel: 'Studio', reason: 'target-unreachable', message: 'x' }
+    expect(continueOnHostBlockedReason({ mayDrive: true, readOnlyReason: null, continuation: failed })).toBeNull()
+  })
+
+  test('the store applies the rules to the tab and opens no dialog for a blocked action', () => {
+    const { continuations, session } = harness()
+    session.status = 'running'
+    expect(continuations.blockedReason('tab-1')).toBeNull()
+    continuations.applyEvent('host-a', 'session-1', PENDING)
+    toastsShown.length = 0
+    continuations.openDialog('tab-1')
+    expect(continuations.dialogTabId).toBeNull()
+    expect(toastsShown).toEqual(['Continuing on Studio when this turn ends'])
+  })
+
+  test('a failed continuation names why with the sync card words for a sync reason', () => {
+    // WHY: decision 9. The session stays on the source host, and the person
+    // reads the same reason a failed sync card gives.
+    const failed: SessionContinuation = { state: 'failed', targetHostId: 'install-b', targetLabel: 'Studio', reason: 'seat-required', message: 'seat' }
+    expect(continuationNoticeText(failed, { sourceHost: 'Laptop', provider: 'Codex', reachesTarget: true }))
+      .toBe('The session stays on Laptop. Connect Codex on Studio to continue this session there.')
+  })
+})

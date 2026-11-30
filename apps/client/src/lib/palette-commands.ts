@@ -16,6 +16,7 @@ import { deviceCommands } from "@solus/workspace-ui/components/devices/lib/devic
 import { sidebarViewCommand } from "@solus/workspace-ui/components/session/lib/sidebar-view-command";
 import { codebaseCommands, mcpCommands, settingsOwnerCommands, sharingAccessCommands, webhookCommands } from "@solus/workspace-ui/components/settings/lib/settings-commands";
 import { repositoryCommands } from "@solus/workspace-ui/components/project-panel/lib/repository-commands";
+import { continueOnHostCommands } from "@solus/workspace-ui/components/servers/lib/continue-on-host-commands";
 import { browserRecordingCommands, focusLeadingComposer } from "@solus/workspace-ui/components/browser/lib/recording-actions";
 import type { createProjectPicker } from "@solus/workspace-ui/components/servers/project-picker.svelte";
 import { hostUpdatesStore } from "@solus/workspace-ui/contexts/updates/host-updates.store.svelte";
@@ -95,6 +96,7 @@ export function webPaletteCommands(deps: WebPaletteDeps): Command[] {
     run: () => session.drafts.openSessionDraft({ freshTask: true, via: "palette" }),
   },
   newChatCommand(session),
+  ...continueOnHostCommands(session),
   {
     id: "workspace",
     label: "Open workspace",

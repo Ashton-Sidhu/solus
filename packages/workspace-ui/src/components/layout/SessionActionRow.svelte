@@ -6,6 +6,7 @@
     Files as FilesIcon,
     GitFork as GitForkIcon,
     GitBranchPlus as WorktreeIcon,
+    Server as HostIcon,
     Star as StarIcon,
     SquareTerminal as TerminalIcon,
   } from "@lucide/svelte";
@@ -37,6 +38,7 @@
   import { checkoutGit, runHost, workingPlace } from "../../contexts/workspace/run-location";
   import RunOnPicker from "../servers/RunOnPicker.svelte";
   import { isRunOnHostLocked } from "../servers/run-on";
+  import { CONTINUE_ON_HOST_LABEL } from "../servers/lib/continue-on-host";
 
   let {
     tabId,
@@ -48,7 +50,7 @@
     tabId: string;
     /** The pane of this conversation; unset in the workspace's own column. */
     paneId?: string;
-    /** Width the activity strip takes at the left; the Run on chip steps aside for it. */
+    /** Width the activity strip takes at the left; a pending fork's Run on chip steps aside for it. */
     leftReservedWidth?: number;
     /** The reader scrolled up from the end; the jump-to-end arrow shows. */
     isAwayFromEnd?: boolean;
@@ -105,8 +107,10 @@
     sidebarStore.isPinned(sess?.id, runHost(sess?.run)),
   );
 
-  // Run on for a started session: the next turn can run on another host
-  // (RunHostChanges). Locked while a turn runs, and for a person who may not
+  // A pending fork has no session on any host yet: like a draft, its first
+  // send needs a host, so it keeps Run on. A started session continues on
+  // another host with the action below (docs/plans/continue-on-another-host.md
+  // decision 1). Locked while a prompt waits, and for a person who may not
   // change the run of a shared session.
   const isRunOnLocked = $derived(
     isRunOnHostLocked(sess) ||
@@ -115,7 +119,10 @@
   // The activity strip takes the left corner while it shows. The picker also
   // steps away while the reader is scrolled up from the end: it is a choice
   // for the next turn, not for the history being read.
-  const showRunOn = $derived(leftReservedWidth === 0 && !isAwayFromEnd);
+  const showRunOn = $derived(!!sess?.forked && leftReservedWidth === 0 && !isAwayFromEnd);
+  // Mid-turn it stays open: the continuation waits for the turn to end.
+  const offersContinue = $derived(session.continuations.offers(tabId));
+  const continueBlockedReason = $derived(offersContinue ? session.continuations.blockedReason(tabId) : null);
   // The centered row keeps clear of whichever left-side item is wider.
   let runOnWidth = $state(0);
   const reservedWidth = $derived(Math.max(leftReservedWidth, showRunOn ? runOnWidth : 0));
@@ -261,6 +268,16 @@
         run: () => handleContinueWorktree(),
       });
     }
+    if (offersContinue) {
+      actions.push({
+        id: "continue-on-host",
+        label: CONTINUE_ON_HOST_LABEL,
+        icon: HostIcon,
+        shortcut: "",
+        disabledReason: continueBlockedReason ?? undefined,
+        run: () => session.continuations.openDialog(tabId),
+      });
+    }
     if (hasAgentSession) {
       actions.push({
         id: "insights",
@@ -344,11 +361,11 @@
         <SessionActionList actions={listActions} onClose={closeActionList} />
       </div>
     {:else}
-      <!-- The activity strip takes this corner while it shows; a plan waits then,
-           so the host could not change anyway. The picker also hides while the
-           reader is scrolled up, and hides itself when there is no other host
-           to run on. The button's edge sits on the bar's edge, and the
-           label's baseline sits on the icons' bottom edge. -->
+      <!-- A pending fork's Run on. The activity strip takes this corner while it
+           shows. The picker also hides while the reader is scrolled up, and
+           hides itself when there is no other host to run on. The button's
+           edge sits on the bar's edge, and the label's baseline sits on the
+           icons' bottom edge. -->
       {#if sess && showRunOn}
         <div
           bind:clientWidth={runOnWidth}
@@ -431,8 +448,11 @@
   <Tooltip.Root delayDuration={150} ignoreNonKeyboardFocus>
     <Tooltip.Trigger
       id={action.id === "files" ? filesAnchorId : undefined}
-      onclick={action.run}
-      aria-haspopup={action.id === "files" || action.id === "prompt-stash" ? "dialog" : undefined}
+      onclick={() => {
+        if (!action.disabledReason) action.run();
+      }}
+      aria-disabled={action.disabledReason ? true : undefined}
+      aria-haspopup={action.id === "files" || action.id === "prompt-stash" || action.id === "continue-on-host" ? "dialog" : undefined}
       aria-expanded={action.id === "files" ? reviewFilesOpen : undefined}
       data-session-action={action.id}
       data-jump-to-end={action.id === "end" ? "" : undefined}
@@ -444,7 +464,7 @@
           {...props}
           variant="ghost"
           size="sm"
-          class="relative h-7 rounded-full after:absolute after:-inset-x-0.5 after:-inset-y-2 after:content-[''] font-normal text-(--solus-text-tertiary) hover:text-(--solus-text-primary) focus-visible:text-(--solus-text-primary) aria-pressed:text-(--solus-accent) data-jump-to-end:border-[color:var(--solus-container-border)] data-jump-to-end:bg-[color:var(--solus-popover-bg)] data-jump-to-end:text-[color:var(--solus-text-primary)] [&_svg]:fill-transparent aria-pressed:[&_svg]:fill-current [&_svg]:size-4! w-7 px-0"
+          class="relative h-7 rounded-full after:absolute after:-inset-x-0.5 after:-inset-y-2 after:content-[''] font-normal text-(--solus-text-tertiary) hover:text-(--solus-text-primary) focus-visible:text-(--solus-text-primary) aria-pressed:text-(--solus-accent) data-jump-to-end:border-[color:var(--solus-container-border)] data-jump-to-end:bg-[color:var(--solus-popover-bg)] data-jump-to-end:text-[color:var(--solus-text-primary)] [&_svg]:fill-transparent aria-pressed:[&_svg]:fill-current [&_svg]:size-4! w-7 px-0 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
         >
           <action.icon size={16} />
           {#if action.count !== undefined}
@@ -460,7 +480,7 @@
     </Tooltip.Trigger>
     <Tooltip.Content
       sideOffset={8}
-      value={{ label: action.label, shortcut: action.shortcut }}
+      value={{ label: action.disabledReason ?? action.label, shortcut: action.disabledReason ? "" : action.shortcut }}
     />
   </Tooltip.Root>
 {/snippet}

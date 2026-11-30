@@ -22,7 +22,7 @@
   const activeAction = $derived(matches[activeIndex] ?? null);
 
   function run(action: SessionAction | null) {
-    if (!action) return;
+    if (!action || action.disabledReason) return;
     onClose();
     action.run();
   }
@@ -89,7 +89,8 @@
         id="{listId}-{action.id}"
         role="option"
         aria-selected={i === activeIndex}
-        class="flex cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-1.5 {i === activeIndex
+        aria-disabled={action.disabledReason ? true : undefined}
+        class="flex cursor-pointer items-center aria-disabled:cursor-not-allowed aria-disabled:opacity-60 gap-2.5 rounded-lg px-2.5 py-1.5 {i === activeIndex
           ? 'bg-(--solus-surface-active) text-(--solus-text-primary)'
           : 'text-(--solus-text-secondary)'}"
         onpointermove={() => (activeIndex = i)}
@@ -98,6 +99,9 @@
       >
         <action.icon size={16} />
         <span class="min-w-0 flex-1 truncate">{action.label}</span>
+        {#if action.disabledReason}
+          <span class="min-w-0 max-w-[50%] truncate text-chrome-dense text-(--solus-text-tertiary)">{action.disabledReason}</span>
+        {/if}
         {#if action.shortcut}
           <Kbd variant="inline" class="opacity-50">{action.shortcut}</Kbd>
         {/if}
