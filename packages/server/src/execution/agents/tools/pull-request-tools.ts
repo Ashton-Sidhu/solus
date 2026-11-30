@@ -354,7 +354,10 @@ async function reusePullRequest(
 
 const prCreate = tool(
   'pull_request_create', 'Push this session’s branch, then open and link its PR, or return its open PR.',
-  { ...environmentFields, title: nonEmpty, body: z.string(), base: nonEmpty.optional(), draft: z.boolean().optional(), private: z.boolean().optional() },
+  {
+    ...environmentFields, title: nonEmpty, body: z.string(), base: nonEmpty.optional(),
+    draft: z.boolean().optional(), private: z.boolean().optional(), labels: names.optional(),
+  },
   true, async (input, session, context) => {
     if (input.private) throw new Error('GitHub has no private pull requests. Nothing was pushed. Leave out private to open a public one.')
     const { repo, provider, cwd } = session
@@ -386,15 +389,27 @@ const prCreate = tool(
         if (pr?.state !== 'open') throw error
       }
     }
+    let note: string | undefined
+    if (input.labels) {
+      try {
+        // Check the existing links before adding this session's link.
+        await assertMayWrite(session, pr.number)
+        await updateMetadata(session, pr, { addLabels: input.labels })
+      } catch (error) {
+        log.warn('pr_create_labels_failed', { sessionId, number: pr.number, error: String(error) })
+        note = `The requested labels could not be applied. Use pull_request_update with number ${pr.number} and addLabels to retry or see why.`
+      }
+    }
     prIndex.invalidate(repo)
     const linked = await linkCallerPullRequest({ cwd, sessionId, agentProvider: context.provider },
       () => workspaceToolContext(sessionId), repositoryKeyOf(repo), { target_id: pr.url, title: pr.title }, created ? 'created' : 'agent')
       .catch((error) => ({ ok: false, text: error instanceof Error ? error.message : String(error) }))
     await session.host.prSync.apply(session.syncHost, pr)
+    if (input.labels) session.host.prSync.refresh(session.syncHost)
     if (!linked.ok) throw new Error(`The PR is open at ${pr.url}. Linking it to this session failed. ${linked.text}`)
     const record = await getSessionRecord(recordScopeOf(session.principal), sessionId)
     return {
-      ...identity(pr), created,
+      ...identity(pr), created, note,
       next: record?.delegation ? 'End your reply with: PR <full URL>, head <SHA>, checks and reviews <state>.' : undefined,
     }
   },
