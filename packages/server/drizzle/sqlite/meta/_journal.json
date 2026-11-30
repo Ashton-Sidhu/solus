@@ -169,6 +169,13 @@
       "when": 1796056944345,
       "tag": "0023_session_newer_copy_host",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "6",
+      "when": 1796057454634,
+      "tag": "0024_session_continuations",
+      "breakpoints": true
     }
   ]
 }
