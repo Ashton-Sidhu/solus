@@ -347,7 +347,6 @@ const PERMISSION_OF_METHOD = {
   metricsListSavedQueries: HOST_USE, metricsSaveQuery: HOST_USE, metricsDeleteQuery: HOST_USE,
   metricsTurnTrace: HOST_USE, metricsListTurnFlags: HOST_USE, metricsSetTurnFlag: HOST_USE,
   metricsClearTurnFlag: HOST_USE, logFilePath: HOST_USE,
-  sessionRepositoryBundleChunk: 'host.sessions.read',
 } as const satisfies Partial<Record<RpcMethod, string>>
 
 type PermissionLeaf = (typeof PERMISSION_OF_METHOD)[keyof typeof PERMISSION_OF_METHOD]

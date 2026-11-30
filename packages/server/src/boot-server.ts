@@ -717,6 +717,13 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     onCommit: sessionId => sessionPusher?.committed(sessionId),
     turnDiff: mirrorTurnDiff,
     threadFiles: async (provider, threadId, projectPath) => await opts.sessionRuntime.backendFor(provider).threadFiles?.(threadId, projectPath) ?? [],
+    // A checkpoint reads where the session works now (docs/plans/continue-on-another-host.md decision 10).
+    sessionPlace: async (sessionId) => {
+      const record = await getSessionRecord(ANY_ORGANIZATION, sessionId)
+      if (!record) return null
+      const workTree = opts.sessionRuntime.sessionCheckouts.getGitContext(sessionId)?.worktreePath ?? record.cwd ?? null
+      return { organizationId: record.organizationId, workTree, folders: opts.sessionRuntime.sessionFolders.checkpointTargets(sessionId) }
+    },
   })
   opts.sessionRuntime.useSessionArchive(sessionArchive)
   sessionArchive.resume()
@@ -885,7 +892,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     onResponseForkCreated: announceFork,
   }
   registerSessionHandlers(server, sessionDeps)
-  registerSessionRepositoryHandlers(server, sessionBundleTransfers, shares, opts.sessionRuntime, sessionArchive)
+  registerSessionRepositoryHandlers(server, sessionBundleTransfers, opts.sessionRuntime, sessionArchive)
   let onUsageProviderInstancesChanged: (() => void) | null = null
   const broadcastProviderInstancesChanged = (): void => {
     events.broadcast('provider-instances.changed', {})
@@ -1805,8 +1812,17 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
         }
       }, request)
     },
+    // The source that served a pull hears that this host holds the newer copy now (decision 14).
+    sessionNewerCopy: async (sourceHostId, sessionId, actor) => {
+      const target = await remoteHosts.find(reachOf(actor.principal) ?? { account: null, isOwner: false }, sourceHostId)
+      if ('error' in target) return
+      const remote = remoteHosts.connect(target)
+      if ('error' in remote) return
+      await remote.call('session newer copy', () => remote.api.sessionNewerCopy({ sessionId, hostId: getInstallationId() }))
+    },
     prepareCheckout: setup.prepareDispatchCheckout,
     claimSession: (sessionId, principal, isProject) => shares.claimSession(sessionId, principal, { shareWithOrganization: isProject }),
+    adoptFolder: async (sessionId, path, actor) => { await opts.sessionRuntime.sessionFolders.adoptCreated(sessionId, path, true, actor) },
   }))
   opts.sessionRuntime.launcher.dispatchCheckoutPathOf = setup.dispatchCheckoutPathOf
   registerDeviceHandlers(server, {

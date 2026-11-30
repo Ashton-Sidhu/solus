@@ -262,6 +262,71 @@ header. Name them in Solus words. On `continued`, call `moveConversation`. Show 
    - **Mobile** (§7).
 3. Merge, the Lab case, the user docs (`docs/user/saving-sessions.md`).
 
+## Session repository notes
+
+What the host side of §5 rows 3 to 7 does, where the plan left a choice:
+
+- **Which members travel.** Every `git` member of the session's codebase. One
+  with a snapshot base of the session (the working repository, and each member
+  a turn changed) travels whole: snapshots and bundles. One that no turn changed
+  is a light entry in `unchangedMembers` (name, `repositoryKey`, remote URL,
+  branch, HEAD sha), read with no write in it: `turn-checkpoints-repositories.test.ts`
+  keeps a left-alone repository free of refs and sidecars, and that rule stays.
+  The target copies a light member from its remote (or fetches the checkout it
+  has) into a worktree at that sha. A sha the remote lacks gives the branch tip
+  and a warning row; a member with no remote gives the warning row "No remote to
+  copy from. It stays on its host." Neither fails the sync.
+- **Manifest version 3** (`session-manifest.ts`): `repositories` names each one
+  (`name`, `working`, `repositoryKey`, `remoteUrl` without credentials, `baseSha`,
+  `ownsWorktree`, `sessionPaths`); `unchangedMembers` names the light ones; each turn has `code`, one entry for each
+  repository it captured; `checkpoint` holds the last checkpoint. A thread file
+  can be `whole` (agy's database): a capture that changed it carries it all.
+- **A member with no remote** starts on the target as an empty repository in the
+  projects folder, on the unborn branch `solus/unborn`, and its first bundle
+  carries its whole history.
+- **The note** is the column `session_storage.newer_copy_host_id` (migration
+  0023), written by `SessionSync.markNewerCopy`. A host with no copy of the
+  session keeps no note. The sync pulls from the note's host before the
+  client's `sourceHostId`.
+- **After its sync** a run works where the session is on this host: the folder
+  the sync restored (or, when the host was current, its own checkout of the
+  session), with no worktree base and no repository copy. A sender's context
+  can name another host's paths (a continuation's `nextPrompt`). A sync that
+  moved the session continues the imported thread, also for a sender that did
+  not name it.
+- **`receivedBundle`** is an optional dependency of `SessionSync`: the receive
+  store wires it. Without it, a `receivedTransferId` fails the sync with
+  `no-repository`.
+
+## Phase 0 results
+
+Run on 2026-11-30 with agy 1.5.20 (the managed install), in throwaway folders
+and two throwaway profiles. The profiles signed in with the host's Google sign-in
+the way Solus does (`oauth-personal`, the launch environment of
+`antigravityEnvironment`). The folders were deleted after the run.
+
+1. Profile A, folder A: `session/new`, then one prompt on `gemini-3.8-flash-low`.
+   The account's quota was spent ("Individual quota reached", reset in about 76
+   hours), so agy answered with that notice and no model ran. agy wrote
+   `antigravity-acp/conversations/<id>.db` (WAL mode), `brain/<id>/` (transcripts
+   under `.system_generated/logs/`), and a row in `conversation_summaries.db`.
+   The database holds the folder of the session.
+2. Profile B, before the copy: `session/resume` of the id fails with
+   `-32603 Failed to read session <id>; retry, or load it with session/load`.
+3. The copy: `sqlite3 <db> ".backup <copy>"` after the process of profile A
+   exited, and `cp -R brain/<id>/`. Nothing else.
+4. Profile B, folder B: `session/load` replays the thread from the copy: the
+   user prompt and agy's answer. `session/resume` accepts the id, takes folder B
+   (agy's log: `Loading/Resuming session: <id>, cwd: <folder B>`), and a prompt
+   in it ends with `end_turn`.
+
+**Decision: the native path, with the handoff fall back.** agy takes a copied
+session in another profile and another folder, and replays its history from the
+copy. Not proven: that the model reads that history, because no model ran. The
+fall back covers a refusal: a resume that fails starts a new agy session with the
+handoff text, as for a lost place. Open: repeat one turn that asks for a word from
+before the copy after the quota resets.
+
 ## 10. Not in this plan
 
 - The cloud copy. It turns on with `SOLUS_SESSION_STORAGE`, soon. A continuation

@@ -158,8 +158,8 @@ async function cloudWithBundle(name: string, bytes: Buffer) {
   const sha256 = createHash('sha256').update(bytes).digest('hex')
   const cloud = new SessionRepositories(join(root, name))
   const manifest = emptySessionManifest('cloud-test', 'local')
-  manifest.turns.push({ operationId: 'turn', endedAt: 1, provider: 'codex', threadId: 'thread', partial: false, head: null, snapshots: [],
-    bundle: { kind: 'stored', sha256, bytes: bytes.length, refs: {} }, hasDiff: false })
+  manifest.turns.push({ operationId: 'turn', endedAt: 1, provider: 'codex', threadId: 'thread', partial: false,
+    code: [{ repository: 'app', head: { sha: null, branch: null }, snapshots: [], bundle: { kind: 'stored', sha256, bytes: bytes.length, refs: {} } }] })
   const cloudHead = await cloud.named(repository).commit({ expectedHead: null, message: 'turn', entries: [{ path: 'manifest.json', content: JSON.stringify(manifest) }] })
   const cloudAccess = async (): Promise<SessionRepositoryTokenResponse> => ({ ...await access(), remote: pathToFileURL(cloud.named(repository).path).href, head: cloudHead })
   const urls: string[] = []

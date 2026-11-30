@@ -522,6 +522,12 @@ export const sessionStorage = defineTable('session_storage', {
   push_stopped: integer({ notNull: true, default: 0 }),
   /** The bytes of the Git objects this host pushed, before compression (docs/plans/session-storage.md §5). */
   pushed_bytes: bigint({ notNull: true, default: 0 }),
+  /**
+   * Installation id of a host with a newer copy (docs/plans/continue-on-another-host.md
+   * decision 14): this host served or pushed the session to it. A prompt here syncs
+   * from that host first; the sync clears it.
+   */
+  newer_copy_host_id: text(),
 })
 
 /**

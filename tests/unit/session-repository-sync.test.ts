@@ -93,8 +93,8 @@ describe('session repository bundles', () => {
       writeFileSync(file, `bundle of turn ${turn}\n`)
       const stored = await source.named(repository).storeCodeBundle(file)
       shas.push(stored.sha256)
-      manifest.turns.push({ operationId: `turn-${turn}`, endedAt: turn, provider: 'codex', threadId: 'thread', partial: false, head: null,
-        snapshots: [], bundle: { kind: 'stored', ...stored, refs: {} }, hasDiff: false })
+      manifest.turns.push({ operationId: `turn-${turn}`, endedAt: turn, provider: 'codex', threadId: 'thread', partial: false,
+        code: [{ repository: 'app', head: { sha: null, branch: null }, snapshots: [], bundle: { kind: 'stored', ...stored, refs: {} } }] })
       head = await source.named(repository).commit({ expectedHead: head, message: `turn ${turn}`, entries: [{ path: 'manifest.json', content: JSON.stringify(manifest) }] })
       heads.push(head)
     }
@@ -113,25 +113,24 @@ describe('session repository bundles', () => {
     expect(readFileSync(out, 'utf8')).toBe('bundle of turn 1\n')
   })
 
-  // WHY: a repository holds parts of version 1 (turn numbers) and of version 2
-  // (`<turn>.<piece>` names). The provider file is the join of both, in order.
-  test('a thread file joins version 1 and version 2 parts in order', async () => {
-    const source = copies('mixed-parts')
-    const head = await source.named(repository).commit({ expectedHead: null, message: 'mixed', entries: [
-      { path: 'threads/thread/main/0', content: 'one\n' },
+  // WHY: a provider file larger than one piece is the join of its pieces, in order.
+  test('a thread file joins its pieces in order', async () => {
+    const source = copies('pieces')
+    const head = await source.named(repository).commit({ expectedHead: null, message: 'pieces', entries: [
+      { path: 'threads/thread/main/0.0', content: 'one\n' },
       { path: 'threads/thread/main/1.0', content: 'two' },
       { path: 'threads/thread/main/1.1', content: '\n' },
     ] })
-    const out = join(root, 'mixed.txt')
-    await source.named(repository).writeThreadFile(head, 'thread', { key: 'main', relativePath: 'thread.jsonl', length: 8, parts: [0, '1.0', '1.1'] }, out)
+    const out = join(root, 'pieces.txt')
+    await source.named(repository).writeThreadFile(head, 'thread', { key: 'main', relativePath: 'thread.jsonl', length: 8, parts: ['0.0', '1.0', '1.1'] }, out)
     expect(readFileSync(out, 'utf8')).toBe('one\ntwo\n')
   })
 
-  // WHY: a host can read a repository written before the sync fields existed.
-  test('a phase-1 manifest still parses', async () => {
-    const source = copies('phase-one')
-    const old = emptySessionManifest('portable', 'local')
+  // WHY: there are no users of an older format. A manifest of version 2 is refused, not read wrong.
+  test('a manifest of an older version is refused', async () => {
+    const source = copies('older')
+    const old = { ...emptySessionManifest('portable', 'local'), schemaVersion: 2 }
     const head = await source.named(repository).commit({ expectedHead: null, message: 'old', entries: [{ path: 'manifest.json', content: JSON.stringify(old) }] })
-    expect(await source.named(repository).readManifest(head)).toEqual(old)
+    await expect(source.named(repository).readManifest(head)).rejects.toThrow()
   })
 })

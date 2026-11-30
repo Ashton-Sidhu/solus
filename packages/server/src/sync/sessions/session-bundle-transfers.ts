@@ -1,12 +1,11 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { createReadStream, type ReadStream } from 'node:fs'
-import { mkdtemp, open, rm, stat } from 'node:fs/promises'
+import { mkdtemp, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { SessionRepositoryBundleChunkResult, SessionRepositoryBundleResult } from '@solus/contracts/rpc'
+import type { SessionRepositoryBundleResult } from '@solus/contracts/rpc'
 import type { SessionRepositories } from './session-repository'
 
-const CHUNK_BYTES = 1024 * 1024
 const IDLE_MS = 10 * 60_000
 
 /** The host route that streams the file of one transfer: `<prefix><transferId>`. */
@@ -19,7 +18,6 @@ interface Transfer {
   path: string
   folder: string
   size: number
-  principalKey: string
   /** SHA-256 of the download secret. The secret itself is not kept. */
   secretHash: Buffer
   timer: ReturnType<typeof setTimeout>
@@ -34,13 +32,13 @@ function hashSecret(secret: string): Buffer {
   return createHash('sha256').update(secret).digest()
 }
 
-/** Short-lived files for a binary repository transfer: one HTTP stream, or bounded RPC calls for an older peer. */
+/** Short-lived files for a binary repository transfer: each is read as one HTTP stream. */
 export class SessionBundleTransfers {
   private readonly transfers = new Map<string, Transfer>()
 
   constructor(private readonly repositories: SessionRepositories) {}
 
-  async start(sessionId: string, repository: string, have: string | null, principalKey: string): Promise<SessionRepositoryBundleResult> {
+  async start(sessionId: string, repository: string, have: string | null): Promise<SessionRepositoryBundleResult> {
     const folder = await mkdtemp(join(tmpdir(), 'solus-session-bundle-'))
     const path = join(folder, 'repository.bundle')
     try {
@@ -55,39 +53,12 @@ export class SessionBundleTransfers {
       const downloadSecret = randomBytes(32).toString('base64url')
       const timer = setTimeout(() => { void this.remove(transferId) }, IDLE_MS)
       timer.unref()
-      this.transfers.set(transferId, { sessionId, path, folder, size, principalKey, secretHash: hashSecret(downloadSecret), timer })
+      this.transfers.set(transferId, { sessionId, path, folder, size, secretHash: hashSecret(downloadSecret), timer })
       return { state: 'ready', transferId, size, head: result.head, downloadSecret }
     } catch (error) {
       await rm(folder, { recursive: true, force: true })
       throw error
     }
-  }
-
-  sessionOf(transferId: string, principalKey: string): string | null {
-    const transfer = this.transfers.get(transferId)
-    return transfer?.principalKey === principalKey ? transfer.sessionId : null
-  }
-
-  async chunk(transferId: string, offset: number, principalKey: string): Promise<SessionRepositoryBundleChunkResult> {
-    const transfer = this.transfers.get(transferId)
-    if (!transfer || transfer.principalKey !== principalKey) throw new Error('Session bundle transfer is unavailable.')
-    if (!Number.isSafeInteger(offset) || offset < 0 || offset >= transfer.size) throw new Error('Invalid session bundle offset.')
-    this.touch(transferId, transfer)
-    const file = await open(transfer.path, 'r')
-    let result: SessionRepositoryBundleChunkResult
-    try {
-      const bytes = Buffer.allocUnsafe(Math.min(CHUNK_BYTES, transfer.size - offset))
-      for (let read = 0; read < bytes.length;) {
-        const { bytesRead } = await file.read(bytes, read, bytes.length - read, offset + read)
-        if (bytesRead === 0) throw new Error('Session bundle ended before its declared size.')
-        read += bytesRead
-      }
-      result = { data: bytes.toString('base64'), done: offset + bytes.length === transfer.size }
-    } finally {
-      await file.close()
-    }
-    if (result.done) await this.remove(transferId)
-    return result
   }
 
   /**

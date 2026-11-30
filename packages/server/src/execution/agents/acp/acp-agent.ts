@@ -48,6 +48,17 @@ export interface AcpAgent {
   childCalls?(request: AgentRunRequest, threadId: string): AcpChildCalls
   /** Whether a place holds the agent session; false sends the thread there by handoff. */
   hasThread?(place: string, agentSessionId: string): boolean
+  /**
+   * The agent's own files of a session in a place, copied into `outDir` so a
+   * reader gets them whole while the agent runs. Another host imports them into
+   * its place and resumes the session natively (docs/plans/continue-on-another-host.md
+   * decision 12). Each path is relative to the place.
+   */
+  exportSession?(place: string, agentSessionId: string, outDir: string): Promise<Array<{ relativePath: string; path: string }>>
+  /** The agent session that an exported file belongs to; null for a file of none. */
+  sessionOfFile?(relativePath: string): string | null
+  /** The place of a seat on this host (the host login's when absent): where an imported session goes. */
+  placeOf?(seat: TurnSeat | undefined): string
   /** A call that leaves work running after its prompt answers, such as a recurring schedule: the connection then stays open. */
   startsDaemon?(toolCall: AcpToolCall): boolean
   /** Commands this adapter can follow after the ACP prompt answers. */

@@ -79,17 +79,15 @@ export interface AssetUploadResult {
   size: number
 }
 
-/** A session repository is binary; the RPC carries one bounded part at a time. */
+/** A session repository is binary: the RPC opens a transfer, and the file comes as one HTTP stream. */
 export interface SessionRepositoryBundleRequest { sessionId: string; have: string | null }
 export type SessionRepositoryBundleResult =
-  /** `downloadSecret` admits one `GET /session-bundles/<transferId>` stream of the file. An older host does not send it. */
-  | { state: 'ready'; transferId: string; size: number; head: string; downloadSecret?: string }
+  /** `downloadSecret` admits one `GET /session-bundles/<transferId>` stream of the file. */
+  | { state: 'ready'; transferId: string; size: number; head: string; downloadSecret: string }
   | { state: 'current'; head: string | null }
   | { state: 'diverged'; head: string | null }
   | { state: 'no-repository' }
   | { state: 'commit-failed' }
-export interface SessionRepositoryBundleChunkRequest { transferId: string; offset: number }
-export interface SessionRepositoryBundleChunkResult { data: string; done: boolean }
 export interface SessionPrepareRequest {
   sessionId: string
   knownHead: string | null
@@ -121,7 +119,6 @@ export const RPC_INVOKE_METHODS = [
   'prompt',
   'sessionPrepare',
   'sessionRepositoryBundle',
-  'sessionRepositoryBundleChunk',
   'sessionRepositoryReceive',
   'sessionNewerCopy',
   'sessionContinuationTargets',
