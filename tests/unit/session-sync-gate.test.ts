@@ -239,7 +239,7 @@ test('a pushed file is the source of a sync, with no host dialed', async () => {
   expect(told).toEqual([])
   // The host log names the source, so a reader on another surface can tell a push from a dial.
   const fetchedEntries = () => readFileSync(process.env.SOLUS_DEV_LOG!, 'utf8').split('\n').filter(Boolean)
-    .map((line) => z.object({ msg: z.string().optional(), sessionId: z.string().optional(), source: z.string().optional(), sourceHostId: z.string().nullable().optional() }).parse(JSON.parse(line)))
+    .map((line) => z.object({ msg: z.string().optional(), sessionId: z.string().nullable().optional(), source: z.string().optional(), sourceHostId: z.string().nullable().optional() }).parse(JSON.parse(line)))
     .filter((entry) => entry.msg === 'session_sync_fetched' && entry.sessionId === sessionId)
   ;(await import('@solus/server/logger')).flushLogs()
   // An append handed to the filesystem before the flush lands a moment later.
