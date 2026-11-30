@@ -191,6 +191,8 @@ describe('the schemas the model reads for every Solus tool', () => {
 // WHY: tool context grows one description at a time and nothing notices. A
 // change that makes it larger must raise this budget on purpose; a change that
 // makes it smaller should lower it, so the saving holds.
+// continue_on_host (docs/plans/continue-on-another-host.md) raised it by 918
+// bytes, its own size in the list: 108824 + 918 = 109742.
 describe('agent context budget', () => {
   test('the Solus tool list stays within the budget for each provider', async () => {
     const { client, tools } = await endpointListing(toolbox)
