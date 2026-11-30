@@ -360,11 +360,31 @@ The merge of the four branches (2026-11-30) made these choices:
 - **Tool budget.** `continue_on_host` adds 918 bytes to the tool list;
   `tests/unit/agent-context-budget.json` rose by exactly that.
 
+**Lab run (2026-11-30).** The cloud scenario `continue-on-host`
+(`packages/lab/scenarios/cloud/continue-on-host.ts`, with
+`SOLUS_SESSION_STORAGE=off`) passes 53 checks with the mock agent: A reaches B
+and B does not reach A; `pending` during a turn, then `continuing` and
+`continued`, seen by a second client; B has the same session id and head, the
+turns' edits, an edit and a new file after the last turn, and the thread file,
+and its sync read the pushed file; cancel by a prompt and by
+`sessionContinueCancel`; a prompt on A with no `knownHead` pulls from B first;
+a failure to an offline target leaves the session on A; a `pending` row runs
+after a restart of A; `continue_on_host` and its card. The run found four
+faults, fixed with unit tests: the manifest's remote URL (configured, not this
+host's `insteadOf` rewrite), one manifest name for one repository across
+hosts, the device of a sync that clones, and a continuation that started while
+a queued turn was starting. Recipe and limits:
+`.claude/skills/verify-multiplayer/features/continue-on-host.md`.
+
+**Open: a session in a shared checkout.** A session that works in the
+project's own folder (no worktree of its own) restores only the paths its
+turns changed (`ownsWorktree: false`; `tests/unit/session-code-restore.test.ts`,
+"restores only the session paths from a shared checkout"). The person's other
+edits and new files there stay on the source, which decision 10 says travel.
+The two rules need a decision.
+
 Not verified yet. These need real hosts, a browser, and a device:
 
-- A continuation from host A to host B with the Replay provider (the Lab case of
-  §8), mid-turn, with an edit after the turn, where B cannot dial A; then a
-  prompt on A that pulls first.
 - The push over a real network and the `PUT /session-bundles/<transferId>`
   route between two hosts.
 - The desktop and web UI: the action, the dialog, the card, the notice, the
