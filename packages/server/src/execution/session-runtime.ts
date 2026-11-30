@@ -465,10 +465,11 @@ export class SessionRuntime extends EventEmitter {
     this.sessionSync = sessionSync
   }
 
-  /** A `pending` continuation starts when its session is idle: each status change asks. */
+  /** A `pending` continuation starts when its session is idle: each status change asks, and each queue change (a queued run settles after its status). */
   useSessionContinuations(continuations: SessionContinuations): void {
     this.continuations = continuations
     this.on('session-status', ({ sessionId }: { sessionId: string }) => continuations.sessionStatusChanged(sessionId))
+    this.on('event', (sessionId: string, event: NormalizedEvent) => { if (event.type === 'session_queue') continuations.sessionStatusChanged(sessionId) })
   }
 
   useMcpTaskHolds(holds: (sessionId: string) => boolean): void {

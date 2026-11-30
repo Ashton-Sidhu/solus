@@ -26,6 +26,8 @@ export type SessionActivity = 'idle' | 'turn' | 'background'
 /** What holds a session on this host now, from its run, its status, and its queue. */
 export function continuationActivity(rt: Pick<SessionRuntime, 'activeRunRequests' | 'activeSessions' | 'launcher' | 'scheduler'>, sessionId: string): SessionActivity {
   if (rt.activeRunRequests.has(sessionId) || rt.launcher.pendingSetupControllers.has(sessionId)) return 'turn'
+  // A queued prompt that the scheduler took runs before its run is registered (a turn a restart continues, a queue drain).
+  if (rt.scheduler.requestQueue.isRunning(sessionId)) return 'turn'
   const status = rt.activeSessions.get(sessionId)?.status
   if (status === 'background') return 'background'
   if (status && isSessionBusyStatus(status)) return 'turn'
@@ -147,7 +149,7 @@ export class SessionContinuations {
     log.info('continuation_cancelled_by_prompt', { sessionId })
   }
 
-  /** The session's status changed. A `pending` continuation starts when the session is idle. */
+  /** The session's status or its queue changed. A `pending` continuation starts when the session is idle. */
   sessionStatusChanged(sessionId: string): void {
     // After the status, the turn's own work goes: its run request, then the next queued prompt.
     setTimeout(() => this.startIfIdle(sessionId), 0).unref?.()

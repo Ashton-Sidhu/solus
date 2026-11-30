@@ -16,7 +16,8 @@ mock.module('node:sqlite', () => ({ DatabaseSync }))
 // instructions from the person, and leave the session here, unchanged, when it
 // fails. A second request while one runs would push the session twice.
 
-const { SessionContinuations } = await import('@solus/server/execution/sessions/session-continuations')
+const { SessionContinuations, continuationActivity } = await import('@solus/server/execution/sessions/session-continuations')
+const { SessionRequestQueue } = await import('@solus/server/execution/sessions/session-request-queue')
 const { getDb, closeDb } = await import('@solus/server/db')
 afterAll(() => closeDb())
 
@@ -315,5 +316,29 @@ describe('after a restart', () => {
     expect(after.checkpoints).toEqual([])
     expect(after.continuations.current(sessionId)?.state).toBe('continued')
     expect(getDb().prepare('SELECT COUNT(*) AS count FROM session_continuations WHERE session_id = ?').get(sessionId)).toEqual({ count: 1 })
+  })
+})
+
+describe('what holds a session', () => {
+  // WHY: decision 6. A turn that the scheduler took from the queue (a turn a restart
+  // continues, a queue drain) runs before its run request is registered. A
+  // continuation that started in that gap pushed the session without that turn,
+  // and the turn then ran here: the two hosts had different histories.
+  test('a queued prompt that the scheduler took is a turn until it settles', () => {
+    const queue = new SessionRequestQueue()
+    const entry = { queueId: 'q-1', sessionId: 'held', prompt: 'Continue where you left off', enqueuedAt: 1, reason: 'busy' as const,
+      run: { input: {} as SessionRunInput, options: { prompt: 'Continue where you left off' }, tools: [], sessionId: 'held', target: { kind: 'session' as const, sessionId: 'held' } },
+      resolve: () => {}, reject: () => {} }
+    // SAFETY: continuationActivity reads only these members of the runtime.
+    const rt = {
+      activeRunRequests: new Map(), activeSessions: new Map(), launcher: { pendingSetupControllers: new Map() },
+      scheduler: { requestQueue: queue, queuedPromptsForSession: (id: string) => queue.get(id) ?? [] },
+    } as unknown as Parameters<typeof continuationActivity>[0]
+    queue.enqueue(entry)
+    expect(continuationActivity(rt, 'held')).toBe('turn')
+    queue.claim('held')
+    expect(continuationActivity(rt, 'held')).toBe('turn')
+    queue.settle(entry)
+    expect(continuationActivity(rt, 'held')).toBe('idle')
   })
 })
