@@ -262,6 +262,35 @@ header. Name them in Solus words. On `continued`, call `moveConversation`. Show 
    - **Mobile** (§7).
 3. Merge, the Lab case, the user docs (`docs/user/saving-sessions.md`).
 
+## Phase 0 results
+
+Run on 2026-11-30 with agy 1.5.20 (the managed install), in throwaway folders
+and two throwaway profiles. The profiles signed in with the host's Google sign-in
+the way Solus does (`oauth-personal`, the launch environment of
+`antigravityEnvironment`). The folders were deleted after the run.
+
+1. Profile A, folder A: `session/new`, then one prompt on `gemini-3.8-flash-low`.
+   The account's quota was spent ("Individual quota reached", reset in about 76
+   hours), so agy answered with that notice and no model ran. agy wrote
+   `antigravity-acp/conversations/<id>.db` (WAL mode), `brain/<id>/` (transcripts
+   under `.system_generated/logs/`), and a row in `conversation_summaries.db`.
+   The database holds the folder of the session.
+2. Profile B, before the copy: `session/resume` of the id fails with
+   `-32603 Failed to read session <id>; retry, or load it with session/load`.
+3. The copy: `sqlite3 <db> ".backup <copy>"` after the process of profile A
+   exited, and `cp -R brain/<id>/`. Nothing else.
+4. Profile B, folder B: `session/load` replays the thread from the copy: the
+   user prompt and agy's answer. `session/resume` accepts the id, takes folder B
+   (agy's log: `Loading/Resuming session: <id>, cwd: <folder B>`), and a prompt
+   in it ends with `end_turn`.
+
+**Decision: the native path, with the handoff fall back.** agy takes a copied
+session in another profile and another folder, and replays its history from the
+copy. Not proven: that the model reads that history, because no model ran. The
+fall back covers a refusal: a resume that fails starts a new agy session with the
+handoff text, as for a lost place. Open: repeat one turn that asks for a word from
+before the copy after the quota resets.
+
 ## 10. Not in this plan
 
 - The cloud copy. It turns on with `SOLUS_SESSION_STORAGE`, soon. A continuation
