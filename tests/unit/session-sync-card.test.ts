@@ -81,3 +81,28 @@ describe('the card as the client shows it', () => {
     expect(isSessionSyncCard(card(), 's2')).toBe(false)
   })
 })
+
+describe('the sync step of a turn setup card', () => {
+  test('its parts read as the sync card steps, and a failed step says why', () => {
+    // WHY: docs/plans/continue-on-another-host.md decision 13. A prompt to a
+    // host that is behind syncs as a setup step of its turn; the person reads
+    // the same words that the sync card gives, on the setup card.
+    const setup: StatusCardState = {
+      id: 'remote-dispatch-tab-1',
+      title: 'Setting up',
+      icon: 'server',
+      status: 'error',
+      syncFailureReason: 'source-offline',
+      recovery: 'sync',
+      steps: [
+        { id: 'sync', label: 'Syncing session', status: 'error', substeps: [{ id: 'fetch', label: 'fetch', status: 'error' }, { id: 'checkout', label: 'checkout', status: 'pending' }] },
+        { id: 'agent', label: 'Start agent', status: 'pending' },
+      ],
+    }
+    const shown = sessionSyncCardView(setup, names)
+    expect(shown.title).toBe('Setting up')
+    expect(shown.steps[0]!.substeps!.map((part) => part.label)).toEqual(['Getting the session from Studio', 'Preparing the code'])
+    expect(shown.steps[0]!.detail).toContain('Studio is offline')
+    expect(shown.steps[1]).toBe(setup.steps[1]!)
+  })
+})

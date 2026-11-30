@@ -2,6 +2,7 @@ import { deviceCommands } from "@solus/workspace-ui/components/devices/lib/devic
 import { sidebarViewCommand } from "@solus/workspace-ui/components/session/lib/sidebar-view-command";
 import { codebaseCommands, mcpCommands, settingsOwnerCommands, sharingAccessCommands, webhookCommands } from "@solus/workspace-ui/components/settings/lib/settings-commands";
 import { repositoryCommands } from "@solus/workspace-ui/components/project-panel/lib/repository-commands";
+import { continueOnHostCommands } from "@solus/workspace-ui/components/servers/lib/continue-on-host-commands";
 import TaskIcon from "@solus/workspace-ui/components/ui/TaskIcon.svelte";
 import { GitPullRequestIcon } from "@solus/workspace-ui/components/ui/octicons";
 import { checkAllUpdates } from "@solus/workspace-ui/contexts/updates/check-all-updates";
@@ -254,6 +255,7 @@ export function createDesktopPalette(
       run: () => session.drafts.openSessionDraft({ freshTask: true, via: "palette" }),
     },
     newChatCommand(session),
+    ...continueOnHostCommands(session),
     {
       id: "view-working-tree-diff",
       label: "View working tree diff",

@@ -49,7 +49,7 @@ Where Solus reads a session from depends on the setting and on the kind of compu
 Other differences when the copy is off:
 
 - **Search** looks only in the hosts that are on now. If a host does not answer, Solus says that the search is incomplete.
-- **Continue on another host** (Run on) needs the first host to be on, because the second host copies the session from it. With the copy on, the second host can also take the session from Solus Cloud, if your Solus Cloud stores sessions.
+- **Continue on another host** moves a started session to another host. Open it from the host icon in the session action bar, from the command palette, or from the session's context menu. An agent can also ask for it with a card; the session moves only when you click **Continue**. The host the session is on now sends the session and its code, with your edits since the last turn, to the host you choose. The second host does not need to reach the first one. If a turn is running, the session continues there when the turn ends; **Keep it here** cancels. If it fails, the session stays where it was, and the notice above the composer says why, with **Try again**. When the first host is off, the second host takes the session from Solus Cloud instead, if the copy is on and your Solus Cloud stores sessions.
 - **A stopped cloud machine** shows its sessions when it starts again.
 - **The phone** keeps the last page of each session that it opened, so you can see it before the host answers. It does not get a session from Solus Cloud.
 

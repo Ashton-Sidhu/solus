@@ -1,5 +1,6 @@
 import type { SessionSyncFailure } from '@solus/contracts/rpc'
 import type { StatusCardState } from '@solus/contracts/types'
+import { SESSION_SYNC_SETUP_STEP } from '@solus/contracts/setup-card'
 
 /** The host publishes one sync card for each session, with this id prefix. */
 const SESSION_SYNC_CARD_PREFIX = 'session-sync-'
@@ -74,8 +75,8 @@ export function sessionSyncFailureText(reason: SessionSyncFailure, names: Sessio
  * other card returns unchanged.
  */
 export function sessionSyncCardView(card: StatusCardState, names: SessionSyncCardNames): StatusCardState {
-  if (!isSessionSyncCard(card)) return card
   const failure = card.syncFailureReason ? sessionSyncFailureText(card.syncFailureReason, names) : null
+  if (!isSessionSyncCard(card)) return syncSetupStepView(card, failure, names)
   const title = card.status === 'error'
     ? `Could not sync to ${names.runHost}`
     : card.status === 'done' ? 'Session ready' : `Syncing from ${names.sourceHost}`
@@ -92,4 +93,23 @@ export function sessionSyncCardView(card: StatusCardState, names: SessionSyncCar
   const hostDetail = card.steps.find((step) => step.status === 'error')?.detail
   if (failure && hostDetail && !card.output?.length) shown.output = [hostDetail]
   return shown
+}
+
+/**
+ * The `sync` step of a turn's setup card (docs/plans/continue-on-another-host.md
+ * decision 13): its parts named as the sync card names its steps, and a failed
+ * step that says why. A card with no `sync` step returns unchanged.
+ */
+function syncSetupStepView(card: StatusCardState, failure: SessionSyncFailureText | null, names: SessionSyncCardNames): StatusCardState {
+  if (!card.steps.some((step) => step.id === SESSION_SYNC_SETUP_STEP.id)) return card
+  return {
+    ...card,
+    steps: card.steps.map((step) => {
+      if (step.id !== SESSION_SYNC_SETUP_STEP.id) return step
+      const shown = { ...step }
+      if (step.substeps) shown.substeps = step.substeps.map((part) => ({ ...part, label: sessionSyncStepLabel(part.id, names) ?? part.label }))
+      if (step.status === 'error' && failure) shown.detail = failure.message
+      return shown
+    }),
+  }
 }

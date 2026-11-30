@@ -83,6 +83,7 @@ import type { HostApi } from '@solus/client-core/host-api'
 import { readSessionMeta } from '@solus/client-core/session-meta'
 import { sessionListStore } from './session-list.store.svelte'
 import { RunHostChanges } from './run-host-changes'
+import { SessionContinuations } from './session-continuations.store.svelte'
 import { hostKey } from '@solus/client-core/host-key'
 import { workPolicy } from '../policy/work-policy.svelte'
 import { isPristineSplitTab } from '../../lib/split-chat'
@@ -204,6 +205,8 @@ export class WorkspaceContext implements SurfaceContext {
   readonly dispatch: PromptDispatch
   /** A started session's run host changes between turns (docs/plans/portable-sessions.md §10). */
   readonly runHosts: RunHostChanges
+  /** Each session's continuation on another host (docs/plans/continue-on-another-host.md). */
+  readonly continuations: SessionContinuations
   lifecycle: WorkspaceLifecycleStore
   pendingInput = $state<string | null>(null)
   eventReducer: SessionEventReducer
@@ -265,6 +268,7 @@ export class WorkspaceContext implements SurfaceContext {
     this.runHosts = new RunHostChanges(this, (tabId) => {
       void this.environment.refreshEnvironment(this, { sourceId: tabId, level: 'full', force: true }).catch(() => null)
     })
+    this.continuations = new SessionContinuations(this)
     this.settings = settings
     // Background work captures the person's preferences when it is made (plans/018 §6).
     this.automationsStore.executionPreferences = () => settings.executionPreferences
@@ -1063,11 +1067,11 @@ export class WorkspaceContext implements SurfaceContext {
   }
 
   /**
-   * The state that a watch reply carries: the open questions, the folders, and
-   * the codebase. A reply is never held or dropped as the replayed events of an
+   * The state that a watch reply carries: the open questions, the folders, the
+   * codebase, and the continuation. A reply is never held or dropped as the replayed events of an
    * opening watch can be, so this state cannot be lost. Later changes come as events.
    */
-  applyWatchReply(session: Session, watched: Pick<WatchSessionResult, 'pendingQuestions' | 'sessionFolders' | 'codebase'>): void {
+  applyWatchReply(session: Session, watched: Pick<WatchSessionResult, 'pendingQuestions' | 'sessionFolders' | 'codebase' | 'continuation'>): void {
     for (const question of watched.pendingQuestions ?? []) {
       if (!session.questionQueue.some((current) => current.questionId === question.questionId)) {
         session.questionQueue.push(question)
@@ -1075,6 +1079,7 @@ export class WorkspaceContext implements SurfaceContext {
     }
     if (watched.sessionFolders) session.sessionFolders = watched.sessionFolders
     if (watched.codebase) this.eventReducer.applySessionCodebase(session, watched.codebase.codebaseId)
+    this.continuations.applyWatchReply(session, watched.continuation)
   }
 
   async refreshThreadGoal(sessionId: string): Promise<void> {
