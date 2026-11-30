@@ -70,7 +70,7 @@
 
   /** A command is added in Settings: the add dialog opens on this host with the field filled. */
   function openInSettings() {
-    settingsHost.serverId = serverId;
+    settingsHost.pick(serverId);
     mcpPageRequest.askAddServer(pasted?.text ?? field);
     workspace.showSettings("mcp", "click");
   }

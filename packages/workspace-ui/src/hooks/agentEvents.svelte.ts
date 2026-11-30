@@ -2,7 +2,6 @@ import { onDestroy } from 'svelte'
 import { isChat } from '@solus/contracts/chat'
 import type { WorkspaceContext } from '../contexts'
 import type { SessionTitleChangedEvent } from '@solus/contracts/types'
-import { resyncRuntime } from '../contexts/workspace/session-bootstrap'
 import { serverConnections, type ManagedConnection } from '@solus/client-core/server-connections'
 import { subscribeAllHosts } from '@solus/client-core/host-events'
 import { checkoutGit, checkoutPlace, runHost } from '../contexts/workspace/run-location'
@@ -71,7 +70,7 @@ export function setupAgentEvents(session: WorkspaceContext): void {
     resetUnsubscribes.get(connection.serverId)?.()
     const unsubReset = connection.transport.onReset(() => {
       void session.environment.checkouts.refresh(connection.serverId).catch(() => {})
-      void resyncRuntime(session, connection.serverId)
+      void session.bootstrap.resyncRuntime(connection.serverId)
     })
     resetUnsubscribes.set(connection.serverId, unsubReset)
   }

@@ -285,7 +285,7 @@ describe('guests', () => {
     for (const method of ['connectionsGetServerInfo', 'start', 'modelProfilesStatus', 'pinnedSessionsList', 'gitRefreshState', 'listProjectFiles', 'readProjectFile'] as const) {
       await expect(assertRpcAccess(method, GUEST, [], table)).resolves.toBeUndefined()
     }
-    for (const method of ['listProjects', 'writeFile', 'mutateProjectFile', 'gitRunAction', 'openWorktreeTerminal', 'usageLimits', 'configGet', 'createHeadlessSession'] as const) {
+    for (const method of ['listProjects', 'writeFile', 'mutateProjectFile', 'gitRunAction', 'openWorkspaceTarget', 'usageLimits', 'configGet', 'createHeadlessSession'] as const) {
       await expect(assertRpcAccess(method, GUEST, [], table)).rejects.toThrow(/not available to a guest/)
     }
   })

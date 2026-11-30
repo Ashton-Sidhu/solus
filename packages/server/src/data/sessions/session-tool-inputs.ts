@@ -69,9 +69,12 @@ const savedArtifactInput = z.object({ html: z.string() }).loose()
  *  the newest render: a conversation opens at its end, so that frame is on
  *  screen, and a read when it mounts only made it wait. */
 export function deferSavedArtifactHtml(messages: WireSessionLoadMessage[]): WireSessionLoadMessage[] {
-  const savedToolIds = new Set(messages.flatMap((message) =>
-    message.role === 'tool_result' && message.toolResultForId && message.artifactWorkRef?.contentVersion
-      ? [message.toolResultForId] : []))
+  const savedToolIds = new Set(messages.flatMap((message) => {
+    if (!message.artifactWorkRef?.contentVersion) return []
+    if (message.role === 'tool_result' && message.toolResultForId) return [message.toolResultForId]
+    if (message.role === 'tool' && message.toolId) return [message.toolId]
+    return []
+  }))
   const newest = messages.findLast((message) => message.role === 'tool' && isArtifactRenderTool(message.toolName))
   return messages.map((message) => {
     if (message === newest || message.role !== 'tool' || !message.toolInput || !message.toolId || !savedToolIds.has(message.toolId)

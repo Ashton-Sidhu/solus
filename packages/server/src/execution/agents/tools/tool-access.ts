@@ -124,8 +124,8 @@ export const TOOL_ACCESS = {
   connect_integration: hostUse,
   add_mcp_server: hostUse,
   // A project's servers are the person's own records; the tools also check that the person reaches the project.
-  read_project_mcp_servers: hostUse,
-  update_project_mcp_server: hostUse,
+  read_mcp_servers: hostUse,
+  update_mcp_server: hostUse,
   query_insights: hostUse,
   // Config: a person's own settings, as personalSettingsPatch. The host sections also need host.admin (config-tools.ts).
   read_config: { permission: 'host.connect' },
@@ -294,10 +294,13 @@ export function appToolRefusal(tool: Pick<AgentTool, 'name' | 'requiresApproval'
 /**
  * Why an outside app with this access may not run an app's operation; null
  * when it may. A query reads the app's data, so a read grant runs it; a
- * mutation writes it, so it needs a write grant (plans/035 §7.3).
+ * mutation writes it, so it needs a write grant. An operation that asks the
+ * person first needs a full grant, as a Solus tool that needs approval does
+ * (plans/035 §7.3).
  */
-export function appOperationRefusal(toolName: string, kind: 'query' | 'mutation', access: AppAccess): string | null {
+export function appOperationRefusal(toolName: string, kind: 'query' | 'mutation', requiresApproval: boolean, access: AppAccess): string | null {
   if (kind === 'mutation' && access === 'read') return `${toolName} changes the app's records, and this app was approved to read only. Connect it again with write access.`
+  if (requiresApproval && access !== 'full') return `${toolName} asks the user first, and this app was approved without full access. Connect it again with full access, or change the operation on the app's Manage page.`
   return null
 }
 

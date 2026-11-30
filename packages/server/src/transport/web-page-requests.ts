@@ -1,6 +1,7 @@
 import { isIP } from 'net'
 import { hostname } from 'os'
 import { z } from 'zod'
+import type { HostAddressSource } from '@solus/contracts/host-addresses'
 import { getServerSettings } from '../host/settings'
 
 let ownMagicDnsName: string | null = null
@@ -60,6 +61,34 @@ export function isProxiedRequest(address: string | undefined, headers: ProxyHead
   if (headers['x-forwarded-proto'] || headers['x-forwarded-host']) return true
   const host = typeof headers.host === 'string' ? headers.host : ''
   return ownMagicDnsName !== null && host.toLowerCase().split(':')[0] === ownMagicDnsName
+}
+
+/** A Tailscale address: IPv4 in 100.64.0.0/10, or IPv6 in fd7a:115c:a1e0::/48. */
+function isTailscaleAddress(address: string): boolean {
+  const ipv4 = address.replace(/^::ffff:/i, '')
+  if (isIP(ipv4) === 4) {
+    const [first, second] = ipv4.split('.').map(Number)
+    return first === 100 && second >= 64 && second <= 127
+  }
+  return /^fd7a:115c:a1e0:/i.test(address)
+}
+
+/**
+ * The host address a request came through (docs/webhooks.md), in this order:
+ * the Solus tunnel; Tailscale Funnel's `Tailscale-Funnel-Request`; a request
+ * that names the host of `publicAddress`; a loopback request through a local
+ * proxy (Tailscale Serve); any other loopback request; a Tailscale peer; else
+ * the local network. The tunnel and the socket's address are facts. The proxy
+ * headers are not: a sender that reaches the host at all can send them. So a
+ * webhook's addresses limit where its URL works; its token stays the credential.
+ */
+export function addressSourceOf(address: string | undefined, headers: ProxyHeaders, viaTunnel: boolean): HostAddressSource {
+  if (viaTunnel) return 'solus'
+  if (headers['tailscale-funnel-request'] !== undefined) return 'tailscale-funnel'
+  if (publicAddressNamedBy(headers)) return 'custom'
+  if (isLoopbackAddress(address)) return isProxiedRequest(address, headers) ? 'tailscale-serve' : 'localhost'
+  if (address && isTailscaleAddress(address)) return 'tailnet'
+  return 'lan'
 }
 
 /** Only a local proxy can supply the public origin of a link built from a request. */

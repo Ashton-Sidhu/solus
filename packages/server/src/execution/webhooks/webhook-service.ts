@@ -2,12 +2,14 @@ import { enforce, hostPolicies } from '../../host/policy/host-policy-store'
 import { createHash, randomUUID } from 'node:crypto'
 import {
   SECRET_SCHEMES,
+  WEBHOOK_DEFAULT_ADDRESSES,
   WEBHOOK_RECEIVER_PREFIX,
   webhookCreateInputSchema,
   webhookUpdateInputSchema,
   type Webhook,
   type WebhookAction,
   type WebhookCreateInput,
+  type WebhookReach,
   type WebhookUpdateInput,
   type WebhookUrl,
   type WebhookVerification,
@@ -15,6 +17,7 @@ import {
   type WebhookWithUrl,
 } from '@solus/contracts/webhooks'
 import type { Attribution } from '@solus/contracts/user'
+import { HOST_ADDRESS_REACH, HOST_ADDRESS_SOURCES, type HostAddress, type HostAddressSource } from '@solus/contracts/host-addresses'
 import { createLogger } from '../../logger'
 import { creatorKeyOf } from '../../data/automations/automations-store'
 import {
@@ -46,21 +49,21 @@ const log = createLogger('webhooks', 'webhook-service.ts')
  * A list never gives the token; create, rotate, and the owner's read give it.
  */
 
-/** What decides a webhook's URL mode (plan §2.2). */
-export interface WebhookUrlFacts {
-  /**
-   * This host's ID in Solus Cloud and the Solus Cloud origin it is registered with (the
-   * registration's `directoryUrl`, which the uplink also calls); null while it is not registered.
-   */
-  cloudHost(): { hostId: string; origin: string } | null
-  /** The host is linked and the forwarder serves it: the link answer gave a forwarder secret (plan §2.5). */
-  cloudReady(): boolean
-  /** The host public URL, without a trailing slash; null when it is not set. */
-  publicUrl(): string | null
+/** The Solus Cloud forwarder: the origin the host is registered with, and the host's ID there. */
+export interface CloudForwarder {
+  origin: string
+  hostId: string
+}
+
+/** What a webhook's URLs are made from (docs/webhooks.md): the host's addresses (`HostAddresses`), and the Solus Cloud forwarder. */
+export interface WebhookAddressFacts {
+  list(): Promise<HostAddress[]>
+  /** Null while the host is not registered, or the forwarder does not serve it. */
+  cloudForwarder(): CloudForwarder | null
 }
 
 export interface WebhookServiceDeps {
-  urls: WebhookUrlFacts
+  addresses: WebhookAddressFacts
   isPausedByAdmin(webhookId: string): boolean
   /**
    * Why the webhook's actions may not start organization work from this host, or null
@@ -75,18 +78,30 @@ export interface WebhookServiceDeps {
 
 export class WebhookInputError extends Error {}
 
-export function webhookUrl(webhookId: string, token: string, facts: WebhookUrlFacts): WebhookUrl {
+/** A URL for each host address, in `HOST_ADDRESS_SOURCES` order; null where the host does not have the address now. */
+export function webhookUrls(webhookId: string, token: string, addresses: readonly HostAddress[], forwarder: CloudForwarder | null): WebhookUrl[] {
   const path = `${WEBHOOK_RECEIVER_PREFIX}${webhookId}/${token}`
-  const cloud = facts.cloudHost()
-  // The Cloud URL keeps the token in the query: Cloudflare's logs record the path and redact the query.
-  // The forwarder still sends the token to the receiver in the path.
-  if (facts.cloudReady() && cloud) {
-    const origin = cloud.origin.replace(/\/+$/, '')
-    return { mode: 'cloud', path, url: `${origin}${WEBHOOK_RECEIVER_PREFIX}${cloud.hostId}/${webhookId}?t=${encodeURIComponent(token)}` }
-  }
-  const publicUrl = facts.publicUrl()
-  if (publicUrl) return { mode: 'direct', path, url: `${publicUrl}${path}` }
-  return { mode: 'none', path, url: null }
+  return HOST_ADDRESS_SOURCES.map((source): WebhookUrl => {
+    const reach = HOST_ADDRESS_REACH[source]
+    if (source === 'solus') {
+      // The Cloud URL keeps the token in the query: Cloudflare's logs record the path and redact the query.
+      // The forwarder still sends the token to the receiver in the path.
+      const origin = forwarder?.origin.replace(/\/+$/, '')
+      return { source, reach, url: forwarder ? `${origin}${WEBHOOK_RECEIVER_PREFIX}${forwarder.hostId}/${webhookId}?t=${encodeURIComponent(token)}` : null }
+    }
+    const address = addresses.find((candidate) => candidate.source === source)
+    return { source, reach, url: address ? `${address.origin}${path}` : null }
+  })
+}
+
+/** The URLs that work now: at an address the webhook takes and the host has. */
+function workingUrls(urls: readonly WebhookUrl[], taken: readonly HostAddressSource[]): (WebhookUrl & { url: string })[] {
+  return urls.filter((url): url is WebhookUrl & { url: string } => url.url !== null && taken.includes(url.source))
+}
+
+/** The widest reach of the URLs that work now; `urls` is in reach order. */
+export function webhookReach(urls: readonly WebhookUrl[], taken: readonly HostAddressSource[]): WebhookReach {
+  return workingUrls(urls, taken)[0]?.reach ?? 'none'
 }
 
 function urlHash(url: string): string {
@@ -155,11 +170,18 @@ export function createWebhookService(deps: WebhookServiceDeps) {
     return (await views([record], now))[0]
   }
 
+  /** The URLs of one webhook at the host's addresses now. */
+  async function urlsOf(webhookId: string, token: string): Promise<WebhookUrl[]> {
+    return webhookUrls(webhookId, token, await deps.addresses.list(), deps.addresses.cloudForwarder())
+  }
+
   async function views(records: WebhookRecord[], now = Date.now()): Promise<Webhook[]> {
-    const stats = await deliveryStats(records.map((record) => record.id), now)
+    const [stats, addresses] = await Promise.all([deliveryStats(records.map((record) => record.id), now), deps.addresses.list()])
+    const forwarder = deps.addresses.cloudForwarder()
     return records.map((record) => {
       const secrets = readWebhookSecrets(record.id)
-      const url = secrets ? webhookUrl(record.id, secrets.token, deps.urls) : null
+      const urls = secrets ? webhookUrls(record.id, secrets.token, addresses, forwarder) : []
+      const working = workingUrls(urls, record.addresses)
       const stat = stats.get(record.id)
       return {
         id: record.id,
@@ -171,8 +193,9 @@ export function createWebhookService(deps: WebhookServiceDeps) {
         verification: record.verification,
         replayKey: record.replayKey,
         actions: record.actions,
-        urlMode: url?.mode ?? 'none',
-        urlChanged: !!url?.url && record.copiedUrlHash !== null && record.copiedUrlHash !== urlHash(url.url),
+        addresses: record.addresses,
+        reach: webhookReach(urls, record.addresses),
+        urlChanged: record.copiedUrlHash !== null && !working.some((url) => urlHash(url.url) === record.copiedUrlHash),
         lostCount: record.lostCount,
         lostAt: record.lostAt,
         lastDelivery: stat?.lastDelivery ?? null,
@@ -185,8 +208,8 @@ export function createWebhookService(deps: WebhookServiceDeps) {
     })
   }
 
-  function withUrl(webhook: Webhook, secrets: WebhookSecrets): WebhookWithUrl {
-    return { ...webhook, url: webhookUrl(webhook.id, secrets.token, deps.urls) }
+  async function withUrls(webhook: Webhook, secrets: WebhookSecrets): Promise<WebhookWithUrl> {
+    return { ...webhook, urls: await urlsOf(webhook.id, secrets.token) }
   }
 
   async function announce(record: WebhookRecord): Promise<Webhook> {
@@ -211,7 +234,7 @@ export function createWebhookService(deps: WebhookServiceDeps) {
     async readWithUrl(id: string): Promise<WebhookWithUrl | null> {
       const record = await loadWebhook(id)
       const secrets = record ? readWebhookSecrets(id) : null
-      return record && secrets ? withUrl(await view(record), secrets) : null
+      return record && secrets ? withUrls(await view(record), secrets) : null
     },
 
     async create(rawInput: WebhookCreateInput, createdBy: Attribution, organizationId: string, sessionId: string | null = null): Promise<WebhookWithUrl> {
@@ -231,6 +254,7 @@ export function createWebhookService(deps: WebhookServiceDeps) {
         verification: storedVerification(input.verification),
         replayKey: input.replayKey ?? null,
         actions: input.actions,
+        addresses: input.addresses ?? [...WEBHOOK_DEFAULT_ADDRESSES],
         createdBy,
         copiedUrlHash: null,
         lostCount: 0,
@@ -249,7 +273,7 @@ export function createWebhookService(deps: WebhookServiceDeps) {
         throw err
       }
       log.info('webhook_created', { webhookId: record.id, scheme: record.verification.scheme, actions: record.actions.length })
-      return withUrl(await announce(record), secrets)
+      return withUrls(await announce(record), secrets)
     },
 
     async update(id: string, rawPatch: WebhookUpdateInput, sessionId: string | null = null): Promise<Webhook | null> {
@@ -275,13 +299,14 @@ export function createWebhookService(deps: WebhookServiceDeps) {
       if (patch.name !== undefined) record.name = patch.name
       if (patch.project !== undefined) record.project = patch.project
       if (patch.enabled !== undefined) record.enabled = patch.enabled
+      if (patch.addresses !== undefined) record.addresses = patch.addresses
       // Checked on the saved result, before anything is written.
       assertAdmitted(record)
       if (secretsChanged) writeWebhookSecrets(id, secrets)
       if (patch.replayKey !== undefined) record.replayKey = patch.replayKey
       if (patch.copiedUrl !== undefined) {
-        const url = webhookUrl(id, secrets.token, deps.urls).url
-        if (url && patch.copiedUrl === url) record.copiedUrlHash = urlHash(url)
+        const copied = workingUrls(await urlsOf(id, secrets.token), record.addresses).find((url) => url.url === patch.copiedUrl)
+        if (copied) record.copiedUrlHash = urlHash(copied.url)
       }
       record.updatedAt = Date.now()
       await saveWebhook(record)
@@ -300,7 +325,7 @@ export function createWebhookService(deps: WebhookServiceDeps) {
       record.updatedAt = Date.now()
       await saveWebhook(record)
       log.info('webhook_rotated', { webhookId: id })
-      return withUrl(await announce(record), secrets)
+      return withUrls(await announce(record), secrets)
     },
 
     /** Tells clients that a webhook changed outside an edit: an admin pause, or lost requests. */

@@ -198,6 +198,16 @@ export const integrationSchema = z.object({
    */
   offInProjects: z.array(z.string().min(1)).optional(),
   /**
+   * The codebase it is available in (docs/plans/project-mcp-servers.md,
+   * "Codebases"): it joins only the runs of sessions in that codebase. A record
+   * has `projectKey` or `codebaseId`, never both.
+   */
+  codebaseId: z.string().min(1).optional(),
+  /** The name of that codebase when the integration moved there, for the row's "Only in <codebase>". */
+  codebaseName: z.string().min(1).optional(),
+  /** The codebase ids where the owner turned it off: it joins no run of a session in those codebases. */
+  offInCodebases: z.array(z.string().min(1)).optional(),
+  /**
    * The upstream tools the owner turned off: agents do not see them and the
    * gateway refuses a call to one. A tool the server adds later is on.
    * A host from before this field sends none.
@@ -329,6 +339,8 @@ export interface IntegrationResourceLists {
 export const integrationResourceListRequestSchema = z.object({
   integrationId: z.string().min(1).optional(),
   projectPath: z.string().min(1).max(4096).optional(),
+  /** The codebase of the conversation: its servers join in place of the project's (docs/plans/project-mcp-servers.md decision 9). */
+  codebaseId: z.string().min(1).max(200).optional(),
 }).strict()
 export type IntegrationResourceListRequest = z.infer<typeof integrationResourceListRequestSchema>
 
@@ -480,12 +492,43 @@ export const integrationAuthChoiceSchema = z.discriminatedUnion('kind', [
 ])
 export type IntegrationAuthChoice = z.infer<typeof integrationAuthChoiceSchema>
 
+/**
+ * One place where an MCP server can be available and on
+ * (docs/plans/project-mcp-servers.md): a project, by a folder on the host, or a
+ * codebase, by its id. The host resolves it (`integrationPlace`).
+ */
+export const integrationPlaceSchema = z.union([
+  z.object({ projectPath: z.string().min(1).max(4096) }).strict(),
+  z.object({ codebaseId: z.string().min(1).max(200) }).strict(),
+])
+export type IntegrationPlace = z.infer<typeof integrationPlaceSchema>
+
+/** One project of a codebase on this host: a root that is a project, or a repository inside a container root. */
+export interface IntegrationPlaceMember {
+  path: string
+  name: string
+  projectKey: string
+}
+
+/**
+ * A place as this host resolves it (decision 11). `project`: its key, the key
+ * of `projectKey` and `offInProjects`. `codebase`: its id, and its member
+ * projects on this host, whose project servers join its runs.
+ */
+export type IntegrationPlaceKeys =
+  | { kind: 'project'; path: string; name: string; projectKey: string }
+  | { kind: 'codebase'; codebaseId: string; name: string; members: IntegrationPlaceMember[] }
+
 /** A server at an address. The server derives `slug` from `name` when it is absent; `auth` left out is `automatic`. */
 export const integrationUrlCreateRequestSchema = z.object({
   name: integrationNameSchema,
   url: integrationAddressSchema,
   slug: integrationSlugInputSchema.optional(),
   auth: integrationAuthChoiceSchema.optional(),
+  /** A folder of a project on the host: the server is available in that project only (docs/plans/project-mcp-servers.md). */
+  projectPath: z.string().min(1).max(4096).optional(),
+  /** The server is available in that codebase only. Not with `projectPath`. */
+  codebaseId: z.string().min(1).max(200).optional(),
 }).strict()
 export type IntegrationUrlCreateRequest = z.infer<typeof integrationUrlCreateRequestSchema>
 
@@ -507,6 +550,8 @@ export const integrationCommandCreateRequestSchema = z.object({
   envNames: integrationEnvNamesSchema.default([]),
   slug: integrationSlugInputSchema.optional(),
   projectPath: z.string().min(1).max(4096).optional(),
+  /** The command is available in that codebase only. Not with `projectPath`. */
+  codebaseId: z.string().min(1).max(200).optional(),
 }).strict().refine((request) => (request.commandLine === undefined) !== (request.launch === undefined), 'Give a command line or a launch, not both')
 export type IntegrationCommandCreateRequest = z.infer<typeof integrationCommandCreateRequestSchema>
 
@@ -529,7 +574,17 @@ export const integrationUpdateRequestSchema = z.object({
   launch: integrationLaunchSchema.optional(),
   /** A `stdio` integration's new environment variable names; an empty list needs none. Needs `host.admin`. */
   envNames: integrationEnvNamesSchema.optional(),
-}).strict()
+  /**
+   * The switch of one place (docs/plans/project-mcp-servers.md): on or off in
+   * that project or codebase. The other places keep their state.
+   */
+  inPlace: z.object({ place: integrationPlaceSchema, enabled: z.boolean() }).strict().optional(),
+  /** The move (decisions 7 and 13): available in all projects, or in one project or codebase only. */
+  availableIn: z.union([z.literal('all_projects'), integrationPlaceSchema]).optional(),
+}).strict().refine(
+  ({ id: _id, inPlace, availableIn, ...change }) => (inPlace === undefined && availableIn === undefined) || (Object.values(change).every((value) => value === undefined) && (inPlace === undefined || availableIn === undefined)),
+  'A project switch or a move goes alone, without another change.',
+)
 export type IntegrationUpdateRequest = z.infer<typeof integrationUpdateRequestSchema>
 
 export const integrationIdRequestSchema = z.object({ id: z.string().min(1) }).strict()

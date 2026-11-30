@@ -187,6 +187,71 @@ export default defineApp({
     expect(byName.get('vault__ping')).toBe(false)
   })
 
+  test('the person chooses Ask first, Run, or Off for each operation, and an outside app follows the choice', async () => {
+    // WHY: requiresApproval is what the app's author thinks; the person who
+    // uses the app decides (plans/035 §7.3). Ask first must stop every agent:
+    // a session asks, and an outside app without full access is refused,
+    // because it sees only tool_call and no MCP hint. Off hides the operation
+    // from every agent, but the app itself still calls it. The choice is kept
+    // across a deploy, and the person can go back to the app's default.
+    const { Client, InMemoryTransport } = await import('@modelcontextprotocol/client')
+    const { appToolServer } = await import('@solus/server/execution/agents/tools/agent-tool-endpoint')
+    const apps = await service()
+    const files = {
+      app: `import { defineApp, query, mutation } from '@solus/app/backend'
+export default defineApp({
+  name: 'Vault',
+  operations: {
+    list: query({ description: 'List items.' }, () => []),
+    purge: mutation({ description: 'Delete all items.', requiresApproval: true }, () => 'purged'),
+    ping: mutation({ description: 'Ping.' }, () => 'pong'),
+  },
+})`,
+    }
+    const folder = project(files)
+    const { app } = await ship(apps, folder)
+    const settingsOf = async () => new Map((await tools.appOperationAgentTools(owner.actor, new Set())).map((tool) => [tool.name, tool.requiresApproval]))
+    const outside = async (access: 'write' | 'full', name: string) => {
+      const server = await appToolServer({ grantId: `grant-${access}`, access, actor: owner.actor, signal: new AbortController().signal })
+      const [serverSide, clientSide] = InMemoryTransport.createLinkedPair()
+      await server.connect(serverSide)
+      const client = new Client({ name: 'outside-app', version: '1.0.0' })
+      await client.connect(clientSide)
+      const result = await client.callTool({ name: 'tool_call', arguments: { name } })
+      return { isError: result.isError === true, text: (result.content as { text: string }[])[0]?.text ?? '' }
+    }
+
+    // The app's default: purge asks first.
+    expect(await outside('write', 'vault__purge')).toEqual({ isError: true, text: 'vault__purge asks the user first, and this app was approved without full access. Connect it again with full access, or change the operation on the app\'s Manage page.' })
+    expect(await outside('full', 'vault__purge')).toEqual({ isError: false, text: '"purged"' })
+
+    // The person turns ping to Ask first, purge to Run, and list off.
+    await apps.setOperationAgentSetting(owner, app.id, 'ping', 'ask')
+    await apps.setOperationAgentSetting(owner, app.id, 'purge', 'run')
+    const state = await apps.setOperationAgentSetting(owner, app.id, 'list', 'off')
+    expect(state.operationAgentSettings).toEqual({ ping: 'ask', purge: 'run', list: 'off' })
+    expect(await settingsOf()).toEqual(new Map([['vault__purge', false], ['vault__ping', true]]))
+    expect((await outside('write', 'vault__ping')).isError).toBe(true)
+    expect(await outside('write', 'vault__purge')).toEqual({ isError: false, text: '"purged"' })
+    expect((await outside('full', 'vault__list')).text).toBe('Unknown app operation: vault__list. Find it with tool_search.')
+    // Off is for agents only: the app's own UI still calls it.
+    expect(await call(apps, app.id, appOperationCallName('list'))).toEqual([])
+    // An agent in a session reads what it may do before it looks for a tool.
+    const listed = (await tools.listAppsAgentTool.execute({}, { cwd: projects, sessionId: () => 'session-1', provider: 'claude-code' } as never)).text
+    expect(listed).toContain('    query list (off for agents): List items.')
+    expect(listed).toContain('    mutation ping (asks the user first): Ping.')
+    expect(listed).toContain('    mutation purge: Delete all items.')
+
+    // A deploy keeps the choice.
+    await ship(apps, folder)
+    expect(await settingsOf()).toEqual(new Map([['vault__purge', false], ['vault__ping', true]]))
+
+    // Back to the app's default: purge asks first again. An operation the active version does not have takes no choice.
+    expect((await apps.setOperationAgentSetting(owner, app.id, 'purge', null)).operationAgentSettings).toEqual({ ping: 'ask', list: 'off' })
+    expect((await settingsOf()).get('vault__purge')).toBe(true)
+    await expect(apps.setOperationAgentSetting(owner, app.id, 'missing', 'run')).rejects.toThrow('The active version of this app has no operation missing.')
+  })
+
   test('previewHost allows read-only calls to declared integrations and refuses writes, undeclared integrations, workflows, file writes, and models', async () => {
     // WHY: preview_app must render integration-backed apps with live read data
     // without risking side effects from mutating requests or undeclared connectors.

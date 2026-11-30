@@ -7,16 +7,14 @@ import type {
 } from '@solus/contracts/types'
 import type { WorkspaceContext, SessionEnvironmentStore } from '../contexts'
 import type { SessionFolderPlace } from '../contexts/git/session-environment.store.svelte'
-import { toolsStore } from '../contexts/app/tools.store.svelte'
 import { hosts } from '../contexts/hosts/hosts.svelte'
 import { toasts } from './toasts'
 import { requestInputFocus } from './inputFocus'
 import type { HostApi } from '@solus/client-core/host-api'
-import { localApi } from '@solus/client-core/local-api'
-import { hostPolicy } from '@solus/client-core/host-policy'
 import { serverConnections } from '@solus/client-core/server-connections'
 import type { PrsStore } from '../contexts/prs/prs.store.svelte'
 import { runHost } from '../contexts/workspace/run-location'
+import { openWorkspaceTerminal } from './workspace-open'
 
 /** Opening title of the progress toast, before the server reports a phase. */
 function startingLabel(action: GitAction, createFeatureBranch: boolean): string {
@@ -243,16 +241,16 @@ export class GitActions {
   }
 
   openTerminal(): void {
-    if (!hosts.device?.hasDesktopHandlers || !hostPolicy.isClientMachine(runHost(this.session.runFor(this.sourceId)))) return
+    const serverId = runHost(this.session.runFor(this.sourceId))
+    if (!serverId) return
     const ctx = this.target().ctx
-    // Opening one attaches a terminal to the shared session, so what "Open in
-    // terminal" resolves to has just changed for every surface that shows it.
-    const fallbackTerminal = this.session.settings.fallbackTerminal
-    void this.api().openWorktreeTerminal(ctx, fallbackTerminal).then(launched => {
-      if (!launched) toasts.error('Could not open the terminal. Check that the terminal and tmux are installed.')
-      else if (localApi.getPlatform() === 'linux') toasts.info('Command sent to the terminal. Switch to its window to continue.')
-      void toolsStore.refreshResolvedTerminal(fallbackTerminal)
-    }).catch(error => toasts.error(error instanceof Error ? error.message : 'Could not open the terminal.'))
+    const cwd = ctx.session.gitContext?.worktreePath || ctx.session.workingDirectory || '~'
+    void openWorkspaceTerminal({
+      serverId,
+      cwd,
+      sessionId: ctx.session.sessionId,
+      fallbackTerminalId: this.session.settings.fallbackTerminal,
+    })
     requestInputFocus()
   }
 }

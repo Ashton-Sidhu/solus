@@ -1,9 +1,10 @@
-import { INITIAL_HISTORY_TURNS, readPrefetchedSessionHistoryPage } from '@solus/client-core/session-history-page'
+import { INITIAL_HISTORY_TURNS, sessionHistoryReader } from '@solus/client-core/session-history-page'
+import { sessionHistoryCache } from '@solus/client-core/session-history-cache'
 import { materializeSessionTranscript } from './session-transcript'
-import { markStartupTranscriptApplied } from './startup-transcript'
+import { startupTranscript } from './startup-transcript'
 import type { PersistedTabs } from './tab-persistence'
 import type { WorkspaceContext } from './workspace.context.svelte'
-import { checkoutGit, checkoutPlace } from './run-location'
+import { checkoutGit, checkoutPlace, runHost } from './run-location'
 
 /** Seed the selected conversation during component setup, before its first
  * render. No metadata requests, live watch, or secondary store loads belong here. */
@@ -14,12 +15,18 @@ export function materializeStartupTranscript(ctx: WorkspaceContext, snapshot: Pe
   if (!saved?.agentSessionId || !saved.provider || saved.pendingFork || !session) return
   const displayCwd = checkoutPlace(session.run).path
   const loadPath = checkoutGit(saved)?.worktreePath || displayCwd
-  const page = readPrefetchedSessionHistoryPage(ctx.apiFor(tabId), {
+  const request = {
     sessionId: saved.sessionId || saved.agentSessionId,
     projectPath: loadPath,
     provider: saved.provider,
     turnLimit: INITIAL_HISTORY_TURNS,
-  })
+    deferArtifactHtml: true,
+    replyLayout: true,
+  }
+  const page = sessionHistoryReader.peekPrefetched(ctx.apiFor(tabId), request)
+    ?? (saved.status !== 'running' && saved.status !== 'connecting'
+      ? sessionHistoryCache.getSync(runHost(session.run), request) ?? undefined
+      : undefined)
   if (!page) return
   const transcript = materializeSessionTranscript(ctx, {
     sessionId: saved.sessionId || saved.agentSessionId,
@@ -38,5 +45,5 @@ export function materializeStartupTranscript(ctx: WorkspaceContext, snapshot: Pe
   ctx.lifecycle.recomputeChangedFiles(tabId)
   session.loadingHistory = false
   if (transcript.endsInRefusedLogin) ctx.offerSignInAgain(session.id, session)
-  if (session.messages.length) markStartupTranscriptApplied(tabId)
+  if (session.messages.length) startupTranscript.markApplied(tabId)
 }

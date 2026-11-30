@@ -89,7 +89,7 @@ add dialog on the same host, with the field already filled
 
 ## Style
 
-- Notes and warnings use the callout band (`MarkdownAlert`, `.prose-callout`),
+- Notes and warnings use the callout card (`MarkdownAlert`, `.prose-callout`),
   not grey cards inside the dialog or the card.
 - Monospace is only for the command line and the environment variable names.
 

@@ -134,12 +134,36 @@ describe('the wires of a host\'s routes', () => {
     expect(ROUTE_WIRE_STYLES.blocked.badge).toBe('blocked')
   })
 
-  test('each route is its own wire, in the order the host tries them, and their marks never stand on one another', () => {
-    const routes: WireRoute[] = ['lan', 'tailnet', 'public', 'vpn', 'forwarded'].map((kind, i) => ({ url: `http://${kind}`, kind: kind as WireRoute['kind'], state: i === 0 ? 'in-use' : 'standby', stateText: null }))
-    const { wires, hidden } = fanRoutes(routes, { x: 40, y: 50 }, { x: 20, y: 30 }, { start: 0.5, end: 2 })
+  // WHY: a standby route beside the route in use reads as a second connection to
+  // the same host. Only a route that carries traffic or needs attention earns a
+  // wire; the quiet ones stay named, so nothing is lost.
+  const route = (kind: WireRoute['kind'], state: RouteState): WireRoute => ({ url: `http://${kind}`, kind, state, stateText: null })
+  const fan = (routes: WireRoute[]) => fanRoutes(routes, { x: 40, y: 50 }, { x: 20, y: 30 }, { start: 0.5, end: 2 })
+
+  test('a standby route has no wire of its own; it is named on the mark', () => {
+    const { wires, hidden } = fan([route('forwarded', 'in-use'), route('lan', 'standby')])
+    expect(wires.map((wire) => wire.route.kind)).toEqual(['forwarded'])
+    expect(hidden.map((hiddenRoute) => hiddenRoute.kind)).toEqual(['lan'])
+  })
+
+  test('a route in trouble keeps its wire beside the route in use', () => {
+    const { wires, hidden } = fan([route('forwarded', 'in-use'), route('lan', 'blocked'), route('tailnet', 'standby')])
+    expect(wires.map((wire) => wire.route.kind)).toEqual(['forwarded', 'lan'])
+    expect(hidden.map((hiddenRoute) => hiddenRoute.kind)).toEqual(['tailnet'])
+  })
+
+  test('a host whose routes are all quiet still has one line: the route it tries first', () => {
+    const { wires, hidden } = fan([route('lan', 'not-in-use'), route('tailnet', 'not-in-use')])
+    expect(wires.map((wire) => wire.route.kind)).toEqual(['lan'])
+    expect(hidden.map((hiddenRoute) => hiddenRoute.kind)).toEqual(['tailnet'])
+  })
+
+  test('wires keep the order the host tries them, stop at the limit, and their marks never stand on one another', () => {
+    const routes = (['lan', 'tailnet', 'public', 'vpn', 'forwarded'] as const).map((kind) => route(kind, 'not-answering'))
+    const { wires, hidden } = fan(routes)
     expect(wires.map((wire) => wire.route.kind)).toEqual(['lan', 'tailnet', 'public', 'vpn'])
     expect(wires).toHaveLength(MAX_WIRES)
-    expect(hidden.map((route) => route.kind)).toEqual(['forwarded'])
+    expect(hidden.map((hiddenRoute) => hiddenRoute.kind)).toEqual(['forwarded'])
     const xs = wires.map((wire) => wire.mark.x)
     expect(new Set(xs.map((x) => x.toFixed(2))).size).toBe(wires.length)
     expect(wires[1]!.to.y - wires[0]!.to.y).toBeCloseTo(2)

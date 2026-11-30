@@ -10,6 +10,7 @@ import {
   reachRows,
   shownProjectRows,
   RECENT_PROJECT_MS,
+  playsIntro,
   skipEffect,
   stepsFor,
   timeline,
@@ -38,7 +39,6 @@ const FACTS: FooterFacts = {
   machineTarget: 'cloud',
   machineOffered: true,
   hasCloudHost: false,
-  hasLinkCommand: false,
   githubConnected: false,
   repositoryName: null,
   isBusy: false,
@@ -72,6 +72,24 @@ describe('the steps of each flow', () => {
     expect(nextOpenStep(steps, new Set(['setup']))).toBe('agents')
     expect(nextOpenStep(steps, new Set(['setup', 'agents', 'projects']))).toBe('phone')
     expect(nextOpenStep(steps, new Set(steps))).toBeNull()
+  })
+})
+
+describe('the Draw intro (decision 8)', () => {
+  const plain = { isReopened: false, prefersReducedMotion: false }
+
+  test('a new person sees it first on the desktop and at a Solus Cloud origin', () => {
+    // WHY: the web went from the loading mark straight to a blank page and then
+    // the steps; the intro is the one welcome both clients share.
+    expect(playsIntro('desktop', plain)).toBe(true)
+    expect(playsIntro('cloud', plain)).toBe(true)
+  })
+
+  test('a web client paired to a host, a reopened step, and reduced motion do not play it', () => {
+    expect(playsIntro('host', plain)).toBe(false)
+    expect(playsIntro('cloud', { ...plain, isReopened: true })).toBe(false)
+    expect(playsIntro('cloud', { ...plain, prefersReducedMotion: true })).toBe(false)
+    expect(playsIntro('desktop', { ...plain, prefersReducedMotion: true })).toBe(false)
   })
 })
 
@@ -139,6 +157,11 @@ describe('the footer', () => {
 
   test('the cloud ready state starts in the repository and offers to invite the team instead of Skip', () => {
     expect(footerFor(null, { ...FACTS, repositoryName: 'landing-page' })).toMatchObject({ primaryLabel: 'Start in landing-page', secondary: 'invite' })
+  })
+
+  test('your own computer shows its link command with the choice, so the primary only continues', () => {
+    // WHY: the person should see the command at once, not press a button to reveal it.
+    expect(footerFor('machine', { ...FACTS, machineTarget: 'own' })).toMatchObject({ primaryLabel: 'Continue', primaryEnabled: true })
   })
 
   test('the code step needs GitHub, then a repository, before it can clone', () => {

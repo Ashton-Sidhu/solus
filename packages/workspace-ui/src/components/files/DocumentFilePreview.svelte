@@ -109,7 +109,7 @@
     </p>
   {:else if state.document.kind === "document"}
     <div class="min-h-0 flex-1 overflow-auto bg-(--solus-surface-secondary) p-6">
-      <article class="mx-auto flex max-w-3xl flex-col gap-3 rounded-lg border border-(--solus-container-border) bg-background p-6 text-sm leading-relaxed text-(--solus-text-primary)">
+      <article class="select-text mx-auto flex max-w-3xl flex-col gap-3 rounded-lg border border-(--solus-container-border) bg-background p-6 text-sm leading-relaxed text-(--solus-text-primary)">
         {#if state.document.blocks.length === 0}
           <p class="text-(--solus-text-tertiary)">This document has no text content.</p>
         {:else}
@@ -147,7 +147,7 @@
       {#each state.document.sheets as item, index (item.name + index)}
         <button
           type="button"
-          class="rounded-md px-2.5 py-1 text-xs font-medium transition-colors {index === activeSheetIndex ? 'bg-muted text-(--solus-text-primary)' : 'text-(--solus-text-tertiary) hover:bg-muted/60'}"
+          class="cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium transition-colors {index === activeSheetIndex ? 'bg-muted text-(--solus-text-primary)' : 'text-(--solus-text-tertiary) hover:bg-muted/60'}"
           onclick={() => { activeSheetIndex = index; }}
         >
           {item.name}
@@ -156,7 +156,7 @@
     </div>
     <div class="min-h-0 flex-1 overflow-auto bg-(--solus-surface-secondary) p-4">
       {#if sheet}
-        <table class="w-full border-collapse rounded-md border border-(--solus-container-border) bg-background text-xs">
+        <table class="select-text w-full border-collapse rounded-md border border-(--solus-container-border) bg-background text-xs">
           <tbody>
             {#each sheet.rows as row, rowIndex (rowIndex)}
               <tr class="border-b border-(--solus-container-border)">
@@ -176,7 +176,7 @@
     </div>
   {:else if state.document.kind === "presentation"}
     <div class="min-h-0 flex-1 overflow-auto bg-(--solus-surface-secondary) p-6">
-      <div class="mx-auto flex max-w-3xl flex-col gap-4">
+      <div class="select-text mx-auto flex max-w-3xl flex-col gap-4">
         {#each state.document.slides as slide (slide.index)}
           <section class="rounded-lg border border-(--solus-container-border) bg-background p-5">
             <p class="mb-2 text-xs font-medium text-(--solus-text-tertiary) tabular-nums">
@@ -225,7 +225,7 @@
     </div>
     <div class="min-h-0 flex-1 overflow-auto bg-(--solus-surface-secondary) p-6">
       {#if chapter}
-        <article class="mx-auto flex max-w-3xl flex-col gap-3 rounded-lg border border-(--solus-container-border) bg-background p-6 text-sm leading-relaxed text-(--solus-text-primary)">
+        <article class="select-text mx-auto flex max-w-3xl flex-col gap-3 rounded-lg border border-(--solus-container-border) bg-background p-6 text-sm leading-relaxed text-(--solus-text-primary)">
           {#each chapter.paragraphs as paragraph, index (index)}
             <p class="whitespace-pre-wrap break-words">{paragraph}</p>
           {/each}

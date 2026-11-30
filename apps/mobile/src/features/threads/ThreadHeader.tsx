@@ -25,6 +25,8 @@ export function ThreadHeader(props: {
   readonly hasThreadCwd: boolean;
   readonly inspectorMode: ThreadInspectorMode | null;
   readonly onOpenFilesInspector: () => void;
+  /** Solus: the MCP project switch of the thread's project. */
+  readonly mcpMenu?: AppBarMenu | null;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -33,19 +35,18 @@ export function ThreadHeader(props: {
   const gitMenu = useThreadGitMenuDefinition(props.gitControls);
   const terminalMenu = "canOpenTerminal" in props.gitControls ? threadTerminalMenu(props.gitControls, m) : null;
   const filesVisible = props.inspectorMode === "files" && panes.auxiliaryPaneVisible;
-  const actions: AppBarAction[] = props.hasThreadCwd
+  const actions: AppBarAction[] = props.hasThreadCwd && props.gitControls.canOpenFiles
     ? [
         {
           accessibilityLabel: filesVisible ? gt("Close files") : gt("Open files"),
           icon: "folder",
           selected: filesVisible,
-          disabled: !props.gitControls.canOpenFiles,
           separateBackground: false,
           onPress: filesVisible ? toggleAuxiliaryPane : props.onOpenFilesInspector,
         },
       ]
     : [];
-  const menus = [gitMenu, terminalMenu].filter((menu): menu is AppBarMenu => menu !== null);
+  const menus = [gitMenu, terminalMenu, props.mcpMenu ?? null].filter((menu): menu is AppBarMenu => menu !== null);
 
   return <ThreadNavigationHeader {...props} actions={actions} menus={menus} />;
 }

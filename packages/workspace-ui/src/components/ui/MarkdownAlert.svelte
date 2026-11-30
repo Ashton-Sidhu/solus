@@ -22,8 +22,8 @@
   } satisfies Record<AlertType, string>;
 </script>
 
-<!-- A GitHub alert (`> [!NOTE]`): the prose callout band, labelled by its
-     kind. `dir="auto"` takes the direction of the body: the browser skips the
+<!-- A GitHub alert (`> [!NOTE]`): the prose callout card, labelled by its
+     kind; prose.css draws the kind's icon. `dir="auto"` takes the direction of the body: the browser skips the
      text in `bdi`, so the English label does not set it. -->
 <div class="prose-callout" data-kind={alertType} role="note" dir="auto">
   <bdi class="prose-callout-label">{titles[alertType]}</bdi>

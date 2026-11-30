@@ -1,5 +1,6 @@
 import { isServerUpdateActive, type ServerUpdateOperation } from '@solus/contracts/server-update'
 import type { SetupAgent } from '@solus/contracts/types'
+import type { ProviderUpdateOperation } from '@solus/contracts/host-update-types'
 import { hostSetupStore } from '../../components/servers/host-setup.store.svelte'
 import { hostUpdatesStore, type HostUpdateItem } from './host-updates.store.svelte'
 
@@ -11,24 +12,27 @@ export interface HostUpdateRunItem extends HostUpdateItem {
   state: 'queued' | 'running' | 'started' | 'succeeded' | 'failed'
   error: string | null
   operationId: string | null
+  providerUpdate?: ProviderUpdateOperation
 }
 export type HostUpdateOutcome = { phase: 'running'; operation: ServerUpdateOperation | null } | { phase: 'succeeded' } | { phase: 'failed'; error: string }
 
 interface HostUpdateInstallers {
   /** Answers the failure, or null. */
-  installProvider(serverId: string, agent: SetupAgent): Promise<string | null>
+  installProvider(serverId: string, agent: SetupAgent, installation?: 'native'): Promise<string | ProviderUpdateOperation | null>
   /** Answers why the update did not start, or null. */
   installSolus(serverId: string): Promise<string | null>
   /** Answers why the update was not cancelled, or null. */
   cancelSolus(serverId: string): Promise<string | null>
   operationFor(serverId: string): ServerUpdateOperation | undefined
+  providerOperationFor?(serverId: string, agent: SetupAgent): ProviderUpdateOperation | undefined
 }
 
 const hostInstallers: HostUpdateInstallers = {
-  installProvider: (serverId, agent) => hostSetupStore.sessionFor(serverId).installProviderUpdate(agent),
+  installProvider: (serverId, agent, installation) => hostSetupStore.sessionFor(serverId).installProviderUpdate(agent, installation),
   installSolus: (serverId) => hostUpdatesStore.install(serverId),
   cancelSolus: (serverId) => hostUpdatesStore.cancelUpdate(serverId),
   operationFor: (serverId) => hostUpdatesStore.operations.get(serverId),
+  providerOperationFor: (serverId, agent) => hostUpdatesStore.providerUpdatesFor(serverId).find((provider) => provider.agent === agent)?.update,
 }
 
 /**
@@ -57,6 +61,13 @@ export class HostUpdater {
   outcomeOf(item: HostUpdateRunItem): HostUpdateOutcome {
     if (item.state === 'succeeded') return { phase: 'succeeded' }
     if (item.state === 'failed') return { phase: 'failed', error: item.error ?? 'The update failed.' }
+    if (item.target !== 'solus' && item.providerUpdate) {
+      const latest = this.installers.providerOperationFor?.(item.serverId, item.target)
+      const operation = latest && latest.operationId === item.providerUpdate.operationId ? latest : item.providerUpdate
+      if (operation.phase === 'succeeded') return { phase: 'succeeded' }
+      if (operation.phase === 'failed') return { phase: 'failed', error: operation.message ?? 'The update failed.' }
+      return { phase: 'running', operation: null }
+    }
     if (item.state !== 'started') return { phase: 'running', operation: null }
     const operation = this.installers.operationFor(item.serverId)
     if (operation?.operationId !== item.operationId) return { phase: 'running', operation: null }
@@ -88,6 +99,12 @@ export class HostUpdater {
     return this.update(hostUpdatesStore.installableUpdatesFor(serverId).filter((item) => item.target === target))
   }
 
+  installNative(serverId: string, agent: SetupAgent): Promise<void> {
+    const check = hostUpdatesStore.providerUpdatesFor(serverId).find((provider) => provider.agent === agent)?.check
+    if (check?.kind !== 'available') return Promise.resolve()
+    return this.update([{ serverId, target: agent, version: check.latestVersion, installation: 'native' }])
+  }
+
   /** Stops each Solus update in the batch that still waits for work to finish. Answers the failures. */
   async cancelWaiting(): Promise<string[]> {
     const waiting = this.items.filter((item) => item.target === 'solus' && this.outcomeOf(item).phase === 'running' && this.installers.operationFor(item.serverId)?.phase === 'waiting')
@@ -104,7 +121,9 @@ export class HostUpdater {
     for (const item of items) {
       if (item.target === 'solus') continue
       item.state = 'running'
-      this.settle(item, await this.installers.installProvider(item.serverId, item.target))
+      const result = await this.installers.installProvider(item.serverId, item.target, item.installation)
+      if (result && typeof result !== 'string') item.providerUpdate = result
+      else this.settle(item, result)
     }
     const solus = items.find((item) => item.target === 'solus')
     if (!solus) return

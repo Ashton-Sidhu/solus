@@ -7,12 +7,14 @@
   import InputBar from "../input/InputBar.svelte";
   import InputBarFooter from "../input/InputBarFooter.svelte";
   import InputToolbar from "../input/InputToolbar.svelte";
+  import PromptStashButton from "../input/PromptStashButton.svelte";
   import SeatNeededNotice from "../seats/SeatNeededNotice.svelte";
   import { cn } from "../../lib/utils";
   import { isChat } from "@solus/contracts/chat";
   import { draftModelSelection } from "./lib/draft-selection";
   import { useDraftPreflight } from "./lib/draft-preflight.svelte";
   import { checkoutPlace, runHost } from "../../contexts/workspace/run-location";
+  import { LOCAL_SERVER_ID } from "@solus/client-core/known-host";
 
   /**
    * The composer a session draft is written in: where it will run, the seat it
@@ -149,7 +151,16 @@
         onAttachFile={attachFile}
         {onScreenshot}
         chatSourceId={!destinationFixed && isChat(checkoutPlace(draft.run).path) ? draft.id : null}
-      />
+      >
+        <!-- A draft has no Session actions row, so its stash opens from here. -->
+        {#snippet trailingActions()}
+          <PromptStashButton
+            sourceId={draft.id}
+            serverId={runHost(draft.run) ?? session.fallbackServerId ?? LOCAL_SERVER_ID}
+            focusComposer={focus}
+          />
+        {/snippet}
+      </InputToolbar>
     {/snippet}
   </InputBar>
 </div>

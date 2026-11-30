@@ -8,6 +8,7 @@ import IconSitemap from "@tabler/icons-react-native/IconSitemap";
 import { SymbolView as ExpoSymbolView } from "expo-symbols";
 import { withUniwind } from "uniwind";
 import { githubOcticons } from "./GitHubOcticons";
+import { operatingSystemLogos } from "./OperatingSystemLogos";
 import type { AppSymbolViewProps } from "./AppSymbol.android";
 
 export type { SFSymbol } from "expo-symbols";
@@ -15,6 +16,7 @@ export type { AppSymbolName, AppSymbolViewProps } from "./AppSymbol.android";
 
 const CUSTOM_ICONS = {
   ...githubOcticons,
+  ...operatingSystemLogos,
   "file.diff": IconFileDiff,
   "arrow.triangle.merge": IconGitMerge,
   "arrow.triangle.branch": IconGitBranch,

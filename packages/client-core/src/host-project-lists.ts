@@ -1,4 +1,6 @@
 import type { HostEventName } from '@solus/contracts/host-events'
+import type { IntegrationPlace } from '@solus/contracts/integration-types'
+import { mcpPlaceKey } from './mcp-scope'
 import type { HostApi } from './host-api'
 import type { HostEventSubscriber } from './host-event-subscriber'
 
@@ -10,9 +12,11 @@ export interface KeptList<T> {
   error?: string
 }
 
-/** The kept lists of one host, by project folder (`''` for none). */
+/** The kept lists of one host, by place (`''` for none): a project folder or a codebase. */
 interface HostLists<T> {
   lists: Map<string, KeptList<T>>
+  /** The place of each key, to read it again. */
+  places: Map<string, IntegrationPlace | undefined>
   /** Bumped by every read of a list, so an older answer does not land. */
   reads: Map<string, number>
   stopEvents: () => void
@@ -30,7 +34,8 @@ export interface HostListsSource {
 }
 
 export interface HostProjectListsOptions<T> {
-  read(api: HostApi, projectPath: string | undefined): Promise<T>
+  /** `place`: the project folder of the conversation, or its codebase (docs/plans/project-mcp-servers.md decision 9); absent for none. */
+  read(api: HostApi, place: IntegrationPlace | undefined): Promise<T>
   /** What a list shows before its first read lands, and when that read fails. */
   empty: T
   /** The host events that read every kept list of that host again. */
@@ -65,25 +70,27 @@ export class HostProjectLists<T> {
   }
 
   /** The kept list with its status; undefined before the first ask. It allocates nothing. */
-  keptFor(serverId: string, projectPath: string | undefined): KeptList<T> | undefined {
-    return this.hosts.get(serverId)?.lists.get(projectPath ?? '')
+  keptFor(serverId: string, place: IntegrationPlace | undefined): KeptList<T> | undefined {
+    return this.hosts.get(serverId)?.lists.get(keyOf(place))
   }
 
   /** The kept list; `empty` before the first read. It allocates nothing: the menus read it on each keystroke. */
-  listFor(serverId: string, projectPath: string | undefined): T {
-    return this.keptFor(serverId, projectPath)?.value ?? this.deps.empty
+  listFor(serverId: string, place: IntegrationPlace | undefined): T {
+    return this.keptFor(serverId, place)?.value ?? this.deps.empty
   }
 
   /** Reads the list when it was never read, or its last read failed; a kept list stays fresh through events. */
-  ensure(serverId: string, projectPath: string | undefined): void {
-    const status = this.keptFor(serverId, projectPath)?.status
+  ensure(serverId: string, place: IntegrationPlace | undefined): void {
+    const status = this.keptFor(serverId, place)?.status
     if (status === 'loading' || status === 'loaded') return
-    void this.load(serverId, projectPath ?? '')
+    const key = keyOf(place)
+    this.hostLists(serverId).places.set(key, place)
+    void this.load(serverId, key)
   }
 
   /** Reads every kept list of the host again. */
   reload(serverId: string): void {
-    for (const projectPath of Array.from(this.hosts.get(serverId)?.lists.keys() ?? [])) void this.load(serverId, projectPath)
+    for (const key of Array.from(this.hosts.get(serverId)?.lists.keys() ?? [])) void this.load(serverId, key)
   }
 
   private async load(serverId: string, projectPath: string): Promise<void> {
@@ -99,7 +106,7 @@ export class HostProjectLists<T> {
     const connection = this.deps.source.connection(serverId)
     if (!connection) return
     try {
-      const value = await this.deps.read(connection.api, projectPath || undefined)
+      const value = await this.deps.read(connection.api, host.places.get(projectPath))
       if (!isCurrent()) return
       host.lists.set(projectPath, { status: 'loaded', value })
       this.deps.onChange?.()
@@ -114,7 +121,7 @@ export class HostProjectLists<T> {
     const known = this.hosts.get(serverId)
     if (known) return known
     this.stopForgotten ??= this.deps.source.onForgotten((forgotten) => this.forget(forgotten))
-    const host: HostLists<T> = { lists: this.deps.map(), reads: new Map(), stopEvents: () => {}, stopReconnects: () => {} }
+    const host: HostLists<T> = { lists: this.deps.map(), places: new Map(), reads: new Map(), stopEvents: () => {}, stopReconnects: () => {} }
     // A new connection can come with a reconnect, so the events are followed on the current one.
     const followEvents = () => {
       host.stopEvents()
@@ -139,4 +146,8 @@ export class HostProjectLists<T> {
     this.hosts.delete(serverId)
     this.deps.onChange?.()
   }
+}
+
+function keyOf(place: IntegrationPlace | undefined): string {
+  return place ? mcpPlaceKey(place) : ''
 }

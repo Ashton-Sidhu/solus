@@ -49,3 +49,23 @@ it("mounts the favicon image in the first commit", async () => {
     await act(async () => root.unmount());
   }
 });
+
+it("shows the codebase badge when the host assigns a codebase to an existing row", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const project = { environmentId: EnvironmentId.make("env-1"), projectTitle: "Project", workspaceRoot: "/repo" };
+  try {
+    await act(async () => root.render(<ProjectFavicon {...project} />));
+    expect(container.querySelector("img")).not.toBeNull();
+    await act(async () => root.render(
+      <ProjectFavicon {...project} codebase={{ mark: { color: "sky", letters: "CB", emoji: null } }} />,
+    ));
+    expect(container.textContent).toBe("CB");
+    expect(container.querySelector("img")).toBeNull();
+    await act(async () => root.render(<ProjectFavicon {...project} />));
+    expect(container.querySelector("img")).not.toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+  }
+});

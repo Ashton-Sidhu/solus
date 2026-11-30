@@ -29,7 +29,7 @@ export function WorkspaceTabToolbarButtons() {
     workspace.settingsOpen,
     hidden,
   );
-  const selectedTint = useControlTheme().colors["--color-primary"];
+  const selectedTint = useControlTheme().colors["--color-primary-text"];
   return (
     <>
       {visibleNavigationTabs(order, hidden).map((tab) => (

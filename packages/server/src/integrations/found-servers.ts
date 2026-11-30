@@ -258,7 +258,7 @@ export class FoundServers {
     const launch: IntegrationLaunch = { command: transport.command, args: transport.args }
     if (transport.cwd) launch.cwd = transport.cwd
     const envNames = transport.envNames.filter((name) => !references.some(([referenceName]) => name === referenceName))
-    if (!existing) return this.deps.writes.addCommand(caller.principal, caller.ownerKey, { name, launch, envNames, projectPath }, references)
+    if (!existing) return this.deps.writes.addCommand(caller.principal, caller.ownerKey, { name, launch, envNames, projectPath }, { hostReferences: references })
     // A project command keeps running in its project when the file names no folder (§8.4).
     launch.cwd ??= existing.launch?.cwd
     const names = existing.auth.kind === 'env' ? existing.auth.names : []
@@ -272,11 +272,11 @@ export class FoundServers {
       const names = references.map(([header]) => header)
       if (hasLiteralAuthorization) names.push('authorization')
       if (!integrationUrlSchema.safeParse(url).success || !integrationHeaderNamesSchema.safeParse(names).success) throw new Error('Use a valid MCP address and header names for host environment references.')
-      if (!existing) return this.deps.writes.addServer(caller.principal, caller.ownerKey, { name, url, auth: { kind: 'headers', names } }, projectPath, references)
+      if (!existing) return this.deps.writes.addServer(caller.principal, caller.ownerKey, { name, url, auth: { kind: 'headers', names } }, projectPath ? { projectRoot: projectPath } : undefined, references)
       const probe = await probeForWrite(url, { kind: 'headers', names })
       return this.deps.writes.changeServer(existing, { url, auth: probe.auth, hostReferences: references }, caller.principal)
     }
-    if (!existing) return this.deps.writes.addServer(caller.principal, caller.ownerKey, clientId ? { name, url, auth: { kind: 'automatic', client: { clientId } } } : { name, url }, projectPath)
+    if (!existing) return this.deps.writes.addServer(caller.principal, caller.ownerKey, clientId ? { name, url, auth: { kind: 'automatic', client: { clientId } } } : { name, url }, projectPath ? { projectRoot: projectPath } : undefined)
     return this.deps.writes.changeServer(existing, { url, auth: (await probeForWrite(url)).auth }, caller.principal)
   }
 

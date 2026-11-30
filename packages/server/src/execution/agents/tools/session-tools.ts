@@ -55,7 +55,6 @@ export interface SessionOrchestration {
   spawn(
     sender: string | undefined,
     order: SpawnOrder,
-    report: boolean,
     waitMs?: number,
     requestId?: string,
     target?: RemoteTarget,
@@ -178,11 +177,6 @@ export interface SessionToolDeps {
 
 // ─── Schema ───
 
-const REPORT_FIELD = z
-  .boolean()
-  .default(true)
-  .describe('Send notices (input needed, rate limit) and a report when the turn ends. Default true.')
-
 // A page size the agent asks for above this reads this many. Codex drops
 // `maximum` from the tool declaration, so an agent cannot see the bound; a
 // refused call only costs it a retry.
@@ -194,7 +188,7 @@ export const WAIT_FIELD = z
   .min(0)
   .max(MAX_WAIT_MS / 1000)
   .default(0)
-  .describe(`Wait up to ${MAX_WAIT_MS / 1000} seconds for a report or notice. 0 (default) returns at once. Timeout does not cancel work; report=true delivers the result later.`)
+  .describe(`Wait up to ${MAX_WAIT_MS / 1000} seconds for a report or notice. 0 (default) returns at once. Timeout does not cancel work; the result still comes back later.`)
 
 export const REQUEST_ID_FIELD = z.string().trim().min(1).max(200).optional()
   .describe('Retry key: reuse only to retry the same request. A new key for each follow-up.')
@@ -258,7 +252,6 @@ const sendSessionFields = {
     .boolean()
     .default(false)
     .describe("Release the target's rate-limit hold first, as Send now does. Only when the user says the limit is reset."),
-  report: REPORT_FIELD,
   request_id: REQUEST_ID_FIELD,
   wait_seconds: WAIT_FIELD,
 }
@@ -274,7 +267,7 @@ const SEARCH_SESSIONS_DESC =
 const READ_SESSION_DESC =
   "Read any Solus session by id: its status, task, pending input, and timeline (view messages or activity). Keep reads small. A session not on this host is looked up on your other hosts, then on your organizations' Solus APIs. Name it by its `link`."
 const SEND_SESSION_DESC =
-  "Send a message to another Solus session. `delivery` 'queue' (default) runs it after the session's current turn; 'steer' changes the turn in progress now, and falls back to queue if that turn cannot take it. With `report` on, the outcome comes back like start_sessions'. Cannot target your own session."
+  "Send a message to another Solus session. `delivery` 'queue' (default) runs it after the session's current turn; 'steer' changes the turn in progress now, and falls back to queue if that turn cannot take it. Its outcome comes back to you like a start_sessions report. Cannot target your own session."
 const STOP_SESSION_DESC =
   "Stop another running Solus session and clear its queued prompts. Cannot target your own session."
 
@@ -665,9 +658,9 @@ async function sendSessionTool(args: z.infer<z.ZodObject<typeof sendSessionField
   const message = args.message
   if (!message.trim() && !args.release_rate_limit) return { ok: false, text: 'send_session requires a non-empty message.' }
   // An outside app has no session to report to: it reads the result itself.
-  const report = callerSessionId ? args.report : false
+  const reportsBack = !!callerSessionId
   const waitMs = args.wait_seconds * 1000
-  const order = sendOrderFor({ ...args, report })
+  const order = sendOrderFor(args, reportsBack)
   const recipient = await sendRecipient(sessionId, deps)
   if ('error' in recipient) return { ok: false, text: recipient.error }
   const model = await checkedSend(args, recipient)
@@ -681,7 +674,7 @@ async function sendSessionTool(args: z.infer<z.ZodObject<typeof sendSessionField
   const provider = recipient.meta?.provider ?? sessionOrchestration.readExchange?.(sender, sent.exchangeId)?.provider ?? deps.ctx!.agentProvider
   return {
     ok: true,
-    text: `${dispatch} ${recipientLink(recipient, provider)}.${modelNote(model.choice, recipient)}${releaseNote(sent.rateLimitReleased)}${holdNote(sent.rateLimitHold)}${outcomeNote(report, waitMs, sent.waited)}${clientReadNote(!callerSessionId, sent.exchangeId, sent.waited)}\n${formatExchangeTag({ messageId: sent.exchangeId, sessionId: recipient.sessionId, provider, serverId: recipient.target?.host.installationId })}${waitedBlock(sent.waited)}`,
+    text: `${dispatch} ${recipientLink(recipient, provider)}.${modelNote(model.choice, recipient)}${releaseNote(sent.rateLimitReleased)}${holdNote(sent.rateLimitHold)}${outcomeNote(reportsBack, waitMs, sent.waited)}${clientReadNote(!callerSessionId, sent.exchangeId, sent.waited)}\n${formatExchangeTag({ messageId: sent.exchangeId, sessionId: recipient.sessionId, provider, serverId: recipient.target?.host.installationId })}${waitedBlock(sent.waited)}`,
   }
 }
 
@@ -718,9 +711,9 @@ const DISPATCH_VERBS = {
   started: 'Sent to',
 } satisfies { [disposition in SentMessage['disposition']]: string }
 
-function sendOrderFor(args: z.infer<z.ZodObject<typeof sendSessionFields>>): SendOrder {
+function sendOrderFor(args: z.infer<z.ZodObject<typeof sendSessionFields>>, notify: boolean): SendOrder {
   // A restart is a queued message that stops the turn in progress first.
-  const order: SendOrder = { prompt: args.message, delivery: args.delivery === 'restart' ? 'queue' : args.delivery, notify: args.report, waitMs: args.wait_seconds * 1000 }
+  const order: SendOrder = { prompt: args.message, delivery: args.delivery === 'restart' ? 'queue' : args.delivery, notify, waitMs: args.wait_seconds * 1000 }
   if (args.request_id) order.requestId = args.request_id
   if (args.release_rate_limit) order.releaseRateLimit = true
   if (args.delivery === 'restart') order.restart = true
@@ -882,7 +875,7 @@ const SESSION_TOOL_HANDLERS = new Map<string, SessionToolHandler>([
     (error) => `read_session received invalid arguments: ${error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join('; ')}`)],
   ['read_session_exchange', validatedSessionTool(z.object(readExchangeFields), readExchangeTool, () => 'read_session_exchange requires exchange_id and an initialized calling session.')],
   ['search_sessions', validatedSessionTool(z.object(searchSessionsFields), searchSessionsTool, () => 'search_sessions requires a non-empty query.')],
-  ['send_session', validatedSessionTool(z.object(sendSessionFields), sendSessionTool, () => 'send_session received invalid arguments.')],
+  ['send_session', validatedSessionTool(z.object(sendSessionFields).strict(), sendSessionTool, () => 'send_session received invalid arguments.')],
   ['stop_session', validatedSessionTool(z.object(stopSessionFields), stopSessionTool, () => 'stop_session requires session_id.')],
 ])
 
@@ -912,5 +905,7 @@ export const searchSessionsAgentTool = sessionAgentTool('search_sessions', SEARC
 export const listAgentTargetsAgentTool = sessionAgentTool('list_agent_targets', LIST_AGENT_TARGETS_DESC, listAgentTargetsFields, false)
 export const readSessionExchangeAgentTool = sessionAgentTool('read_session_exchange', 'Read the stored state and result of a message this session (or this app) sent. Use when a result is needed mid-turn, or after a timeout or restart. This read does not consume or cancel a pending report. A completed provider turn can still be waiting_for_children; settled is the final exchange result.', readExchangeFields, false)
 export const readSessionAgentTool = sessionAgentTool('read_session', READ_SESSION_DESC, readSessionFields, false)
-export const sendSessionAgentTool = sessionAgentTool('send_session', SEND_SESSION_DESC, sendSessionFields, false)
+// Strict, as start_sessions: a field the tool does not have, such as the old
+// `report`, is refused, never ignored.
+export const sendSessionAgentTool: AgentTool = { ...sessionAgentTool('send_session', SEND_SESSION_DESC, sendSessionFields, false), strictInput: true }
 export const stopSessionAgentTool = sessionAgentTool('stop_session', STOP_SESSION_DESC, stopSessionFields, false)

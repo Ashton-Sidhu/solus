@@ -1,0 +1,1 @@
+ALTER TABLE `apps` ADD `operation_agent_settings` text DEFAULT '{}' NOT NULL;

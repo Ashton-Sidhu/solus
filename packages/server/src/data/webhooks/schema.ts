@@ -17,6 +17,8 @@ export const webhooks = defineTable('webhooks', {
   verification: json({ notNull: true }),
   replay_key: text(),
   actions: json({ notNull: true }),
+  /** The host addresses where it takes requests (docs/webhooks.md): a JSON array of `HostAddressSource`. */
+  addresses: json({ notNull: true, default: '["solus","tailscale-funnel","custom","tailscale-serve","tailnet","lan","localhost"]' }),
   /** `Attribution` JSON of who made it, for display: the agent or automation, and who it acted for. */
   author: json({ notNull: true }),
   copied_url_hash: text(),

@@ -140,8 +140,8 @@
       isInCodebase: (path) => !!codebaseId && codebasesStore.codebasesOfFolder({ serverId, path }).some((each) => each.id === codebaseId),
       fileManagerName: fileManager ? fileManagerNameFor(fileManager) : null,
       editorName: editorId ? (openIn.editor?.name ?? null) : null,
-      // A terminal opens on the screen of the host: only the desktop app has one, for its own machine.
-      canOpenTerminal: !!hosts.device?.hasDesktopHandlers && hostPolicy.isClientMachine(serverId),
+      // Local hosts open directly; remote POSIX hosts open over SSH on desktop or copy an SSH command on web.
+      canOpenTerminal: openIn.canOpenTerminal || openIn.canCopySshCommand,
       canAddFolder: canChange,
     }),
   );

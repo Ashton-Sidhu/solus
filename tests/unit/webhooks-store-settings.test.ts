@@ -14,7 +14,7 @@ beforeAll(async () => {
 })
 beforeEach(() => connections.reset())
 
-const settings: HostWebhookSettings = { publicUrl: null, holdWhileOffline: false, linked: false }
+const settings: HostWebhookSettings = { holdWhileOffline: false, linked: false }
 
 function host(webhooks: Webhook[]) {
   const reads: string[] = []

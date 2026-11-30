@@ -33,7 +33,7 @@ afterAll(async () => {
 
 const APP: AppRecord = {
   id: 'app-activations', organizationId: 'local', ownerKey: 'owner', slug: 'activations', name: 'Activations', description: '', customName: null, customDescription: null, colorHue: null, activeVersion: null,
-  stopped: false, agentAccess: true, repository: '/nowhere', latestRevision: null, project: null, createdBy: { kind: 'system' }, webhookIds: {}, createdAt: 0, updatedAt: 0,
+  stopped: false, agentAccess: true, operationAgentSettings: {}, repository: '/nowhere', latestRevision: null, project: null, createdBy: { kind: 'system' }, webhookIds: {}, createdAt: 0, updatedAt: 0,
 }
 const AGENT: Attribution = { kind: 'system' }
 const OWNER: Attribution = { kind: 'user', user: { id: { kind: 'local', localId: 'owner' }, displayName: 'Ada' } }

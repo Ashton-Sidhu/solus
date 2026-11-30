@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { TimelineStep } from "../../ui/timeline";
   import { windowTimeline } from "../../../lib/timeline-window";
   import CommentMarkdown from '../../github-markdown/CommentMarkdown.svelte';
   import { SvelteSet } from "svelte/reactivity";
@@ -231,8 +232,7 @@
 
     {#each visibleEntries as entry, index (entry.key)}
       {#if timelineWindow.hiddenCount > 0 && index === timelineWindow.before.length}
-        <li class="relative flex gap-2">
-          <span class="size-[22px] shrink-0" aria-hidden="true"></span>
+        <TimelineStep layout="activity">
           <button
             type="button"
             class="cursor-pointer rounded-md px-2 py-1 text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -240,16 +240,13 @@
           >
             Show {Math.min(revealPage, timelineWindow.hiddenCount)} of {timelineWindow.hiddenCount} hidden events
           </button>
-        </li>
+        </TimelineStep>
       {/if}
       {#if entry.type === "activity"}
-        {@const glyph = activityLine(entry.activity, currentUserId).glyph}
+        {@const glyphPath = activityLine(entry.activity, currentUserId).glyph}
         {@const artifact = linkedArtifactForActivity(entry.activity, links)}
-        <li class="relative flex gap-2">
-          <span
-            class="relative z-10 mt-0.5 grid size-[22px] shrink-0 place-items-center rounded-full bg-[color-mix(in_oklch,var(--foreground)_6%,var(--background))] text-muted-foreground"
-            aria-hidden="true"
-          >
+        <TimelineStep layout="activity">
+          {#snippet glyph()}
             <svg
               width="12"
               height="12"
@@ -258,9 +255,9 @@
               stroke="currentColor"
               stroke-width="0.875"
               stroke-linecap="round"
-              stroke-linejoin="round"><path d={glyph} /></svg
+              stroke-linejoin="round"><path d={glyphPath} /></svg
             >
-          </span>
+          {/snippet}
           <div class="min-w-0 flex-1 pt-1">
             <p class="text-muted-foreground">
               <ActivityRow activity={entry.activity} self={currentUserId} />
@@ -279,13 +276,13 @@
               </div>
             {/if}
           </div>
-        </li>
+        </TimelineStep>
       {:else if entry.type === "provider"}
         {@const { event } = entry}
-        <li class="relative flex gap-2">
-          <span class="relative z-10 mt-0.5 grid size-[22px] shrink-0 place-items-center rounded-full bg-[color-mix(in_oklch,var(--foreground)_6%,var(--background))] text-muted-foreground" aria-hidden="true">
+        <TimelineStep layout="activity">
+          {#snippet glyph()}
             <History size={12} />
-          </span>
+          {/snippet}
           <p class="min-w-0 flex-1 pt-1 text-muted-foreground">
             <span class="font-medium text-foreground">{event.actor ?? providerName}</span>
             {event.text}
@@ -301,7 +298,7 @@
             {/if}
             <span title={new Date(entry.at).toLocaleString()}>· {relativeTime(entry.at)}</span>
           </p>
-        </li>
+        </TimelineStep>
       {:else}
         {@const comment = entry.comment}
         {@const agent = isAgent(comment)}
@@ -431,12 +428,11 @@
       {/if}
     {:else}
       {#if filter === "comments" || (!providerPending && !providerError)}
-      <li class="relative flex gap-2">
-        <span class="size-[22px] shrink-0" aria-hidden="true"></span>
+      <TimelineStep layout="activity">
         <p class="min-w-0 flex-1 pt-1 text-muted-foreground">
           {filter === "comments" ? "No comments yet." : "No activity yet."}
         </p>
-      </li>
+      </TimelineStep>
       {/if}
     {/each}
   </ol>

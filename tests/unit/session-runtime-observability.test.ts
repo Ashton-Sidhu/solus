@@ -466,7 +466,7 @@ describe.serial('SessionRuntime observability hooks', () => {
       options: { prompt: 'caller', promptSource: 'typed' },
     })
     await caller.agentSessionId
-    const created = await orchestrator.spawn('thread-1', spawnOrder(), false)
+    const created = await orchestrator.spawn('thread-1', spawnOrder())
     expect(created.agentSessionId).toBe('thread-2')
     const settled = new Promise<void>((resolve) => plane.on('event', (_sessionId, event: NormalizedEvent) => {
       if (event.type === 'agent_conversation_update' && event.update.phase === 'settled') resolve()
@@ -510,11 +510,11 @@ describe.serial('SessionRuntime observability hooks', () => {
       options: { prompt: 'caller', promptSource: 'typed' },
     })
     await caller.agentSessionId
-    const created = await orchestrator.spawn('thread-1', spawnOrder(), true)
+    const created = await orchestrator.spawn('thread-1', spawnOrder())
     // The caller's own turn ends while it waits: it is held running, not idle.
     backend.complete('thread-1', 0)
     await caller.done
-    expect(orchestrator.isAwaitingReplies('solus-caller')).toBe(true)
+    expect(orchestrator.isWaitingForAgents('solus-caller')).toBe(true)
     const reportStarted = new Promise<void>((resolve) => { backend.onStart = resolve })
     backend.complete('thread-2', 0)
     await reportStarted

@@ -281,7 +281,7 @@ export class AppRuntime {
       app = {
         id: push.app.id, organizationId: 'local', ownerKey: hostUserKey(), slug: push.app.slug,
         name: descriptor.name.slice(0, 80), description: descriptor.description, customName: null, customDescription: null, colorHue: null,
-        activeVersion: null, stopped: false, agentAccess: true,
+        activeVersion: null, stopped: false, agentAccess: true, operationAgentSettings: {},
         repository: this.builds.nameFor('local', push.app.id), latestRevision: push.sourceCommit, project: null, createdBy: hostAttribution(),
         webhookIds: {}, createdAt: at, updatedAt: at,
       }

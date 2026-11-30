@@ -119,7 +119,13 @@ class SeatsStore {
       const seats = await serverConnections.apiFor(serverId).seatList()
       this.seats.set(serverId, seats)
       for (const seat of seats) {
-        if (seat.state !== 'connecting') this.verifications.delete(seatKey(serverId, seat.provider))
+        if (seat.state === 'connecting') continue
+        const key = seatKey(serverId, seat.provider)
+        // A sign-in that started here and has ended also ends its wait: the event
+        // that says so can be lost in a reconnect, and the row would wait forever.
+        if (this.verifications.delete(key)) {
+          for (const settle of this.settleWaiters.get(key)?.splice(0) ?? []) settle(seat.state, seat.error)
+        }
       }
     } catch {
       // An older host, or a connection that dropped: the rows keep their last answer.
@@ -141,6 +147,12 @@ class SeatsStore {
       }
       void this.load(serverId)
     })
+    // A host that connects again may have finished a sign-in while the event could not reach this client.
+    const stopReconnects = serverConnections.onReadinessChange((serverId, readiness) => {
+      if (readiness === 'ready' && [...this.verifications.keys()].some((key) => key.startsWith(`${serverId}|`))) void this.load(serverId)
+    })
+    const stopEvents = this.stopListening
+    this.stopListening = () => { stopEvents(); stopReconnects() }
     return () => {
       this.stopListening?.()
       this.stopListening = null

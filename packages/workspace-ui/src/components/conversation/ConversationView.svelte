@@ -966,7 +966,7 @@
           <ComposingLine serverId={runHost(sess.run)} sessionId={sess.id} />
 
           {#if showSessionActions}
-            <div class="min-h-9"></div>
+            <div class="min-h-10"></div>
           {/if}
         </div>
       </div>

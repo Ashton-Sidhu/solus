@@ -17,6 +17,7 @@ export interface ThreadRowProviderInstance {
 }
 
 const solusProviderNames = new Map<string, string>([
+  ["antigravity", "Google Antigravity"],
   ["claudeAgent", "Claude Code"],
   ["codex", "Codex"],
   ["opencode", "OpenCode"],

@@ -1,7 +1,7 @@
 import { createLogger } from '../../logger'
 import { actingPreferences } from '../person-settings'
 import { taskIdForSession } from '../../data/tasks/task-sessions'
-import { pendingAsyncQuestions } from '../../data/sessions/async-questions'
+import { asyncQuestionStore } from '../../data/sessions/async-questions'
 import { DEFAULT_EXECUTION_PREFERENCES } from '@solus/contracts/settings'
 import { settleSetupCard } from '@solus/contracts/setup-card'
 import { ANY_ORGANIZATION } from '../../admission/principal'
@@ -53,11 +53,9 @@ export class SessionWatchers {
     if (!clients.has(clientId)) {
       clients.add(clientId)
       this.rt.emit('watchers-changed', sessionId)
-      // A client must know the session folders before a `git_context` names one of them.
-      this.rt.sessionFolders.replayTo(sessionId, clientId)
     }
     log.info('session_watched', { sessionId, clientId, watchers: clients.size })
-    const pendingQuestions = pendingAsyncQuestions(sessionId).map(({ questionId, questions, responseMode }) => ({ questionId, questions, responseMode }))
+    const pendingQuestions = asyncQuestionStore.pendingQuestions(sessionId).map(({ questionId, questions, responseMode }) => ({ questionId, questions, responseMode }))
     const pending = pendingQuestions.length ? { pendingQuestions } : {}
     const setupRuntime = after === undefined ? this.replaySetup(sessionId, clientId) : null
     if (!input.attachRuntime) return pending

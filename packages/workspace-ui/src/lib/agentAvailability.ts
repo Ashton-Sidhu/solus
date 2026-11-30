@@ -24,19 +24,16 @@ export function agentLabel(
 }
 
 export function buildAgentAvailabilityRows(
-  agents: AgentMetadata[],
   metadataByAgent: Record<string, AgentMetadata | null>,
   isDevelopment = false,
 ): AgentAvailabilityRow[] {
-  return agents.filter((agent) => isModelPickerAgentVisible(agent.id, isDevelopment)).map((agent) => {
-    const metadata = metadataByAgent[agent.id] ?? agent;
-    const binaryAvailable = metadata?.available === true;
-
-    return {
+  return Object.values(metadataByAgent)
+    .filter((agent) => agent !== null)
+    .filter((agent) => isModelPickerAgentVisible(agent.id, isDevelopment))
+    .map((agent) => ({
       id: agent.id,
-      label: metadata?.label ?? agent.label,
-      enabled: binaryAvailable,
-      reason: metadata?.unavailableReason ?? `${agent.label} is not installed`,
-    };
-  });
+      label: agent.label,
+      enabled: agent.available === true,
+      reason: agent.unavailableReason ?? `${agent.label} is not installed`,
+    }));
 }

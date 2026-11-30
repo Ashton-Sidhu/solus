@@ -1,8 +1,25 @@
+import { isChat, NEW_CHAT_DIRECTORY } from "@solus/contracts/chat";
+import { findDraftHostCheckout } from "../features/threads/new-task-project-selection";
+import { codebasePickerDestinations } from "./codebase-picker";
 import { solus } from "./runtime";
 
 export interface DraftAttachmentSource {
   hostId: string;
   sessionId: string;
+}
+
+export function draftPathOnHost(path: string, sourceHostId: string, targetHostId: string, codebaseId?: string | null): string | undefined {
+  if (isChat(path)) return NEW_CHAT_DIRECTORY;
+  const container = codebaseId ? solus.codebases.containerCodebaseAt(sourceHostId, path) : undefined;
+  if (container && container.id === codebaseId) {
+    return codebasePickerDestinations(container, solus.codebases.hosts())
+      .find((host) => host.hostId === targetHostId && host.isReady)?.roots
+      .find((root) => root.container)?.path;
+  }
+  return findDraftHostCheckout(
+    solus.threads.projects(), { hostId: sourceHostId, path }, targetHostId,
+    (checkout) => !codebaseId || solus.codebases.codebasesOfFolder(targetHostId, checkout).some(({ id }) => id === codebaseId),
+  );
 }
 
 /** Prepare the destination before changing the route. Cancelling the picker keeps the original draft. */

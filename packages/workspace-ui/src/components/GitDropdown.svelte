@@ -164,11 +164,6 @@
   // Only a switch in place can create a branch here; a dispatch picks from origin.
   const newBranch = $derived(pendingDispatch ? null : newBranchFromSearch(query, branches));
 
-  // A new worktree of a codebase has more to choose: its repositories, and the
-  // base branch of a folder with no repository. The menu stays open for them.
-  const hasWorktreeOptions = $derived(
-    !!plainFolder || (worktreeRepositories?.rows.length ?? 0) > 0,
-  );
 
   function handleOpenAutoFocus() {
     // A folder with no repository has no branches and no worktrees to read.
@@ -206,8 +201,11 @@
     onSelectNewWorktree?.();
   }
 
+  // A new worktree of a folder with no repository needs a base branch, so the
+  // menu stays open on its field. The repositories of a codebase have a
+  // default set: the menu closes, and opening it again changes them.
   function selectStartIn(worktree: boolean) {
-    if (!(worktree && hasWorktreeOptions)) open = false;
+    if (!(worktree && plainFolder)) open = false;
     onSelectStartIn?.(worktree);
   }
 

@@ -1,9 +1,11 @@
 import { resourceAllows } from "@solus/contracts/permissions";
 import { Note, useSettingsAction } from "./SettingsFeedback";
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import { Alert } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import type { HostApi } from "@solus/client-core/host-api";
+import { providerOperationText } from "@solus/client-core/provider-update-text";
+import { isProviderUpdateActive } from "@solus/contracts/host-update-types";
 import type { ProjectConfig } from "@solus/contracts/types";
 import { CODEBASE_NAMING_MODES } from "@solus/contracts/codebases";
 import { WORKTREE_BRANCH_NAMING_MODES } from "@solus/contracts/worktree-branch-naming";
@@ -17,6 +19,7 @@ import { SettingsRow } from "../features/settings/components/SettingsRow";
 import { SettingsSwitchRow } from "../features/settings/components/SettingsSwitchRow";
 import { SettingsSection } from "../features/settings/components/SettingsSection";
 import { ListChoiceRow } from "../components/ui/ListChoiceRow";
+import { Toast } from "../components/ui/Toast";
 import { useSettingsEnvironmentMenu } from "../features/settings/components/SettingsEnvironmentFilterHeader";
 import { useSolusSettingsFilter } from "../features/settings/settings-environment-filter";
 import { SettingsPage, TextSetting } from "./SettingsPages";
@@ -79,11 +82,70 @@ function HostMaintenance({ id, label }: { id: string; label: string }) {
       )}
       {action.kind === "manual" && <Note>{action.text}</Note>}
       {state.data?.providers.map((p) => (
-        <Note key={p.agent}>
-          {p.agent} · {p.installedVersion ?? "Not installed"}
-        </Note>
+        p.agent === "codex" && state.api ? (
+          <CodexMaintenance key={p.agent} status={p} api={state.api} refresh={state.refresh}
+            mayUpdate={state.data?.install !== "cloud" && canCheck} hostLabel={label} />
+        ) : <Note key={p.agent}>{p.agent} · {p.installedVersion ?? "Not installed"}</Note>
       ))}
     </SettingsSection>
+  );
+}
+
+function CodexMaintenance({ status, api, refresh, mayUpdate, hostLabel }: {
+  status: import("@solus/contracts/host-update-types").ProviderUpdateStatus;
+  api: HostApi;
+  refresh: () => void;
+  mayUpdate: boolean;
+  hostLabel: string;
+}) {
+  const [requesting, setRequesting] = useState(false);
+  const [requestError, setRequestError] = useState<string | null>(null);
+  const [dismissed, setDismissed] = useState<string | null>(null);
+  const update = status.update;
+  const active = requesting || isProviderUpdateActive(update);
+  const canUpdate = mayUpdate && status.check.kind === "available" && !active;
+  const toastKey = update?.operationId ? `${update.operationId}:${update.phase}` : null;
+
+  async function install() {
+    if (!canUpdate) return;
+    setRequesting(true);
+    setRequestError(null);
+    setDismissed(null);
+    try {
+      await api.setupInstallAgentCli({
+        agent: "codex",
+        installation: status.installation?.canUpdate === false ? "native" : undefined,
+      });
+    } catch (error) {
+      setRequestError(error instanceof Error ? error.message : String(error));
+    } finally {
+      refresh();
+      setRequesting(false);
+    }
+  }
+
+  const showToast = requestError || requesting || (toastKey && toastKey !== dismissed);
+  const failed = requestError !== null || (!requesting && update?.phase === "failed");
+  const succeeded = !requesting && !failed && update?.phase === "succeeded";
+  return (
+    <>
+      <Note>Codex · {status.installedVersion ?? "Not installed"}</Note>
+      {canUpdate && (
+        <SettingsRow icon="arrow.down.circle" label={failed ? "Retry Codex update" : "Update Codex"}
+          onPress={() => void install()} />
+      )}
+      {showToast && (
+        <Toast
+          message={failed ? `Could not update Codex on ${hostLabel}`
+            : succeeded ? `Codex ${update.version} is ready on ${hostLabel}` : `Updating Codex on ${hostLabel}…`}
+          description={requestError ?? providerOperationText(update) ?? undefined}
+          tone={failed ? "danger" : succeeded ? "success" : "default"}
+          busy={active}
+          action={failed && canUpdate ? { label: "Retry", onPress: () => void install() } : undefined}
+          onDismiss={() => { setDismissed(toastKey); setRequestError(null); }}
+        />
+      )}
+    </>
   );
 }
 export function MaintenanceSettings() {

@@ -4,7 +4,7 @@ import { SOLUS_THEME_SNAPSHOT, sandboxThemeCss, wrapSandboxDocument } from '@sol
 import { BROWSER_PARTITION_PREFIX, type BrowserConsoleEntry } from '@solus/contracts/browser-types'
 import { inlineLocalImages } from '@solus/contracts/html-local-images'
 import { browserHeadlessHost, type BrowserSurfaceDriver } from '../../browser/surface-driver'
-import { saveArtifactMeasurements, type ArtifactMeasurements } from './artifact-layout'
+import { type ArtifactMeasurements, artifactLayoutStore } from './artifact-layout'
 import { createLogger } from '../../logger'
 
 const log = createLogger('folio', 'artifact-preview.ts')
@@ -310,7 +310,7 @@ export async function previewArtifactHtml(input: {
         if (Number.isFinite(height) && height > 0) sizes.push([frameWidth, height])
       }
       sizes.sort((a, b) => a[0] - b[0])
-      await saveArtifactMeasurements(input.html, sizes)
+      await artifactLayoutStore.saveMeasurements(input.html, sizes)
     } catch (error) {
       log.debug('artifact_layout_unavailable', { error: String(error) })
     }

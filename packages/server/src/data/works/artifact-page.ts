@@ -11,19 +11,30 @@ import { Work } from './work'
  * the host measured the version in, so the phone's frame fits it.
  */
 
+const LIGHT_THEME_CSS = sandboxThemeCss(false, (variable) => SOLUS_THEME_SNAPSHOT.light[variable])
+const DARK_THEME_CSS = sandboxThemeCss(true, (variable) => SOLUS_THEME_SNAPSHOT.dark[variable])
+
+const escapeScriptString = (value: string) => JSON.stringify(value).replace(/</g, '\\u003c')
+
 // The T3 phone client sends its theme in the URL fragment before the first
 // paint, and later as an MCP Apps host-context message
 // (`apps/mobile/packages/shared/src/htmlRender.ts`). This bridge applies both
-// over the light theme the document starts with. In a top-level page, a link
-// opens a new window, which the phone gives to its browser.
+// over the light theme the document starts with, and switches the base Solus
+// theme stylesheet so `--solus-*` tokens follow dark mode too. In a top-level
+// page, a link opens a new window, which the phone gives to its browser.
 const PHONE_BRIDGE = `<script>(function(){
   var d = document, s = d.createElement("style");
+  var lightCss = ${escapeScriptString(LIGHT_THEME_CSS)};
+  var darkCss = ${escapeScriptString(DARK_THEME_CSS)};
   s.id = "solus-phone-theme";
   s.textContent = "html{overflow:auto}";
   (d.head || d.documentElement).appendChild(s);
   function apply(appearance, variables){
+    var isLight = appearance === "light";
+    var base = d.getElementById("solus-artifact-theme");
+    if (base) base.textContent = isLight ? lightCss : darkCss;
     if (!variables || typeof variables !== "object") return;
-    var css = ":root{color-scheme:" + (appearance === "light" ? "light" : "dark") + ";";
+    var css = ":root{color-scheme:" + (isLight ? "light" : "dark") + ";";
     for (var k in variables) if (/^--[a-z0-9-]+$/.test(k)) css += k + ":" + String(variables[k]).replace(/[;{}<>]/g, "") + ";";
     s.textContent = css + "}html{overflow:auto}";
   }
@@ -46,9 +57,12 @@ const PHONE_BRIDGE = `<script>(function(){
   }, true);
 })();</script>`
 
+const VIEWPORT_META = '<meta name="viewport" content="width=device-width, initial-scale=1">'
+const HAS_VIEWPORT_META = /<meta\b[^>]*name\s*=\s*["']?viewport\b/i
+
 export function artifactPageDocument(html: string): string {
-  const themeCss = sandboxThemeCss(false, (variable) => SOLUS_THEME_SNAPSHOT.light[variable])
-  return wrapSandboxDocument(PHONE_BRIDGE + html, themeCss)
+  const viewport = HAS_VIEWPORT_META.test(html) ? '' : VIEWPORT_META
+  return wrapSandboxDocument(viewport + PHONE_BRIDGE + html, LIGHT_THEME_CSS)
 }
 
 /** The body of one saved version of an artifact work in `scope`, or null when it has none. */

@@ -19,8 +19,8 @@
     serversStore,
     toolsStore,
   } from "../../contexts";
-  import { localApi } from "@solus/client-core/local-api";
   import { toasts } from "../../lib/toasts";
+  import { openWorkspaceAgentSession, workspaceOpenState } from "../../lib/workspace-open";
   import { useKeybinding } from "../../lib/keybindings/use-keybinding.svelte";
   import { comboHint } from "../../lib/keybindings/manifest";
   import { requestInputFocus } from "../../lib/inputFocus";
@@ -33,7 +33,6 @@
   import { sessionComposerMode } from "../../contexts/sharing/resource-roles";
   import DiffSummaryCard from "../conversation/DiffSummaryCard.svelte";
   import type { SessionAction } from "./lib/session-actions";
-  import { hostPolicy } from "@solus/client-core/host-policy";
   import "./SessionActionRow.css";
   import { checkoutGit, runHost, workingPlace } from "../../contexts/workspace/run-location";
   import RunOnPicker from "../servers/RunOnPicker.svelte";
@@ -83,25 +82,24 @@
   const showOpenFiles = $derived(
     showNativeDesktopActions && hasUncommittedChanges && hasSessionChanges,
   );
-  const remoteHost = $derived.by(() => {
-    if (hostPolicy.isClientMachine(runHost(sess?.run))) return null;
-    return serversStore.hostFor(runHost(sess?.run)) ?? null;
-  });
+  const sessionServerId = $derived(runHost(sess?.run));
+  const openState = $derived(workspaceOpenState(sessionServerId, { readTools: false }));
+  const canOpenSessionTerminal = $derived(openState.canOpenTerminal || openState.canCopySshCommand);
   // Names the terminal that will actually open — the one already attached to
   // the shared tmux session, or the Settings fallback when none is.
-  const terminalLabel = $derived(
-    remoteHost
-      ? `Terminal is not available for sessions on ${remoteHost.label}`
-      : toolsStore.resolvedTerminal
-        ? `Open session in ${toolsStore.resolvedTerminal.name}`
-        : "Open session in terminal",
-  );
+  const terminalLabel = $derived.by(() => {
+    if (openState.canCopySshCommand) return "Copy SSH command to resume session";
+    const base = toolsStore.resolvedTerminal
+      ? `Open session in ${toolsStore.resolvedTerminal.name}`
+      : "Open session in terminal";
+    return openState.isLocal ? base : `${base} (SSH)`;
+  });
   const hasAgentSession = $derived(!!sess?.agentSessionId);
   const canPin = $derived(hasAgentSession && sidebarStore.canPinSession(sess?.id));
   // Forking mid-turn is allowed: the fork branches from the source's last
   // settled turn rather than the one still being written.
   const showContinueWorktree = $derived(
-    hasAgentSession && !isRunning && !checkoutGit(sess?.run)?.worktreePath,
+    hasAgentSession && !isRunning && !isCreatingWorktree && !checkoutGit(sess?.run)?.worktreePath,
   );
   const isPinned = $derived(
     sidebarStore.isPinned(sess?.id, runHost(sess?.run)),
@@ -161,17 +159,18 @@
   });
 
   function handleOpenTerminal() {
-    if (!tab || remoteHost) return;
-    // Opening one attaches a terminal to the shared session, so re-resolve:
-    // the next launch reuses it rather than starting the fallback.
-    void session
-      .apiFor(tabId)
-      .openInTerminal(session.ctxFor(tabId), theme.fallbackTerminal)
-      .then((launched) => {
-        if (!launched) toasts.error("Could not open the terminal. Check that the terminal and tmux are installed.");
-        else if (localApi.getPlatform() === "linux") toasts.info("Command sent to the terminal. Switch to its window to continue.");
-        void toolsStore.refreshResolvedTerminal(theme.fallbackTerminal);
-      }).catch((error) => toasts.error(error instanceof Error ? error.message : "Could not open the terminal."));
+    if (!tab || !sessionServerId || !canOpenSessionTerminal) return;
+    const ctx = session.ctxFor(tabId);
+    const cwd = ctx.session.gitContext?.worktreePath || ctx.session.workingDirectory || "~";
+    const agentId = ctx.session.provider ?? ctx.statusBar.activeAgent;
+    void openWorkspaceAgentSession({
+      serverId: sessionServerId,
+      cwd,
+      agentId,
+      agentSessionId: ctx.session.agentSessionId,
+      sessionId: ctx.session.sessionId,
+      fallbackTerminalId: theme.fallbackTerminal,
+    });
     requestInputFocus();
   }
 
@@ -235,13 +234,12 @@
         run: () => (reviewFilesOpen = true),
       });
     }
-    if (showNativeDesktopActions) {
+    if (canOpenSessionTerminal) {
       actions.push({
         id: "terminal",
         label: terminalLabel,
         icon: TerminalIcon,
-        shortcut: comboHint("orb.open-terminal"),
-        isDisabled: !!remoteHost,
+        shortcut: openState.canOpenTerminal ? comboHint("orb.open-terminal") : "",
         run: handleOpenTerminal,
       });
     }
@@ -257,10 +255,9 @@
     if (showContinueWorktree) {
       actions.push({
         id: "worktree",
-        label: isCreatingWorktree ? "Creating worktree…" : "Continue in a new worktree",
+        label: "Continue in a new worktree",
         icon: WorktreeIcon,
         shortcut: comboHint("global.continue-worktree"),
-        isDisabled: isCreatingWorktree,
         run: () => handleContinueWorktree(),
       });
     }
@@ -314,11 +311,7 @@
     { enabled: () => tabId === session.focusedChatTabId && isVisibleRow() },
   );
   useKeybinding("global.continue-worktree", () => handleContinueWorktree("keybinding"), {
-    enabled: () =>
-      tabId === session.focusedChatTabId &&
-      isVisibleRow() &&
-      showContinueWorktree &&
-      !isCreatingWorktree,
+    enabled: () => tabId === session.focusedChatTabId && isVisibleRow() && showContinueWorktree,
   });
   useKeybinding(
     "orb.toggle",
@@ -327,7 +320,7 @@
   );
   useKeybinding("orb.open-terminal", () => handleOpenTerminal(), {
     enabled: () =>
-      tabId === session.focusedChatTabId && shell.supportsNativeSettings && isVisibleRow(),
+      tabId === session.focusedChatTabId && canOpenSessionTerminal && isVisibleRow(),
   });
   useKeybinding("orb.pin", () => handleTogglePin(), {
     enabled: () => tabId === session.focusedChatTabId && canPin && isVisibleRow(),
@@ -336,111 +329,111 @@
 
 <!-- The row belongs to the bar, not to the transcript, so it rides on the
      bar's live top edge and travels with a fold on the fold's own curve
-     (ADR-0027). The root spans the reading column; the row starts at its left
-     edge, clear of the activity strip. -->
+     (ADR-0027). The row spans the bar's own width, so its left item lines up
+     with the bar. `--solus-reading-max` holds a percentage, which resolves
+     against the element that reads it: the inner box reads it inside the same
+     1rem gutters as the dock around the bar, or the row would come out wider
+     than the bar. -->
 <div
   bind:this={rootEl}
-  class="session-action-root pointer-events-none absolute inset-x-0 top-0 bottom-[var(--solus-composer-height,0px)] z-[6] mx-auto [contain:layout]"
+  class="session-action-root pointer-events-none absolute inset-x-4 top-0 bottom-[var(--solus-composer-height,0px)] z-[6] [contain:layout]"
 >
-  {#if isActionListOpen}
-    <div class="pointer-events-auto absolute inset-x-0 bottom-1.5">
-      <SessionActionList actions={listActions} onClose={closeActionList} />
-    </div>
-  {:else}
-    <!-- The activity strip takes this corner while it shows; a plan waits then,
-         so the host could not change anyway. The picker also hides while the
-         reader is scrolled up, and hides itself when there is no other host
-         to run on. -->
-    {#if sess && showRunOn}
+  <div class="relative mx-auto h-full max-w-(--solus-reading-max)">
+    {#if isActionListOpen}
+      <div class="pointer-events-auto absolute inset-x-0 bottom-0.5">
+        <SessionActionList actions={listActions} onClose={closeActionList} />
+      </div>
+    {:else}
+      <!-- The activity strip takes this corner while it shows; a plan waits then,
+           so the host could not change anyway. The picker also hides while the
+           reader is scrolled up, and hides itself when there is no other host
+           to run on. The button's edge sits on the bar's edge, and the
+           label's baseline sits on the icons' bottom edge. -->
+      {#if sess && showRunOn}
+        <div
+          bind:clientWidth={runOnWidth}
+          class="pointer-events-auto absolute bottom-0 left-0 flex min-w-0 max-w-[calc(50%-1rem)] items-center"
+        >
+          <RunOnPicker
+            run={sess.run}
+            requesterId={tabId}
+            locked={isRunOnLocked}
+            onRun={(next) => session.runHosts.change(tabId, next.location)}
+            onDismiss={() => requestInputFocus({ tabId })}
+            variant="header"
+            {paneId}
+          />
+        </div>
+      {/if}
       <div
-        bind:clientWidth={runOnWidth}
-        class="pointer-events-auto absolute bottom-1.5 left-0 flex min-w-0 max-w-[calc(50%-1rem)] items-center"
+        class="pointer-events-auto absolute bottom-0.5 left-1/2 flex -translate-x-1/2 items-center gap-1 whitespace-nowrap text-workspace-chrome text-(--solus-text-tertiary)"
+        style:max-width="calc(100% - {reservedWidth * 2}px - 1rem)"
+        role="toolbar"
+        aria-label="Session actions"
       >
-        <RunOnPicker
-          run={sess.run}
-          requesterId={tabId}
-          locked={isRunOnLocked}
-          onRun={(next) => session.runHosts.change(tabId, next.location)}
-          onDismiss={() => requestInputFocus({ tabId })}
-          variant="header"
-          {paneId}
-        />
+        {#if jumpToEndAction}
+          {@render actionButton(jumpToEndAction)}
+        {/if}
+        {#if hasProgress}
+          <SessionProgressButton
+            progress={progress!}
+            {isRunning}
+            {progressAllDone}
+            {progressFraction}
+            {progressHeader}
+            bind:stepsOpen
+          />
+        {/if}
+
+        {#each rowActions as action (action.id)}
+          {@render actionButton(action)}
+        {/each}
+        {#if showOpenFiles}
+          <Popover.Root
+            bind:open={reviewFilesOpen}
+            onOpenChange={(open) => {
+              if (!open) requestInputFocus();
+            }}
+          >
+            <Popover.Content
+              class="files-pop progress-popover p-0"
+              customAnchor="#{filesAnchorId}"
+              side="top"
+              sideOffset={11}
+              role="dialog"
+              aria-label="Changed files"
+            >
+              <DiffSummaryCard
+                {tabId}
+                changedFiles={sessionChangedFiles}
+                onOpenDiff={(filePath, repositoryPath) => {
+                  if (repositoryPath) session.showRepositoryDiff(tabId, repositoryPath, { kind: "session" });
+                  else session.showDiff(tabId, { kind: "session" }, filePath);
+                  reviewFilesOpen = false;
+                }}
+                onOpenFile={(filePath) => {
+                  session.openFileInFiles({ path: filePath }, tabId);
+                  reviewFilesOpen = false;
+                }}
+                embedded
+              />
+            </Popover.Content>
+          </Popover.Root>
+        {/if}
       </div>
     {/if}
-    <div
-      class="pointer-events-auto absolute bottom-1.5 left-1/2 flex -translate-x-1/2 items-center gap-1 whitespace-nowrap text-workspace-chrome text-(--solus-text-tertiary)"
-      style:max-width="calc(100% - {reservedWidth * 2}px - 1rem)"
-      role="toolbar"
-      aria-label="Session actions"
-    >
-      {#if jumpToEndAction}
-        {@render actionButton(jumpToEndAction)}
-      {/if}
-      {#if hasProgress}
-        <SessionProgressButton
-          progress={progress!}
-          {isRunning}
-          {progressAllDone}
-          {progressFraction}
-          {progressHeader}
-          bind:stepsOpen
-        />
-      {/if}
-
-      {#each rowActions as action (action.id)}
-        {@render actionButton(action)}
-      {/each}
-      {#if showOpenFiles}
-        <Popover.Root
-          bind:open={reviewFilesOpen}
-          onOpenChange={(open) => {
-            if (!open) requestInputFocus();
-          }}
-        >
-          <Popover.Content
-            class="files-pop progress-popover p-0"
-            customAnchor="#{filesAnchorId}"
-            side="top"
-            sideOffset={11}
-            role="dialog"
-            aria-label="Changed files"
-          >
-            <DiffSummaryCard
-              {tabId}
-              changedFiles={sessionChangedFiles}
-              onOpenDiff={(filePath, repositoryPath) => {
-                if (repositoryPath) session.showRepositoryDiff(tabId, repositoryPath, { kind: "session" });
-                else session.showDiff(tabId, { kind: "session" }, filePath);
-                reviewFilesOpen = false;
-              }}
-              onOpenFile={(filePath) => {
-                session.openFileInFiles({ path: filePath }, tabId);
-                reviewFilesOpen = false;
-              }}
-              embedded
-            />
-          </Popover.Content>
-        </Popover.Root>
-      {/if}
-    </div>
-  {/if}
+  </div>
 </div>
 
 {#snippet actionButton(action: SessionAction)}
-  <!-- All icons are the same size, and a name opens in a tooltip, so no icon
-       moves. A disabled
-       action stays focusable and hoverable, so the tooltip can say why. The
-       invisible ::after box widens the hit area to 44px tall and across the gap
-       to each neighbour, without changing how the button looks. -->
+  <!-- The invisible ::after box widens the hit area across the gaps without
+       changing how the button looks. -->
   <Tooltip.Root delayDuration={150} ignoreNonKeyboardFocus>
     <Tooltip.Trigger
       id={action.id === "files" ? filesAnchorId : undefined}
-      onclick={() => {
-        if (!action.isDisabled) action.run();
-      }}
+      onclick={action.run}
       aria-haspopup={action.id === "files" || action.id === "prompt-stash" ? "dialog" : undefined}
       aria-expanded={action.id === "files" ? reviewFilesOpen : undefined}
-      aria-disabled={action.isDisabled}
       data-session-action={action.id}
       data-jump-to-end={action.id === "end" ? "" : undefined}
       aria-label={action.label}
@@ -451,7 +444,7 @@
           {...props}
           variant="ghost"
           size="sm"
-          class="relative h-7 rounded-full after:absolute after:-inset-x-0.5 after:-inset-y-2 after:content-[''] font-normal text-(--solus-text-tertiary) hover:text-(--solus-text-primary) focus-visible:text-(--solus-text-primary) aria-pressed:text-(--solus-accent) data-jump-to-end:border-[color:var(--solus-container-border)] data-jump-to-end:bg-[color:var(--solus-popover-bg)] data-jump-to-end:text-[color:var(--solus-text-primary)] [&_svg]:fill-transparent aria-pressed:[&_svg]:fill-current aria-disabled:cursor-default aria-disabled:opacity-50 [&_svg]:size-4! w-7 px-0"
+          class="relative h-7 rounded-full after:absolute after:-inset-x-0.5 after:-inset-y-2 after:content-[''] font-normal text-(--solus-text-tertiary) hover:text-(--solus-text-primary) focus-visible:text-(--solus-text-primary) aria-pressed:text-(--solus-accent) data-jump-to-end:border-[color:var(--solus-container-border)] data-jump-to-end:bg-[color:var(--solus-popover-bg)] data-jump-to-end:text-[color:var(--solus-text-primary)] [&_svg]:fill-transparent aria-pressed:[&_svg]:fill-current [&_svg]:size-4! w-7 px-0"
         >
           <action.icon size={16} />
           {#if action.count !== undefined}

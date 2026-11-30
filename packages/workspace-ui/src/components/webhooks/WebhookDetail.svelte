@@ -1,11 +1,10 @@
 <script lang="ts">
-  /** One webhook (docs/plans/webhooks.md §3.3, §4): its URL with Copy and Rotate,
+  /** One webhook (docs/plans/webhooks.md §3.3, §4): its addresses with their URLs, Rotate,
    *  Pause and Resume, Delete, the editor, the deliveries, and the dry run. With
    *  a `new` target it is the editor for a new webhook. */
   import { untrack } from "svelte";
   import {
     ArrowLeft as ArrowLeftIcon,
-    Copy as CopyIcon,
     RefreshCw as RotateIcon,
     ShieldAlert as ShieldAlertIcon,
   } from "@lucide/svelte";
@@ -16,8 +15,10 @@
   import WebhookEditor from "./WebhookEditor.svelte";
   import WebhookDeliveries from "./WebhookDeliveries.svelte";
   import WebhookDryRun from "./WebhookDryRun.svelte";
+  import WebhookAddresses from "./WebhookAddresses.svelte";
+  import type { HostAddressSource } from "@solus/contracts/host-addresses";
   import { hostLabelFor, rowReachabilityText } from "./lib/webhook-host";
-  import { REACHABILITY_TEXT, urlModeLabel } from "./lib/webhook-reachability";
+  import { reachLabel, withAddress } from "./lib/webhook-reachability";
   import { webhookState, webhookStateLabel, type WebhookOpenTarget } from "./lib/webhooks-view";
   import {
     createInputFromDraft,
@@ -48,7 +49,7 @@
   );
   const row = $derived(target.kind === "webhook" ? webhooksStore.get(target.serverId, target.webhookId) : undefined);
   const webhook = $derived(row?.webhook);
-  const url = $derived(target.kind === "webhook" ? webhooksStore.urlFor(target.serverId, target.webhookId) : null);
+  const urls = $derived(target.kind === "webhook" ? webhooksStore.urlsFor(target.serverId, target.webhookId) : null);
   const isOwner = $derived(target.kind === "new" || (target.kind === "webhook" && webhooksStore.isOwner(target.serverId, target.webhookId)));
   const status = $derived(webhook ? webhookState(webhook) : null);
   const reachability = $derived(row ? rowReachabilityText(row) : null);
@@ -129,13 +130,20 @@
     void run(() => webhooksStore.update(hostId, webhookId, { enabled }), enabled ? "Could not resume the webhook." : "Could not pause the webhook.");
   }
 
-  function copyUrl() {
+  function copyUrl(url: string) {
     if (target.kind !== "webhook") return;
     const { serverId: hostId, webhookId } = target;
     void run(async () => {
-      await webhooksStore.copyUrl(hostId, webhookId);
+      await webhooksStore.copyUrl(hostId, webhookId, url);
       toasts.success("Copied the URL.");
     }, "Could not copy the URL.");
+  }
+
+  function setAddress(source: HostAddressSource, taken: boolean) {
+    if (target.kind !== "webhook" || !webhook) return;
+    const { serverId: hostId, webhookId } = target;
+    const addresses = withAddress(webhook, source, taken);
+    void run(() => webhooksStore.update(hostId, webhookId, { addresses }), taken ? "Could not add the address." : "Could not remove the address.");
   }
 
   function rotate() {
@@ -156,12 +164,30 @@
   }
 </script>
 
-<div class="flex flex-col gap-8">
-  <div class="flex flex-wrap items-center gap-3">
-    <Button size="sm" variant="ghost" class="text-muted-foreground pointer-coarse:min-h-11" onclick={onClose}><ArrowLeftIcon size={14} /> Webhooks</Button>
-    <h2 class="text-lg font-medium">{target.kind === "new" ? "New webhook" : (webhook?.name ?? "Webhook")}</h2>
-    {#if status}<span class="text-sm text-muted-foreground">{webhookStateLabel(status)}</span>{/if}
-    {#if serverId}<span class="text-sm text-muted-foreground">on {hostLabelFor(serverId)}</span>{/if}
+<div class="flex max-w-3xl flex-col gap-8">
+  <div class="flex flex-col gap-2">
+    <Button size="sm" variant="ghost" class="-ml-2.5 self-start text-muted-foreground pointer-coarse:min-h-11" onclick={onClose}><ArrowLeftIcon size={14} /> Webhooks</Button>
+    <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <h2 class="text-xl font-medium">{target.kind === "new" ? "New webhook" : (webhook?.name ?? "Webhook")}</h2>
+      {#if status}<span class="text-sm text-muted-foreground">{webhookStateLabel(status)}</span>{/if}
+      {#if target.kind === "new" && connectedHosts.length > 1 && serverId}
+        <span class="flex items-center gap-1.5 text-sm text-muted-foreground">
+          on
+          <SettingsSelect
+            compact
+            ariaLabel="Host"
+            options={connectedHosts.map((host) => ({ value: host.serverId, label: host.label }))}
+            value={serverId}
+            onSelect={(next) => (chosenServerId = next)}
+          />
+        </span>
+      {:else if serverId}
+        <span class="text-sm text-muted-foreground">on {hostLabelFor(serverId)}</span>
+      {/if}
+    </div>
+    {#if target.kind === "new"}
+      <p class="text-sm text-muted-foreground">Other services send requests to its URLs, and Solus starts the work you set here. You get the URLs when you create it.</p>
+    {/if}
   </div>
 
   {#if target.kind === "webhook" && !webhook}
@@ -179,24 +205,24 @@
     {#if webhook && target.kind === "webhook"}
       <section class="flex flex-col gap-3 rounded-xl border border-border/50 p-4">
         <div class="flex flex-wrap items-center gap-2">
-          <h3 class="text-base font-medium">URL</h3>
-          <span class="text-sm text-muted-foreground">{urlModeLabel(webhook.urlMode)}</span>
+          <h3 class="text-base font-medium">Addresses</h3>
+          <span class="text-sm text-muted-foreground">{reachLabel(webhook.reach)}</span>
           {#if webhook.urlChanged}
-            <span class="rounded-full border border-(--warning) px-2 text-xs text-(--warning)">URL changed since you copied it</span>
+            <span class="rounded-full border border-(--warning) px-2 text-xs text-(--warning)">The URL you copied changed</span>
           {/if}
         </div>
-        {#if url}
-          <code class="overflow-x-auto rounded-md bg-muted/50 p-2 font-mono text-xs break-all">{url.url ?? url.path}</code>
-        {:else if !isOwner}
-          <p class="text-sm text-muted-foreground">Only the owner sees the URL.</p>
-        {/if}
+        <WebhookAddresses
+          {webhook}
+          {urls}
+          {isOwner}
+          disabled={isBusy}
+          onAdd={(source) => setAddress(source, true)}
+          onRemove={(source) => setAddress(source, false)}
+          onCopy={copyUrl}
+        />
         {#if reachability}<p class="text-sm text-muted-foreground">{reachability}</p>{/if}
         {#if isOwner}
-          <div class="flex flex-wrap gap-2">
-            <Button size="sm" variant="outline" class="pointer-coarse:min-h-11" disabled={isBusy || !url?.url} onclick={copyUrl}><CopyIcon size={14} /> Copy</Button>
-            <Button size="sm" variant="outline" class="pointer-coarse:min-h-11" disabled={isBusy} onclick={rotate}><RotateIcon size={14} /> Rotate</Button>
-          </div>
-          {#if url && !url.url}<p class="text-xs text-muted-foreground">{REACHABILITY_TEXT.noUrl}</p>{/if}
+          <Button size="sm" variant="outline" class="self-start pointer-coarse:min-h-11" disabled={isBusy} onclick={rotate}><RotateIcon size={14} /> Rotate the token</Button>
         {/if}
       </section>
 
@@ -214,27 +240,16 @@
       </section>
     {/if}
 
-    {#if target.kind === "new"}
-      <div class="flex flex-col gap-1">
-        <span class="text-xs text-muted-foreground">Host</span>
-        {#if connectedHosts.length > 0 && serverId}
-          <SettingsSelect
-            compact
-            ariaLabel="Host"
-            options={connectedHosts.map((host) => ({ value: host.serverId, label: host.label }))}
-            value={serverId}
-            onSelect={(next) => (chosenServerId = next)}
-          />
-        {:else}
-          <p class="text-sm text-muted-foreground">No host is connected.</p>
-        {/if}
-      </div>
+    {#if target.kind === "new" && !serverId}
+      <p class="text-sm text-muted-foreground">No host is connected. Connect a host to make a webhook on it.</p>
     {/if}
 
     {#if draft && serverId}
-      <section class="flex flex-col gap-3">
-        <h3 class="text-base font-medium">Settings</h3>
-        {#if !isOwner}<p class="text-sm text-muted-foreground">Only the owner can change this webhook.</p>{/if}
+      <section class="flex flex-col gap-6">
+        {#if target.kind === "webhook"}
+          <h3 class="text-base font-medium">Settings</h3>
+          {#if !isOwner}<p class="text-sm text-muted-foreground">Only the owner can change this webhook.</p>{/if}
+        {/if}
         <WebhookEditor
           bind:draft
           {serverId}
@@ -242,19 +257,27 @@
           isNew={target.kind === "new"}
           disabled={!isOwner || isBusy}
         />
-        {#if saveError}<p class="text-sm text-destructive">{saveError}</p>{/if}
-        {#if isOwner}
-          <Button size="sm" class="self-start pointer-coarse:min-h-11" disabled={isBusy} onclick={() => void save()}>
-            {target.kind === "new" ? "Create webhook" : "Save"}
-          </Button>
-        {/if}
       </section>
+
+      {#if isOwner}
+        <div class="pl-10">
+          <WebhookDryRun {serverId} webhookId={webhook?.id ?? null} actions={draft.actions} />
+        </div>
+        <div class="flex flex-col gap-2 border-t border-border/50 pt-6">
+          {#if saveError}<p role="alert" class="text-sm text-destructive">{saveError}</p>{/if}
+          <div class="flex items-center gap-2">
+            <Button size="sm" class="pointer-coarse:min-h-11" disabled={isBusy} onclick={() => void save()}>
+              {target.kind === "new" ? "Create webhook" : "Save changes"}
+            </Button>
+            {#if target.kind === "new"}
+              <Button size="sm" variant="ghost" class="text-muted-foreground pointer-coarse:min-h-11" disabled={isBusy} onclick={onClose}>Cancel</Button>
+            {/if}
+          </div>
+        </div>
+      {/if}
 
       {#if webhook && target.kind === "webhook"}
         <WebhookDeliveries serverId={target.serverId} {webhook} canReplay={isOwner && !webhook.pausedByAdmin && webhook.enabled} />
-      {/if}
-      {#if isOwner}
-        <WebhookDryRun {serverId} webhookId={webhook?.id ?? null} actions={draft.actions} />
       {/if}
     {/if}
   {/if}

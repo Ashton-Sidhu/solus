@@ -2,6 +2,7 @@ import type { DiscoveredServer } from "@solus/contracts/types";
 import type { SolusApp } from "@solus-mobile/app/solus-app";
 import type { KeyValueStore } from "@solus-mobile/platform/ports";
 import { Listeners } from "@solus-mobile/lib/listeners";
+import { automaticPairingSkipKey } from "@solus-mobile/features/hosts/host-registry";
 
 type NearbyState = {
   scanning: boolean;
@@ -21,7 +22,7 @@ export class NearbyDiscovery {
   ) {}
 
   skipAutomaticPairing(hostId: string) {
-    this.storage.setItem("nearby.skip." + hostId, "1");
+    this.storage.setItem(automaticPairingSkipKey(hostId), "1");
   }
 
   onHostReady() {
@@ -38,7 +39,7 @@ export class NearbyDiscovery {
       const found = await this.app.scanNearby();
       const remaining: DiscoveredServer[] = [];
       for (const host of found) {
-        if (!this.storage.getItem("nearby.skip." + host.installationId)) {
+        if (!this.storage.getItem(automaticPairingSkipKey(host.installationId))) {
           try {
             const result = await this.app.preview(nearbyUrl(host));
             if (

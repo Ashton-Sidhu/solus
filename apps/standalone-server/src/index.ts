@@ -1,7 +1,7 @@
 import { supervisorMessageSchema, type SupervisorMessage } from '@solus/contracts/server-update'
 import packageJson from '../../../package.json'
 import { join } from 'path'
-import { createLogger, flushLogs } from '@solus/server/logger'
+import { createLogger, flushLogs, logProcessCrashes } from '@solus/server/logger'
 import { shutdownAnalytics } from '@solus/server/analytics'
 import { shutdownOtel } from '@solus/server/otel'
 import { coerceGitCredentialAction, runGitCredentialHelper, useServerEntry, type GitCredentialAction, type GitCredentialSource } from '@solus/server/providers/github/git-credential'
@@ -236,6 +236,9 @@ function installShutdownHandlers(core: Pick<BootCore, 'shutdown'>, closeBrowserH
   process.once('SIGTERM', (signal) => void shutdown(signal))
   return () => { void shutdown('SIGTERM') }
 }
+
+// Before boot: a crash in a timer or a dropped promise must reach the log file, not only stderr.
+logProcessCrashes()
 
 main().catch((err) => {
   // A driver error arrives wrapped (drizzle's "Failed query"); the cause says why.

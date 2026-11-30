@@ -10,12 +10,14 @@
   } from "@pierre/trees";
   import {
     RotateCw as ArrowClockwiseIcon,
+    Check as CheckIcon,
     FilePlus as FilePlusIcon,
     FileText as FileTextIcon,
-    Save as FloppyDiskIcon,
     Folder as FolderIcon,
     FolderPlus as FolderPlusIcon,
     FolderTree as FileTreeIcon,
+    LoaderCircle as LoaderIcon,
+    PenLine as PenLineIcon,
     CircleAlert as WarningCircleIcon,
     Copy as CopyIcon,
     Download as DownloadIcon,
@@ -230,21 +232,29 @@
     persistHtmlFileViewMode(mode);
   }
 
-  const statusLabel = $derived.by(() => {
-    if (selectedTruncated) return "Truncated — read only";
-    if (selectedReadOnly) return "Read only";
-    if (saveState === "dirty") return "Unsaved";
-    if (saveState === "saving") return "Saving...";
-    if (saveState === "saved") return "Saved";
-    return "";
-  });
-
-  // An editable file keeps its status slot mounted, even while idle, so the
-  // first keystroke and each save step do not move the header controls.
-  const SAVE_LABELS = ["Unsaved", "Saving...", "Saved"];
-  const reservesSaveStatus = $derived(
-    selectedContents !== null && !selectedTruncated && !selectedReadOnly && canWriteFiles,
+  const readOnlyLabel = $derived(
+    selectedTruncated ? "Truncated — read only" : selectedReadOnly ? "Read only" : "",
   );
+
+  const saveIndicator = $derived.by(() => {
+    if (selectedTruncated || selectedReadOnly) return null;
+    if (saveState === "dirty") {
+      return { kind: "dirty" as const, label: "Unsaved changes", color: "text-(--warning)" };
+    }
+    if (saveState === "saving") {
+      return { kind: "saving" as const, label: "Saving…", color: "text-(--solus-text-tertiary)" };
+    }
+    if (saveState === "saved") {
+      return { kind: "saved" as const, label: "Saved", color: "text-(--solus-status-complete)" };
+    }
+    if (saveState === "conflict") {
+      return { kind: "error" as const, label: "File changed on disk", color: "text-(--solus-status-error)" };
+    }
+    if (saveState === "error") {
+      return { kind: "error" as const, label: "Save failed", color: "text-(--solus-status-error)" };
+    }
+    return null;
+  });
 
   async function copyContents() {
     const contents = markdownSurfaceRef?.currentContents() ?? filePreviewRef?.getCurrentContents() ?? selectedContents;
@@ -256,12 +266,6 @@
       toasts.error("Could not copy file contents");
     }
   }
-
-  const statusClass = $derived(
-    saveState === "saved"
-      ? "text-(--solus-status-complete)"
-      : "text-(--solus-text-tertiary)",
-  );
 
   useScope("files-pane");
   useKeybinding("files-pane.close", () => closePane());
@@ -628,6 +632,15 @@
         }
         [data-file-tree-search-input] {
           min-width: 0;
+          caret-color: AccentColor;
+        }
+        [data-item-rename-input] {
+          caret-color: AccentColor;
+        }
+        [data-file-tree-search-input]::selection,
+        [data-item-rename-input]::selection {
+          background-color: Highlight;
+          color: HighlightText;
         }
       `,
     });
@@ -739,7 +752,7 @@
           {...tooltipProps}
           variant="ghost"
           size="icon-sm"
-          class={PAGE_PILL_ICON_BTN}
+          class="{PAGE_PILL_ICON_BTN} cursor-pointer"
           aria-label={label}
           aria-pressed={pressed}
           {onclick}
@@ -783,16 +796,52 @@
   <div
     class="workspace-titlebar flex h-(--solus-chrome-row-h) shrink-0 items-center gap-2 pr-[max(0.75rem,var(--solus-pane-chrome-inset,0px))] pl-[max(0.75rem,var(--solus-chrome-lead-inset,0px))]"
   >
-    {#if selectedPath}
-      <FileIcon path={selectedPath} />
-      <div class="min-w-0 flex-1 truncate text-sm">
-        <span class="text-(--solus-text-tertiary)">{parentDirectoryOf(selectedPath)}</span><span class="text-(--solus-text-primary)">{entryDisplayName(selectedPath)}</span>
-      </div>
-    {:else}
-      <FolderIcon size={13} weight="duotone" class="shrink-0 text-(--solus-text-tertiary)" />
-      <div class="min-w-0 flex-1 truncate text-sm text-(--solus-text-primary)">
-        Files
-      </div>
+    <div class="flex min-w-0 flex-1 items-center gap-2">
+      {#if selectedPath}
+        <FileIcon path={selectedPath} />
+        <div class="min-w-0 truncate text-sm">
+          <span class="text-(--solus-text-tertiary)">{parentDirectoryOf(selectedPath)}</span><span class="text-(--solus-text-primary)">{entryDisplayName(selectedPath)}</span>
+        </div>
+        {#if readOnlyLabel}
+          <span class="shrink-0 text-xs text-(--solus-text-tertiary)" role="status">
+            {readOnlyLabel}
+          </span>
+        {:else if saveIndicator}
+          <TooltipUI.Root>
+            <TooltipUI.Trigger>
+              {#snippet child({ props: tooltipProps })}
+                <span
+                  {...tooltipProps}
+                  role="status"
+                  aria-label={saveIndicator.label}
+                  class="no-drag inline-flex size-5 shrink-0 items-center justify-center rounded-full transition-colors duration-150 {saveIndicator.color}"
+                >
+                  {#if saveIndicator.kind === "dirty"}
+                    <PenLineIcon size={13} strokeWidth={1.75} aria-hidden="true" />
+                  {:else if saveIndicator.kind === "saving"}
+                    <LoaderIcon size={13} strokeWidth={1.75} class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                  {:else if saveIndicator.kind === "saved"}
+                    <CheckIcon size={14} strokeWidth={2} aria-hidden="true" />
+                  {:else}
+                    <WarningCircleIcon size={14} strokeWidth={1.75} aria-hidden="true" />
+                  {/if}
+                </span>
+              {/snippet}
+            </TooltipUI.Trigger>
+            <TooltipUI.Content value={saveIndicator.label} />
+          </TooltipUI.Root>
+        {/if}
+      {:else}
+        <FolderIcon size={13} weight="duotone" class="shrink-0 text-(--solus-text-tertiary)" />
+        <div class="min-w-0 truncate text-sm text-(--solus-text-primary)">
+          Files
+        </div>
+      {/if}
+    </div>
+    {#if saveState === "conflict" && selectedPath}
+      {@const path = selectedPath}
+      {#snippet reloadIcon()}<ArrowClockwiseIcon size={14} />{/snippet}
+      {@render chromeAction("Reload file", () => void openFile(path), reloadIcon)}
     {/if}
     {#if selectedPath && canSaveFile && (selectedContents !== null || selectedNonText)}
       {@const path = selectedPath}
@@ -822,32 +871,6 @@
         ariaLabel="HTML file view"
         compact
       />
-    {/if}
-    {#if reservesSaveStatus}
-      <!-- Every save label shares one grid cell, so the slot is always as wide
-           as the widest one. Hidden labels leave the accessibility tree. -->
-      <div class="flex shrink-0 items-center gap-1 text-xs font-medium {statusClass}" role="status">
-        <FloppyDiskIcon size={11} class="shrink-0 {statusLabel ? '' : 'invisible'}" />
-        <span class="inline-grid tabular-nums">
-          {#each SAVE_LABELS as label (label)}
-            <span class="[grid-area:1/1] {label === statusLabel ? '' : 'invisible'}">{label}</span>
-          {/each}
-        </span>
-      </div>
-    {:else if statusLabel}
-      <div class="flex shrink-0 items-center gap-1 text-xs font-medium {statusClass}" role="status">
-        <FloppyDiskIcon size={11} class="shrink-0" />
-        <span class="tabular-nums">{statusLabel}</span>
-      </div>
-    {/if}
-    {#if saveState === "conflict" && selectedPath}
-      <button
-        type="button"
-        class="inline-flex h-6.5 shrink-0 items-center rounded-full bg-background px-2.5 text-workspace-chrome text-foreground shadow-[0_0_0_0.5px_color-mix(in_oklch,var(--foreground)_5%,transparent),0_1px_6px_color-mix(in_oklch,var(--foreground)_6%,transparent)] transition-[background-color,scale] duration-150 hover:bg-[var(--wash-1)] active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--solus-accent) pointer-coarse:tap-area"
-        onclick={() => selectedPath && openFile(selectedPath)}
-      >
-        Reload
-      </button>
     {/if}
     <!-- A plain group, not ButtonGroup: that primitive squares the inner
          corners and joins borders, and a pill wants neither. -->

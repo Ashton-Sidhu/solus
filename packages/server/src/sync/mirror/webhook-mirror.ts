@@ -1,5 +1,5 @@
 import { basename } from 'node:path'
-import type { WebhookAction, WebhookDelivery, WebhookUrlMode } from '@solus/contracts/webhooks'
+import type { WebhookAction, WebhookDelivery, WebhookReach } from '@solus/contracts/webhooks'
 import type { WebhookAdminDeliverySummary, WebhookAdminMirrorPayload, WebhookAdminRecord } from '@solus/contracts/webhook-admin'
 import { LOCAL_ORGANIZATION_ID } from '../../host/machine-kind'
 import { cloudAccountOf } from '../../host/host-user'
@@ -23,7 +23,7 @@ export interface MirroredWebhook {
   ownerKey: string
   name: string
   project: string | null
-  urlMode: WebhookUrlMode
+  reach: WebhookReach
   enabled: boolean
   actions: Pick<WebhookAction, 'type'>[]
   updatedAt: number
@@ -49,7 +49,7 @@ export function mirrorWebhook(webhook: MirroredWebhook, options: { deleted?: boo
     name: webhook.name.slice(0, 200),
     ownerUserId,
     projectName: webhook.project ? basename(webhook.project).slice(0, 200) : null,
-    urlMode: webhook.urlMode,
+    reach: webhook.reach,
     state: webhook.enabled ? 'active' : 'paused',
     actionTypes: webhook.actions.map((action) => action.type).slice(0, 10),
     // A delete is newer than the last save, so Solus Cloud does not keep the older version.

@@ -66,6 +66,7 @@ export class HostPairings {
     private readonly now = Date.now,
     /** The requester side of an approval request; tests give their own. */
     private readonly approve: typeof requestPairApproval = requestPairApproval,
+    private readonly introducedCredential?: (installationId: string) => Promise<string | null>,
   ) {}
 
   snapshot(): HostPairingsSnapshot {
@@ -86,6 +87,11 @@ export class HostPairings {
   listed(): HostPairingsSnapshot {
     const now = this.now()
     const snapshot = this.snapshot()
+    const introductions = this.introducedCredential ? readHostRecords().flatMap(({ listing, introduction, pairing, forgotten }) =>
+      introduction && !pairing && !forgotten && listing.identityKey && hostCredential(listing.installationId, 'introduction')
+        ? [{ listing, introducedAt: introduction.introducedAt }] : [],
+    ) : []
+    if (introductions.length > 0) snapshot.introductions = introductions
     return {
       ...snapshot,
       hosts: snapshot.hosts.map((host) => {
@@ -246,21 +252,24 @@ export class HostPairings {
 
   /** The client's own pairing uses a fresh code; the persistent host credential never leaves this process. */
   async forClient(installationId: string): Promise<HostClientPairing> {
-    const token = await this.credential(installationId)
     const record = findHostRecord(installationId)
-    if (!token || !record?.pairing) throw new Error('This host no longer has access to that machine. Pair it again.')
-    const url = record.pairing.url
+    const kind = record?.pairing ? 'pairing' : 'introduction'
+    const url = record?.[kind]?.url
+    if (!record || !url || record.forgotten) throw new Error('This host no longer has access to that machine. Pair it again.')
+    const token = await (kind === 'pairing' ? this.credential(installationId) : this.introducedCredential?.(installationId))
+    const isCurrent = () => findHostRecord(installationId)?.[kind]?.url === url && hostCredential(installationId, kind) === token
+    if (!token || !isCurrent()) throw new Error('This host no longer has access to that machine. Pair it again.')
     const dialed = await dialHostSocket(url, { credential: { kind: 'session-token', token } }, { timeoutMs: TIMEOUT_MS })
     if (!dialed.ok) {
-      this.noteUse(installationId, dialed.code === 'UNAUTHORIZED' ? 'It refused the credential of this pairing. Pair it again.' : `It did not accept a connection at ${url}.`)
+      if (kind === 'pairing') this.noteUse(installationId, dialed.code === 'UNAUTHORIZED' ? 'It refused the credential of this pairing. Pair it again.' : `It did not accept a connection at ${url}.`)
       throw new Error('The remote host refused this connection. Pair it again.')
     }
-    this.noteUse(installationId, null)
+    if (kind === 'pairing') this.noteUse(installationId, null)
     try {
       const result = await dialed.socket.call('connectionsGeneratePairToken', [], TIMEOUT_MS)
       if (result.error) throw new Error('The remote host could not create a client pairing code.')
       const code = codeSchema.parse(result.result).token
-      if (hostCredential(installationId, 'pairing') !== token) throw new Error('This host was forgotten while the code was made.')
+      if (!isCurrent()) throw new Error('This host changed while the code was made.')
       return { listing: record.listing, url, code }
     } finally { dialed.socket.close() }
   }

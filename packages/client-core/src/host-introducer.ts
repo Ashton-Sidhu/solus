@@ -59,8 +59,10 @@ export async function introduceHosts(hosts: readonly IntroducerHost[]): Promise<
       const [a, b, knownA, knownB] = [hosts[i]!, hosts[j]!, known[i], known[j]]
       if (!knownA || !knownB || a.installationId === b.installationId) continue
       if (knownA.refused.has(b.installationId) || knownB.refused.has(a.installationId)) continue
-      if (knownA.introduced.has(b.installationId) && knownB.introduced.has(a.installationId)) continue
-      await introduce(a, b).catch(() => undefined)
+      const aKnowsB = knownA.introduced.has(b.installationId)
+      if (aKnowsB && knownB.introduced.has(a.installationId)) continue
+      // The host that already reaches the other accepts last (`introduce`).
+      await (aKnowsB ? introduce(b, a) : introduce(a, b)).catch(() => undefined)
     }
   }
 }
@@ -82,10 +84,19 @@ export async function introducePair(a: ChosenIntroducerHost, b: ChosenIntroducer
   const names = (list: ReadonlyArray<{ installationId: string }>) => new Set(list.map((entry) => entry.installationId))
   if (names(knownA.refused).has(b.installationId)) await a.api.hostIntroductionAllow({ installationId: b.installationId })
   if (names(knownB.refused).has(a.installationId)) await b.api.hostIntroductionAllow({ installationId: a.installationId })
-  if (names(knownA.hosts).has(b.installationId) && names(knownB.hosts).has(a.installationId)) return
-  await introduce(a, b)
+  const aKnowsB = names(knownA.hosts).has(b.installationId)
+  if (aKnowsB && names(knownB.hosts).has(a.installationId)) return
+  await (aKnowsB ? introduce(b, a) : introduce(a, b))
 }
 
+/**
+ * `a` accepts first. Pass the host that does not know the other yet as `a`: when
+ * it cannot reach `b`, it revokes the device it issued, so `b` then fails to
+ * exchange that token and keeps the introduction and the connection it has. In
+ * the other order `b` replaced a working introduction with a token `a` then
+ * revoked, once for each connection a client made (a Windows host that could not
+ * reach a Mac did this 1,307 times in a day).
+ */
 async function introduce(a: IntroducerHost, b: IntroducerHost): Promise<void> {
   const [fromA, fromB] = await Promise.all([
     a.api.hostIntroductionIssue({ installationId: b.installationId, label: b.label }),

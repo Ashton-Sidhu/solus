@@ -2,6 +2,7 @@ import { MOBILE_FULL_FILE_MAX_BYTES, useFullFileText } from "./useFullFileText";
 import { useWorkspaceFileAssetUrlState } from "./workspaceFileAssetUrl";
 import { readEntry, readTextPage } from "../../solus/checkout-files";
 import { useCheckoutAccess, useCheckoutLocation } from "../../solus/use-checkout-files";
+import { useSearchFolders } from "../../solus/use-session-controller";
 import { fileSizeLabel } from "@solus-mobile/features/files/lib/file-tree";
 import { FilesBrowserHeader, FilesToolbarBottomFade } from "./FilesBrowserHeader";
 import { formatFilePathForClipboard } from "@t3tools/client-runtime/media-actions";
@@ -414,10 +415,12 @@ export function ThreadFilesTreeScreen(props: ThreadFilesRouteScreenProps) {
   const hasFileInspector = fileInspector.supported && threadId !== null;
   const fileAccess = useCheckoutAccess(environmentId);
   const { canReadFiles } = fileAccess;
+  const otherFolders = useSearchFolders({ environmentId, threadId, isDraft: false });
   const entriesQuery = useFileTreeEntries({
     environmentId,
     cwd: canReadFiles && !hasFileInspector ? cwd : null,
     searchQuery,
+    otherFolders,
   });
   const handleReturnToThread = () => {
     if (navigation.canGoBack()) {
@@ -443,7 +446,8 @@ export function ThreadFilesTreeScreen(props: ThreadFilesRouteScreenProps) {
       cwd,
       projectName,
       ...(threadId === null ? {} : { threadId: String(threadId) }),
-      path: path.split("/").filter((segment) => segment.length > 0),
+      // A match in another folder has an absolute path; the host reads it as the `@` menu's does.
+      path: fileRoutePathSegments(path),
     };
     if (threadId === null) {
       navigation.navigate("NewTaskFile", params);
@@ -461,6 +465,7 @@ export function ThreadFilesTreeScreen(props: ThreadFilesRouteScreenProps) {
         cwd={cwd}
         environmentId={environmentId}
         projectName={projectName}
+        otherFolders={otherFolders}
         selectedPath={null}
         onSelectFile={handleSelectFile}
       />
@@ -540,6 +545,7 @@ export function ThreadFilesTreeScreen(props: ThreadFilesRouteScreenProps) {
           isRefreshing={entriesQuery.isRefreshing}
           searchQuery={searchQuery}
           searchResultPaths={entriesQuery.searchResultPaths}
+          folderEntries={entriesQuery.folderEntries}
           searchTruncated={entriesQuery.searchTruncated}
           selectedPath={entriesQuery.selectedPath}
           onPreviewFile={handlePreviewFile}
@@ -608,11 +614,13 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
     fileQuery.refresh();
   };
   const [searchQuery, setSearchQuery] = useState("");
+  // A folder opened from the tree searches only that folder, as before.
   const entriesQuery = useFileTreeEntries({
     environmentId,
     cwd: canReadFiles ? directoryPath : null,
     searchQuery,
   });
+  const otherFolders = useSearchFolders({ environmentId, threadId, isDraft: false });
   const [modeOverride, setModeOverride] = useState<{
     readonly path: string;
     readonly mode: FileViewMode;
@@ -734,6 +742,7 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
         cwd={directoryPath ?? cwd}
         environmentId={environmentId}
         projectName={directoryPath ?? projectName}
+        {...(directoryPath === null && { otherFolders })}
         selectedPath={directoryPath === null ? relativePath : null}
         onSelectFile={(path) => {
           if (directoryPath !== null) entriesQuery.selectPath(path);

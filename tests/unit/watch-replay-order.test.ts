@@ -46,6 +46,7 @@ describe('watchSession', () => {
 
     const sessionRuntime = {
       isKnownSession: () => true,
+      sessionFolders: { watchReply: async () => ({}) },
       watchers: {
         watchSession: (input: { sessionId: string }, clientId: string) => {
           for (const text of ['the prompt', 'a reply']) {

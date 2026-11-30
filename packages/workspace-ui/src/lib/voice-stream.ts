@@ -35,7 +35,7 @@ export class VoiceStreamSession {
 
   feed(samples: Float32Array): void {
     if (this.#cancelled || this.#failed || this.#finished || this.#finishing) return
-    // AudioWorklet capture emits 80 ms packets. Bound startup/slow-device
+    // AudioWorklet capture emits 40 ms packets. Bound startup/slow-device
     // backlog to ten seconds instead of retaining unbounded RPC promises.
     if (samples.length > MAX_FEED_SAMPLES || this.#queuedSamples + samples.length > MAX_QUEUED_SAMPLES) {
       this.#fail(new Error('Voice streaming could not keep up with recording'))

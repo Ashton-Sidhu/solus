@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import type { PrStack, PrViewedFileChange } from '@solus/contracts/providers'
 import { PullRequestActions } from '../../apps/mobile/solus-core/features/prs/pull-request-actions'
-import { memoryPullRequestCacheDatabase, PullRequestCache } from '@solus/client-core/pull-request-cache'
+import { memoryOfflineCacheDatabase, OfflineCache } from '@solus/client-core/offline-cache'
 import { PullRequestDirectory } from '../../apps/mobile/solus-core/features/prs/pull-request-directory'
 import { PullRequestReviewDrafts } from '../../apps/mobile/solus-core/features/prs/pull-request-review-drafts'
 import { shownValue } from '../../apps/mobile/solus-core/features/prs/pull-request-reads'
@@ -16,7 +16,7 @@ import { detailApi, hostWorld, PR, PR_REF, project, pullRequest, repositoryApi }
 async function setup(api: FakeApi, options: { connected?: boolean } = { connected: true }) {
   const world = await hostWorld(api, options)
   const connectionFor = (hostId: string) => world.connections.connection(hostId)
-  const cache = new PullRequestCache(memoryPullRequestCacheDatabase())
+  const cache = new OfflineCache(memoryOfflineCacheDatabase())
   const directory = new PullRequestDirectory(connectionFor, () => null, cache)
   const timers = new ManualTimers()
   const actions = new PullRequestActions({

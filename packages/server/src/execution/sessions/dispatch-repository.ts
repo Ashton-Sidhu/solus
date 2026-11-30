@@ -1,10 +1,21 @@
-import type { DispatchRepository } from '@solus/contracts/types'
+import type { DispatchCodebaseMember, DispatchRepository } from '@solus/contracts/types'
 import type { Principal } from '../../admission/principal'
 
 /** The repository a run copies to this host before it starts (docs/run-on.md). */
 export interface RepositoryRun {
   repository: DispatchRepository
   /** The paired device that sent the run. A dispatch checkout belongs to it (ADR-0011). */
+  deviceId?: string
+}
+
+/**
+ * The other members of the run's codebase that a Run on send copies to this
+ * host, after its working repository or beside the folder it works in
+ * (docs/plans/run-on-codebases.md).
+ */
+export interface CodebaseCopyRun {
+  members: DispatchCodebaseMember[]
+  /** The paired device that sent the run. Each copy belongs to it, as a dispatch checkout does. */
   deviceId?: string
 }
 

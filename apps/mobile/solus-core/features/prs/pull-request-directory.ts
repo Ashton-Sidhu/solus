@@ -11,7 +11,7 @@ import type { HostConnection } from '../hosts/host-connections'
 import { isGithubAuthError } from './lib/pr-presentation'
 import { pullRequestRepositoryKey } from './lib/pull-request-list'
 import { retainDetail, retainListing } from './lib/pull-request-retain'
-import { memoryPullRequestCacheDatabase, PullRequestCache } from '@solus/client-core/pull-request-cache'
+import { memoryOfflineCacheDatabase, OfflineCache } from '@solus/client-core/offline-cache'
 import { HostReads, IDLE, settle, shownValue, UNREACHABLE, type LoadState, type Settled } from './pull-request-reads'
 
 /**
@@ -229,7 +229,7 @@ export class PullRequestDirectory {
   constructor(
     private readonly connectionFor: (hostId: string) => HostConnection | null,
     private readonly organizationId: () => string | null,
-    cache: PullRequestCache = new PullRequestCache(memoryPullRequestCacheDatabase()),
+    cache: OfflineCache = new OfflineCache(memoryOfflineCacheDatabase()),
   ) {
     this.reads = new HostReads(this.changes, connectionFor, cache)
   }

@@ -38,10 +38,11 @@ test('messages display while git identity and task binding are still pending', a
   const execute = new Function('context', 'transcript', 'runLocation', `
     const { projectHome, adoptGit, workingPlace, workInStandIn } = runLocation;
     const defaultDir = '/repo', workingDirectory = '/repo', tabId = 'tab',
+      selectedServerId = 'local', seeded = { page: null }, combinedHistory = null, canReusePaintedPage = () => false,
       resumedSessionId = 'session', provider = 'codex', meta = {}, background = false, intoTabId = undefined;
     const runtimeAttach = Promise.resolve(null), INITIAL_HISTORY_TURNS = 10, firstPage = { projectPath: '/repo' };
     const isSolusWorktreePath = () => false, isTaskFolderPath = () => false, gitCheckoutFromState = () => null;
-    const isGuessed = false, requestSessionHistoryPage = () => Promise.resolve({ messages: [], before: null });
+    const isGuessed = false, sessionHistoryReader = { consumeOrLoad: () => Promise.resolve({ messages: [], before: null }) };
     let watchedTurn = undefined; const fitTranscriptToWatch = async () => {};
     const measureOpenStep = () => {}, openedAt = 0;
     const loadSessionTranscript = async () => transcript;
@@ -89,11 +90,12 @@ function openWith(page: { runningTurnStartedAt?: number }, attach: { promise: Pr
   const execute = new Function('context', 'transcript', 'runLocation', 'page', 'attach', `
     const { projectHome, adoptGit, workingPlace, workInStandIn } = runLocation;
     const defaultDir = '/repo', workingDirectory = '/repo', tabId = 'tab',
+      selectedServerId = 'local', seeded = { page: null }, combinedHistory = null, canReusePaintedPage = () => false,
       resumedSessionId = 'session', provider = 'codex', meta = {}, background = false, intoTabId = undefined;
     const INITIAL_HISTORY_TURNS = 10, firstPage = { projectPath: '/repo' };
     const runtimeAttach = attach.promise.then((result) => { watchedTurn = attach.watchedTurn(); return result });
     const isSolusWorktreePath = () => false, isTaskFolderPath = () => false, gitCheckoutFromState = () => null;
-    const isGuessed = false, requestSessionHistoryPage = () => Promise.resolve({ messages: [], before: null, ...page });
+    const isGuessed = false, sessionHistoryReader = { consumeOrLoad: () => Promise.resolve({ messages: [], before: null, ...page }) };
     let watchedTurn = undefined; const fitTranscriptToWatch = async () => {};
     const measureOpenStep = () => {}, openedAt = 0;
     const loadSessionTranscript = async () => transcript;

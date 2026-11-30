@@ -191,6 +191,15 @@ describe('settling a conversation as it opens', () => {
     expect(element.scrollTop).toBe(900)
   })
 
+  test('settles in one frame when scroll is already at target with no layout shift', async () => {
+    let settled = false
+    void settleScroll(element as HTMLElement, toEnd, () => false).then(() => { settled = true })
+    runFrame()
+    await Promise.resolve()
+    expect(settled).toBe(true)
+    expect(element.scrollTop).toBe(600)
+  })
+
   test('a view that never holds still stops settling within its frame budget', async () => {
     let settled = false
     void settleScroll(element as HTMLElement, toEnd, () => false).then(() => { settled = true })

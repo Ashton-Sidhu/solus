@@ -1,5 +1,5 @@
 import { useGT } from "gt-react-native";
-import { useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import {
   attachmentTransferProgress,
   subscribeAttachmentTransfers,
@@ -178,6 +178,10 @@ function ComposerImageAttachment(
   const withGallery = useFilePreviewGallery();
   const style = { width: props.size, height: props.size, borderRadius: props.borderRadius };
   const previewUri = useComposerImagePreviewUri(attachment);
+  // Solus: a pasted image's tile takes over from its placeholder, so it keeps the spinner until the
+  // image is decoded rather than showing an empty tile for those frames.
+  const [settledUri, setSettledUri] = useState<string | null>(null);
+  const loading = previewUri !== null && settledUri !== previewUri;
   const sourceIdentifier = `draft-image:${attachment.id}`;
   return (
     <PresentationSource identifier={sourceIdentifier}>
@@ -213,7 +217,13 @@ function ComposerImageAttachment(
                 height: source.height,
               });
           }}
+          onLoadEnd={() => setSettledUri(previewUri)}
         />
+        {loading ? (
+          <View pointerEvents="none" className="absolute inset-0 items-center justify-center">
+            <AppActivityIndicator />
+          </View>
+        ) : null}
       </Pressable>
     </PresentationSource>
   );

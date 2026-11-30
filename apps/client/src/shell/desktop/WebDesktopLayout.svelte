@@ -2,7 +2,6 @@
   import EditorInputCard from "@solus/workspace-ui/components/input/EditorInputCard.svelte";
   import VoiceModelNotice from "@solus/workspace-ui/components/input/VoiceModelNotice.svelte";
   import WorkspaceBody from "@solus/workspace-ui/components/layout/WorkspaceBody.svelte";
-  import ConnectionStatusOverlay from "@solus/workspace-ui/components/servers/ConnectionStatusOverlay.svelte";
 
   interface Props {
     onAttachFile: (tabId?: string) => void | Promise<void>;
@@ -11,8 +10,6 @@
   }
   let { onAttachFile, readOnlyReason = null }: Props = $props();
 </script>
-
-<ConnectionStatusOverlay />
 
 <div class="web-frame">
   <div class="workspace" data-solus-ui>

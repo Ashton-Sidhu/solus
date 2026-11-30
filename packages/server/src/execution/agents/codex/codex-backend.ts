@@ -5,7 +5,7 @@ import { RUNNING_SERVER_PROVIDER_ENV, RUNNING_SERVER_SESSION_ENV } from '@solus/
 import { instanceRuntime, providerHistoryInstanceId, type ProviderRuntime } from '../../seats/provider-runtime'
 import { privateProviderInstances } from '../../seats/provider-instances'
 import { requireActingScope } from '../../../vault/acting-scope'
-import { restoreAsyncQuestionAnswers } from '../../../data/sessions/async-questions'
+import { asyncQuestionStore } from '../../../data/sessions/async-questions'
 import { sameHostPath, trimTrailingSeparators } from '@solus/contracts/host-path'
 import { historyFileRevision, ProviderHistoryPages } from '../history-page-cache'
 import { historyPageTurnId, loadCodexHistoryPage } from './codex-history-page'
@@ -17,6 +17,7 @@ import { rememberCodexModels } from './listed-models'
 import { loadCodexHistory, type CodexItemsListParams, type CodexItemsListResponse } from './codex-history'
 import { reconcileCodexSubagentHistory } from './codex-subagent-history'
 import { CodexAppServerClient, CodexRpcError, getCodexAppServerClient } from './codex-agent'
+import { CodexProcessUpdate, type CodexReleaseUpdate } from './codex-process-update'
 import { readCodexSkipConfig } from './codex-cli-skip'
 import { watchCommandStops } from '../../../host/running-servers/command-stops'
 import { unlistedCodexModelProfiles } from './codex-models'
@@ -44,7 +45,7 @@ import type { ThreadFile } from '../../../sync/sessions/session-archive-writer'
 import type { ThreadImportRequest, ThreadImportResult } from '../thread-import'
 import { importCodexThread } from './codex-thread-import'
 import { codexThreadFiles } from './codex-thread-files'
-import type { AgentBackend, PermissionResponder, RunHandle } from '../agent-backend'
+import type { AgentBackend, PermissionResponder, ProviderPageRequest, RunHandle } from '../agent-backend'
 import { type AgentRunRequest, type AgentRunSessionState } from '../agent-runner'
 import type { SessionFolderGate } from '../session-folder-gate'
 import type {
@@ -62,7 +63,7 @@ import type {
   ThreadGoalSetRequest,
   UsageWindow,
 } from '@solus/contracts/types'
-import type { SessionLoadMessage, SessionPreviewResult } from '@solus/contracts/session-history'
+import type { ProviderHistoryPage, SessionLoadMessage, SessionPreviewResult } from '@solus/contracts/session-history'
 import { providerModelsFor } from '@solus/contracts/types'
 import { MemoryCache } from '@solus/contracts/cache'
 import {
@@ -131,6 +132,7 @@ import {
 } from './codex-utils'
 import { bindRunTools, type RunToolAccess, type ToolArguments } from '../tools/agent-tool-endpoint'
 import { codexSolusServers, isSolusMcpServer, SolusCallItems } from './codex-solus-tools'
+import { CodexLoadedThreads, codexToolsDigest, unloadThread } from './codex-loaded-threads'
 import { CodexNativeChildren, type ChildStop, type ChildTurn, type SettledChild } from './codex-native-children'
 import type { Turn } from './generated/v2/Turn'
 import { z } from 'zod'
@@ -377,12 +379,18 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
   private client = getCodexAppServerClient()
   /** One app-server per member seat, keyed by user id; started on first use, stopped when idle. */
   private seatClients = new Map<string, SeatClient>()
+  private readonly processUpdate = new CodexProcessUpdate(
+    () => [this.client, ...this.seatClients.values().map((entry) => entry.client)],
+    (client) => this.hasProcessWork(client),
+  )
   /** WORKAROUND(openai/codex#54472): which seat last ran each thread, and how to reach that seat's app-server. */
   private readonly threadWriters = new CodexThreadWriters()
   private readerSeats: Pick<SeatManager, 'readerSeat' | 'homeFor'> | null = null
   /** The unload clock of each idle thread, per app-server: one thread can be
    *  loaded on a seat's server for a run and on the host's for a preview. */
   private readonly idleThreads = new Map<CodexAppServerClient, Map<string, ReturnType<typeof setTimeout>>>()
+  /** The Solus tools each loaded thread has, per app-server: a turn with other tools loads it again (docs/plans/project-mcp-servers.md). */
+  private readonly loadedThreads = new CodexLoadedThreads()
   /** Maps Codex turn/item IDs → sessionId for event routing. */
   private sessionByTurn = new Map<string, string>()
   /** The run that started each turn, until Codex ends the turn. A turn whose run
@@ -482,11 +490,15 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
       }
     })
     client.on('exit', () => {
+      this.loadedThreads.clientGone(client)
       // The app-server's terminals and sub-agents die with it.
       for (const [itemId, command] of this.runningCommands) {
         if (command.client === client) this.settleBackgroundCommand(itemId, command, 'killed')
       }
       this.nativeChildren.releaseClient(client)
+      for (const [threadId, owner] of this.unansweredStops) {
+        if (owner === client) this.unansweredStops.delete(threadId)
+      }
       const exitErr = new Error('Codex app-server exited')
       for (const [sessionId, handle] of this.activeRuns) if (handle.client === client) this.emit('error', sessionId, exitErr, handle)
       for (const handle of this.pendingRuns) {
@@ -509,13 +521,15 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
     const existing = this.seatClients.get(key)
     if (existing) return existing.client
     if (this.seatClients.size >= SEAT_CLIENT_CAP) {
-      const idle = [...this.seatClients.entries()].find(([, entry]) => entry.activeRuns === 0)
+      const idle = [...this.seatClients.entries()].find(([, entry]) => entry.activeRuns === 0
+        && !this.processUpdate.isHolding(entry.client) && !this.hasProcessWork(entry.client))
       if (!idle) throw new Error('Too many Codex seats are active on this host. Try again in a moment.')
       this.stopSeatClient(idle[0])
     }
     // The app-server outlives one turn. It runs in the member's own home, where
     // their GitHub connection is kept current on disk (plans/019-acting-identity.md).
     const client = new CodexAppServerClient({ codexHome: runtime?.homePath ?? seat?.home, launch: runtime?.launch ?? seat?.launch, binaryPath: runtime?.binaryPath, launchArgs: runtime?.launchArgs })
+    this.processUpdate.hold(client)
     this.attachClient(client)
     const entry: SeatClient = { client, historyReference: runtime?.historyReference, activeRuns: 0, idleTimer: null }
     this.seatClients.set(key, entry)
@@ -590,7 +604,11 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
   private armSeatIdle(userId: string, entry: SeatClient): void {
     if (entry.idleTimer) clearTimeout(entry.idleTimer)
     entry.idleTimer = setTimeout(() => {
-      if (entry.activeRuns > 0 || this.seatClients.get(userId) !== entry) return
+      if (this.seatClients.get(userId) !== entry) return
+      if (entry.activeRuns > 0 || this.processUpdate.isHolding(entry.client) || this.hasProcessWork(entry.client)) {
+        this.armSeatIdle(userId, entry)
+        return
+      }
       this.stopSeatClient(userId)
     }, SEAT_CLIENT_IDLE_MS)
     entry.idleTimer.unref?.()
@@ -644,9 +662,33 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
     if (this.hasBackgroundTasks(threadId)) return
     try {
       const { status } = await client.request('thread/unsubscribe', { threadId })
+      this.loadedThreads.unloaded(client, threadId)
       log.info('codex_thread_unloaded', { sessionId: threadId, status })
     } catch (error) {
       log.warn('codex_thread_unload_failed', { sessionId: threadId, error: error instanceof Error ? error.message : String(error) })
+    }
+  }
+
+  /**
+   * Unloads a loaded thread whose Solus tools differ from the turn's, so the
+   * resume loads it again with them (docs/plans/project-mcp-servers.md). Codex
+   * keeps a loaded thread's MCP servers and tool list, and `thread/resume` only
+   * rejoins it. A thread with a terminal or sub-agent still running keeps its
+   * tools: an unload would end them. A later turn tries again.
+   */
+  private async reloadForNewTools(handle: CodexRunHandle, threadId: string, toolsDigest: string): Promise<void> {
+    const loadedWith = this.loadedThreads.digestOf(handle.client, threadId)
+    if (loadedWith === undefined || loadedWith === toolsDigest) return
+    if (this.hasBackgroundTasks(threadId)) {
+      log.info('codex_thread_tools_kept', { sessionId: threadId, reason: 'background_tasks' })
+      return
+    }
+    try {
+      const closed = await unloadThread(handle.client, threadId)
+      this.loadedThreads.unloaded(handle.client, threadId)
+      log.info('codex_thread_reloaded_for_tools', { sessionId: threadId, closed, known: loadedWith !== null })
+    } catch (error) {
+      log.warn('codex_thread_reload_failed', { sessionId: threadId, error: error instanceof Error ? error.message : String(error) })
     }
   }
 
@@ -789,7 +831,8 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
         [`shell_environment_policy.set.${RUNNING_SERVER_SESSION_ENV}`]: handle.sessionId ?? '',
         [`shell_environment_policy.set.${RUNNING_SERVER_PROVIDER_ENV}`]: 'codex',
       }
-      if (handle.toolAccess) Object.assign(config, codexSolusServers(handle.toolAccess, tools))
+      const toolsDigest = handle.toolAccess ? codexToolsDigest(tools, request.integrationInstructions, cliSkipConfig) : ''
+      if (handle.toolAccess) Object.assign(config, codexSolusServers(handle.toolAccess, tools, toolsDigest))
       const threadConfig: CodexThreadStartParams = {
         model,
         serviceTier: request.fastMode ? 'fast' : null,
@@ -823,11 +866,16 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
           config: { ...config, ...cliSkipConfig },
         }))
         threadId = response.thread.id
+        this.loadedThreads.loadedWith(handle.client, threadId, toolsDigest)
       } else if (!threadId) {
         response = await handle.client.request<CodexThreadStartResponse>('thread/start', { ...threadConfig, reasoning_effort: reasoningEffort })
         threadId = response.thread.id
+        this.loadedThreads.loadedWith(handle.client, threadId, toolsDigest)
       } else {
         const resumedThreadId = threadId
+        // A loaded thread keeps the tools it loaded with: a resume only rejoins it.
+        if (!handle.isCompaction) await this.reloadForNewTools(handle, resumedThreadId, toolsDigest)
+        const wasLoaded = this.loadedThreads.digestOf(handle.client, resumedThreadId) !== undefined
         response = await withUnarchivedThread(handle.client, resumedThreadId, async () => {
           this.reportStartup(handle, 'resuming')
           try {
@@ -840,6 +888,9 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
           }
         })
         threadId = response.thread.id || threadId
+        // A compaction resumes with no config, so the thread's tools are not known after it loads.
+        if (handle.isCompaction) this.loadedThreads.loadedUnknown(handle.client, threadId)
+        else if (!wasLoaded) this.loadedThreads.loadedWith(handle.client, threadId, toolsDigest)
       }
 
       // WORKAROUND(openai/codex#54472): this seat's home now holds the thread's whole history.
@@ -942,12 +993,6 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
       const failure = err instanceof Error ? err : new Error(String(err))
       this.emit('error', sessionId, failure, handle)
       this.finishRun(handle)
-      // A resumed compact run already has a thread id while thread/resume is
-      // pending. A startup failure must also release that pending handle.
-      if (handle.isCompaction) {
-        const pendingIndex = this.pendingRuns.indexOf(handle)
-        if (pendingIndex !== -1) this.pendingRuns.splice(pendingIndex, 1)
-      }
       handle._rejectRun(failure)
     }
   }
@@ -1070,6 +1115,7 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
     this.unansweredStops.delete(threadId)
     try {
       const { status } = await client.request('thread/unsubscribe', { threadId })
+      this.loadedThreads.unloaded(client, threadId)
       log.info('codex_stopped_thread_unloaded', { sessionId: threadId, status })
     } catch (error) {
       log.warn('codex_stopped_thread_unload_failed', { sessionId: threadId, error: error instanceof Error ? error.message : String(error) })
@@ -1118,6 +1164,9 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
   /** Every way a run ends comes through here, so this is where a thread goes idle. */
   protected override finishRun(handle: CodexRunHandle): void {
     clearTimeout(handle.stopTimer)
+    // A resume can fail before promotion even though it already has a thread ID.
+    const pendingIndex = this.pendingRuns.indexOf(handle)
+    if (pendingIndex !== -1) this.pendingRuns.splice(pendingIndex, 1)
     super.finishRun(handle)
     if (handle.threadId) this.armThreadIdle(handle.client, handle.threadId)
   }
@@ -1126,7 +1175,24 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
     return 'Codex run failed'
   }
 
+  private hasProcessWork(client: CodexAppServerClient): boolean {
+    return !client.canStopForUpdate
+      || this.activeRuns.values().some((run) => run.client === client)
+      || this.pendingRuns.some((run) => run.client === client)
+      || this.unansweredStops.values().some((owner) => owner === client)
+      || this.runningCommands.values().some((command) => command.client === client)
+      || this.nativeChildren.hasWorkOn(client)
+      || this.permissionResponder().hasPendingOn(client)
+  }
+
+  async activateRelease(update: CodexReleaseUpdate): Promise<void> {
+    await this.processUpdate.activate(update)
+    this.liveModelsRead = null
+    if (this.client.hasStarted) this.readLiveModels()
+  }
+
   shutdown(): void {
+    this.processUpdate.stop()
     this.stopWatchingCommandStops()
     if (this.backgroundCommandCheck) clearTimeout(this.backgroundCommandCheck)
     this.backgroundCommandCheck = null
@@ -1156,6 +1222,7 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
       } while (cursor)
       this.liveModels = models
       rememberCodexModels(models)
+      this.emit('models-reported')
     })().catch((error) => {
       this.liveModelsRead = null
       log.warn('codex_model_list_failed', { error: error instanceof Error ? error.message : String(error) })
@@ -1278,6 +1345,12 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
     projectPath?: string,
     options: { scanActivity?: boolean } = {},
   ): Promise<SessionMeta> {
+    if (thread.id && thread.path) {
+      const writerKey = this.threadWriters.get(thread.id)
+      if (!writerKey?.startsWith('private-instance:')) {
+        this.rememberHistoryFilePath(writerKey ?? '', thread.id, thread.path)
+      }
+    }
     const cwd = resolveHomePath(thread.cwd || projectPath || process.cwd())
     const normalizedCwd = trimTrailingSeparators(cwd)
     const activityTimestamp = options.scanActivity === false
@@ -1314,6 +1387,8 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
       if (!(error instanceof Error) || !isThreadNotLoadedError(error)) throw error
       onResume?.()
       await client.request('thread/resume', { threadId: sessionId })
+      // A load to read history gives the thread no Solus tools: the next turn loads it again with its own.
+      this.loadedThreads.loadedUnknown(client, sessionId)
       this.armThreadIdle(client, sessionId)
       return read()
     }
@@ -1328,6 +1403,7 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
 
   async importThread(request: ThreadImportRequest): Promise<ThreadImportResult> {
     if (this.isSessionRunning(request.threadId)) throw new Error('Cannot import a running Codex thread')
+    this.forgetHistoryFilePath(request.threadId)
     const client = request.providerRuntime ? this.clientFor(request.seat, request.providerRuntime)
       : request.seat ? this.clientFor(request.seat)
         : await this.readerFor(request.threadId, { startSeatClient: true })
@@ -1343,11 +1419,57 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
       (params) => client.request<CodexItemsListResponse, CodexItemsListParams>('thread/items/list', params),
       limit)
     await reconcileCodexSubagentHistory(messages, (threadId) => this.readThreadTurns(client, threadId))
-    restoreAsyncQuestionAnswers(sessionId, messages)
+    asyncQuestionStore.restoreAnswers(sessionId, messages)
     return messages
   }
 
   private readonly historyPages = new ProviderHistoryPages()
+  private readonly historyFilePaths = new Map<string, string>()
+
+  /** Resolve the caller-safe cache scope for a Codex thread without starting an app-server. */
+  private historyCacheScope(threadId: string): string | null {
+    const writerKey = this.threadWriters.get(threadId)
+    if (!writerKey?.startsWith('private-instance:')) return writerKey ?? ''
+    const scope = requireActingScope('private provider history')
+    if (!scope.personKey) throw new Error('Sign in to read private provider history.')
+    providerHistoryInstanceId(writerKey, scope.personKey)
+    return `${scope.personKey}\0${writerKey}`
+  }
+
+  private rememberHistoryFilePath(scope: string | null, sessionId: string, path: string): void {
+    if (scope === null) return
+    const key = `${scope}\0${sessionId}`
+    this.historyFilePaths.delete(key)
+    this.historyFilePaths.set(key, path)
+    if (this.historyFilePaths.size > 512) {
+      const oldest = this.historyFilePaths.keys().next().value
+      if (oldest !== undefined) this.historyFilePaths.delete(oldest)
+    }
+  }
+
+  private forgetHistoryFilePath(sessionId: string): void {
+    const suffix = `\0${sessionId}`
+    for (const key of this.historyFilePaths.keys()) {
+      if (key.endsWith(suffix)) this.historyFilePaths.delete(key)
+    }
+  }
+
+  /** Resolve the rollout file and revision: use the path already learned from
+   * `thread/list` when still valid on disk, else ask the app-server once. */
+  private async resolveHistoryFile(
+    client: CodexAppServerClient,
+    sessionId: string,
+    cacheScope: string | null,
+  ) {
+    if (this.isSessionRunning(sessionId)) return null
+    const knownPath = cacheScope !== null ? this.historyFilePaths.get(`${cacheScope}\0${sessionId}`) : undefined
+    if (knownPath) {
+      const revision = await historyFileRevision(knownPath)
+      if (revision) return { path: knownPath, revision }
+      this.historyFilePaths.delete(`${cacheScope}\0${sessionId}`)
+    }
+    return this.historyFile(client, sessionId)
+  }
 
   /** Only a materialized, idle thread has a stable on-disk snapshot. Resolve its
    * path through this reader so a changed seat or import cannot hit another file. */
@@ -1365,7 +1487,8 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
 
   /** Only the turns the page can hold are listed, newest first: a long thread
    *  is not listed whole to open its last turns. */
-  async loadSessionPage(sessionId: string, _projectPath: string | undefined, turnLimit: number, before?: string, cachePage = false) {
+  async loadSessionPage(request: ProviderPageRequest) {
+    const { sessionId, turnLimit, before, cachePage = false } = request
     const beforeTurnId = historyPageTurnId(before)
     return this.readHistoryPage(sessionId, (client) => loadCodexTurnWindow(client, sessionId, beforeTurnId, turnLimit), turnLimit, before, cachePage)
   }
@@ -1373,6 +1496,31 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
   /** Only the first turn's items are read; the turn list itself is a summary. */
   async loadSessionFirstTurn(sessionId: string): Promise<SessionLoadMessage[]> {
     return (await this.readHistoryPage(sessionId, async (client) => (await loadCodexTurns(client, sessionId)).slice(0, 1), 1)).messages
+  }
+
+  /** Check revision-validated rollout cache without waking or calling the Codex app-server. */
+  private async readCachedHistoryPage(
+    sessionId: string,
+    cacheScope: string | null,
+    turnLimit: number,
+    before: string | undefined,
+  ): Promise<ProviderHistoryPage | null> {
+    if (cacheScope === null || this.isSessionRunning(sessionId)) return null
+    const cachedPath = this.historyFilePaths.get(`${cacheScope}\0${sessionId}`)
+    if (!cachedPath) return null
+    const revision = await historyFileRevision(cachedPath)
+    const fastKey = JSON.stringify([sessionId, cachedPath, turnLimit, before])
+    return this.historyPages.readShared(fastKey, revision)
+  }
+
+  private async reconcileCodexChildrenIfPresent(
+    sessionId: string,
+    messages: SessionLoadMessage[],
+    existingClient?: CodexAppServerClient,
+  ): Promise<void> {
+    if (!messages.some((message) => message.isSubagent && message.subagentType === 'codex' && message.toolInput)) return
+    const client = existingClient ?? await this.readerFor(sessionId, { startSeatClient: true })
+    await reconcileCodexSubagentHistory(messages, (threadId) => this.readThreadTurns(client, threadId))
   }
 
   private async readHistoryPage(sessionId: string, readTurns: (client: CodexAppServerClient) => Promise<CodexTurnHistory[]>, turnLimit: number, before?: string, cachePage = false) {
@@ -1394,36 +1542,51 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
     let resumed = false
     let cacheHit = false
     try {
+      const cacheScope = cachePage ? this.historyCacheScope(sessionId) : null
+      const fastCached = cachePage ? await this.readCachedHistoryPage(sessionId, cacheScope, turnLimit, before) : null
+      if (fastCached) {
+        cacheHit = true
+        messageCount = fastCached.messages.length
+        nextStage('children')
+        await this.reconcileCodexChildrenIfPresent(sessionId, fastCached.messages)
+        nextStage('answers')
+        asyncQuestionStore.restoreAnswers(sessionId, fastCached.messages)
+        succeeded = true
+        return fastCached
+      }
       const client = await this.readerFor(sessionId, { startSeatClient: true })
       nextStage('turns')
-      const source = cachePage ? this.historyFile(client, sessionId) : null
+      const source = cachePage ? this.resolveHistoryFile(client, sessionId, cacheScope) : null
       const [file, turns] = await Promise.all([source, this.readLoadedThread(client, sessionId, () => readTurns(client), () => { resumed = true })])
       turnCount = turns.length
       nextStage('items')
       const cacheable = file && turns.every(turn => (turn.itemsView === 'summary' || turn.itemsView === 'notLoaded') && turn.id && ['completed', 'failed', 'interrupted'].includes(turn.status ?? ''))
-      const key = cacheable ? JSON.stringify([sessionId, file.path, turnLimit, before, turns.map(turn => [turn.id, turn.status, turn.completedAt])]) : null
-      const cached = key && file ? await this.historyPages.readShared(key, file.revision) : null
-      cacheHit = !!cached
-      const page = cached ?? await this.historyPages.reading(key ?? '', key && file ? file.revision : null, (async () => {
-        const page = await loadCodexHistoryPage(sessionId, turns, async (params) => {
-          const requestedAt = performance.now()
-          itemRequests++
-          try {
-            return await client.request<CodexItemsListResponse, CodexItemsListParams>('thread/items/list', params)
-          } finally {
-            itemRequestMs += performance.now() - requestedAt
-          }
-        }, turnLimit, before)
-        if (key && file && !this.isSessionRunning(sessionId) && file.revision === await historyFileRevision(file.path)) {
-          this.historyPages.save(key, file.revision, page)
+      const key = cacheable ? JSON.stringify([sessionId, file.path, turnLimit, before]) : null
+      const loadPage = () => loadCodexHistoryPage(sessionId, turns, async (params) => {
+        const requestedAt = performance.now()
+        itemRequests++
+        try {
+          return await client.request<CodexItemsListResponse, CodexItemsListParams>('thread/items/list', params)
+        } finally {
+          itemRequestMs += performance.now() - requestedAt
         }
-        return page
-      })())
+      }, turnLimit, before)
+      const { page, hit } = key && file
+        ? await this.historyPages.readOrLoad(
+            key,
+            file.revision,
+            () => historyFileRevision(file.path),
+            loadPage,
+            () => !this.isSessionRunning(sessionId),
+          )
+        : { page: await loadPage(), hit: false }
+      cacheHit = hit
+      if (key && file && !this.isSessionRunning(sessionId)) this.rememberHistoryFilePath(cacheScope, sessionId, file.path)
       messageCount = page.messages.length
       nextStage('children')
-      await reconcileCodexSubagentHistory(page.messages, (threadId) => this.readThreadTurns(client, threadId))
+      await this.reconcileCodexChildrenIfPresent(sessionId, page.messages, client)
       nextStage('answers')
-      restoreAsyncQuestionAnswers(sessionId, page.messages)
+      asyncQuestionStore.restoreAnswers(sessionId, page.messages)
       succeeded = true
       return page
     } finally {

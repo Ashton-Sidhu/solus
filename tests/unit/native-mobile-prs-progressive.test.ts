@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import type { PrChecksSummary } from '@solus/contracts/checks-types'
 import type { PrProjectListing, PrSyncChange, PullRequest } from '@solus/contracts/providers'
 import { PullRequestDirectory } from '../../apps/mobile/solus-core/features/prs/pull-request-directory'
-import { memoryPullRequestCacheDatabase, PullRequestCache } from '@solus/client-core/pull-request-cache'
+import { memoryOfflineCacheDatabase, OfflineCache } from '@solus/client-core/offline-cache'
 import { FakeApi, flushPromises } from './helpers/native-mobile-fakes'
 import { deferred, detailApi, hostWorld, PR, PR_REF, project, pullRequest, REPO as REPO_REF, repositoryApi } from './helpers/native-mobile-prs-fixtures'
 
@@ -36,7 +36,7 @@ describe('pull request detail paints part by part', () => {
     const overview = deferred<{ pullRequest: PullRequest; commits: []; reviewers: [] }>()
     const api = listApi(detailApi(new FakeApi()))
     const world = await hostWorld(api, { connected: true })
-    const cache = new PullRequestCache(memoryPullRequestCacheDatabase())
+    const cache = new OfflineCache(memoryOfflineCacheDatabase())
     const directory = new PullRequestDirectory((hostId) => world.connections.connection(hostId), () => null, cache)
     await directory.loadHost('inst-a')
     api.on('prGetOverview', () => overview.promise).on('prChangedFiles', () => files.promise)

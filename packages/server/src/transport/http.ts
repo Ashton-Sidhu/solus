@@ -55,7 +55,7 @@ import { WEBHOOK_MAX_BODY_BYTES, WEBHOOK_OUTCOME_HEADER } from '@solus/contracts
 import type { WebhookReceiver } from '../execution/webhooks/receiver'
 import type { AppServiceApi } from '../apps/deployments/app-service-api'
 import { APP_SERVICE_PATH_PREFIX } from '@solus/contracts/app-deployments'
-import { couldBeForgedByWebPage, isProxiedRequest, requestOrigin } from './web-page-requests'
+import { addressSourceOf, couldBeForgedByWebPage, isProxiedRequest, requestOrigin } from './web-page-requests'
 import { serveMcp } from './mcp-endpoint'
 import { authorizationServerMetadata, protectedResourceMetadata, serveMcpOAuth } from './mcp-oauth'
 
@@ -326,6 +326,7 @@ export function buildHttpServer(opts: HttpServerOptions = {}): BuiltHttpServer {
     const url = new URL(c.req.url)
     const result = await webhookReceiver.receive({
       method: c.req.method,
+      via: addressSourceOf(c.env.incoming.socket.remoteAddress, c.env.incoming.headers, viaTunnel(c)),
       webhookId: c.req.param('webhookId'),
       token: c.req.param('token'),
       headers: c.req.raw.headers.entries(),

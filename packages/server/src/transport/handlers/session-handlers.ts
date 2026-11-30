@@ -403,12 +403,16 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
     } else if (shares) {
       await claimInTurn(sessionId, () => shares.claimSession(sessionId, handlerCtx.principal))
     }
-    const execution = await readSessionExecution(await organizationOfSession(sessionId), sessionId, '')
+    const [execution, sessionState] = await Promise.all([
+      readSessionExecution(await organizationOfSession(sessionId), sessionId, ''),
+      // The folders and the codebase are state: the reply carries them (`SessionFolders.watchReply`).
+      sessionRuntime.sessionFolders.watchReply(sessionId, handlerCtx.actor),
+    ])
     // The replay waits in this client's queue behind its audience check. Answer
     // after it, so the client holds the replay as the turn so far; an answer
     // first makes the client apply the whole turn as live events.
     await deps.clientEvents?.delivered(clientId)
-    return execution ? { ...watched, execution } : watched
+    return { ...watched, ...sessionState, ...(execution && { execution }) }
   })
 
   server.register('unwatchSession', (args, handlerCtx) => {

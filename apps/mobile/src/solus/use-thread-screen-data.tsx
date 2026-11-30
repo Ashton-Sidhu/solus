@@ -28,6 +28,7 @@ import type { ComposerEditorHandle } from "../components/ComposerEditor";
 import { useThreadComposerInput } from "../state/use-thread-composer-input";
 import type { QueueAttachment } from "@solus/contracts/session-queue";
 import { isChat } from "@solus/contracts/chat";
+import { codebaseMark } from "@solus/contracts/codebase-badge";
 import { questionTakesAttachments } from "@solus/contracts/question-answer";
 import { useRememberThreadProject } from "../features/threads/useRememberThreadProject";
 import { videoMimeType } from "@solus/contracts/media-types";
@@ -61,6 +62,7 @@ import { sessionFeed } from "./session-feed";
 import { scopedThreadKey } from "../lib/scopedEntities";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Alert } from "react-native";
+import { KeyboardController } from "react-native-keyboard-controller";
 import { useNavigation } from "@react-navigation/native";
 import { CommandId, EnvironmentId, MessageId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
 import { isSessionBusyStatus, isSteerableStatus, requestExpiryText } from "@solus/contracts/types";
@@ -183,6 +185,8 @@ export function useThreadScreenData({
   // recoverable draft separate from text entered in the live thread.
   const inputKey = showingDraft ? draftKey ?? `draft:${key}` : key;
   const chooseDraftContext = (environment: boolean) => {
+    firstPromptEditor.current?.blur();
+    void KeyboardController.dismiss({ animated: true });
     const source =
       meta.attachments.length || meta.uploading ? { hostId, sessionId: id } : undefined;
     const saved =
@@ -198,7 +202,12 @@ export function useThreadScreenData({
       setComposerDraftContext(saved, draft.context);
     }
     if (environment)
-      navigation.navigate("NewTaskEnvironment", { draftId: saved, environmentId: hostId, source });
+      navigation.navigate("NewTaskEnvironment", {
+        draftId: saved,
+        environmentId: hostId,
+        source,
+        codebaseId: meta.run.codebaseId ?? null,
+      });
     else navigation.navigate("NewTaskProject", {
       draftId: saved,
       source,
@@ -209,13 +218,13 @@ export function useThreadScreenData({
     (p) => p.environmentId === hostId && p.id === shell.projectId,
   );
   useRememberThreadProject(project ?? null);
-  const codebaseName = useListened(solus.codebases.changes, () => {
-    if (meta.run.codebaseId) return solus.codebases.codebaseOf(meta.run.codebaseId)?.name;
+  const activeCodebase = useListened(solus.codebases.changes, () => {
+    if (meta.run.codebaseId) return solus.codebases.codebaseOf(meta.run.codebaseId);
     if (!project && !meta.run.isCodebasePicked)
-      return solus.codebases.containerCodebaseAt(hostId, shell.projectId)?.name;
+      return solus.codebases.containerCodebaseAt(hostId, shell.projectId);
     return undefined;
   });
-  const placeName = codebaseName ?? project?.title;
+  const placeName = activeCodebase?.name ?? project?.title;
   const draftTitle =
     placeName ?? (isChat(meta.run.workingDirectory) ? "No project" : meta.run.workingDirectory);
   const {
@@ -676,6 +685,7 @@ export function useThreadScreenData({
           disabled: !controller.mayDrive,
           scratch: isChat(meta.run.workingDirectory),
           title: draftTitle,
+          codebaseBadge: activeCodebase ? codebaseMark(activeCodebase) : undefined,
           chooseProject: () => chooseDraftContext(false),
           chooseEnvironment: () => chooseDraftContext(true),
           environmentLabel: env?.environmentLabel ?? hostId,
@@ -686,6 +696,9 @@ export function useThreadScreenData({
       controller,
       draftKey: showingDraft ? draftKey : undefined,
       cwd: meta.run.workingDirectory,
+      /** The codebase of the run, else its project folder, names the place of the MCP switch. */
+      codebaseId: meta.run.codebaseId,
+      projectRoot: controller.projectRoot,
       projectName: draftTitle,
       title: automationName ?? shell.title,
       subtitle: showingDraft

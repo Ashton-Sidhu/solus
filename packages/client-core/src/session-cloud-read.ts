@@ -4,7 +4,7 @@ import type { HostApi } from './host-api'
 import { WorkspaceRequestError } from '@solus/contracts/solus-api/client'
 import { rpcErrorCode } from './rpc-error'
 import type { SessionCloudHead, SessionHostTurn } from './session-heads'
-import { INITIAL_HISTORY_TURNS } from './session-history-page'
+import { INITIAL_HISTORY_TURNS, type SessionHistoryReader } from './session-history-page'
 
 /**
  * Read-only open of a session with no host that holds it online
@@ -125,14 +125,25 @@ export function sessionCloudReadView(input: SessionCloudReadViewInput): SessionC
  * Read one page of a session's copy from a Solus API connection: the newest
  * turns, or the turns before a cursor. The Solus API refuses a session that is
  * not in the mirror for this person; that is a copy with no rows, not a failed
- * read.
+ * read. With `cached`, the newest page goes through the device cache of that
+ * Solus API connection: it sends the blocks the device holds, and keeps the answer.
  */
 export async function readSessionCloudPage(
   api: Pick<HostApi, 'loadSessionPage'>,
   request: Pick<SessionHistoryPageRequest, 'sessionId' | 'provider' | 'before' | 'throughEntryId' | 'replyLayout' | 'promptFiles' | 'turnItems'>,
+  cached?: { reader: Pick<SessionHistoryReader, 'open'>; serverId: string },
 ): Promise<SessionHistoryPage> {
   try {
-    return await api.loadSessionPage({ ...request, turnLimit: INITIAL_HISTORY_TURNS, deferArtifactHtml: true })
+    const fullRequest: SessionHistoryPageRequest = {
+      ...request,
+      turnLimit: INITIAL_HISTORY_TURNS,
+      deferArtifactHtml: true,
+      ...(!request.before && !request.throughEntryId && { knownHistoryBlocks: [] }),
+    }
+    if (cached && !request.before && !request.throughEntryId) {
+      return await cached.reader.open(api, cached.serverId, fullRequest)
+    }
+    return await api.loadSessionPage(fullRequest)
   } catch (error) {
     if (error instanceof Error && rpcErrorCode(error) === 'FORBIDDEN') return { messages: [], before: null }
     throw error

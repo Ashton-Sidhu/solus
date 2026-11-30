@@ -1,12 +1,12 @@
-import { EDITOR_IDS, type EditorId, type HostCapabilities } from '@solus/contracts/types'
+import type { HostCapabilities } from '@solus/contracts/types'
 import { z } from 'zod'
-import { forwardCompatibleArray } from './forward-compat'
 
 export const HOST_BOOLEAN_CAPABILITY_KEYS = [
   'attachUpload',
   'attachStreamUpload',
   'browserRecording',
   'promptImageRefs',
+  'namesNewSessions',
   'assetUrls',
   'githubMediaUrls',
   'skillsInstall',
@@ -16,6 +16,7 @@ export const HOST_BOOLEAN_CAPABILITY_KEYS = [
   'hostLoad',
   'voiceStreaming',
   'automations',
+  'codeIntel',
   'githubProvider',
   'atlassianProvider',
   'hostUpdates',
@@ -25,10 +26,9 @@ export const HOST_BOOLEAN_CAPABILITY_KEYS = [
 export type HostBooleanCapability = (typeof HOST_BOOLEAN_CAPABILITY_KEYS)[number]
 export type HostSettingsSurface = 'skills' | 'tools' | 'voice'
 
-const editorIdSchema = z.enum(EDITOR_IDS)
-// Every field degrades alone: an advertisement from a newer host (an unknown
-// editor id, a reshaped value) must never blank the entire capability record —
-// that reads as "everything unsupported" across the whole app.
+// Every field degrades alone: an advertisement from a newer host (a reshaped value)
+// must never blank the entire capability record — that reads as "everything
+// unsupported" across the whole app.
 const tolerantBoolean = z.boolean().optional().catch(undefined)
 const hostCapabilitiesSchema = z.object({
   version: z.string().optional().catch(undefined),
@@ -39,6 +39,7 @@ const hostCapabilitiesSchema = z.object({
   attachStreamUpload: tolerantBoolean,
   browserRecording: tolerantBoolean,
   promptImageRefs: tolerantBoolean,
+  namesNewSessions: tolerantBoolean,
   assetUrls: tolerantBoolean,
   githubMediaUrls: tolerantBoolean,
   skillsInstall: tolerantBoolean,
@@ -48,11 +49,11 @@ const hostCapabilitiesSchema = z.object({
   hostLoad: tolerantBoolean,
   voiceStreaming: tolerantBoolean,
   automations: tolerantBoolean,
+  codeIntel: tolerantBoolean,
   githubProvider: tolerantBoolean,
   atlassianProvider: tolerantBoolean,
   hostUpdates: tolerantBoolean,
   modelProfiles: tolerantBoolean,
-  editors: forwardCompatibleArray(editorIdSchema).optional().catch(undefined),
   headless: tolerantBoolean,
   desktopHandlers: tolerantBoolean,
   agents: z.object({ claude: z.boolean(), codex: z.boolean() }).optional().catch(undefined),
@@ -82,20 +83,13 @@ export function hasHostCapability(
   return capabilities?.[key] === true
 }
 
-export function supportsEditor(
-  capabilities: HostCapabilities | undefined,
-  editorId: EditorId,
-): boolean {
-  return capabilities?.editors?.includes(editorId) === true
-}
-
 export function supportsSettingsSurface(
   capabilities: HostCapabilities | undefined,
   surface: HostSettingsSurface,
 ): boolean {
   if (surface === 'skills') return hasHostCapability(capabilities, 'skillsSearch')
   if (surface === 'voice') return hasHostCapability(capabilities, 'voiceModel')
-  return capabilities?.editors !== undefined
+  return hasHostCapability(capabilities, 'codeIntel')
 }
 
 export function unsupportedOnHost(feature: string, hostLabel: string): string {

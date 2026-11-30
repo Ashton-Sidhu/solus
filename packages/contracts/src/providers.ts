@@ -56,14 +56,28 @@ export function parseGitHubPullRequestUrl(value: string): GitHubPullRequestUrl |
   }
 }
 
-/** A pull request link in a message: a GitHub pull request URL, or the
- * `pr://ref?number=` reference the input bar writes. Web and mobile read
- * message links here, so a link opens the same pull request on each.
- * `baseRepo` is null for a `pr://` link: it names a pull request of the
- * transcript's own project. */
-export function parsePullRequestHref(href: string): { number: number; baseRepo: RepoRef | null } | null {
-  const pr = parseGitHubPullRequestUrl(href)
-  if (pr) return { number: pr.number, baseRepo: pr.baseRepo }
+/**
+ * A pull request that a `pr://ref` link names. A link without `repo` names a
+ * pull request of the transcript's own project. A pull request of a different
+ * folder of the session names its repository (`repo=<host>/<owner>/<repo>`)
+ * and the folder it was picked from (`cwd`), on the host of the session.
+ */
+export interface PullRequestReference {
+  number: number
+  repo?: RepoRef
+  cwd?: string
+}
+
+/** The `pr://ref` link of a pull request reference. */
+export function pullRequestReferenceHref(reference: PullRequestReference): string {
+  const params = new URLSearchParams({ number: String(reference.number) })
+  if (reference.repo) params.set('repo', `${reference.repo.host}/${reference.repo.owner}/${reference.repo.repo}`)
+  if (reference.cwd) params.set('cwd', reference.cwd)
+  return `pr://ref?${params}`
+}
+
+/** The `pr://ref` link's pull request, or null when it names none. */
+export function parsePullRequestReferenceHref(href: string): PullRequestReference | null {
   if (!/^pr:\/\//i.test(href)) return null
   let url: URL
   try {
@@ -72,7 +86,26 @@ export function parsePullRequestHref(href: string): { number: number; baseRepo: 
     return null
   }
   const number = Number(url.searchParams.get('number'))
-  return Number.isInteger(number) && number > 0 ? { number, baseRepo: null } : null
+  if (!Number.isInteger(number) || number <= 0) return null
+  const [host, owner, repo, ...rest] = (url.searchParams.get('repo') ?? '').split('/')
+  const cwd = url.searchParams.get('cwd')?.trim()
+  return {
+    number,
+    ...(host && owner && repo && rest.length === 0 && { repo: { host, owner, repo } }),
+    ...(cwd && { cwd }),
+  }
+}
+
+/** A pull request link in a message: a GitHub pull request URL, or the
+ * `pr://ref` reference the input bar writes. Web and mobile read message
+ * links here, so a link opens the same pull request on each. `baseRepo` is
+ * null for a `pr://` link of the transcript's own project. */
+export function parsePullRequestHref(href: string): { number: number; baseRepo: RepoRef | null; cwd?: string } | null {
+  const pr = parseGitHubPullRequestUrl(href)
+  if (pr) return { number: pr.number, baseRepo: pr.baseRepo }
+  const reference = parsePullRequestReferenceHref(href)
+  if (!reference) return null
+  return { number: reference.number, baseRepo: reference.repo ?? null, ...(reference.cwd && { cwd: reference.cwd }) }
 }
 
 export interface PrFilter {

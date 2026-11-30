@@ -46,6 +46,7 @@
         aria-describedby={statusId}
         placeholder="File password"
         autocomplete="off"
+        class="caret-[AccentColor]"
         dictation={false}
         autofocus
         required

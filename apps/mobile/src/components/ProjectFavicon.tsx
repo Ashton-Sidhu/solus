@@ -48,13 +48,10 @@ export const ProjectFavicon = memo(function ProjectFavicon(props: {
   readonly codebase?: { readonly mark: CodebaseMark };
 }) {
   const size = props.size ?? 42;
-  if (props.codebase) {
-    return <CodebaseBadge mark={props.codebase.mark} size={size} />;
-  }
   const symbol = resolveProjectIconSymbol(props.projectIcon);
   const glyph = resolveProjectIconGlyph(props.projectIcon, props.projectTitle);
   const faviconUrl = useAtomValue(
-    props.workspaceRoot == null || glyph !== null
+    props.codebase || props.workspaceRoot == null || glyph !== null
       ? EMPTY_FAVICON_URL
       : projectFaviconUrlAtom({
           environmentId: props.environmentId,
@@ -62,6 +59,9 @@ export const ProjectFavicon = memo(function ProjectFavicon(props: {
           faviconPath: props.faviconPath,
         }),
   );
+  if (props.codebase) {
+    return <CodebaseBadge mark={props.codebase.mark} size={size} />;
+  }
   const renderableFaviconUrl = isProjectFaviconFallbackUrl(faviconUrl) ? null : faviconUrl;
   // Key remote images by revision so token rotation reuses the cache while changed icons reload.
   const cacheKey =

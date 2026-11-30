@@ -29,7 +29,7 @@ test('a generated title fills an empty name once and keeps a later manual name',
   // WHY: a person can rename the worker during a slow metadata run. The
   // generated write must lose that race in the database, not only in the UI.
   indexer.persistIndexedSessionStart('worker-1', 'codex', '/repo', '/repo', 'gpt-test', 'low', 'long opening prompt', null, {
-    parentSessionId: 'lead-1', messageId: 'exchange-1', intent: 'delegate', createdAt: 1,
+    parentSessionId: 'lead-1', messageId: 'exchange-1', createdAt: 1,
   })
   expect(indexer.getIndexedSession('worker-1')?.delegation?.parentSessionId).toBe('lead-1')
   expect(await indexer.setSessionGeneratedTitle('worker-1', 'Short title')).toBe(true)

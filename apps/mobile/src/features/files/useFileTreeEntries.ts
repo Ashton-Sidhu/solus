@@ -5,8 +5,9 @@ import { ProjectListEntriesError, type EnvironmentId, type ProjectEntry } from "
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import { useLayoutEffect, useRef, useState } from "react";
-import { Atom } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { msg } from "gt-react-native";
+import { isInsideHostPath } from "@solus/contracts/host-path";
 
 import { fileAccountScope, mobileHost } from "../../state/mobile-host";
 import { m } from "../../i18n/messages";
@@ -109,8 +110,21 @@ export function useFileTreeEntries(input: {
   readonly cwd: string | null;
   readonly environmentId: EnvironmentId | null;
   readonly searchQuery: string;
+  /** The conversation's other folders on its host, joined by `\0`; the search reads them too. */
+  readonly otherFolders?: string;
 }) {
   const { cwd, environmentId } = input;
+  // A folder at or inside the tree's root is in its index already; a folder above it adds only
+  // the matches outside the tree.
+  const otherFolders =
+    cwd === null
+      ? ""
+      : (input.otherFolders ?? "")
+          .split("\0")
+          .filter((folder, index, folders) =>
+            folder !== "" && !isInsideHostPath(cwd, folder) && folders.indexOf(folder) === index,
+          )
+          .join("\0");
   const accountKey = useAtomValue(fileAccountScope).key;
   const searching = input.searchQuery.trim().length > 0;
   const query = input.searchQuery.trim().slice(0, 256);
@@ -131,6 +145,15 @@ export function useFileTreeEntries(input: {
           accountKey,
           environmentId,
           input: { cwd, query: debouncedQuery, limit: 200 },
+        })
+      : null,
+  );
+  const folderSearch = useEnvironmentQuery(
+    searching && debouncedQuery.length > 0 && otherFolders !== "" && environmentId !== null
+      ? projectEnvironment.searchFolderEntries({
+          accountKey,
+          environmentId,
+          input: { folders: otherFolders, query: debouncedQuery, limit: 200 },
         })
       : null,
   );
@@ -464,7 +487,10 @@ export function useFileTreeEntries(input: {
     const requests = getRequests(requestsByTarget.current, target);
     if (!requests.active) return Promise.resolve();
     refreshRoot();
-    if (searching && !missingRoot) refreshSearch();
+    if (searching && !missingRoot) {
+      refreshSearch();
+      if (otherFolders !== "") folderSearch.refresh();
+    }
     const paths = new Set(
       [...directories.entries.keys(), ...directories.errors.keys(), ...directories.loading].filter(
         (path) => snapshot.reachableDirectories.has(path),
@@ -487,7 +513,7 @@ export function useFileTreeEntries(input: {
         await loadDirectory(next.value, true);
       }
     };
-    const queries =
+    const queries: ReadonlyArray<Atom.Atom<AsyncResult.AsyncResult<unknown, unknown>>> =
       cwd !== null && environmentId !== null
         ? [
             projectEnvironment.listEntries({
@@ -501,6 +527,15 @@ export function useFileTreeEntries(input: {
                     accountKey,
                     environmentId,
                     input: { cwd, query: debouncedQuery, limit: 200 },
+                  }),
+                ]
+              : []),
+            ...(searching && !missingRoot && otherFolders !== ""
+              ? [
+                  projectEnvironment.searchFolderEntries({
+                    accountKey,
+                    environmentId,
+                    input: { folders: otherFolders, query: debouncedQuery, limit: 200 },
                   }),
                 ]
               : []),
@@ -570,18 +605,25 @@ export function useFileTreeEntries(input: {
       updateDirectories((current) => ({ ...current, selectedPath })),
     entries: snapshot.entries,
     searchResultPaths: snapshot.searchResultPaths,
+    folderEntries:
+      searching && !missingRoot && cwd !== null
+        ? (folderSearch.data?.entries ?? []).filter((entry) => !isInsideHostPath(cwd, entry.path))
+        : [],
     isRefreshing: directories.isRefreshing,
     error:
       root.error ??
-      (searching ? search.error : null) ??
+      (searching ? (search.error ?? folderSearch.error) : null) ??
       [...directories.errors].find(([path]) => snapshot.reachableDirectories.has(path))?.[1] ??
       null,
     isPending:
       !missingRoot &&
       (root.isPending ||
         directories.loading.size > 0 ||
-        (searching && (query !== debouncedQuery || search.isPending))),
-    searchTruncated: !missingRoot && searching && (search.data?.truncated ?? false),
+        (searching && (query !== debouncedQuery || search.isPending || folderSearch.isPending))),
+    searchTruncated:
+      !missingRoot &&
+      searching &&
+      ((search.data?.truncated ?? false) || (folderSearch.data?.truncated ?? false)),
     loadedDirectories: new Set(directories.entries.keys()),
     loadingDirectories: directories.loading,
     loadDirectory: (path: string, retry = false) =>

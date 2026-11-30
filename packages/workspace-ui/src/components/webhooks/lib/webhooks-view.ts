@@ -1,4 +1,4 @@
-import type { Webhook, WebhookAction, WebhookActionType, WebhookDeliveryOutcome, WebhookUrlMode } from '@solus/contracts/webhooks'
+import { WEBHOOK_REACHES, type Webhook, type WebhookAction, type WebhookActionType, type WebhookDeliveryOutcome, type WebhookReach } from '@solus/contracts/webhooks'
 import { attributionLabel } from '@solus/contracts/user'
 import { hostPathBaseName, sameHostPath } from '@solus/contracts/host-path'
 
@@ -25,11 +25,10 @@ export interface WebhooksView {
   /** The organization the Organization view shows; null is the window's organization. */
   adminOrganization: string | null
   query: string
-  host: string | null
   project: string | null
   state: WebhookState | null
   outcome: WebhookOutcomeFilter | null
-  urlMode: WebhookUrlMode | null
+  reach: WebhookReach | null
   /** An owner key. */
   owner: string | null
   organization: string | null
@@ -46,11 +45,10 @@ export const EMPTY_WEBHOOKS_VIEW: WebhooksView = {
   scope: 'hosts',
   adminOrganization: null,
   query: '',
-  host: null,
   project: null,
   state: null,
   outcome: null,
-  urlMode: null,
+  reach: null,
   owner: null,
   organization: null,
   open: null,
@@ -60,7 +58,6 @@ const STATES: readonly WebhookState[] = ['active', 'paused', 'admin-paused']
 const OUTCOMES: readonly WebhookOutcomeFilter[] = [
   'failing', 'never', 'pending', 'ran', 'partial', 'failed', 'filtered', 'duplicate', 'unverified', 'not_allowed', 'paused',
 ]
-const URL_MODES: readonly WebhookUrlMode[] = ['cloud', 'direct', 'none']
 const FAILING: ReadonlySet<WebhookDeliveryOutcome> = new Set<WebhookDeliveryOutcome>(['failed', 'partial', 'unverified'])
 
 function pick<T extends string>(choices: readonly T[], value: string | null): T | null {
@@ -81,11 +78,10 @@ export function parseWebhooksView(text: string): WebhooksView {
     scope: params.get('view') === 'organization' ? 'organization' : 'hosts',
     adminOrganization: params.get('aorg') || null,
     query: params.get('q') ?? '',
-    host: params.get('host') || null,
     project: params.get('project') || null,
     state: pick(STATES, params.get('state')),
     outcome: pick(OUTCOMES, params.get('outcome')),
-    urlMode: pick(URL_MODES, params.get('mode')),
+    reach: pick(WEBHOOK_REACHES, params.get('reach')),
     owner: params.get('owner') || null,
     organization: params.get('org') || null,
     open: parseOpen(params),
@@ -97,11 +93,10 @@ export function serializeWebhooksView(view: WebhooksView): string {
   if (view.scope === 'organization') params.set('view', 'organization')
   if (view.adminOrganization) params.set('aorg', view.adminOrganization)
   if (view.query) params.set('q', view.query)
-  if (view.host) params.set('host', view.host)
   if (view.project) params.set('project', view.project)
   if (view.state) params.set('state', view.state)
   if (view.outcome) params.set('outcome', view.outcome)
-  if (view.urlMode) params.set('mode', view.urlMode)
+  if (view.reach) params.set('reach', view.reach)
   if (view.owner) params.set('owner', view.owner)
   if (view.organization) params.set('org', view.organization)
   if (view.open?.kind === 'webhook') {
@@ -167,6 +162,21 @@ export function actionTypeLabel(type: WebhookActionType): string {
   return ACTION_TYPE_LABELS[type]
 }
 
+/** The action types, in the order the editor offers them. */
+export const WEBHOOK_ACTION_TYPES = ['start_session', 'send_to_session', 'run_automation', 'call_app'] as const satisfies readonly WebhookActionType[]
+
+const ACTION_TYPE_HINTS = {
+  start_session: 'A new agent session with the prompt',
+  send_to_session: 'The prompt goes to a session you name',
+  run_automation: 'Runs an automation with the request',
+  call_app: 'Gives the request to an app',
+} satisfies Record<WebhookActionType, string>
+
+/** One line under an action type in the editor: what it does with a request. */
+export function actionTypeHint(type: WebhookActionType): string {
+  return ACTION_TYPE_HINTS[type]
+}
+
 /** The name of an app on the webhook's host; undefined when no list names it. */
 export type AppNameLookup = (appId: string) => string | undefined
 
@@ -196,14 +206,14 @@ function matchesQuery(webhook: Webhook, query: string): boolean {
   return words.every((word) => text.includes(word))
 }
 
-/** The rows the view shows, in their order. */
-export function filterWebhookRows(rows: readonly WebhookRow[], view: WebhooksView): WebhookRow[] {
+/** The rows the view shows, in their order: of one server, or of all of them (null), as the Settings host scope says. */
+export function filterWebhookRows(rows: readonly WebhookRow[], view: WebhooksView, scopedServerId: string | null): WebhookRow[] {
   return rows.filter(({ serverId, webhook }) =>
-    (!view.host || serverId === view.host)
+    (!scopedServerId || serverId === scopedServerId)
     && (!view.project || (webhook.project !== null && sameHostPath(webhook.project, view.project)))
     && (!view.state || webhookState(webhook) === view.state)
     && (!view.outcome || matchesOutcome(webhook, view.outcome))
-    && (!view.urlMode || webhook.urlMode === view.urlMode)
+    && (!view.reach || webhook.reach === view.reach)
     && (!view.owner || webhook.ownerKey === view.owner)
     && (!view.organization || webhook.organizationId === view.organization)
     && matchesQuery(webhook, view.query))

@@ -41,7 +41,6 @@ export const transcriptIndex = defineTable('transcript_index', {
   root_session_id: text(),
   delegation_exchange_id: text(),
   delegation_depth: integer(),
-  delegation_intent: text(),
   delegation_created_at: bigint(),
   place: text(),
 }, {
@@ -352,6 +351,12 @@ export const integration = defineTable('integration', {
   project_name: text(),
   /** The project keys where its owner turned it off: it joins no run of those projects (docs/plans/project-mcp-servers.md). */
   off_in_projects: json({ notNull: true, default: '[]' }),
+  /** The codebase an integration joins the runs of (docs/plans/project-mcp-servers.md, "Codebases"); null with a project or for every run. */
+  codebase_id: text(),
+  /** The name of that codebase when the integration moved there, for the row's "Only in <codebase>". */
+  codebase_name: text(),
+  /** The codebase ids where its owner turned it off: it joins no run of a session in those codebases. */
+  off_in_codebases: json({ notNull: true, default: '[]' }),
   created_at: text({ notNull: true }),
   updated_at: text({ notNull: true }),
 }, {

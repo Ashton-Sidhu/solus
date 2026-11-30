@@ -20,6 +20,7 @@
     if (!openIn.canOpen || !openIn.hasFolder) return;
     if (target === 'terminal') {
       if (openIn.isLocal) openTerminal();
+      else void openIn.openTerminal();
       return;
     }
     // The chosen editor opens every folder of the session that it can hold in one window.
@@ -32,6 +33,11 @@
     // The choice changes `openIn.target`, so its folders are the folders of the new editor.
     open(target);
   }
+
+  const terminalRowLabel = $derived(
+    openIn.canCopySshCommand ? 'Copy SSH command' : openIn.isLocal ? 'Open in Terminal' : 'Open in Terminal (SSH)',
+  );
+  const terminalMenuLabel = $derived(openIn.canCopySshCommand ? 'Copy SSH command' : 'Terminal');
 </script>
 
 <div class="flex items-stretch gap-px">
@@ -39,14 +45,18 @@
     split
     item={{
       key: 'open-in',
-      label: openIn.isLoading ? 'Checking applications…' : `Open in ${openIn.editor?.name ?? 'Terminal'}`,
+      label: openIn.isLoading
+        ? 'Checking applications…'
+        : openIn.editor
+          ? `Open in ${openIn.editor.name}`
+          : terminalRowLabel,
       icon: Code,
       phase: openIn.isLoading ? 'loading' : 'idle',
       disabled: !openIn.canOpen || !openIn.mayOpen(openIn.target) || !openIn.hasFolder || openIn.isLoading,
-      hint: openIn.target === 'terminal' ? comboHint('orb.open-terminal') : undefined,
-      tooltip: !openIn.canOpen ? 'No SSH target is available for this host' : openIn.foldersTooltip,
+      hint: openIn.target === 'terminal' && openIn.canOpenTerminal ? comboHint('orb.open-terminal') : undefined,
+      tooltip: !openIn.canOpen ? openIn.unavailableTooltip : openIn.foldersTooltip,
     }}
-    onInspect={() => { if (active && openIn.target === 'terminal') void toolsStore.refreshResolvedTerminal(workspace.settings.fallbackTerminal); }}
+    onInspect={() => { if (active && openIn.target === 'terminal' && openIn.canOpenTerminal) void toolsStore.refreshResolvedTerminal(workspace.settings.fallbackTerminal); }}
     onActivate={() => open(openIn.target)}
   >
     {#snippet iconSnippet()}
@@ -88,9 +98,9 @@
       requestInputFocus();
     }}
   >
-    {#if openIn.isLocal}<DropdownMenu.Item role="menuitemradio" aria-checked={openIn.target === 'terminal'} disabled={!openIn.mayOpen('terminal')} onSelect={() => choose('terminal')}>
+    {#if openIn.canOpenTerminal || openIn.canCopySshCommand}<DropdownMenu.Item role="menuitemradio" aria-checked={openIn.target === 'terminal'} disabled={!openIn.mayOpen('terminal')} onSelect={() => choose('terminal')}>
       <TerminalAppLogo size={16} />
-      <span class="min-w-0 flex-1 truncate">Terminal</span>
+      <span class="min-w-0 flex-1 truncate">{terminalMenuLabel}</span>
       {#if openIn.target === 'terminal'}<Check size={16} />{/if}
     </DropdownMenu.Item>{/if}
     {#each openIn.editors as option (option.id)}
@@ -100,10 +110,8 @@
         {#if openIn.target === option.id}<Check size={16} />{/if}
       </DropdownMenu.Item>
     {/each}
-    {#if openIn.tools?.state === 'loading'}
+    {#if openIn.isLoading}
       <DropdownMenu.Item disabled>Checking installed editors…</DropdownMenu.Item>
-    {:else if openIn.tools?.state === 'error'}
-      <DropdownMenu.Item disabled>Could not load installed editors</DropdownMenu.Item>
     {/if}
   </DropdownMenu.Content>
 </DropdownMenu.Root>

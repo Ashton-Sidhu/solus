@@ -1,6 +1,6 @@
 import { expect, mock, spyOn, test } from 'bun:test'
 import { homedir, tmpdir } from 'os'
-import type { DetectedEditor, DetectedTerminal } from '@solus/contracts/types'
+import type { DetectedEditor, DetectedTerminal, OpenWorkspaceTargetRequest } from '@solus/contracts/types'
 import { EDITOR_APPS } from '../../apps/desktop/src/main/editor-apps'
 import { DatabaseSync } from './helpers/bun-sqlite'
 
@@ -44,6 +44,7 @@ mock.module('@solus/desktop-main/platform/linux-terminal', () => ({
   linuxTerminalApps: { ...linuxTerminalApps, available: async () => ({ id: 'ghostty' }) },
 }))
 
+const { detectTerminalEditors } = await import('@solus/server/platform/terminal-editors')
 const { desktopPlatformFor } = await import('@solus/desktop-main/platform/desktop-platform')
 const { registerFileHandlers } = await import('@solus/desktop-main/server/handlers/file-handlers')
 
@@ -70,6 +71,11 @@ test('cold editor detection waits for the async boot PATH rather than probing th
   expect(probes.every((probe) => probe.path === '/login/bin:/usr/bin')).toBe(true)
 })
 
+test('headless terminal editor detection reports only CLI editors installed on PATH', () => {
+  const editors = detectTerminalEditors('/login/bin:/usr/bin')
+  expect(editors).toEqual([{ id: 'nvim', name: 'Neovim', isTerminal: true, binPath: '/login/bin/nvim' }])
+})
+
 test('macOS counts an installed app bundle as an editor even without its shell command', async () => {
   bundles = ['PyCharm.app', 'Ghostty.app']
   const tools = await detected('darwin', '/login/bin:/usr/bin')
@@ -85,22 +91,134 @@ test('Linux detection keeps terminal editors, installed terminal commands, and t
   expect(tools.terminals.map((terminal) => terminal.id)).toEqual(['default-terminal', 'ghostty'])
 })
 
-test('Open in launches the requested editor even when Settings names another editor', async () => {
+test('openWorkspaceTarget launches local editors and resolves home paths', async () => {
   const { desktopPlatform } = await import('@solus/desktop-main/platform/desktop-platform')
   const open = spyOn(desktopPlatform.editors, 'open').mockResolvedValue(true)
-  let launch!: (...args: Parameters<import('@solus/contracts/host-api').SolusAPI['openInEditor']>) => Promise<boolean>
+  let launch!: (request: OpenWorkspaceTargetRequest) => Promise<boolean>
   const server = { register(method: string, handler: (args: unknown[]) => Promise<boolean>) {
-    if (method === 'openInEditor') launch = (...args) => handler(args)
+    if (method === 'openWorkspaceTarget') launch = (request) => handler([request])
   } }
   try {
-    registerFileHandlers(server as unknown as Parameters<typeof registerFileHandlers>[0], {} as Parameters<typeof registerFileHandlers>[1])
-    const ctx = { settings: { defaultEditor: 'cursor' } } as Parameters<typeof launch>[0]
-    expect(await launch(ctx, { editorId: 'zed', filePaths: ['/project/worktree'], cwd: '/project/worktree' })).toBe(true)
+    registerFileHandlers(server as unknown as Parameters<typeof registerFileHandlers>[0], { hideAppWindow: () => {} } as Parameters<typeof registerFileHandlers>[1])
+    expect(await launch({
+      location: { kind: 'local' },
+      action: { kind: 'editor', editorId: 'zed', filePaths: ['/project/worktree'], cwd: '/project/worktree' },
+    })).toBe(true)
     expect(open.mock.calls[0]?.[0].id).toBe('zed')
     expect(open.mock.calls[0]?.[1]).toEqual(['/project/worktree'])
-    expect(await launch(ctx, { editorId: 'zed', filePaths: ['~'], cwd: '~' })).toBe(true)
+    expect(await launch({
+      location: { kind: 'local' },
+      action: { kind: 'editor', editorId: 'zed', filePaths: ['~'], cwd: '~' },
+    })).toBe(true)
     expect(open.mock.calls[1]?.[1]).toEqual([homedir()])
   } finally {
     open.mockRestore()
+  }
+})
+
+test('openWorkspaceTarget launches remote terminal, agent session, and terminal editor over SSH with saved port and key', async () => {
+  const { desktopPlatform } = await import('@solus/desktop-main/platform/desktop-platform')
+  const terminalLaunch = spyOn(desktopPlatform.terminal, 'launch').mockResolvedValue(true)
+  const hideAppWindow = mock(() => {})
+  let launch!: (request: OpenWorkspaceTargetRequest) => Promise<boolean>
+  const server = { register(method: string, handler: (args: unknown[]) => Promise<boolean>) {
+    if (method === 'openWorkspaceTarget') launch = (request) => handler([request])
+  } }
+  const forwardedHosts = {
+    record: (id: string) => id === 'remote-box'
+      ? {
+          target: { destination: 'dev@box.example', port: 2222, identityFile: '~/.ssh/box.pem' },
+          authSecret: undefined,
+          os: 'linux' as const,
+          startedBySolus: true,
+          label: 'Box',
+        }
+      : id === 'win-box'
+        ? {
+            target: { destination: 'win@box.example' },
+            authSecret: undefined,
+            os: 'windows' as const,
+            startedBySolus: true,
+            label: 'WinBox',
+          }
+        : null,
+  }
+  try {
+    registerFileHandlers(
+      server as unknown as Parameters<typeof registerFileHandlers>[0],
+      { hideAppWindow, forwardedHosts } as unknown as Parameters<typeof registerFileHandlers>[1],
+    )
+
+    expect(await launch({
+      location: { kind: 'remote', installationId: 'remote-box' },
+      action: { kind: 'terminal', cwd: '/srv/project', sessionId: 's1' },
+      fallbackTerminalId: 'ghostty',
+    })).toBe(true)
+    const shellCall = terminalLaunch.mock.calls[0]?.[0]
+    expect(shellCall?.fallbackTerminalId).toBe('ghostty')
+    expect(shellCall?.sessionId).toBe('s1')
+    expect(shellCall?.command).toContain('ssh')
+    expect(shellCall?.command).toContain('-p')
+    expect(shellCall?.command).toContain('2222')
+    expect(shellCall?.command).toContain('-i')
+    expect(shellCall?.command).toContain('box.pem')
+    expect(shellCall?.command).toContain('dev@box.example')
+    expect(shellCall?.command).toContain('/srv/project')
+
+    expect(await launch({
+      location: { kind: 'remote', installationId: 'remote-box' },
+      action: { kind: 'agent-session', cwd: '/srv/project', agentId: 'codex', agentSessionId: 'thread-42', sessionId: 's1' },
+    })).toBe(true)
+    const agentCall = terminalLaunch.mock.calls[1]?.[0]
+    expect(agentCall?.command).toContain('codex')
+    expect(agentCall?.command).toContain('resume')
+    expect(agentCall?.command).toContain('thread-42')
+
+    expect(await launch({
+      location: { kind: 'remote', installationId: 'remote-box' },
+      action: { kind: 'editor', editorId: 'nvim', filePaths: ['/srv/project/src/main.ts'], cwd: '/srv/project' },
+    })).toBe(true)
+    const editorCall = terminalLaunch.mock.calls[2]?.[0]
+    expect(editorCall?.command).toContain('nvim')
+    expect(editorCall?.command).toContain('/srv/project/src/main.ts')
+
+    // Remote Windows SSH hosts launch interactive PowerShell via -EncodedCommand.
+    expect(await launch({
+      location: { kind: 'remote', installationId: 'win-box' },
+      action: { kind: 'terminal', cwd: 'C:\\work' },
+    })).toBe(true)
+    const winShellCommand = terminalLaunch.mock.calls[3]?.[0]?.command ?? ''
+    expect(winShellCommand).toContain('win@box.example')
+    expect(winShellCommand).toContain('powershell -NoLogo -NoExit -EncodedCommand ')
+    const winShellEncoded = /-EncodedCommand ([A-Za-z0-9+/=]+)/.exec(winShellCommand)?.[1]
+    expect(Buffer.from(winShellEncoded!, 'base64').toString('utf16le')).toBe("Set-Location -LiteralPath 'C:\\work'")
+
+    expect(await launch({
+      location: { kind: 'remote', installationId: 'win-box' },
+      action: { kind: 'editor', editorId: 'nvim', filePaths: ['C:\\work\\src\\main.ts'] },
+    })).toBe(true)
+    const winEditorCommand = terminalLaunch.mock.calls[4]?.[0]?.command ?? ''
+    const winEditorEncoded = /-EncodedCommand ([A-Za-z0-9+/=]+)/.exec(winEditorCommand)?.[1]
+    expect(Buffer.from(winEditorEncoded!, 'base64').toString('utf16le'))
+      .toBe("Set-Location -LiteralPath 'C:\\work\\src'; if ($?) { & 'nvim' 'C:\\work\\src\\main.ts' }")
+
+    // Mismatched POSIX paths on a Windows host are rejected.
+    expect(await launch({
+      location: { kind: 'remote', installationId: 'win-box' },
+      action: { kind: 'terminal', cwd: '/srv/work' },
+    })).toBe(false)
+
+    // Fallback SSH target works when no forward record exists.
+    expect(await launch({
+      location: { kind: 'remote', installationId: 'tailscale-box', fallbackSshTarget: { host: 'box.tail.ts.net', user: 'alice' } },
+      action: { kind: 'agent-session', cwd: '/home/alice/repo', agentId: 'claude-code', agentSessionId: 'sess-7' },
+    })).toBe(true)
+    const fallbackCall = terminalLaunch.mock.calls[5]?.[0]
+    expect(fallbackCall?.command).toContain('alice@box.tail.ts.net')
+    expect(fallbackCall?.command).toContain('claude')
+    expect(fallbackCall?.command).toContain('--resume')
+    expect(fallbackCall?.command).toContain('sess-7')
+  } finally {
+    terminalLaunch.mockRestore()
   }
 })

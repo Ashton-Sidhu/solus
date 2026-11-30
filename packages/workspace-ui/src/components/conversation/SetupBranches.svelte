@@ -36,16 +36,16 @@
   });
 </script>
 
-<!-- The list starts on the step's rail: 36px is the content column, 11px the
+<!-- The list starts on the step's rail: 30px is the content column, 10px the
      rail's centre in the marker column. -->
-<ul class="m-0 mt-1.5 -ml-[1.5625rem] flex list-none flex-col p-0" role="list">
+<ul class="m-0 mt-1 -ml-5 flex list-none flex-col p-0" role="list">
   {#each substeps as substep (substep.id)}
     {@const note = substepNote(substep)}
     <li class="flex min-w-0 items-start">
       <svg
         width="20"
-        height="32"
-        viewBox="0 0 20 32"
+        height="28"
+        viewBox="0 0 20 28"
         class="shrink-0 overflow-visible {substep.status === 'done'
           ? 'text-[color:color-mix(in_oklch,var(--solus-status-live)_45%,transparent)]'
           : substep.status === 'active'
@@ -57,10 +57,10 @@
                 : 'text-border'}"
         aria-hidden="true"
       >
-        <path d="M0 0 V10 Q0 16 6 16 H20" fill="none" stroke="currentColor" stroke-width="1.25" />
+        <path d="M0 0 V8 Q0 14 6 14 H20" fill="none" stroke="currentColor" stroke-width="1.25" />
       </svg>
       <div class="flex min-w-0 flex-1 flex-col pl-1.5">
-        <div class="flex h-8 min-w-0 items-center gap-2.5">
+        <div class="flex h-7 min-w-0 items-center gap-2.5">
           {#if substep.status === "done"}
             <span class="inline-flex size-4 shrink-0 items-center justify-center rounded-full bg-(--solus-status-live-bg)">
               <svg width="9" height="9" viewBox="0 0 24 24" role="img" aria-label="Done">
@@ -88,7 +88,7 @@
             ></span>
           {/if}
           <span
-            class="min-w-0 flex-1 truncate text-transcript-card {substep.status === 'active' || substep.status === 'error'
+            class="min-w-0 flex-1 truncate text-activity-label {substep.status === 'active' || substep.status === 'error'
               ? 'font-semibold text-(--solus-text-primary)'
               : substep.status === 'done' || substep.status === 'warning'
                 ? 'font-medium text-(--solus-text-secondary)'

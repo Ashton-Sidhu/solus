@@ -8,7 +8,7 @@ export type PersonRpcMethod =
   | 'listProjects' | 'projectConfigLoad' | 'projectConfigSave' | 'untrackProject'
   | 'codebaseList' | 'codebaseSave' | 'codebaseMembers' | 'codebaseScanFolder'
   | 'shareGet' | 'shareSet' | 'shareSetLink' | 'shareLinkOrigin'
-  | 'hostSelfTest' | 'hostResources'
+  | 'hostSelfTest' | 'hostResources' | 'serverGetCapabilities'
 
 /** `SolusServer.handle` for each of these methods: the access gate and the handler that a client's call gets. */
 export type PersonRpcHost = { [M in PersonRpcMethod]: (args: Parameters<SolusAPI[M]>, caller: ProjectToolCaller) => ReturnType<SolusAPI[M]> }
@@ -23,14 +23,21 @@ export type PersonCall = <M extends PersonRpcMethod>(method: M, ...args: Paramet
  * host with no server, and a refused or failed call answer an error result.
  */
 export async function asPerson(toolName: string, context: AgentToolContext, run: (call: PersonCall) => Promise<AgentToolResult>): Promise<AgentToolResult> {
-  const principal = workspaceToolAuthority()
-  if (!principal) return { ok: false, text: `${toolName} requires an admitted Solus turn.` }
-  const bound = projectToolHost()?.rpc
-  if (!bound) return { ok: false, text: `${toolName} is not available on this host.` }
-  const caller: ProjectToolCaller = { principal, clientId: `agent:${context.sessionId() ?? context.provider}`, abortSignal: context.abortSignal }
+  const person = personCall(toolName, context)
+  if ('error' in person) return { ok: false, text: person.error }
   try {
-    return await run((method, ...args) => bound[method](args, caller))
+    return await run(person.call)
   } catch (error) {
     return { ok: false, text: error instanceof Error ? error.message : String(error) }
   }
+}
+
+/** The RPCs as the person the turn works for send them, or why this turn cannot send them. A call can still reject. */
+export function personCall(toolName: string, context: AgentToolContext): { call: PersonCall } | { error: string } {
+  const principal = workspaceToolAuthority()
+  if (!principal) return { error: `${toolName} requires an admitted Solus turn.` }
+  const bound = projectToolHost()?.rpc
+  if (!bound) return { error: `${toolName} is not available on this host.` }
+  const caller: ProjectToolCaller = { principal, clientId: `agent:${context.sessionId() ?? context.provider}`, abortSignal: context.abortSignal }
+  return { call: (method, ...args) => bound[method](args, caller) }
 }

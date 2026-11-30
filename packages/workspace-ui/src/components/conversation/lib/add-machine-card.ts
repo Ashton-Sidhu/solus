@@ -17,14 +17,14 @@ import { isMissingIdentityFile } from '../../servers/lib/add-over-ssh'
 /** The row the card adds below the candidates: an SSH target or an address the person types (`otherMachineWay`). */
 export const OTHER_MACHINE_KEY = 'other-machine'
 
-/** The way of a row, as words. */
-export function wayLabel(candidate: Pick<AddMachineCandidate, 'way' | 'minted'>): string {
+/** The way of a row, as words. Empty for a found machine: Add takes the order of a drop on the host map, so the row names no one way. */
+export function wayLabel(candidate: Pick<AddMachineCandidate, 'way' | 'minted' | 'sshTarget'>): string {
   if (candidate.minted) return 'From this device'
   switch (candidate.way) {
     case 'ssh': return 'SSH'
     case 'approve': return 'Needs approval'
-    // The add first joins with no code; the machine asks for one only when its network does not trust the host.
-    case 'code': return 'Code if it asks'
+    // The add first joins with no code, then tries SSH where it can; a code only when neither works.
+    case 'code': return candidate.sshTarget ? '' : 'Code if it asks'
   }
 }
 

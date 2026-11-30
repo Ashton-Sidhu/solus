@@ -37,6 +37,7 @@ function stateOf(summary: AppSummary): AppState {
   return {
     app: summary,
     descriptor: null,
+    operationAgentSettings: {},
     roles: [],
     secrets: [],
     network: [],

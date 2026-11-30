@@ -308,10 +308,10 @@ describe('what the person sees', () => {
       { provider: 'codex', serverName: 'files', scope: 'project' },
       { provider: 'codex', serverName: 'managed' },
     ])).toEqual([
-      'Claude Code does not load its own copy at this address.',
-      'Codex does not load “linear” from ~/.codex/config.toml.',
-      'Codex does not load “files” from .codex/config.toml in the project.',
-      'Codex does not load “managed”.',
+      'Claude Code also has this server in its own settings.',
+      'Codex also has “linear” in ~/.codex/config.toml.',
+      'Codex also has “files” in the project’s .codex/config.toml.',
+      'Codex also has “managed” in its own settings.',
     ])
     expect(cliSkipLines([])).toEqual([])
   })

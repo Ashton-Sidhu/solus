@@ -4,6 +4,7 @@ import type { IconifyIcon, IconifyJSON } from '@iconify/types'
 import type { Plugin } from 'vite'
 import { APP_LOGO_NAMES } from '../packages/workspace-ui/src/components/settings/lib/app-logos'
 import { PROVIDER_LOGO_NAMES } from '../packages/workspace-ui/src/components/settings/lib/provider-logos'
+import { WEBHOOK_SENDER_LOGO_NAMES } from '../packages/workspace-ui/src/components/webhooks/lib/webhook-sender-logos'
 
 const require = createRequire(import.meta.url)
 const VIRTUAL_ID = 'virtual:solus-icons'
@@ -12,6 +13,7 @@ const RESOLVED_ID = `\0${VIRTUAL_ID}`
 const LOCAL_ICON_NAMES = Array.from(new Set([
   ...APP_LOGO_NAMES,
   ...PROVIDER_LOGO_NAMES,
+  ...WEBHOOK_SENDER_LOGO_NAMES,
 ]))
 
 interface LocalIcon {

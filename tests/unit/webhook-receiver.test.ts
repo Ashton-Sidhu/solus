@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from 'bun:test'
+import { HOST_ADDRESS_SOURCES, type HostAddressSource } from '@solus/contracts/host-addresses'
 import { DatabaseSync } from './helpers/bun-sqlite'
 import { createHmac } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -63,6 +64,7 @@ async function makeWebhook(overrides: Partial<import('@solus/server/data/webhook
     replayKey: null,
     actions: [{ id: 'a1', type: 'send_to_session', sessionId: 's1', enabled: true, filters: [], template: 'x' }],
     createdBy: { kind: 'system' },
+    addresses: [...HOST_ADDRESS_SOURCES],
     copiedUrlHash: null,
     lostCount: 0,
     lostAt: null,
@@ -95,8 +97,8 @@ function receiver(overrides: Partial<import('@solus/server/execution/webhooks/re
   return { receiver, ran }
 }
 
-const post = (webhookId: string, body: string, headers: [string, string][], token = TOKEN) =>
-  ({ method: 'POST', webhookId, token, headers, query: [], body: Buffer.from(body) })
+const post = (webhookId: string, body: string, headers: [string, string][], token = TOKEN, via: HostAddressSource | 'self' = 'localhost') =>
+  ({ method: 'POST', via, webhookId, token, headers, query: [], body: Buffer.from(body) })
 
 describe('webhook receiver check order', () => {
   test('a signed request is accepted, logged as pending, and its actions run after the answer', async () => {
@@ -126,6 +128,39 @@ describe('webhook receiver check order', () => {
     expect(await r.receive(post('bad id!', '{}', signed('{}')))).toEqual(unknown)
     expect(await r.receive(post(webhook.id, '{}', signed('{}'), 't'.repeat(257)))).toEqual(unknown)
     expect(await store.listDeliveries(webhook.id)).toEqual([])
+  })
+
+  // WHY (docs/webhooks.md): the owner chooses where the webhook takes requests. A
+  // request at another address must not start work, and it must not tell the
+  // sender that the URL exists.
+  test('a request through an address the webhook does not take gets the unknown 404, and nothing is logged', async () => {
+    const webhook = await makeWebhook({ addresses: ['solus', 'localhost'] })
+    const { receiver: r, ran } = receiver()
+    const unknown = await r.receive(post('wh-missing', '{}', signed('{}')))
+    expect(await r.receive(post(webhook.id, '{}', signed('{}'), TOKEN, 'lan'))).toEqual(unknown)
+    expect(await r.receive(post(webhook.id, '{}', signed('{}'), TOKEN, 'tailscale-funnel'))).toEqual(unknown)
+    expect((await r.receive(post(webhook.id, '{}', signed('{}'), TOKEN, 'localhost'))).outcome).toBe('accepted')
+    // The host's own Send test is not a request from outside.
+    expect((await r.receive(post(webhook.id, '{"t":1}', signed('{"t":1}'), TOKEN, 'self'))).outcome).toBe('accepted')
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(ran).toHaveLength(2)
+    expect(await store.listDeliveries(webhook.id)).toHaveLength(2)
+  })
+
+  test('a delivery the forwarder proves counts as Solus Cloud, however it reached the host', async () => {
+    const webhook = await makeWebhook({ addresses: ['solus'] })
+    const { receiver: r } = receiver()
+    const receivedAt = String(Date.now() - 1000)
+    const proof = proofModule.deliveryProof(FORWARDER_SECRET, 'host-1', webhook.id, 'fwd-2', receivedAt)
+    const proven: [string, string][] = [['x-solus-hook-delivery-id', 'fwd-2'], ['x-solus-hook-received-at', receivedAt], ['x-solus-hook-proof', proof]]
+    expect((await r.receive(post(webhook.id, '{}', signed('{}', proven), TOKEN, 'lan'))).outcome).toBe('accepted')
+    expect((await r.receive(post(webhook.id, '{}', signed('{}'), TOKEN, 'lan'))).outcome).toBe('not_found')
+  })
+
+  test('with Funnel on, a tailnet device reaches the Funnel address without its header: a webhook that takes Funnel takes it', () => {
+    expect(receiverModule.takesRequestVia(['tailscale-funnel'], 'tailscale-serve')).toBe(true)
+    expect(receiverModule.takesRequestVia(['tailscale-serve'], 'tailscale-funnel')).toBe(false)
+    expect(receiverModule.takesRequestVia([], 'self')).toBe(true)
   })
 
   test('a body over 1 MiB is refused first, and GET is not a delivery method', async () => {

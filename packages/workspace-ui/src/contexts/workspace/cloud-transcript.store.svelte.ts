@@ -5,7 +5,7 @@ import type { SessionTurnDiff } from '@solus/contracts/session-repositories'
 import { isSolusApiId, solusApiId } from '@solus/contracts/uplink'
 import type { SessionCloudHead, SessionHostTurns } from '@solus/client-core/session-heads'
 import { serverConnections } from '@solus/client-core/server-connections'
-import { INITIAL_HISTORY_TURNS } from '@solus/client-core/session-history-page'
+import { INITIAL_HISTORY_TURNS, sameHistoryPage, sessionHistoryReader } from '@solus/client-core/session-history-page'
 import {
   readSessionCloudPage,
   sessionCloudReadSource,
@@ -79,15 +79,16 @@ export interface CloudTranscriptPage {
 export interface CloudTranscriptDeps {
   sessionFor(tabId: string): Session | undefined
   /** The Solus API connection to ask for a session's copy (`copyApiServerFor`); null when this client has none. */
-  apiServerFor(session: Session): string | null
+  apiServerFor(session: Pick<Session, 'id' | 'organizationId'>): string | null
   /** Where the session last ran, to decide whether an online run host holds it. */
   cloudHeadFor(sessionId: string): SessionCloudHead | null
   hostTurnsFor(sessionId: string): SessionHostTurns
   /** The cloud sync setting of the run host, when this client read it and it decides whether the mirror has the session. */
   isCloudSyncOn(session: Session, runServerId: string): boolean | undefined
   /** False when the organization of the session keeps its sessions on their hosts: Solus Cloud has no copy of it, and the Solus API is not asked. */
-  savesSessionsToCloud(session: Session): boolean
+  savesSessionsToCloud(session: Pick<Session, 'organizationId'>): boolean
   readPage(apiServerId: string, request: { sessionId: string; provider: AgentId; before?: string }): Promise<SessionHistoryPage>
+  cachedPage?(apiServerId: string, request: { sessionId: string; provider: AgentId }): SessionHistoryPage | null
   readDiff(apiServerId: string, sessionId: string, turnIndex: number): Promise<SessionTurnDiff>
   /** Hear when the mirror gets rows or a turn diff of a session (`session.transcriptChanged`). Answers the stop. */
   watchRows(apiServerId: string, sessionId: string, onNewerRows: () => void): () => void
@@ -116,8 +117,23 @@ export interface CloudTranscriptState {
  */
 export class CloudTranscriptStore {
   private readonly copies = new SvelteMap<string, CloudTranscript>()
+  private readonly prefetching = new Set<string>()
 
   constructor(private readonly deps: CloudTranscriptDeps) {}
+
+  /** Warm the first cloud page of a listed session into the history cache before its tab opens. */
+  prefetchListed(listed: { sessionId: string; organizationId?: string; provider?: AgentId }): void {
+    if (this.copies.has(listed.sessionId) || this.prefetching.has(listed.sessionId)) return
+    const target = { id: listed.sessionId, organizationId: listed.organizationId ?? null }
+    if (!this.deps.savesSessionsToCloud(target)) return
+    const apiServerId = this.deps.apiServerFor(target)
+    if (!apiServerId) return
+    const provider = listed.provider ?? 'claude-code'
+    this.prefetching.add(listed.sessionId)
+    void this.deps.readPage(apiServerId, { sessionId: listed.sessionId, provider })
+      .catch(() => null)
+      .finally(() => { this.prefetching.delete(listed.sessionId) })
+  }
 
   /** Whether the tab of this session shows (or reads) its cloud copy. */
   shows(sessionId: string): boolean {
@@ -176,26 +192,50 @@ export class CloudTranscriptStore {
     // From before the read: a row that arrives while the page is read may not be in it.
     copy.stopWatch = this.deps.watchRows(apiServerId, session.id, () => { copy.hasNewerRows = true })
     const isStale = () => this.copies.get(session.id) !== copy || this.deps.sessionFor(tabId) !== session
+    const cached = await this.seedCached(tabId, session, copy, apiServerId, isStale)
+    if (isStale()) return
     try {
       const page = await this.readPage(session, copy, undefined)
-      if (isStale()) return
+      if (isStale() || (cached && sameHistoryPage(cached, page))) return
       const transcript = await this.deps.materialize(tabId, session, apiServerId, page)
       if (isStale()) return
       // A host's rows landed first: they are the conversation.
-      if (session.messages.length > 0) { this.release(session.id); return }
-      session.messages.push(...transcript.messages)
-      session.historyCursor = transcript.before ?? null
-      session.historyPendingMessages = transcript.pendingMessages
-      session.historyTruncated = session.historyCursor !== null
-      this.deps.rebuildAgentConversations(session)
-      copy.newestRowAt = session.messages.at(-1)?.timestamp ?? 0
-      copy.status = 'ready'
+      if (!cached && session.messages.length > 0) { this.release(session.id); return }
+      this.applyTranscript(session, copy, transcript)
     } catch (error) {
-      if (isStale()) return
+      if (isStale() || cached) return
       // The state says so in plain words; the cause is for the console.
       console.warn('[Solus] The cloud copy of the session did not load.', error)
       copy.status = 'error'
     }
+  }
+
+  private async seedCached(
+    tabId: string,
+    session: Session,
+    copy: CloudTranscript,
+    apiServerId: string,
+    isStale: () => boolean,
+  ): Promise<SessionHistoryPage | null> {
+    const provider = session.run.provider ?? 'claude-code'
+    const cached = this.deps.cachedPage?.(apiServerId, { sessionId: session.id, provider }) ?? null
+    if (!cached || cached.messages.length === 0) return null
+    copy.notePage(cached)
+    const seeded = await this.deps.materialize(tabId, session, apiServerId, cached)
+    if (isStale()) return null
+    if (session.messages.length > 0) { this.release(session.id); return null }
+    this.applyTranscript(session, copy, seeded)
+    return cached
+  }
+
+  private applyTranscript(session: Session, copy: CloudTranscript, transcript: CloudTranscriptPage): void {
+    session.messages.splice(0, session.messages.length, ...transcript.messages)
+    session.historyCursor = transcript.before ?? null
+    session.historyPendingMessages = transcript.pendingMessages
+    session.historyTruncated = session.historyCursor !== null
+    this.deps.rebuildAgentConversations(session)
+    copy.newestRowAt = session.messages.at(-1)?.timestamp ?? 0
+    copy.status = 'ready'
   }
 
   /** Read the copy again from its newest turn: after an error, or when the mirror has newer rows. */
@@ -251,7 +291,7 @@ export function workspaceCloudTranscriptDeps(workspace: WorkspaceContext): Cloud
     sessionFor: (tabId) => workspace.sessionFor(tabId),
     apiServerFor: (session) => copyApiServerFor(
       sessionListStore.cloud.apiServerFor(session.id),
-      sessionListStore.listed(session.id)?.homeServerId ?? recordHomeOf(session),
+      sessionListStore.listed(session.id)?.homeServerId ?? (session.organizationId ? solusApiId(session.organizationId) : null),
       readySolusApiId,
     ),
     cloudHeadFor: (sessionId) => sessionListStore.cloud.headFor(sessionId),
@@ -262,7 +302,15 @@ export function workspaceCloudTranscriptDeps(workspace: WorkspaceContext): Cloud
       const { organizationId } = session
       return !organizationId || organizationId === LOCAL_ORGANIZATION_ID || readsSessionsFromSolusApi(organizationId, serversStore)
     },
-    readPage: (apiServerId, request) => readSessionCloudPage(serverConnections.apiFor(apiServerId), request),
+    cachedPage: (apiServerId, request) => sessionHistoryReader.cache.getSync(apiServerId, {
+      sessionId: request.sessionId,
+      provider: request.provider,
+      turnLimit: INITIAL_HISTORY_TURNS,
+      deferArtifactHtml: true,
+    }),
+    readPage: (apiServerId, request) => readSessionCloudPage(
+      serverConnections.apiFor(apiServerId), request, { reader: sessionHistoryReader, serverId: apiServerId },
+    ),
     readDiff: (apiServerId, sessionId, turnIndex) => serverConnections.apiFor(apiServerId).sessionTurnDiff(sessionId, turnIndex),
     watchRows: (apiServerId, sessionId, onNewerRows) => serverConnections.eventsFor(apiServerId).subscribe('session.transcriptChanged', (event) => {
       if (event.sessionId === sessionId) onNewerRows()

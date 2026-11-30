@@ -1,4 +1,4 @@
-import { hostReadinessCopy, type HostReadiness, type HostReadinessState } from '@solus/client-core/host-readiness'
+import { hostReadinessCopy, isHostAvailable, type HostReadiness, type HostReadinessState } from '@solus/client-core/host-readiness'
 import type { HostDiagnostics } from '@solus/client-core/host-diagnostics'
 import {
   dismissSkew,
@@ -213,6 +213,10 @@ class ServersStore {
     return hostCatalog.rename(serverId, label)
   }
 
+  get localHostName(): string | undefined {
+    return this.localIdentity?.name
+  }
+
   /**
    * The machines: every host a person can see, pick, or open. The
    * organization's workspace service is not one of them — it is the cloud
@@ -229,7 +233,7 @@ class ServersStore {
       const row: ServerItem = server.local
         ? {
             id: server.id,
-            label: this.localIdentity?.name ?? server.label,
+            label: this.localHostName ?? server.label,
             url: server.routes[0]?.url ?? '',
             installationId: server.installationId,
             os: this.localIdentity?.os,
@@ -264,9 +268,9 @@ class ServersStore {
     return this.servers.filter((server) => hosts.hasExecution(server.id))
   }
 
-  /** Remotes ready now, not merely saved: the run-on picker only offers machines a session could start on. */
+  /** Remotes ready now, or briefly reconnecting within grace before going away, not merely saved. */
   get connectedRemotes(): ServerItem[] {
-    return this.executionServers.filter((server) => !server.local && server.readiness === 'ready')
+    return this.executionServers.filter((server) => !server.local && isHostAvailable(this.readinessFor(server.id)))
   }
 
   /**

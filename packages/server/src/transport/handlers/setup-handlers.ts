@@ -53,6 +53,7 @@ import type { CheckoutService } from '../../git/checkout-service'
 import { PARTIAL_CLONE_ARGS, ensureFullHistory } from '../../git/partial-clone'
 import { hostFileManager } from '../../platform/file-manager'
 import type { AgentSoftware } from '../../updates/agent-software'
+import { isProviderUpdateActive } from '@solus/contracts/host-update-types'
 
 const ANSI_RE = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g')
 const MAX_SETUP_LOG_LINES = 1_000
@@ -122,7 +123,7 @@ export type SpawnProcess = (
 ) => ChildProcess
 
 export interface SetupHandlerDeps extends AgentAuthProbeDeps {
-  agents?: Readonly<Record<SetupAgent, Pick<AgentSoftware, 'install'>>>
+  agents?: Readonly<Record<SetupAgent, Pick<AgentSoftware, 'install'> & Partial<Pick<AgentSoftware, 'status'>>>>
   checkouts?: CheckoutService
   events?: HostEventPublisher
   spawnProcess?: SpawnProcess
@@ -391,7 +392,8 @@ export function registerSetupHandlers(server: SolusServer, deps: SetupHandlerDep
           : `Downloading and verifying the native ${setupAgent} release on this host.` })
         await software.install(selectedInstallation)
         emitStatus({ step, status: 'done' })
-        return { step, status: 'done' as const }
+        const operation = software.status?.update
+        return { step, status: 'done' as const, ...(isProviderUpdateActive(operation) && { providerUpdate: operation }) }
       } catch (err) {
         const error = err instanceof Error ? err.message : String(err)
         emitStatus({ step, status: 'failed', error })

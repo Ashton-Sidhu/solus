@@ -10,15 +10,21 @@
   import { Switch } from "../ui/switch";
   import SettingsSection from "./SettingsSection.svelte";
   import SettingsRow from "./SettingsRow.svelte";
+  import SettingsMixedBadge from "./SettingsMixedBadge.svelte";
   import { hostLock } from "./policy/managed-setting.svelte";
+  import { firstLock, scopedValue } from "./lib/settings-scope";
   import { hosts } from "../../contexts/hosts/hosts.svelte";
 
-  let { host, searchQuery = "" }: { host: { serverId: string; label: string } | null; searchQuery?: string } = $props();
+  /** The servers in the Settings host scope, the primary first (docs/plans/settings-scope.md). */
+  let { scopedHosts, searchQuery = "" }: { scopedHosts: { serverId: string; label: string }[]; searchQuery?: string } = $props();
   const settings = getSettingsContext();
-  const hostState = $derived(host ? hostSettingsStore.states.get(host.serverId) : undefined);
+  const hostStates = $derived(scopedHosts.map((host) => hostSettingsStore.states.get(host.serverId)));
+  const hostAnalytics = $derived(scopedValue(hostStates.map((state) => state?.analyticsEnabled)));
+  const hostError = $derived(hostStates.find((state) => state?.error)?.error ?? "");
+  const hostName = $derived(scopedHosts.length === 1 ? scopedHosts[0].label : "all servers");
   // `analyticsEnabled` covers the host and the desktop app on that machine (plans/030 §4.4).
   const deviceLock = $derived(hosts.device ? hostLock(hosts.device.id, "analyticsEnabled") : undefined);
-  const hostAnalyticsLock = $derived(host ? hostLock(host.serverId, "analyticsEnabled") : undefined);
+  const hostAnalyticsLock = $derived(firstLock(scopedHosts.map((host) => hostLock(host.serverId, "analyticsEnabled"))));
   const matches = (words: string[]) => !searchQuery || words.some((word) => word.includes(searchQuery.toLowerCase()));
 </script>
 
@@ -39,24 +45,27 @@
       />
     {/snippet}
   </SettingsRow>
-  {#if host}
+  {#if scopedHosts.length > 0}
     <SettingsRow
-      label="Share anonymous analytics from {host.label}"
-      bodyVisible={!!hostState?.error}
-      description="Anonymous usage data from the Solus server on this host. Applies to everyone who uses it."
+      label="Share anonymous analytics from {hostName}"
+      bodyVisible={!!hostError}
+      description="Anonymous usage data from the Solus server on {scopedHosts.length === 1 ? 'this host' : 'each server'}. Applies to everyone who uses it."
       managed={hostAnalyticsLock}
     >
+      {#snippet labelExtra()}
+        {#if hostAnalytics.isMixed}<SettingsMixedBadge />{/if}
+      {/snippet}
       {#snippet control()}
         <Switch
-          checked={hostState?.analyticsEnabled === true}
-          disabled={!hostState || hostState.saving}
-          onCheckedChange={(next) => void hostSettingsStore.setHostAnalyticsEnabled(host.serverId, next)}
+          checked={hostAnalytics.isMixed ? false : hostAnalytics.value === true}
+          disabled={hostStates.some((state) => !state || state.saving)}
+          onCheckedChange={(next) => { for (const host of scopedHosts) void hostSettingsStore.setHostAnalyticsEnabled(host.serverId, next); }}
           size="default"
-          aria-label="Share anonymous analytics from {host.label}"
+          aria-label="Share anonymous analytics from {hostName}"
         />
       {/snippet}
       {#snippet body()}
-        <p class="text-xs text-destructive" role="alert">{hostState?.error}</p>
+        <p class="text-xs text-destructive" role="alert">{hostError}</p>
       {/snippet}
     </SettingsRow>
   {/if}

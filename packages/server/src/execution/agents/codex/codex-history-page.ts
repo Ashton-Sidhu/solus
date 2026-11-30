@@ -1,9 +1,10 @@
 import { z } from 'zod'
 import { historyPageIsFull, historyPageMustCut, type ProviderHistoryPage, type SessionLoadMessage } from '@solus/contracts/session-history'
 import { CODEX_ITEM_PAGE, type CodexItemsListParams, type CodexItemsListResponse } from './codex-history'
-import { codexItemToMessage, completeCodexTurnMessages, toEpochMs, type CodexTurnHistory } from './codex-utils'
+import { codexItemToMessage, completeCodexTurnMessages, toEpochMs, type CodexHistoryItem, type CodexTurnHistory } from './codex-utils'
+import { LazyPageByteBudget } from '../jsonl-tail-reader'
 
-const CONCURRENT_TURN_READS = 3
+const CONCURRENT_TURN_READS = 10
 
 type ReadItems = (params: CodexItemsListParams) => Promise<CodexItemsListResponse>
 
@@ -20,7 +21,27 @@ type Cursor = z.infer<typeof cursorSchema>
 
 /** What the page holds so far, counted against `historyPageIsFull` between
  *  turns and `historyPageMustCut` inside one. */
-interface PageBudget { rows: number; bytes: number }
+interface PageBudget {
+  rows: number
+  bytes: number
+  tracker: LazyPageByteBudget<CodexHistoryItem>
+}
+
+function estimateCodexItemBytes(item: CodexHistoryItem): number {
+  let size = 256
+  if (item.text) size += Buffer.byteLength(item.text)
+  if (item.aggregatedOutput) size += Buffer.byteLength(item.aggregatedOutput)
+  if (item.command) size += Buffer.byteLength(item.command)
+  if (item.content?.length) {
+    for (const part of item.content) {
+      if (part.text) size += Buffer.byteLength(part.text)
+      if (part.url) size += Buffer.byteLength(part.url)
+    }
+  }
+  // File changes, tool arguments, and tool results have no fixed shape: measure them exactly.
+  if (item.changes?.length || item.arguments || item.result) return Buffer.byteLength(JSON.stringify(item))
+  return size
+}
 
 const historyChanged = () => new Error('Session history changed. Reopen the session to load earlier messages.')
 
@@ -68,7 +89,7 @@ async function readTurn(
     if (skip > page.data.length || (last !== undefined && page.data[skip - 1]?.item.id !== last)) throw historyChanged()
     for (let entry = skip; entry < page.data.length; entry++) {
       const { item } = page.data[entry]
-      budget.bytes += Buffer.byteLength(JSON.stringify(item))
+      budget.bytes = budget.tracker.add(item)
       const message = codexItemToMessage(item, startedAt)
       if (message) {
         newest.push(message)
@@ -105,7 +126,7 @@ export async function loadCodexHistoryPage(
   if (boundary < 0) throw historyChanged()
   let resume = cursor?.skip ? cursor : undefined
   const loaded: SessionLoadMessage[][] = []
-  const budget: PageBudget = { rows: 0, bytes: 0 }
+  const budget: PageBudget = { rows: 0, bytes: 0, tracker: new LazyPageByteBudget(estimateCodexItemBytes) }
   let complete = 0
   const firstIndex = resume ? boundary : boundary - 1
   const lastIndex = Math.max(0, firstIndex - turnLimit + 1)

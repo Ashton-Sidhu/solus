@@ -24,7 +24,7 @@ import { NEW_CHAT_DIRECTORY } from '@solus/contracts/chat'
 import { PERMISSION_MODES } from '@solus/contracts/types'
 import type { AgentId, AgentTarget, PermissionMode, ReasoningEffort } from '@solus/contracts/types'
 import { formatExchangeTag, ORCHESTRATION_LIMITS } from '@solus/contracts/session-exchange'
-import type { RemoteTarget, SpawnedSession, SpawnOrder } from '../../orchestration/session-orders'
+import { MAX_WAIT_MS, type RemoteTarget, type SpawnedSession, type SpawnOrder } from '../../orchestration/session-orders'
 import { providerSpent, seatOf, type ProviderSpent } from '../../sessions/provider-usage'
 import { chooseRunner, type Checked, type Runner } from './agent-runner'
 
@@ -35,8 +35,9 @@ const log = createLogger('sessions', 'start-sessions-tool.ts')
 
 /**
  * `start_sessions`: one call starts every session in its list at once. Each is
- * the caller's child. By default its report wakes the caller and the caller's
- * turn stays open for it; with `independent` it runs on its own, still under the caller.
+ * the caller's child: its notices and its report wake the caller, and the
+ * caller shows as working until it settles. The host decides this; the caller
+ * cannot turn it off. With `independent` it runs on its own, still under the caller.
  * Every session is checked before any starts, so a bad entry starts nothing
  * (docs/plans/agent-delegation.md).
  */
@@ -87,10 +88,6 @@ const sessionFields = {
     .min(1)
     .optional()
     .describe('With worktree: the base branch or commit. Defaults to the commit in a Git checkout or to each repository’s default branch in a plain container.'),
-  report: z
-    .boolean()
-    .optional()
-    .describe('Send its notices and report to you. Default: true for a child. With false, your turn can finish while the child keeps working under your session.'),
   attachments: ATTACHMENTS_FIELD,
 }
 
@@ -114,11 +111,10 @@ interface Choice {
   fallbackFrom?: { provider: AgentId; spent: ProviderSpent }
 }
 
-/** One session, checked and ready to start: what to order, where, and whether it reports. */
+/** One session, checked and ready to start: what to order and where. */
 interface Launch extends Choice {
   order: SpawnOrder
   target?: RemoteTarget
-  report: boolean
 }
 
 export async function startSessions(input: StartSessionsInput, deps: SessionToolDeps): Promise<SessionToolResult> {
@@ -140,7 +136,7 @@ export async function startSessions(input: StartSessionsInput, deps: SessionTool
   // sessions start together and a wait covers all of them at once.
   const outcomes = await Promise.all(launches.map(async (launch, item): Promise<Checked<SpawnedSession>> => {
     try {
-      return await orchestration.spawn(sender, launch.order, launch.report, waitMs, input.request_id && `${input.request_id}#${item}`, launch.target)
+      return await orchestration.spawn(sender, launch.order, waitMs, input.request_id && `${input.request_id}#${item}`, launch.target)
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       log.warn('session_start_failed', { sessionId: callerSessionId, item, error: message })
@@ -285,9 +281,7 @@ async function launchFor(session: SessionInput, caller: Caller, place: Place, de
   }
   const attachError = await attachTo(order, session.attachments, deps)
   if (attachError) return { error: attachError }
-  // An outside app has no session to report to: it reads each result itself.
-  const report = caller.sessionId ? session.report ?? !session.independent : false
-  return { ...choice, order, target: place.target, report }
+  return { ...choice, order, target: place.target }
 }
 
 /**
@@ -374,7 +368,7 @@ function fallbackNote(runner: Runner, { provider, spent }: NonNullable<Choice['f
 function formatReceipt(launches: readonly Launch[], outcomes: readonly Checked<SpawnedSession>[], waitMs: number, readsItself: boolean): string {
   const head = `Started ${outcomes.filter((outcome) => !('error' in outcome)).length} of ${outcomes.length} sessions.`
   const lines = outcomes.map((outcome, item) => {
-    const { order, runner, report, fallbackFrom } = launches[item]!
+    const { order, runner, fallbackFrom } = launches[item]!
     const host = launches[item]!.target?.host
     const name = order.title ? ` "${order.title}"` : ''
     if ('error' in outcome) return `${item + 1}.${name} Not started: ${outcome.error}`
@@ -387,7 +381,7 @@ function formatReceipt(launches: readonly Launch[], outcomes: readonly Checked<S
     const startup = !outcome.starting ? ''
       : `${outcome.waited?.type === 'report' ? ' Provider startup ended.' : ' Startup continues in the background.'} read_session_exchange with exchange_id=${outcome.exchangeId} reads the startup state.`
     const tag = formatExchangeTag({ messageId: outcome.exchangeId, sessionId: outcome.sessionId, provider, serverId: host?.installationId, item })
-    return `${item + 1}. Session ${session}${name}. ${runs}${startup}${outcomeNote(report, waitMs, outcome.waited)}${clientReadNote(readsItself, outcome.exchangeId, outcome.waited)}\n${tag}`
+    return `${item + 1}. Session ${session}${name}. ${runs}${startup}${outcomeNote(!readsItself && !order.independent, waitMs, outcome.waited)}${clientReadNote(readsItself, outcome.exchangeId, outcome.waited)}\n${tag}`
   })
   const waited = outcomes.map((outcome) => ('error' in outcome ? '' : waitedBlock(outcome.waited))).join('')
   return `${head}\n${lines.join('\n')}${waited}`
@@ -395,7 +389,9 @@ function formatReceipt(launches: readonly Launch[], outcomes: readonly Checked<S
 
 export const startSessionsAgentTool: AgentTool = {
   name: 'start_sessions',
-  description: `Start 1 to ${MAX_SESSIONS} Solus sessions at once, on this or another provider or host. Each session is a full conversation with its own card. It gets only its prompt, not your history. Each session has its own settings: provider, model, host, workspace, permission mode, and reports. By default each is your child: its report wakes you, and your turn stays open until it reports. Use report=false for a child that runs without holding your turn open. Use isolation=worktree for separate checkouts. Use independent=true only for a child that continues without you: it stays under your session, but does not report or stop with you. Keep the session and exchange IDs. Reports wake you; do not poll. Follow up with send_session, read with read_session_exchange, stop with stop_session. User questions and permissions stay on each session’s card.`,
+  description: `Start 1 to ${MAX_SESSIONS} Solus sessions at once, on this or another provider or host. Each session is a full conversation with its own card. It gets only its prompt, not your history. Each session has its own settings: provider, model, host, workspace, and permission mode. Each is your child: it wakes you when it finishes, fails, or needs the user, and you show as working until it settles. Use isolation=worktree for separate checkouts. Use independent=true only for a child that continues without you: it stays under your session, but does not report or stop with you. Keep the session and exchange IDs and end your turn; do not poll. Follow up with send_session, read with read_session_exchange, stop with stop_session. User questions and permissions stay on each session’s card.`,
+  // An outside app has no session: what it starts is not its child.
+  outsideAppDescription: `Start 1 to ${MAX_SESSIONS} Solus sessions at once, on this or another provider or host. Each session is a new top-level conversation in the person's Solus session list. It is not your child: it does not report to you, nothing wakes you when it finishes, and \`independent\` changes nothing for you. It gets only its prompt, not your history. Give each session a \`cwd\`: with no cwd, a session on this host works in the home folder, not in a project. Keep each exchange ID. Read the result with read_session_exchange, or set wait_seconds to wait up to ${MAX_WAIT_MS / 1000} seconds for it. Follow up with send_session, and stop with stop_session. User questions and permissions show on each session's card in Solus.`,
   inputFields: startSessionsFields,
   strictInput: true,
   requiresApproval: false,

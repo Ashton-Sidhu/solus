@@ -1,5 +1,6 @@
 import type { ExpoConfig } from "expo/config";
 
+import defaultThemeVariables from "./generated-uniwind-default-theme-variables.json";
 import { loadRepoEnv } from "./scripts/lib/public-config.ts";
 
 type AppVariant = "development" | "preview" | "production";
@@ -344,11 +345,11 @@ const config: ExpoConfig = {
       {
         image: brandMark,
         resizeMode: "contain",
-        backgroundColor: "#ffffff",
+        backgroundColor: defaultThemeVariables.light["--color-screen"],
         imageWidth: 220,
         dark: {
           image: brandMark,
-          backgroundColor: "#0a0a0a",
+          backgroundColor: defaultThemeVariables.dark["--color-screen"],
         },
         android: {
           // Android 12+ masks the central two thirds of the 288dp canvas; adaptive layers avoid clipped corners.

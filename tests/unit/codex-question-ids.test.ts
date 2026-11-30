@@ -45,7 +45,7 @@ function backendWithTwoSeats() {
   const ask = (client: CodexAppServerClient, threadId: string) => client.emit('server-request', {
     jsonrpc: '2.0', id: 7, method: 'item/commandExecution/requestApproval', params: { threadId, command: 'rm -rf build' },
   })
-  return { backend, responses, host, bob, asked, resolved, ask }
+  return { backend, responses, host, bob, activeRuns, asked, resolved, ask }
 }
 
 describe('Codex question ids across seats', () => {
@@ -74,5 +74,30 @@ describe('Codex question ids across seats', () => {
     expect(resolved).toEqual([forA!.questionId])
     expect(backend.permissions.getPendingInfo(forA!.questionId)).toBeUndefined()
     expect(backend.permissions.getPendingInfo(forB!.questionId)).toMatchObject({ sessionId: 'thread-b' })
+  })
+
+  test('an update waits for both chats on the shared process and keeps their approval answerable', async () => {
+    const { backend, host, activeRuns, responses, asked, ask } = backendWithTwoSeats()
+    Reflect.set(backend, 'client', host)
+    activeRuns.set('thread-b', { client: host, permissionMode: 'supervised', sawPermissionRequest: false })
+    ask(host, 'thread-a')
+    const phases: string[] = []
+    const activating = backend.activateRelease({
+      version: '0.172.0',
+      select: async () => {},
+      restore: async () => { throw new Error('Unexpected rollback') },
+      progress: (phase) => { phases.push(phase) },
+    })
+    expect(phases).toEqual(['waiting'])
+    activeRuns.delete('thread-a')
+    expect(backend.permissions.respondToPermission(asked[0]!.questionId, 'accept')).toBe(true)
+    expect(responses).toEqual([['host', 7]])
+    // A later idle check still sees the second chat.
+    await Bun.sleep(300)
+    expect(phases).toEqual(['waiting'])
+    activeRuns.delete('thread-b')
+    await activating
+    expect(phases).toEqual(['waiting', 'switching'])
+    backend.shutdown()
   })
 })

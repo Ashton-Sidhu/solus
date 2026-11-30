@@ -3,6 +3,7 @@
    *  filter result and rendered prompt. It starts nothing and stores nothing. */
   import type { WebhookDryRunRequest, WebhookDryRunResult } from "@solus/contracts/webhooks";
   import { webhooksStore } from "../../contexts/webhooks/webhooks.store.svelte";
+  import { ChevronRight as ChevronRightIcon } from "@lucide/svelte";
   import { Button } from "../ui/button";
   import { Textarea } from "../ui/textarea";
   import { Switch } from "../ui/switch";
@@ -18,6 +19,7 @@
   let result = $state<WebhookDryRunResult | null>(null);
   let error = $state("");
   let isRunning = $state(false);
+  let isOpen = $state(false);
 
   async function run() {
     const parsed = actionsFromDraft(actions);
@@ -43,8 +45,18 @@
 </script>
 
 <section class="flex flex-col gap-3">
-  <h3 class="text-base font-medium">Dry run</h3>
-  <p class="text-sm text-muted-foreground">Paste a sample request. Solus shows each filter result and each prompt. It starts nothing and stores nothing.</p>
+  <button
+    type="button"
+    aria-expanded={isOpen}
+    onclick={() => (isOpen = !isOpen)}
+    class="flex cursor-pointer items-center gap-1.5 self-start rounded text-base font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
+  >
+    <ChevronRightIcon size={16} class="text-muted-foreground transition-transform {isOpen ? 'rotate-90' : ''}" />
+    Test with a sample request
+    <span class="text-sm font-normal text-muted-foreground">(optional)</span>
+  </button>
+  {#if isOpen}
+  <p class="text-sm text-muted-foreground">Paste a request the sender sends. Solus shows which actions would run and their prompts. It starts nothing and stores nothing.</p>
   <label class="flex flex-col gap-1">
     <span class="text-xs text-muted-foreground">Headers, one for each line, as Name: value</span>
     <Textarea bind:value={headers} dictation={false} rows={3} class="font-mono text-xs" aria-label="Sample headers" />
@@ -60,7 +72,7 @@
     </label>
   {/if}
   <Button size="sm" variant="outline" class="self-start pointer-coarse:min-h-11" disabled={isRunning} onclick={() => void run()}>
-    {isRunning ? "Running…" : "Run dry run"}
+    {isRunning ? "Testing…" : "Run test"}
   </Button>
   {#if error}<p class="text-sm text-destructive">{error}</p>{/if}
   {#if result}
@@ -70,5 +82,6 @@
       </p>
     {/if}
     <WebhookActionResults results={result.actions} />
+  {/if}
   {/if}
 </section>

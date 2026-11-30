@@ -18,6 +18,7 @@
     presenceStore,
     runtime,
     serversStore,
+    codebasesStore,
   } from "../../contexts";
   import {
     cycledModelId,
@@ -60,6 +61,7 @@
   import * as TooltipUI from "@solus/workspace-ui/components/ui/tooltip";
   import { requestInputFocus } from "../../lib/inputFocus";
   import { sessionTitle } from "../../lib/sessionUtils";
+  import { otherSearchFoldersOfRun } from "../../lib/search-folders";
   import { useComposerVoice } from "./lib/composer-voice.svelte";
   import { formatReleaseTime } from "../conversation/lib/queued-prompts";
   import { otherPerson, steerPlaceholder } from "../presence/lib/actor-name";
@@ -293,6 +295,8 @@
   const composerServerId = $derived(
     runHost(run) ?? session.fallbackServerId,
   );
+  // The other folders that `@` and `#` search, on the host the run is on.
+  const composerFolders = $derived(otherSearchFoldersOfRun(run, sess, codebasesStore));
   // The host a video chip plays from, addressed by this composer's own source,
   // as its uploads are.
   const attachmentHost = $derived({
@@ -641,7 +645,8 @@
   });
   const ownsStashShortcuts = $derived(ownsComposerShortcuts && !hosts.get(attachmentHost.serverId).me.isGuest);
   const stash = usePromptStash({
-    tabId: () => targetTabId,
+    // A draft has no tab, so its own id addresses the open request.
+    sourceId: () => targetTabId ?? draftId,
     target: () => {
       if (!active || isReadOnly || voiceState !== "idle" || hosts.get(attachmentHost.serverId).me.isGuest) return null;
       const key = currentPromptStashKey(sess?.organizationId ?? serversStore.activeOrganizationId);
@@ -941,6 +946,7 @@
         serverId={workingPlace(run)?.serverId}
         sessionId={sessionId ?? undefined}
         workingDirectory={composerCwd}
+        otherFolders={composerFolders}
         onRefsChange={handleRefsChange}
         includeSolusCommands
         onSolusCommand={handleSolusCommand}

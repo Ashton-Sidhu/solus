@@ -1,7 +1,7 @@
 // Adapted from T3 Code apps/mobile/src/features/pull-requests/usePullRequestReviewDraft.ts (MIT, see UPSTREAM.md).
 import { Listeners } from '../../lib/listeners'
 import { clearSubmittedReview, EMPTY_REVIEW_DRAFT, isReviewDraftEmpty, type PendingReviewComment, type ReviewDraft } from './lib/pull-request-review-draft'
-import type { PullRequestCache } from '@solus/client-core/pull-request-cache'
+import type { OfflineCache } from '@solus/client-core/offline-cache'
 import { detailKey, type PullRequestRef } from './pull-request-directory'
 
 /**
@@ -26,7 +26,7 @@ export class PullRequestReviewDrafts {
   private writes: Promise<void> = Promise.resolve()
 
   constructor(
-    private readonly cache: PullRequestCache,
+    private readonly cache: OfflineCache,
     private readonly uuid: () => string,
   ) {}
 
@@ -80,7 +80,7 @@ export class PullRequestReviewDrafts {
     return this.writes
   }
 
-  /** The kept copies leave with the host's cache (`PullRequestCache.forgetHost`). */
+  /** The kept copies leave with the host's cache (`OfflineCache.forgetHost`). */
   forgetHost(hostId: string): void {
     for (const key of Array.from(this.drafts.keys())) if (key.startsWith(`${hostId}\u0000`)) this.drafts.delete(key)
     for (const key of Array.from(this.loads.keys())) if (key.startsWith(`${hostId}\u0000`)) this.loads.delete(key)

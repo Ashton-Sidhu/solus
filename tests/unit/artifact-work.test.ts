@@ -475,8 +475,8 @@ describe('render_artifact checks a page before and after it is shown', () => {
       expect(preview.missingImages).toEqual(['/no/such.png'])
       // The capture grows to the page rather than stopping at one screen.
       expect(viewports[0]).toMatchObject({ width: 736, height: 1234 })
-      const { artifactLayoutId, readArtifactMeasurements } = await import('@solus/server/data/works/artifact-layout')
-      const sizes = await readArtifactMeasurements(artifactLayoutId(`<img src="${imagePath}"><img src="/no/such.png">`))
+      const { artifactLayoutId, artifactLayoutStore } = await import('@solus/server/data/works/artifact-layout')
+      const sizes = await artifactLayoutStore.readMeasurements(artifactLayoutId(`<img src="${imagePath}"><img src="/no/such.png">`))
       expect(sizes).toEqual([[320, 1234], [375, 1234], [430, 1234], [728, 1234], [736, 1234]])
       expect(preview.contentHeight).toBe(1234)
       expect(preview.console[0].text).toContain('TypeError')
@@ -498,7 +498,7 @@ describe('a phone sizes each saved artifact version before it loads the page', (
   test('each version keeps the frame its save measured, on the live event and in history', async () => {
     // WHY: the phone gives the feed row its height from this frame. A frame
     // that belonged to another version would cut a page or leave a gap.
-    const { withArtifactLayouts } = await import('@solus/server/data/works/artifact-layout')
+    const { artifactLayoutStore } = await import('@solus/server/data/works/artifact-layout')
     const created: Array<{ workId: string; layout?: unknown }> = []
     await artifactTools.executeArtifactTool({ html: HTML, title: 'Chart' }, {
       ctx: ctx(), onArtifact: (artifact) => created.push(artifact), preview: measured([[375, 300], [728, 200]]),
@@ -512,7 +512,7 @@ describe('a phone sizes each saved artifact version before it loads the page', (
     })
     expect(updated[0]).toMatchObject({ contentVersion: 2, layout: { height: 900, heights: [[375, 900], [728, 600]] } })
 
-    const [first, second, unknown] = await withArtifactLayouts([receipt(workId, 1), receipt(workId, 2), receipt('other', 1)])
+    const [first, second, unknown] = await artifactLayoutStore.withArtifactLayouts([receipt(workId, 1), receipt(workId, 2), receipt('other', 1)])
     expect(first.artifactWorkRef?.layout?.height).toBe(300)
     expect(second.artifactWorkRef?.layout?.height).toBe(900)
     expect(unknown.artifactWorkRef?.layout).toBeUndefined()
@@ -545,5 +545,19 @@ describe('a phone sizes each saved artifact version before it loads the page', (
     expect(await createArtifactPageUrl('local', 'upload:session//uploads/photo.jpg')).toBeNull()
     await expect(createArtifactPageUrl('org-other', artifactPageAttachmentId(workId, 1))).rejects.toThrow(/not on this host/)
     await expect(createArtifactPageUrl('local', artifactPageAttachmentId(workId, 7))).rejects.toThrow(/not on this host/)
+  })
+
+  test('artifactPageDocument adds a viewport meta when absent and switches Solus theme tokens for dark mode', async () => {
+    // WHY: mobile WebViews lay out pages without a viewport meta at 980px, and
+    // dark-mode mobile renders need dark `--solus-*` tokens as well as T3 vars.
+    const { artifactPageDocument } = await import('@solus/server/data/works/artifact-page')
+    const { SOLUS_THEME_SNAPSHOT } = await import('@solus/contracts/artifact-sandbox')
+
+    const fragmentDoc = artifactPageDocument('<h1>Fragment</h1>')
+    expect(fragmentDoc).toContain('<meta name="viewport" content="width=device-width, initial-scale=1">')
+    expect(fragmentDoc).toContain(SOLUS_THEME_SNAPSHOT.dark['--solus-text-primary'])
+
+    const fullDoc = artifactPageDocument('<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><p>Full</p></body></html>')
+    expect(fullDoc.match(/name\s*=\s*["']?viewport\b/gi)).toHaveLength(1)
   })
 })

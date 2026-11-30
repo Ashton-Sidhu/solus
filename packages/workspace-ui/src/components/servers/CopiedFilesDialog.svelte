@@ -3,7 +3,9 @@
   /**
    * Which files git ignores still go with the work (docs/run-on.md#copied-files).
    * The boxes edit the project's `.worktreeinclude`: Run on copies those files
-   * into a clone on another host, and a new worktree gets them too.
+   * into a clone on another host, and a new worktree gets them too. A project
+   * in a codebase gets one section for each repository that Run on copies
+   * (docs/plans/run-on-codebases.md), each with its own `.worktreeinclude`.
    */
   import { Dialog } from "bits-ui";
   import { X } from "@lucide/svelte";
@@ -11,8 +13,10 @@
   import { Button } from "../ui/button";
   import { Checkbox } from "../ui/checkbox";
   import { formatFileSize } from "../files/lib/non-text-file";
-  import { CopiedFilesDraft } from "./lib/copied-files.svelte";
-  import { isCopyable } from "./lib/copied-files";
+  import { COPIED_FILES_MAX_TOTAL_BYTES } from "@solus/contracts/types";
+  import { codebasesStore } from "../../contexts";
+  import { CopiedFilesDrafts } from "./lib/copied-files.svelte";
+  import { copiedFilesRepositories, isCopyable } from "./lib/copied-files";
 
   interface Props {
     open: boolean;
@@ -20,23 +24,33 @@
     serverId: string;
     /** The project's checkout on that host. */
     cwd: string;
+    /** The codebase of the project: its other repositories get sections too. */
+    codebaseId?: string | null;
     /** The dialog closed, saved or not. */
     onClose: () => void;
   }
 
-  let { open = $bindable(), serverId, cwd, onClose }: Props = $props();
+  let { open = $bindable(), serverId, cwd, codebaseId = null, onClose }: Props = $props();
 
-  // One draft for each opening, so Cancel leaves nothing behind.
-  let draft = $state<CopiedFilesDraft | null>(null);
+  // New drafts for each opening, so Cancel leaves nothing behind.
+  let drafts = $state<CopiedFilesDrafts | null>(null);
   $effect(() => {
     if (!open) return;
-    const next = new CopiedFilesDraft(serverConnections.apiFor(serverId), cwd);
-    draft = next;
-    void next.load();
+    drafts = new CopiedFilesDrafts(serverConnections.apiFor(serverId));
+  });
+  // The members of the codebase come from the host's disk, through the store.
+  $effect(() => {
+    if (!open || !codebaseId) return;
+    return codebasesStore.watchMembers(codebaseId);
+  });
+  const repositories = $derived(copiedFilesRepositories(codebaseId ? codebasesStore.membersOf(codebaseId) : [], serverId, cwd));
+  const isCodebase = $derived(repositories.length > 1);
+  $effect(() => {
+    drafts?.show(repositories);
   });
 
   async function save() {
-    if (draft && (await draft.save())) open = false;
+    if (drafts && (await drafts.save())) open = false;
   }
 
   // A modal: shortcuts behind it stay quiet while it is open.
@@ -59,19 +73,26 @@
       <div class="flex flex-col gap-1 pr-8">
         <Dialog.Title class="font-medium text-foreground">Files copied to other hosts</Dialog.Title>
         <Dialog.Description class="text-(--solus-text-secondary)">
-          Run on copies these files into a clone that does not have them. They are saved in <code class="font-mono text-[0.9em]">.worktreeinclude</code>, so new worktrees get them too.
+          {#if isCodebase}
+            Run on copies these files into each copy of the codebase that does not have them. Each repository keeps its choice in its own <code class="font-mono text-[0.9em]">.worktreeinclude</code>, so new worktrees get them too.
+          {:else}
+            Run on copies these files into a clone that does not have them. They are saved in <code class="font-mono text-[0.9em]">.worktreeinclude</code>, so new worktrees get them too.
+          {/if}
         </Dialog.Description>
       </div>
 
-      {#if draft}
-        <div class="flex flex-col gap-1.5">
-          <div class="flex items-center gap-2">
-            <span class="flex-1 font-medium text-foreground">Ignored files</span>
+      {#each drafts?.sections ?? [] as section (section.cwd)}
+        {@const draft = section.draft}
+        <section class="flex flex-col gap-1.5" aria-label={isCodebase ? section.name : "Ignored files"}>
+          <div class="flex min-w-0 items-center gap-2">
+            <span class="min-w-0 flex-1 truncate font-medium text-foreground">
+              {isCodebase ? section.name : "Ignored files"}
+            </span>
             {#if draft.copyable.length > 0}
-              <span class="text-xs text-(--solus-text-tertiary) tabular-nums">
+              <span class="shrink-0 text-xs text-(--solus-text-tertiary) tabular-nums">
                 {draft.chosen.size} of {draft.files.length}{draft.chosenBytes > 0 ? ` · ${formatFileSize(draft.chosenBytes)}` : ""}
               </span>
-              <Button variant="ghost" size="sm" class="text-muted-foreground pointer-coarse:min-h-11" disabled={draft.status !== "ready"} onclick={() => draft?.toggleAll()}>
+              <Button variant="ghost" size="sm" class="text-muted-foreground pointer-coarse:min-h-11" disabled={draft.status !== "ready"} onclick={() => draft.toggleAll()}>
                 {draft.allChosen ? "None" : "All"}
               </Button>
             {/if}
@@ -81,9 +102,9 @@
             <p class="text-xs text-(--solus-text-tertiary)">Finding ignored files…</p>
           {:else if draft.status === "failed"}
             <p class="text-xs text-destructive" role="alert">{draft.error}</p>
-            <Button variant="outline" size="sm" class="self-start pointer-coarse:min-h-11" onclick={() => draft?.load()}>Try again</Button>
+            <Button variant="outline" size="sm" class="self-start pointer-coarse:min-h-11" onclick={() => draft.load()}>Try again</Button>
           {:else if draft.files.length === 0}
-            <p class="text-xs text-(--solus-text-tertiary)">Git ignores no files in this project.</p>
+            <p class="text-xs text-(--solus-text-tertiary)">Git ignores no files in this {isCodebase ? "repository" : "project"}.</p>
           {:else}
             <div class="max-h-60 overflow-y-auto rounded-lg border border-(--solus-tool-border)">
               {#each draft.files as file (file.path)}
@@ -92,7 +113,7 @@
                   <Checkbox
                     checked={draft.chosen.has(file.path)}
                     disabled={!fits || draft.status === "saving"}
-                    onCheckedChange={(checked) => draft?.toggle(file.path, checked === true)}
+                    onCheckedChange={(checked) => draft.toggle(file.path, checked === true)}
                   />
                   <span class="min-w-0 flex-1 truncate font-mono text-xs text-foreground">{file.path}</span>
                   <span class="shrink-0 text-xs text-(--solus-text-tertiary) tabular-nums">{fits ? formatFileSize(file.byteLength) : "Over 1 MB"}</span>
@@ -104,28 +125,28 @@
             {/if}
           {/if}
 
-          <p class="text-xs text-(--solus-text-tertiary)">
-            {#if draft.status === "ready" && !draft.hasIncludeFile}
-              This project has no .worktreeinclude yet. Its env files are selected; Save makes the file.
-            {:else}
-              A file the clone already has is not replaced. Folders git ignores whole, like node_modules, are not listed.
-            {/if}
-          </p>
+          {#if draft.status === "ready" && !draft.hasIncludeFile}
+            <p class="text-xs text-(--solus-text-tertiary)">No .worktreeinclude yet. Its env files are selected; Save makes the file.</p>
+          {/if}
           {#if draft.error && draft.status !== "failed"}
             <p class="text-xs text-destructive" role="alert">{draft.error}</p>
           {/if}
-        </div>
-      {/if}
+        </section>
+      {/each}
+
+      <p class="text-xs text-(--solus-text-tertiary)">
+        A file the copy already has is not replaced. Folders git ignores whole, like node_modules, are not listed.{#if isCodebase && drafts} One send carries at most {formatFileSize(COPIED_FILES_MAX_TOTAL_BYTES)} of files from all repositories; the files of the repository you send from go first. Selected: {formatFileSize(drafts.chosenBytes)}.{/if}
+      </p>
 
       <div class="flex justify-end gap-2">
         <Button variant="ghost" size="sm" class="text-muted-foreground pointer-coarse:min-h-11" onclick={() => (open = false)}>Cancel</Button>
         <Button
           size="sm"
           class="pointer-coarse:min-h-11"
-          disabled={!draft || draft.status !== "ready" || (draft.changes.length === 0 && draft.hasIncludeFile)}
+          disabled={!drafts?.canSave || drafts.saving}
           onclick={save}
         >
-          {draft?.status === "saving" ? "Saving…" : "Save"}
+          {drafts?.saving ? "Saving…" : "Save"}
         </Button>
       </div>
     </Dialog.Content>

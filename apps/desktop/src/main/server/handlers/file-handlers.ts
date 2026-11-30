@@ -7,8 +7,8 @@ import { join, dirname, isAbsolute } from 'path'
 import { existsSync, writeFileSync, statSync } from 'fs'
 import { appendFile, mkdir, stat } from 'fs/promises'
 import { tmpdir } from 'os'
-import type { AgentId, DetectedEditor } from '@solus/contracts/types'
-import { AGENT_BIN } from '@solus/contracts/types'
+import type { DetectedEditor } from '@solus/contracts/types'
+import { agentIdSchema, EDITOR_IDS, TERMINAL_APP_IDS } from '@solus/contracts/types'
 import { MAX_VOICE_WAV_BYTES } from '@solus/contracts/voice-audio'
 import { IMAGE_FILE_EXTENSIONS, VIDEO_FILE_EXTENSIONS } from '@solus/contracts/media-types'
 import { localEditorFileUrl, remoteEditorFileUrl } from '@solus/contracts/local-editor-links'
@@ -18,6 +18,17 @@ import { readWav } from '@solus/server/transcription/wav'
 import { getVoiceModelStatus, retryParakeetModel } from '@solus/server/model-downloader'
 import { desktopPlatform } from '@solus/desktop-main/platform/desktop-platform'
 import { EDITOR_APPS, editorApp } from '@solus/desktop-main/editor-apps'
+import {
+  agentTerminalArgv,
+  isValidRemotePath,
+  localShellCommand,
+  remoteDirName,
+  remoteExecCommand,
+  remoteShellCommand,
+  resolveRemoteSshTarget,
+  sshTerminalCommand,
+  type ForwardedHostLookup,
+} from '@solus/desktop-main/remote-workspace-ssh'
 import { warmCliPath } from '@solus/server/cli-env'
 import { createLogger } from '@solus/server/logger'
 import { solusDir, resolveHomePath } from '@solus/server/platform/paths'
@@ -28,6 +39,38 @@ import { allowClientAttachmentReads } from '@solus/desktop-main/client-attachmen
 const log = createLogger('main', 'file-handlers')
 const { terminal } = desktopPlatform
 const desktopFileActionSchema = z.tuple([z.string().refine(isAbsolute), z.enum(['open', 'reveal'])])
+const workspaceTargetRequestSchema = z.object({
+  location: z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('local') }),
+    z.object({
+      kind: z.literal('remote'),
+      installationId: z.string().min(1),
+      os: z.enum(['macos', 'linux', 'windows']).optional(),
+      fallbackSshTarget: z.object({
+        host: z.string().min(1),
+        user: z.string().min(1).optional(),
+        port: z.number().int().min(1).max(65535).optional(),
+      }).optional(),
+    }),
+  ]),
+  action: z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('terminal'), cwd: z.string(), sessionId: z.string().optional() }),
+    z.object({
+      kind: z.literal('agent-session'),
+      cwd: z.string(),
+      agentId: agentIdSchema,
+      agentSessionId: z.string().nullable(),
+      sessionId: z.string().optional(),
+    }),
+    z.object({
+      kind: z.literal('editor'),
+      editorId: z.enum(EDITOR_IDS),
+      filePaths: z.array(z.string()).min(1),
+      cwd: z.string().optional(),
+    }),
+  ]),
+  fallbackTerminalId: z.enum(TERMINAL_APP_IDS).nullable().optional(),
+})
 
 export interface FileDeps {
   /** The desktop workspace window used by dialogs and screenshots. */
@@ -39,6 +82,8 @@ export interface FileDeps {
   bumpPasteCounter(): number
   /** Whether a capture can run now. Asks macOS for Screen Recording on first use. */
   ensureScreenCaptureAccess(): Promise<boolean>
+  /** Saved SSH forwards on this host, so remote terminal launches keep custom ports and keys. */
+  forwardedHosts?: ForwardedHostLookup
 }
 
 const IS_DEV_MODE = Boolean(process.env.ELECTRON_RENDERER_URL)
@@ -69,20 +114,6 @@ function writeDataUrlToTmp(dataUrl: string, namePrefix: string): { mimeType: str
   const filePath = join(tmpdir(), `${namePrefix}-${Date.now()}.${ext}`)
   writeFileSync(filePath, buf)
   return { mimeType, ext, buf, filePath }
-}
-
-function shellQuote(value: string): string {
-  return `'${value.replace(/'/g, `'\\''`)}'`
-}
-
-function buildAgentTerminalCommand(agentId: AgentId, agentBin: string, sessionId: string | null): string {
-  if (agentId === 'claude-code') {
-    return sessionId ? `${agentBin} --resume ${shellQuote(sessionId)}` : agentBin
-  }
-  if (agentId === 'codex') {
-    return sessionId ? `${agentBin} resume ${shellQuote(sessionId)}` : agentBin
-  }
-  return sessionId ? `${agentBin} --resume ${shellQuote(sessionId)}` : agentBin
 }
 
 export function registerFileHandlers(server: SolusServer, deps: FileDeps): void {
@@ -275,28 +306,87 @@ export function registerFileHandlers(server: SolusServer, deps: FileDeps): void 
     }
   })
 
-  server.register('openInTerminal', async (args) => {
-    const [ctx, fallbackTerminal] = args
-    const agentId = ctx.session.provider ?? ctx.statusBar.activeAgent
-    const agentBin = AGENT_BIN[agentId] ?? 'claude'
-    const sessionId = ctx.session.agentSessionId
-    const projectPath = resolveHomePath(ctx.session.workingDirectory || '~')
-    const command = buildAgentTerminalCommand(agentId, agentBin, sessionId)
-    const fallbackTerminalId = fallbackTerminal ?? 'default-terminal'
-    const launcher = await terminal.launch({ command, sessionId: ctx.session.sessionId, fallbackTerminalId, cwd: projectPath })
-    if (launcher && terminal.hidesAppAfterLaunch) deps.hideAppWindow()
-    return launcher
-  })
+  async function launchAndMaybeHide(
+    command: string,
+    fallbackTerminalId: z.infer<typeof workspaceTargetRequestSchema>['fallbackTerminalId'],
+    options: { cwd?: string; sessionId?: string } = {},
+  ): Promise<boolean> {
+    const launched = await terminal.launch({
+      command,
+      fallbackTerminalId: fallbackTerminalId ?? 'default-terminal',
+      cwd: options.cwd,
+      sessionId: options.sessionId,
+    })
+    if (launched && terminal.hidesAppAfterLaunch) deps.hideAppWindow()
+    return launched
+  }
 
-  server.register('openWorktreeTerminal', async (args) => {
-    const [ctx, fallbackTerminal] = args
-    const targetPath = resolveHomePath(ctx.session.gitContext?.worktreePath || ctx.session.workingDirectory || '~')
-    if (!existsSync(targetPath) || !statSync(targetPath).isDirectory()) return false
+  async function openLocalWorkspaceTarget(
+    action: z.infer<typeof workspaceTargetRequestSchema>['action'],
+    fallbackTerminalId: z.infer<typeof workspaceTargetRequestSchema>['fallbackTerminalId'],
+  ): Promise<boolean> {
+    if (action.kind === 'terminal') {
+      const targetPath = resolveHomePath(action.cwd || '~')
+      if (!existsSync(targetPath) || !statSync(targetPath).isDirectory()) return false
+      return launchAndMaybeHide(terminal.shellCommand(process.env), fallbackTerminalId, { cwd: targetPath, sessionId: action.sessionId })
+    }
+    if (action.kind === 'agent-session') {
+      const projectPath = resolveHomePath(action.cwd || '~')
+      const command = localShellCommand(agentTerminalArgv(action.agentId, action.agentSessionId))
+      return launchAndMaybeHide(command, fallbackTerminalId, { cwd: projectPath, sessionId: action.sessionId })
+    }
+    const filePaths = action.filePaths.map(resolveHomePath)
+    const cwd = action.cwd ? resolveHomePath(action.cwd) : dirname(filePaths[0])
+    log.info('rpc_open_in_editor', { editorId: action.editorId, fallbackTerminalId, cwd, filePaths })
+    const app = editorApp(action.editorId)
+    if (!app) { log.warn('unknown_editor', { editorId: action.editorId }); return false }
+    if (!app.isTerminal) return desktopPlatform.editors.open(app, filePaths, await warmCliPath())
+    const command = localShellCommand([app.bin, ...(app.args ?? []), ...filePaths])
+    return launchAndMaybeHide(command, fallbackTerminalId, { cwd })
+  }
 
-    const fallbackTerminalId = fallbackTerminal ?? 'default-terminal'
-    const launcher = await terminal.launch({ command: terminal.shellCommand(process.env), sessionId: ctx.session.sessionId, fallbackTerminalId, cwd: targetPath })
-    if (launcher && terminal.hidesAppAfterLaunch) deps.hideAppWindow()
-    return launcher
+  async function openRemoteWorkspaceTarget(
+    location: Extract<z.infer<typeof workspaceTargetRequestSchema>['location'], { kind: 'remote' }>,
+    action: z.infer<typeof workspaceTargetRequestSchema>['action'],
+    fallbackTerminalId: z.infer<typeof workspaceTargetRequestSchema>['fallbackTerminalId'],
+  ): Promise<boolean> {
+    const resolved = resolveRemoteSshTarget(location.installationId, location.os, location.fallbackSshTarget, deps.forwardedHosts)
+    if (!resolved) {
+      log.warn('remote_open_no_ssh_target', { installationId: location.installationId })
+      return false
+    }
+    const { target: sshTarget, isWindows } = resolved
+    let remoteCommand: string | null = null
+    let sessionId: string | undefined
+    if (action.kind === 'terminal' && isValidRemotePath(action.cwd, isWindows)) {
+      remoteCommand = remoteShellCommand(action.cwd, isWindows)
+      sessionId = action.sessionId
+    } else if (action.kind === 'agent-session' && isValidRemotePath(action.cwd, isWindows)) {
+      remoteCommand = remoteExecCommand(action.cwd, agentTerminalArgv(action.agentId, action.agentSessionId), isWindows)
+      sessionId = action.sessionId
+    } else if (action.kind === 'editor') {
+      const app = editorApp(action.editorId)
+      if (!app?.isTerminal || !action.filePaths.every((p) => isValidRemotePath(p, isWindows))) {
+        log.warn('remote_open_unsupported_editor', { editorId: action.editorId })
+        return false
+      }
+      const cwd = action.cwd && isValidRemotePath(action.cwd, isWindows) ? action.cwd : remoteDirName(action.filePaths[0], isWindows)
+      remoteCommand = remoteExecCommand(cwd, [app.bin, ...(app.args ?? []), ...action.filePaths], isWindows)
+    }
+    if (!remoteCommand) return false
+    return launchAndMaybeHide(sshTerminalCommand(sshTarget, remoteCommand), fallbackTerminalId, { sessionId })
+  }
+
+  server.register('openWorkspaceTarget', async (args) => {
+    const parsed = workspaceTargetRequestSchema.safeParse(args[0])
+    if (!parsed.success) {
+      log.warn('invalid_open_workspace_target', { issues: parsed.error.issues.length })
+      return false
+    }
+    const { location, action, fallbackTerminalId } = parsed.data
+    return location.kind === 'local'
+      ? openLocalWorkspaceTarget(action, fallbackTerminalId)
+      : openRemoteWorkspaceTarget(location, action, fallbackTerminalId)
   })
 
   server.register('resolveTerminal', (args) => {
@@ -317,26 +407,5 @@ export function registerFileHandlers(server: SolusServer, deps: FileDeps): void 
 
     log.info('editors_detected', { editors: editors.map(e => e.id), terminals: terminals.map(t => t.id) })
     return { editors, terminals }
-  })
-
-  server.register('openInEditor', async (args) => {
-    const [, request] = args
-    const filePaths = request.filePaths.map(resolveHomePath)
-    const editorId = request.editorId
-    const fallbackTerminalId = request.fallbackTerminalId
-    const cwd = request.cwd ? resolveHomePath(request.cwd) : (filePaths.length > 0 ? dirname(filePaths[0]) : undefined)
-    log.info('rpc_open_in_editor', { editorId, fallbackTerminalId, cwd, filePaths })
-
-    const app = editorApp(editorId)
-    if (!app) { log.warn('unknown_editor', { editorId }); return false }
-
-    if (!app.isTerminal) return desktopPlatform.editors.open(app, filePaths, await warmCliPath())
-
-    const escapedPaths = filePaths.map(p => `"${p.replace(/"/g, '\\"')}"`)
-    const command = [app.bin, ...(app.args ?? []), ...escapedPaths].join(' ')
-
-    const launched = await terminal.launch({ command, fallbackTerminalId: fallbackTerminalId || 'default-terminal', cwd })
-    if (launched && terminal.hidesAppAfterLaunch) deps.hideAppWindow()
-    return launched
   })
 }

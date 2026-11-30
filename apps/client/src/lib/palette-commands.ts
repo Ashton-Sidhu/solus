@@ -6,6 +6,7 @@ import { workReviewPaletteCommands } from "@solus/workspace-ui/components/work/l
 import { saveFileAsWorkCommands } from "@solus/workspace-ui/components/files/lib/save-file-as-work";
 import { artifactsPaletteCommands } from "@solus/workspace-ui/components/session/artifacts/lib/artifacts-commands";
 import { appsPaletteCommands } from "@solus/workspace-ui/components/app/lib/app-commands";
+import { mcpPlaceCommands } from "@solus/workspace-ui/components/settings/lib/mcp-place-commands";
 import { updateAllPaletteCommands } from "@solus/workspace-ui/contexts/updates/update-all-commands";
 import { addOverSshPaletteCommand } from "@solus/workspace-ui/components/servers/lib/add-over-ssh-commands";
 import { addWslDistroPaletteCommands } from "@solus/workspace-ui/components/servers/lib/add-wsl-distro-commands";
@@ -153,6 +154,7 @@ export function webPaletteCommands(deps: WebPaletteDeps): Command[] {
   ...codebaseCommands(session),
   ...repositoryCommands(session),
   ...mcpCommands(session),
+  ...mcpPlaceCommands(session),
   {
     id: "settings",
     label: "Settings",

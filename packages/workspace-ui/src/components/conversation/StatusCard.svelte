@@ -114,12 +114,12 @@
     {#snippet body()}
       <!-- The steps on the step timeline every "this, then that" uses. A step
            of several repositories shows each one as a branch off its rail. -->
-      <div class="text-transcript-card">
+      <div class="text-activity-label">
         <StepRail steps={railSteps}>
           {#snippet trailing(_railStep, index)}
             {@const note = stepTrailingNote(card.steps[index]!, timing.msFor(card.steps[index]!.id))}
             {#if note}
-              <span class="shrink-0 text-transcript-meta leading-5.5 text-(--solus-text-tertiary) tabular-nums">{note}</span>
+              <span class="shrink-0 text-transcript-meta leading-5 text-(--solus-text-tertiary) tabular-nums">{note}</span>
             {/if}
           {/snippet}
           {#snippet detail(_railStep, index)}
@@ -156,7 +156,7 @@
           {/snippet}
         </StepRail>
         {#if outputHome?.kind === "end"}
-          <TerminalOutput {output} label="Setup output" class="mt-3 ml-9 max-h-48" />
+          <TerminalOutput {output} label="Setup output" class="mt-3 ml-7.5 max-h-48" />
         {/if}
       </div>
     {/snippet}

@@ -4,7 +4,9 @@ import type { SshAddRequest, SshAddResult } from "@solus/contracts/remote-machin
 import {
   OTHER_MACHINE,
   attemptAddMachine,
-  chosenIdentityFile,
+  chosenSshStep,
+  sshAfterJoinStep,
+  sshFallbackMessage,
   fixKeyThenAdd,
   initialChoice,
   typedSshStep,
@@ -60,11 +62,10 @@ it("sends the typed target and key in the SSH request of the card", async () => 
   const host = sessionHost([linked]);
   const step = typedSshStep(" ubuntu@3.91.20.4 ");
   expect(step).toEqual({ kind: "ssh", sshTarget: "ubuntu@3.91.20.4", name: "ubuntu@3.91.20.4" });
-  const identityFile = chosenIdentityFile(OTHER_MACHINE, { identityFile: " ~/.ssh/aws.pem ", useAnotherKey: false });
   const attempt = await attemptAddMachine(
     { session: host.session, target: () => null, deviceLabel: "Laptop" },
     step!,
-    { requestId: "r1", identityFile },
+    { requestId: "r1", identityFile: "~/.ssh/aws.pem" },
   );
   expect(attempt.kind).toBe("added");
   expect(host.requests[0]).toEqual({
@@ -75,10 +76,15 @@ it("sends the typed target and key in the SSH request of the card", async () => 
   });
 });
 
-it("uses the key of ~/.ssh/config on an alias until the person chooses another key", () => {
-  expect(chosenIdentityFile("ssh:box", { identityFile: "~/.ssh/aws.pem", useAnotherKey: false })).toBeUndefined();
-  expect(chosenIdentityFile("ssh:box", { identityFile: "~/.ssh/aws.pem", useAnotherKey: true })).toBe("~/.ssh/aws.pem");
-  expect(chosenIdentityFile(OTHER_MACHINE, { identityFile: "  ", useAnotherKey: false })).toBeUndefined();
+// WHY: a machine with no SSH server still runs Solus, so its address is the way left; a refused key is not that.
+it("falls back to a code only when SSH cannot connect to a machine with a Solus address", () => {
+  const found = { ...alias("box"), sshTarget: "10.10.1.237", url: "http://10.10.1.237:3001" };
+  const step = { kind: "ssh", sshTarget: "sidhu@10.10.1.237", name: "box" } as const;
+  expect(sshFallbackMessage(step, found, "ssh: connect to host 10.10.1.237 port 22: Connection refused")).toBe(
+    "SSH could not reach 10.10.1.237: connection refused.",
+  );
+  expect(sshFallbackMessage(step, found, "10.10.1.237 refused the SSH keys this computer offered.")).toBeNull();
+  expect(sshFallbackMessage(step, alias("box"), "ssh: connect to host box port 22: Connection refused")).toBeNull();
 });
 
 it("selects the alias that the agent's target names, else the typed SSH row", () => {
@@ -184,4 +190,20 @@ it("turns key-permissions into Fix permissions, which asks the host to fix the k
   expect(host.calls).toEqual(["add", "add"]);
   expect(host.requests[0]).not.toHaveProperty("fixIdentityFilePermissions");
   expect(host.requests[1]?.fixIdentityFilePermissions).toBe(true);
+});
+
+// WHY: the card takes the order of a drop on the host map (docs/host-map.md): a join
+// with no code, then SSH with the session host's own access, then a code.
+it("tries SSH after a refused join, with the session host's user, unless the person typed or chose a code", () => {
+  const found: AddMachineCandidate = { key: "nearby:x", label: "HLUSMAC", detail: "http://10.10.1.237:3001", way: "code", minted: false, url: "http://10.10.1.237:3001", sshTarget: "10.10.1.237", isMatch: false };
+  const join = { kind: "code", url: "http://10.10.1.237:3001", name: "HLUSMAC" } as const;
+  const refused = { kind: "failed", message: "That machine needs a pairing code." } as const;
+  const options = { typedCode: false, useCode: false, hostUser: "sidhu" };
+  expect(sshAfterJoinStep(join, refused, found, options)).toEqual({ kind: "ssh", sshTarget: "sidhu@10.10.1.237", name: "HLUSMAC" });
+  expect(sshAfterJoinStep(join, refused, { ...found, sshTarget: "ashto@box" }, options)).toEqual({ kind: "ssh", sshTarget: "ashto@box", name: "HLUSMAC" });
+  expect(sshAfterJoinStep(join, refused, found, { ...options, typedCode: true })).toBeNull();
+  expect(sshAfterJoinStep(join, refused, found, { ...options, useCode: true })).toBeNull();
+  expect(sshAfterJoinStep(join, refused, { ...found, sshTarget: undefined }, options)).toBeNull();
+  // The person chose SSH on that row: its step is SSH to the row's target.
+  expect(chosenSshStep(join, found)).toEqual({ kind: "ssh", sshTarget: "10.10.1.237", name: "HLUSMAC" });
 });

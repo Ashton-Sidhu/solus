@@ -311,13 +311,11 @@ export class HostFacts {
           return { state: 'ready', value: await api.voiceModelStatus() }
         }
         case 'tools': {
-          const capabilities = await this.when('capabilities')
-          if (capabilities.editors === undefined) return { state: 'ready', value: { editors: [], terminals: [] } }
           const result = await api.detectEditors()
           return {
             state: 'ready',
             value: {
-              editors: result.editors.filter((editor) => capabilities.editors?.includes(editor.id)),
+              editors: result.editors,
               terminals: result.terminals,
             },
           }

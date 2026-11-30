@@ -33,7 +33,7 @@ afterAll(async () => {
 
 const APP: AppRecord = {
   id: 'app-radar', organizationId: 'local', ownerKey: 'owner', slug: 'radar', name: 'Radar', description: '', customName: null, customDescription: null, colorHue: null, activeVersion: null,
-  stopped: false, agentAccess: true, repository: '/nowhere', latestRevision: null, project: null, createdBy: { kind: 'system' }, webhookIds: {}, createdAt: 0, updatedAt: 0,
+  stopped: false, agentAccess: true, operationAgentSettings: {}, repository: '/nowhere', latestRevision: null, project: null, createdBy: { kind: 'system' }, webhookIds: {}, createdAt: 0, updatedAt: 0,
 }
 const DESCRIPTOR = appDescriptorSchema.parse({
   solusApp: 4,
@@ -62,7 +62,7 @@ test('a rotated secret replaces the old one at once, and Send test signs with th
     return app
   }
   const service = createWebhookService({
-    urls: { cloudHost: () => null, cloudReady: () => false, publicUrl: () => 'https://hooks.example' },
+    addresses: { list: async () => [{ source: 'custom', reach: 'internet', origin: 'https://hooks.example' }], cloudForwarder: () => null },
     isPausedByAdmin: () => false,
     organizationRefusal: () => null,
   })
@@ -89,6 +89,6 @@ test('a rotated secret replaces the old one at once, and Send test signs with th
   // A sender that still signs with the old secret is refused.
   const old = testRequest(webhook, Buffer.from(oldSecret, 'utf8'), Date.now())
   const token = readWebhookSecrets(webhook.id)?.token ?? ''
-  const refused = await receiver.receive({ method: 'POST', webhookId: webhook.id, token, headers: old.headers, query: [], body: old.body })
+  const refused = await receiver.receive({ method: 'POST', via: 'localhost', webhookId: webhook.id, token, headers: old.headers, query: [], body: old.body })
   expect(refused.status).toBe(401)
 })

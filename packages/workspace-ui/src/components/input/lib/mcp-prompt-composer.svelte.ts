@@ -1,5 +1,6 @@
 import type { IntegrationPrompt, IntegrationPromptSignIn } from '@solus/contracts/integrations/prompts'
-import { worktreeProjectRoot, type Attachment } from '@solus/contracts/types'
+import type { Attachment } from '@solus/contracts/types'
+import { mcpListPlace } from '@solus/client-core/mcp-scope'
 import { filledArguments, promptFromLine, promptStart, type ArgumentValue } from '@solus/client-core/integration-prompts'
 import { mcpStore } from '../../../contexts/mcp'
 
@@ -26,6 +27,8 @@ export interface McpPromptForm {
 
 interface McpPromptComposerDeps {
   serverId(): string | undefined
+  /** The conversation's codebase: its prompts list in place of the project's (docs/plans/project-mcp-servers.md decision 9). */
+  codebaseId(): string | null
   projectPath(): string | undefined
   sessionId(): string | null
   draftId(): string | undefined
@@ -49,9 +52,8 @@ export function useMcpPromptComposer(deps: McpPromptComposerDeps) {
 
   function knownPrompts(): IntegrationPrompt[] {
     const serverId = deps.serverId()
-    // The lists are kept for the project, so every worktree of it shares one (§10).
-    const projectPath = deps.projectPath()
-    return serverId ? mcpStore.prompts.listFor(serverId, projectPath && worktreeProjectRoot(projectPath)).prompts : []
+    // The lists are kept for the project or codebase, so every worktree of it shares one (§10).
+    return serverId ? mcpStore.prompts.listFor(serverId, mcpListPlace(deps.codebaseId(), deps.projectPath())).prompts : []
   }
 
   async function expand(prompt: IntegrationPrompt, values: ArgumentValue[]): Promise<void> {

@@ -34,7 +34,7 @@ beforeAll(async () => {
   const { HOST_ACTOR } = await import('@solus/server/admission/actor')
   tools.setWebhookToolServices({
     webhooks: createWebhookService({
-      urls: { cloudHost: () => ({ hostId: 'host-1', origin: 'https://app.example.test' }), cloudReady: () => false, publicUrl: () => null },
+      addresses: { list: async () => [], cloudForwarder: () => null },
       isPausedByAdmin: () => false,
       organizationRefusal: (organizationId, work) => refusal ?? (organizationId !== 'local' && work.unverified ? 'This organization does not allow unverified webhooks. Choose a verification scheme.' : null),
       takeSecretRef: secretRequests.takeSecretRef,

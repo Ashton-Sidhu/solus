@@ -13,6 +13,9 @@ export const WORKTREE_SETUP_STEPS = [
   { id: 'submodules', label: 'Init submodules' },
 ] as const satisfies ReadonlyArray<Pick<StatusCardStep, 'id' | 'label'>>
 
+/** The label of the `repository` step of a Run on send that copies its codebase: each member is a sub-step. */
+export const CODEBASE_COPY_STEP_LABEL = 'Copying codebase'
+
 /** The last step of every host setup card: the workspace links and the agent starts. */
 export const AGENT_SETUP_STEP = { id: 'agent', label: 'Start agent' } as const satisfies Pick<StatusCardStep, 'id' | 'label'>
 
@@ -137,7 +140,8 @@ export function setupActivityLabel(card: StatusCardState | null | undefined): st
   if (card?.status !== 'active') return null
   const step = card.steps.findLast((candidate) => candidate.status === 'active')
   if (!step) return null
-  const phrase = `${RUNNING_STEP_PHRASES[step.id] ?? step.label}…`
+  const running = step.label === CODEBASE_COPY_STEP_LABEL ? step.label : RUNNING_STEP_PHRASES[step.id] ?? step.label
+  const phrase = `${running}…`
   return step.percent === undefined ? phrase : `${phrase} ${step.percent}%`
 }
 

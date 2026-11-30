@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { PullRequestActions } from '../../apps/mobile/solus-core/features/prs/pull-request-actions'
-import { memoryPullRequestCacheDatabase, PullRequestCache } from '@solus/client-core/pull-request-cache'
+import { memoryOfflineCacheDatabase, OfflineCache } from '@solus/client-core/offline-cache'
 import { PullRequestDirectory } from '../../apps/mobile/solus-core/features/prs/pull-request-directory'
 import { PullRequestReviewDrafts } from '../../apps/mobile/solus-core/features/prs/pull-request-review-drafts'
 import { clearSubmittedReview, draftReview, reviewCommentLabel, type ReviewDraft } from '../../apps/mobile/solus-core/features/prs/lib/pull-request-review-draft'
@@ -17,7 +17,7 @@ import { detailApi, hostWorld, PR, PR_REF, project, pullRequest, repositoryApi }
 async function setup(api: FakeApi, options: { connected?: boolean } = { connected: true }) {
   const world = await hostWorld(api, options)
   const connectionFor = (hostId: string) => world.connections.connection(hostId)
-  const cache = new PullRequestCache(memoryPullRequestCacheDatabase())
+  const cache = new OfflineCache(memoryOfflineCacheDatabase())
   const directory = new PullRequestDirectory(connectionFor, () => null, cache)
   let ids = 0
   const drafts = new PullRequestReviewDrafts(cache, () => `c${++ids}`)
@@ -130,8 +130,8 @@ describe('pull request actions', () => {
 })
 
 describe('review drafts', () => {
-  test('a draft survives a new app run through the pull request cache, and a discard removes it', async () => {
-    const cache = new PullRequestCache(memoryPullRequestCacheDatabase())
+  test('a draft survives a new app run through the offline cache, and a discard removes it', async () => {
+    const cache = new OfflineCache(memoryOfflineCacheDatabase())
     const first = new PullRequestReviewDrafts(cache, () => 'c1')
     first.setSummary(PR_REF, 'Summary')
     first.addComment(PR_REF, comment)
@@ -147,7 +147,7 @@ describe('review drafts', () => {
   })
 
   test('an edit made before the kept draft is read is not replaced by it', async () => {
-    const cache = new PullRequestCache(memoryPullRequestCacheDatabase())
+    const cache = new OfflineCache(memoryOfflineCacheDatabase())
     const first = new PullRequestReviewDrafts(cache, () => 'c1')
     first.setSummary(PR_REF, 'Old')
     await first.flush()

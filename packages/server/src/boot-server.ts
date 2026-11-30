@@ -4,6 +4,7 @@ import { registerPairApprovalHandlers } from './transport/handlers/pair-approval
 import { PairApprovals } from './admission/pair-approvals'
 import { refreshReportedModels } from './execution/agents/reported-models'
 import { setHostPairingTools } from './execution/agents/tools/host-pairing-tools'
+import { setHostDiscovery } from './execution/agents/tools/host-tools'
 import { setCloudMachineTools } from './execution/agents/tools/cloud-machine-tools'
 import { initRunningServers } from './host/running-servers/registry'
 import { registerRunningServerHandlers } from './transport/handlers/running-server-handlers'
@@ -20,6 +21,7 @@ import { SessionRepositories } from './sync/sessions/session-repository'
 import { SessionBundleTransfers } from './sync/sessions/session-bundle-transfers'
 import { AGENT_BIN } from '@solus/contracts/types'
 import { findOnPath, warmCliPath } from './cli-env'
+import { detectTerminalEditors } from './platform/terminal-editors'
 import { installWorkspaceToolOperations, type RemoteToolOperations } from './data/workspace/tool-context'
 import { solusApiSettings } from './host/solus-api-settings'
 import { createWorkspaceOperations } from './data/workspace/service'
@@ -132,7 +134,7 @@ import { IntegrationStore } from './integrations/integration-store'
 import { IntegrationCatalog } from './integrations/catalog'
 import { installAddMcpServerTool } from './integrations/add-mcp-server-tool'
 import { installConnectIntegrationTool } from './integrations/connect-integration-tool'
-import { installProjectMcpTools } from './integrations/project-mcp-tools'
+import { installMcpServerTools } from './integrations/mcp-server-tools'
 import { IntegrationWrites } from './integrations/integration-create'
 import { FoundServers } from './integrations/found-servers'
 import { ConfigWrites } from './integrations/found/config-writes'
@@ -189,7 +191,7 @@ import type { HostStanding } from './host/organizations'
 import { isLoopbackHost, resolveEffectiveServerOptions } from './transport/bind-policy'
 import { isTrustedRequesterAddress } from './transport/trusted-requesters'
 import { remoteAddressAdmission } from './transport/private-network-access'
-import type { RemoteAccessMode } from '@solus/contracts/host-api'
+import type { RemoteAccessMode, TailscaleServeStatus } from '@solus/contracts/host-api'
 import { readBootLinkCode } from './host/boot-link-code'
 import { attachWebSocketTransport, isHostSocketPath } from './transport/websocket'
 import { ResponseReceiptBudget } from './transport/response-receipt-cache'
@@ -248,7 +250,8 @@ import { hostMesh } from './execution/orchestration/host-mesh'
 import { LocalClientDoor, type LocalClient } from './transport/local-client'
 import { IntroducedHosts } from './execution/orchestration/introduced-hosts'
 import type { AccountReach, ReachActor, ReachRequest } from './execution/orchestration/remote-hosts'
-import { advertisedRoutes, readTailscaleExitNode, readTailscaleStatus } from './transport/endpoints'
+import { advertisedRoutes, discoverNearbyServers, listReachableEndpoints, readTailscaleExitNode, readTailscaleStatus } from './transport/endpoints'
+import { HostAddresses } from './transport/host-addresses'
 import { setOwnMagicDnsName } from './transport/web-page-requests'
 import { orchestrateSessions } from './execution/orchestration/orchestrate-sessions'
 import { onAnnotationsChanged } from './annotations/annotation-events'
@@ -369,7 +372,7 @@ export interface BootOptions {
   /** Optional dependencies provided by the Electron host. Headless mode passes none of these. */
   windowDeps?: WindowDeps
   /** Optional host-owned RPC groups, registered only by clients with native capabilities. */
-  registerHostHandlers?: (server: SolusServer) => void | Promise<void>
+  registerHostHandlers?: (server: SolusServer, services: { forwardedHosts: ForwardedHosts }) => void | Promise<void>
   agentIdFromContext: (ctx?: IpcContext) => AgentId
   /** Loopback-only auth preference. Non-loopback binds always force auth. */
   requireAuth?: boolean
@@ -937,7 +940,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   const recordStatus = (event: HostEventMap['session.statusChanged']) => {
     const { sessionId, status } = event
     const resetsAt = status === 'rate_limited' ? opts.sessionRuntime.rateLimitPark.rateLimits.peek(sessionId)?.resetsAt : null
-    const waitingForAgents = status === 'background' && orchestrator.isAwaitingReplies(sessionId)
+    const waitingForAgents = status === 'background' && orchestrator.isWaitingForAgents(sessionId)
     const turnId = opts.sessionRuntime.activeSessions.has(sessionId) ? opts.sessionRuntime.turns.current(sessionId)?.id : undefined
     executionRecorder.status(event, turnId, {
       ...(waitingForAgents && { waitingForAgents: true }),
@@ -984,12 +987,20 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     agentIdFromContext: opts.agentIdFromContext,
     exchangeProgress: (exchangeId) => orchestrator.progressOf(exchangeId),
   })
-  opts.sessionRuntime.on('background-session-created', (request: BackgroundSessionTitleRequest) => {
+  opts.sessionRuntime.on('session-started', (request: BackgroundSessionTitleRequest) => {
     void ensureBackgroundSessionTitle(opts.sessionRuntime, events, request).catch((error) => {
       log.warn('background_session_title_failed', { sessionId: request.sessionId, error: String(error) })
     })
   })
-  await opts.registerHostHandlers?.(server)
+  await opts.registerHostHandlers?.(server, { forwardedHosts })
+  // Every host reports the CLI terminal editors installed on its own PATH.
+  // Desktop overrides this with local GUI editors and terminal apps too.
+  if (!server.hasHandler('detectEditors')) {
+    server.register('detectEditors', async () => ({
+      editors: detectTerminalEditors(await warmCliPath()),
+      terminals: [],
+    }))
+  }
   phaseDone('host_handlers_registered')
   registerFolioHandlers(server, { shares })
   registerWorkReviewHandlers(server, { shares })
@@ -1076,6 +1087,21 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     const status = uplinkManager.status()
     return status.linked && status.state.observed === 'online' ? `https://${status.tunnel.hostname}` : null
   }
+  // Where other machines reach this host: outside apps at `/mcp`, and webhooks at their addresses (docs/webhooks.md).
+  const hostAddresses = new HostAddresses({
+    tunnel: tunnelOrigin,
+    serve: () => {
+      const setting = getServerSettings().tailscaleServe
+      return tailscaleServe.status(setting.enabled, setting.port, actualPort)
+    },
+    publicAddress: () => getHostConfig().config.publicAddress,
+    endpoints: () => listReachableEndpoints(host, actualPort),
+    // The Solus Cloud origin is the registration's directory URL, the one the uplink calls.
+    cloudForwarder: () => {
+      const registration = registrar.current()
+      return registration && uplinkManager.forwarderSecret() ? { hostId: registration.hostId, origin: registration.directoryUrl } : null
+    },
+  })
   const appDeployments = new AppDeployments(apps, {
     runtimeImage: appRuntimeImage,
     platforms: [
@@ -1258,7 +1284,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     create: (principal, owner, request) => integrationWrites.addServer(principal, owner, request),
   })
   // The agent changes one project's servers through the same writer (docs/plans/project-mcp-servers.md).
-  installProjectMcpTools({ store: integrations, writes: integrationWrites, askToConnect: (integration, sessionId) => reportIntegrationConnection(integration, sessionId) })
+  installMcpServerTools({ store: integrations, writes: integrationWrites, askToConnect: (integration, sessionId) => reportIntegrationConnection(integration, sessionId) })
   // The MCP servers on this host's loopback follow the running-servers list once it exists (mcp-first-class.md §9).
   const localMcpServers = new LocalMcpServers({
     integrations: () => integrations.listAnyOwner(ANY_ORGANIZATION),
@@ -1354,7 +1380,8 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     const actor = opts.sessionRuntime.activeRunRequests.get(caller.sessionId)?.actor
     return actor?.user ? actor.principal : null
   }
-  const hostPairings = new HostPairings(getInstallationId, hostDisplayName)
+  const hostPairings = new HostPairings(getInstallationId, hostDisplayName, fetch, Date.now, undefined,
+    (installationId) => introducedHosts.credential(installationId))
   const pairApprovals = new PairApprovals()
   domainEventUnsubscribes.push(registerPairApprovalHandlers(server, pairApprovals, { broadcast: (topic, payload) => events.broadcast(topic, payload) }))
   setHostPairingTools(hostPairings)
@@ -1395,6 +1422,9 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   registerSessionLineageHandlers(server, opts.sessionRuntime, remoteHosts, reachOf)
   domainEventUnsubscribes.push(onHostRecordRemoved(({ listing }) => remoteHosts.disconnect(listing.installationId)))
   setRemoteHosts(remoteHosts)
+  // One scan of this host's LAN and tailnet: the Add host dialog reads it, and so does list_hosts.
+  const discoverNearby = () => discoverNearbyServers({ discoverLan: () => lanDiscovery.discoverServers(), boundPort: actualPort, ownInstallationId: getInstallationId() })
+  setHostDiscovery(discoverNearby)
   registerIntegrationHandlers(server, {
     store: integrations,
     catalog: integrationCatalog,
@@ -1629,6 +1659,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     currentVersion: packageJson.version,
     install: hasManagedCompute() ? 'cloud' : detectInstallKind(),
     latest: () => fetchLatestRelease(packageJson.version),
+    activateCodex: codexBackend instanceof CodexBackend ? (update) => codexBackend.activateRelease(update) : undefined,
     automaticUpdates: () => getServerSettings().hostConfig.agentAutoUpdates,
     canCheck: updatesAllowed,
     assertInstallAllowed: assertUpdatesAllowed,
@@ -1724,6 +1755,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       shareLinkOrigin: (args, caller) => server.handle('shareLinkOrigin', args, caller),
       hostSelfTest: (args, caller) => server.handle('hostSelfTest', args, caller),
       hostResources: (args, caller) => server.handle('hostResources', args, caller),
+      serverGetCapabilities: (args, caller) => server.handle('serverGetCapabilities', args, caller),
     },
   })
   // A Run on prompt copies its repository before its run starts (docs/run-on.md).
@@ -2145,15 +2177,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   })
   const webhookService = createWebhookService({
     ...webhookFacts,
-    urls: {
-      // The Solus Cloud origin is the registration's directory URL, the one the uplink calls.
-      cloudHost: () => {
-        const registration = registrar.current()
-        return registration ? { hostId: registration.hostId, origin: registration.directoryUrl } : null
-      },
-      cloudReady: () => webhookFacts.forwarderSecret() !== null,
-      publicUrl: () => getServerSettings().webhookPublicUrl ?? null,
-    },
+    addresses: hostAddresses,
     takeSecretRef: (secretRef, sessionId) => takeSecretRef(secretRef, sessionId),
     onDeleted: (webhook) => mirrorWebhook(webhook, { deleted: true, registered: registrar.current() !== null }),
   })
@@ -2215,6 +2239,11 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
 
   /** The person's choice of Tailscale Funnel, read at each repair, so a mapping made again keeps it (plans/035 §0.8). */
   const wantsFunnel = (): boolean => getServerSettings().tailscaleServe.funnel
+  /** Serve or Funnel changed: the host's addresses follow it, and the clients hear it. */
+  const serveChanged = (status: TailscaleServeStatus): void => {
+    hostAddresses.invalidate()
+    void events.broadcast('host.tailscaleServeChanged', status)
+  }
 
   async function enableServe(port: number) {
     assertTailscaleServeAllowed(true, port)
@@ -2229,8 +2258,8 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     }
     // What Tailscale now has: Funnel stays on only where the new port allows it.
     setTailscaleServe(true, port, status.funnel)
-    tailscaleServe.startRepair(port, actualPort, (next) => { void events.broadcast('host.tailscaleServeChanged', next) }, wantsFunnel)
-    void events.broadcast('host.tailscaleServeChanged', status)
+    tailscaleServe.startRepair(port, actualPort, serveChanged, wantsFunnel)
+    serveChanged(status)
     return status
   }
 
@@ -2241,12 +2270,19 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     const status = await tailscaleServe.setFunnel(enabled, setting.port, actualPort)
     setTailscaleServe(true, setting.port, status.funnel)
     log.info('tailscale_funnel_changed', { funnel: status.funnel, port: setting.port })
-    void events.broadcast('host.tailscaleServeChanged', status)
+    serveChanged(status)
     return status
   }
 
   const { server: http, requestListener, solusApiRouter, doors } = buildHttpServer({
-    solusApi: { operations: refreshingSessionIndexOnList(workspaceOperations, () => opts.sessionRuntime.requestSessionIndexRefresh()), ...apiSettings },
+    solusApi: {
+      operations: refreshingSessionIndexOnList(
+        workspaceOperations,
+        () => opts.sessionRuntime.requestSessionIndexRefresh(),
+        (sessionIds) => { void historyPrewarm.warm(sessionIds) },
+      ),
+      ...apiSettings,
+    },
     isVerifyingUpdate: () => server.isVerifyingUpdate,
     host,
     port,
@@ -2491,7 +2527,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   if (serveSetting.enabled && effectiveRemoteAccess() !== 'off') {
     void tailscaleServe.enable(serveSetting.port, actualPort, serveSetting.funnel).then(async () => {
       if (effectiveRemoteAccess() === 'off') await tailscaleServe.removeMappingsToPort(actualPort)
-      else tailscaleServe.startRepair(serveSetting.port, actualPort, (status) => { void events.broadcast('host.tailscaleServeChanged', status) }, wantsFunnel)
+      else tailscaleServe.startRepair(serveSetting.port, actualPort, serveChanged, wantsFunnel)
     })
       .catch((error) => log.warn('tailscale_serve_start_failed', { error: error instanceof Error ? error.message : String(error) }))
   }
@@ -2576,13 +2612,14 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     try { ws.close() } catch (err) { log.warn('ws_close_failed_during_rebind', { error: err instanceof Error ? err.message : String(err) }) }
     await new Promise<void>((resolve) => http.close(() => resolve()))
     actualPort = await listenWithRetries(actualPort)
+    hostAddresses.invalidate()
     setAgentToolEndpointUrl(`http://127.0.0.1:${actualPort}/mcp`)
     const serveSettingAfterBind = getServerSettings().tailscaleServe
     if (remoteAccess !== 'off' && serveSettingAfterBind.enabled) {
       void tailscaleServe.enable(serveSettingAfterBind.port, actualPort, serveSettingAfterBind.funnel)
         .then(async () => {
           if (effectiveRemoteAccess() === 'off') await tailscaleServe.removeMappingsToPort(actualPort)
-          else tailscaleServe.startRepair(serveSettingAfterBind.port, actualPort, (status) => { void events.broadcast('host.tailscaleServeChanged', status) }, wantsFunnel)
+          else tailscaleServe.startRepair(serveSettingAfterBind.port, actualPort, serveChanged, wantsFunnel)
         })
         .catch((error) => log.warn('tailscale_serve_rebind_failed', { error: error instanceof Error ? error.message : String(error) }))
     }
@@ -2659,7 +2696,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       isActingHost: s.isActingHost,
       connectedAt: s.connectedAt,
     })),
-    discoverLanServers: () => lanDiscovery.discoverServers(),
+    discoverServers: discoverNearby,
     introducedHosts,
     disconnectRemoteHost: (hostId) => remoteHosts.disconnect(hostId),
     onIntroduced: meshHosts,
@@ -2674,14 +2711,14 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     },
     enableTailscaleServe: enableServe,
     setTailscaleFunnel: setServeFunnel,
-    publicAddress: () => getHostConfig().config.publicAddress,
+    hostAddresses,
     disableTailscaleServe: async () => {
       const setting = getServerSettings().tailscaleServe
       assertTailscaleServeAllowed(false, setting.port)
       await tailscaleServe.disable(setting.port, actualPort)
       setTailscaleServe(false, setting.port)
       const status = await tailscaleServe.status(false, setting.port, actualPort)
-      void events.broadcast('host.tailscaleServeChanged', status)
+      serveChanged(status)
       return status
     },
     // Trust is evaluated per request, so no rebind: the next connection
@@ -2726,6 +2763,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       shutdownPromise = (async () => {
         await tailscaleServe.shutdown(actualPort).catch((error) => log.warn('tailscale_serve_shutdown_failed', { error: error instanceof Error ? error.message : String(error) }))
         setHostPairingTools(null)
+        setHostDiscovery(null)
         remoteHosts.close()
         const closeForwardedHosts = forwardedHosts.closeAll()
         introducedHosts.dispose()

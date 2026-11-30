@@ -1,5 +1,4 @@
 import { routeClaudeTaskReplies } from './claude-subagent-protocol'
-import type { ProviderRuntime } from '../../seats/provider-runtime'
 import type { PermissionMode } from '@solus/contracts/types'
 import { isPermissionModeAbove } from '@solus/contracts/policy'
 import { hostPolicies } from '../../../host/policy/host-policy-store'
@@ -40,7 +39,7 @@ import { resolveHomePath } from '../../../platform/paths'
 import { listTaskFolders } from '../../../git/task-folder-store'
 import { beginTurnCheckpoint, endTurnCheckpoint } from '../../../git/turn-checkpoints'
 import { sameHostPath } from '@solus/contracts/host-path'
-import type { AgentBackend, RunHandle } from '../agent-backend'
+import type { AgentBackend, ProviderPageRequest, RunHandle } from '../agent-backend'
 import type { ThreadFile } from '../../../sync/sessions/session-archive-writer'
 import type { ThreadImportRequest, ThreadImportResult } from '../thread-import'
 import { importClaudeThread } from './claude-thread-import'
@@ -597,10 +596,29 @@ export class ClaudeBackend extends BaseAgentBackend<ClaudeRunHandle> implements 
   }
 
   private readonly historyPages = new ProviderHistoryPages()
+  private readonly resolvedSessionPaths = new Map<string, string>()
 
-  async loadSessionPage(sessionId: string, projectPath: string | undefined, turnLimit: number, before?: string, cachePage = false) {
+  private cachedSessionFilePath(sessionId: string, projectPath?: string) {
+    const personKey = captureActingScope()?.personKey ?? ''
+    const cacheKey = `${personKey}\0${sessionId}\0${projectPath ?? ''}`
+    const cached = this.resolvedSessionPaths.get(cacheKey)
+    if (cached) return { cacheKey, filePath: cached }
+    const resolved = this.sessionFilePath(sessionId, projectPath)
+    if (resolved) {
+      this.resolvedSessionPaths.set(cacheKey, resolved)
+      if (this.resolvedSessionPaths.size > 512) {
+        const oldest = this.resolvedSessionPaths.keys().next().value
+        if (oldest !== undefined) this.resolvedSessionPaths.delete(oldest)
+      }
+    }
+    return { cacheKey, filePath: resolved }
+  }
+
+  async loadSessionPage(request: ProviderPageRequest) {
+    const { sessionId, projectPath, turnLimit, before, cachePage = false } = request
     const startedAt = performance.now()
-    const filePath = this.sessionFilePath(sessionId, projectPath)
+    const located = this.cachedSessionFilePath(sessionId, projectPath)
+    let filePath = located.filePath
     const locatedAt = performance.now()
     let revisionMs = 0
     let cache: 'off' | 'hit' | 'miss' = 'off'
@@ -616,22 +634,29 @@ export class ClaudeBackend extends BaseAgentBackend<ClaudeRunHandle> implements 
       }
       // A run only appends to the file, and each write changes its revision: a page stays
       // correct for one revision while the session runs too. The run is part of the key.
-      const key = JSON.stringify([filePath, turnLimit, before, runningPage])
-      const revision = await claudePageRevision(filePath)
-      revisionMs = performance.now() - locatedAt
-      const cached = await this.historyPages.readShared(key, revision)
-      cache = cached ? 'hit' : 'miss'
-      if (cached) {
-        messageCount = cached.messages.length
-        return cached
+      let revision = await claudePageRevision(filePath)
+      if (!revision) {
+        // Cached path moved or vanished; re-resolve once from disk.
+        this.resolvedSessionPaths.delete(located.cacheKey)
+        filePath = this.sessionFilePath(sessionId, projectPath)
+        if (!filePath) return { messages: [], before: null }
+        this.resolvedSessionPaths.set(located.cacheKey, filePath)
+        revision = await claudePageRevision(filePath)
       }
-      const result = await this.historyPages.reading(key, revision, (async () => {
-        const page = await loadClaudeHistoryPage(filePath, turnLimit, before)
-        const result = { ...page, messages: claudeForkResponses(page.messages, runningPage) }
-        const stillRunningPage = this.isSessionRunning(sessionId) && before === undefined
-        if (revision && stillRunningPage === runningPage && revision === await claudePageRevision(filePath)) this.historyPages.save(key, revision, result)
-        return result
-      })())
+      const key = JSON.stringify([filePath, turnLimit, before, runningPage])
+      revisionMs = performance.now() - locatedAt
+      const resolvedPath = filePath
+      const { page: result, hit } = await this.historyPages.readOrLoad(
+        key,
+        revision,
+        () => claudePageRevision(resolvedPath),
+        async () => {
+          const page = await loadClaudeHistoryPage(resolvedPath, turnLimit, before)
+          return { ...page, messages: claudeForkResponses(page.messages, runningPage) }
+        },
+        () => (this.isSessionRunning(sessionId) && before === undefined) === runningPage,
+      )
+      cache = hit ? 'hit' : 'miss'
       messageCount = result.messages.length
       return result
     } finally {

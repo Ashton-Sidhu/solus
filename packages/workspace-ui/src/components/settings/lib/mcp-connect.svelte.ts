@@ -1,4 +1,4 @@
-import type { Integration, IntegrationAuthChoice, IntegrationEnvValue } from '@solus/contracts/integration-types'
+import type { Integration, IntegrationAuthChoice, IntegrationEnvValue, IntegrationPlace } from '@solus/contracts/integration-types'
 import { IntegrationSignIn } from '@solus/contracts/integrations/integration-sign-in'
 import { SetupHandoff, type IntegrationSetupNeed } from '@solus/contracts/integrations/setup-handoff'
 import { readServerSource, type ServerSource } from '@solus/contracts/integrations/server-source'
@@ -26,6 +26,8 @@ export interface ConnectRequest {
   addsServer?: boolean
   /** What the one field starts with, as `setSource` reads it. */
   source?: string
+  /** A new server is available in this project or codebase only (docs/plans/project-mcp-servers.md); absent: in all projects. */
+  place?: { place: IntegrationPlace; name: string }
 }
 
 /**
@@ -79,7 +81,7 @@ export class McpConnect {
   ) {
     this.integrationId = request.integrationId ?? null
     this.target = { name: request.name, url: request.url }
-    this.command = request.addsServer ? new McpCommandForm(serverId, mayRunCommands) : null
+    this.command = request.addsServer ? new McpCommandForm(serverId, mayRunCommands, null, request.place?.place) : null
     if (request.addsServer) this.addForm = 'source'
     if (request.addsServer && request.source) this.setSource(request.source)
     if (this.integration) this.seedDraft(this.integration)
@@ -314,7 +316,7 @@ export class McpConnect {
   /** Adds the server when the dialog opened for a catalog entry, or the person gave its address. */
   async start(): Promise<void> {
     if (this.integrationId || this.addForm) return
-    const integration = await this.catalog.install(this.target.name, this.target.url, this.pendingAuth)
+    const integration = await this.catalog.install(this.target.name, this.target.url, this.pendingAuth, this.request.place?.place)
     if (!integration) return
     this.addedHere = true
     this.integrationId = integration.id

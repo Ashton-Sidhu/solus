@@ -2,7 +2,7 @@
   "version": "6",
   "dialect": "sqlite",
   "id": "5fdf9d12-4b87-4263-bdea-8a591b839dce",
-  "prevId": "b9ba8b31-af4e-46ee-b2d1-e6e313cae392",
+  "prevId": "051b5337-2c59-4168-8a22-85b35c888148",
   "tables": {
     "acl_entry": {
       "name": "acl_entry",
@@ -1303,6 +1303,14 @@
           "notNull": true,
           "autoincrement": false,
           "default": 1
+        },
+        "operation_agent_settings": {
+          "name": "operation_agent_settings",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'{}'"
         },
         "repository": {
           "name": "repository",
@@ -3812,13 +3820,6 @@
           "notNull": false,
           "autoincrement": false
         },
-        "delegation_intent": {
-          "name": "delegation_intent",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "delegation_created_at": {
           "name": "delegation_created_at",
           "type": "integer",
@@ -4594,6 +4595,14 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
+        },
+        "addresses": {
+          "name": "addresses",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'[\"solus\",\"tailscale-funnel\",\"custom\",\"tailscale-serve\",\"tailnet\",\"lan\",\"localhost\"]'"
         },
         "author": {
           "name": "author",
@@ -6096,14 +6105,6 @@
           "notNull": false,
           "autoincrement": false
         },
-        "off_in_projects": {
-          "name": "off_in_projects",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'[]'"
-        },
         "created_at": {
           "name": "created_at",
           "type": "text",
@@ -6117,6 +6118,14 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
+        },
+        "off_in_projects": {
+          "name": "off_in_projects",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'[]'"
         }
       },
       "indexes": {
@@ -7720,13 +7729,6 @@
         "delegation_depth": {
           "name": "delegation_depth",
           "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "delegation_intent": {
-          "name": "delegation_intent",
-          "type": "text",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false

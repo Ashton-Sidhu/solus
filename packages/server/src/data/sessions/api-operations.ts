@@ -34,7 +34,7 @@ import { readTurnDiff } from './turn-diffs'
 import type { SessionTurnDiff } from '@solus/contracts/session-repositories'
 import { admitSession, SessionAdmissionConflict, type SessionAdmission } from './session-identity'
 import { onSessionPullRequestsChanged, readSessionPullRequests } from './session-pull-requests'
-import { sessionsWithPendingAsyncQuestion } from './async-questions'
+import { asyncQuestionStore } from './async-questions'
 import { SessionShelf, SessionViewer } from './session-states'
 import { personalResourceState } from '../personal-state/schema'
 import { actorFor, ownerKeyOf } from '../../admission/actor'
@@ -101,7 +101,7 @@ export class SessionApiOperations {
     ])
     const isOwnerReading = isHostOwner(context.principal)
     // Questions wait on the host that runs the session; the workspace service keeps none.
-    const asking = isApiMode() ? new Set<string>() : sessionsWithPendingAsyncQuestion(records.map(session => session.sessionId))
+    const asking = isApiMode() ? new Set<string>() : asyncQuestionStore.sessionsWithPending(records.map(session => session.sessionId))
     const cloudScopes = [...new Set(records.map(record => `organization:${record.organizationId}`))]
     const repositoryRows = records.length ? await getDatabase().all<SessionRepositoryRow>(sql`SELECT * FROM ${sessionRepositories} WHERE cloud_scope IN (${sql.join(cloudScopes.map(scope => sql`${scope}`), sql`, `)}) AND session_id IN (${sql.join(records.map(record => sql`${record.sessionId}`), sql`, `)})`) : []
     const repositoryByKey = new Map(repositoryRows.map(row => [`${row.cloud_scope}\0${row.session_id}`, row]))

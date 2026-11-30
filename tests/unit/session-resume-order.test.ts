@@ -1,6 +1,9 @@
 import { beforeEach, expect, mock, test } from 'bun:test'
 import type { SessionDescription, SessionMeta } from '@solus/contracts/types'
 import { folderLocation } from '@solus/workspace-ui/contexts/workspace/run-location'
+import { INITIAL_HISTORY_TURNS } from '@solus/client-core/session-history-page'
+import { sessionHistoryCache } from '@solus/client-core/session-history-cache'
+import { resumeHistoryPage } from '@solus/server/data/sessions/history-blocks'
 
 // WHY: opening a session waited for its description, a round trip, before its
 // tab existed, and only then the rows could show. The tab now opens on the
@@ -26,7 +29,15 @@ let identityReads: string[] = []
 const api = {
   describeSession: () => { const description = pending<SessionDescription>(); descriptions.push(description); return description.promise },
   watchSession: async () => { watches++; return { runtime: null, pendingQuestions: [] } },
-  loadSessionPage: async () => { pageReads++; return { messages: [], before: null } },
+  loadSessionPage: async (request?: { openSession?: boolean }) => {
+    pageReads++
+    if (!request?.openSession) return { messages: [], before: null }
+    const description = pending<SessionDescription>()
+    descriptions.push(description)
+    const openingDescription = await description.promise
+    watches++
+    return { messages: [], before: null, openingDescription, resumedWatch: { runtime: null, pendingQuestions: [] } }
+  },
   gitIdentity: async (dir: string) => { identityReads.push(dir); return null },
   sessionFolders: async () => [],
 }
@@ -38,6 +49,9 @@ mock.module(`${workspaceUi}/contexts/workspace/session-transcript`, () => ({
     transcriptReads.push({ provider: args.provider, sessionId: args.sessionId, displayCwd: args.displayCwd })
     return { messages: [{ role: 'assistant', content: 'Ready' }], progress: null, truncated: false, before: null, pendingMessages: [], planIds: [], endsInRefusedLogin: false }
   },
+  materializeSessionTranscript: () => ({
+    messages: [{ role: 'assistant', content: 'Cached ready' }], progress: null, truncated: false, before: null, pendingMessages: [], planIds: [], endsInRefusedLogin: false,
+  }),
   readTranscriptDependencies: () => ({ automations: Promise.resolve(), artifactFileBodies: Promise.resolve(new Map()) }),
 }))
 mock.module(`${workspaceUi}/lib/inputFocus`, () => ({ requestInputFocus: () => {} }))
@@ -99,6 +113,7 @@ const listed: SessionMeta = {
 const settle = async () => { for (let i = 0; i < 10; i++) await Promise.resolve() }
 
 beforeEach(() => {
+  sessionHistoryCache.clearMemory()
   descriptions = []
   transcriptReads = []
   pageReads = 0
@@ -224,4 +239,76 @@ test('a description read during a run that has since ended is read again at the 
   expect(descriptions).toHaveLength(2)
   descriptions[1].resolve({ lineage: null, meta: listed })
   expect(await resumed).toBe('tab-1')
+})
+
+test('a resting session warmed in L1 cache paints immediately before the host answers', async () => {
+  const cachedPage = resumeHistoryPage({
+    before: null,
+    messages: [{ role: 'assistant', content: 'Cached ready', timestamp: 1 }],
+  }, [])
+  sessionHistoryCache.write('local', {
+    sessionId: 'session-1',
+    provider: 'claude-code',
+    turnLimit: INITIAL_HISTORY_TURNS,
+    deferArtifactHtml: true,
+    replyLayout: true,
+  }, cachedPage)
+  const { opening, sessions } = harness()
+  const resumed = opening.resumeSession(listed)
+  await settle()
+
+  // Painted from L1 cache immediately while describeSession is still pending.
+  expect(sessions['tab-1'].messages).toEqual([{ role: 'assistant', content: 'Cached ready' }])
+  expect(sessions['tab-1'].loadingHistory).toBe(false)
+
+  descriptions[0].resolve({ lineage: null, meta: listed })
+  expect(await resumed).toBe('tab-1')
+})
+
+test('a non-prefetched open uses one combined openSession RPC when the host supplies description and watch', async () => {
+  const prevLoad = api.loadSessionPage
+  const prevDescribe = api.describeSession
+  const prevWatch = api.watchSession
+  let describeCalls = 0
+  let watchCalls = 0
+  let sawOpenSession = false
+  api.loadSessionPage = async (req: { openSession?: boolean }) => {
+    pageReads++
+    sawOpenSession = !!req?.openSession
+    return {
+      messages: [{ role: 'assistant', content: 'Combined', timestamp: 1 }],
+      before: null,
+      openingDescription: { lineage: null, meta: { ...listed, customTitle: 'Combined Title' } },
+      resumedWatch: { runtime: null, pendingQuestions: [] },
+    }
+  }
+  api.describeSession = () => { describeCalls++; return prevDescribe() }
+  api.watchSession = async () => { watchCalls++; return prevWatch() }
+  try {
+    const { opening, sessions } = harness()
+    expect(await opening.resumeSession(listed)).toBe('tab-1')
+    expect(sawOpenSession).toBe(true)
+    expect(pageReads).toBe(1)
+    expect(describeCalls).toBe(0)
+    expect(watchCalls).toBe(0)
+    expect(sessions['tab-1'].title).toBe('Combined Title')
+  } finally {
+    api.loadSessionPage = prevLoad
+    api.describeSession = prevDescribe
+    api.watchSession = prevWatch
+  }
+})
+
+test('hovering row A then row B keeps row A description prefetched when clicking row A', async () => {
+  const { opening } = harness()
+  const rowB: SessionMeta = { ...listed, sessionId: 'session-2' }
+  opening.prefetchOpening(listed, { maxAgeMs: 10_000 })
+  opening.prefetchOpening(rowB, { maxAgeMs: 10_000 })
+  expect(descriptions).toHaveLength(2)
+  descriptions[0].resolve({ lineage: null, meta: listed })
+  descriptions[1].resolve({ lineage: null, meta: rowB })
+  await settle()
+
+  expect(await opening.resumeSession(listed)).toBe('tab-1')
+  expect(descriptions).toHaveLength(2)
 })

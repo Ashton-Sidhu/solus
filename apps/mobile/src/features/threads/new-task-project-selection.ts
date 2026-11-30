@@ -6,6 +6,8 @@ import {
 } from "@t3tools/client-runtime/state/project-grouping";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { repositoryGroupingKeyOf, type EnvironmentId, type ServerConfig } from "@t3tools/contracts";
+import { sameHostPath } from "@solus/contracts/host-path";
+import type { ProjectEntry } from "@solus/contracts/types";
 
 import { scopedProjectKey } from "../../lib/scopedEntities";
 import type { HomeProjectScope } from "../home/homeThreadList";
@@ -158,6 +160,22 @@ export function isSameRepository(
     repositoryGroupingKeyOf(left.repositoryIdentity) ===
       repositoryGroupingKeyOf(right.repositoryIdentity)
   );
+}
+
+/** A host change for a Solus draft requires a checkout of its existing project. */
+export function findDraftHostCheckout(
+  projects: readonly { hostId: string; project: Pick<ProjectEntry, "path" | "repositoryKey"> }[],
+  source: { hostId: string; path: string },
+  targetHostId: string,
+  matchesCodebase: (path: string) => boolean,
+): string | undefined {
+  const repoKey = projects.find(({ hostId, project }) =>
+    hostId === source.hostId && sameHostPath(project.path, source.path),
+  )?.project.repositoryKey;
+  if (!repoKey) return undefined;
+  return projects.find(({ hostId, project }) =>
+    hostId === targetHostId && project.repositoryKey === repoKey && matchesCodebase(project.path),
+  )?.project.path;
 }
 
 export function resolveDraftProjectSelection(

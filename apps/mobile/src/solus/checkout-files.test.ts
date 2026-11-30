@@ -7,11 +7,12 @@ import { AtomRegistry } from "effect/reactivity";
 import { EnvironmentId } from "@t3tools/contracts";
 import { executeAtomQuery } from "@t3tools/client-runtime/state/runtime";
 import { fileAccountScope } from "../state/mobile-host";
-import { checkoutAssetUrl, searchEntries, readCheckoutEntry } from "./checkout-files";
+import { checkoutAssetUrl, searchEntries, searchFiles, searchFolderEntries, readCheckoutEntry } from "./checkout-files";
 
 const calls = vi.hoisted(() => ({
   assetCreateUrl: vi.fn<HostApi["assetCreateUrl"]>(),
   listProjectFiles: vi.fn<HostApi["listProjectFiles"]>(),
+  searchFiles: vi.fn<HostApi["searchFiles"]>(),
 }));
 vi.mock("../state/mobile-host", async () => {
   const { Atom } = await import("effect/reactivity");
@@ -158,4 +159,68 @@ it("signs a document on the uploading session and drops the result after an acco
     return signed;
   });
   expect(await attachmentUrl(host, id)).toBeNull();
+});
+
+it("searches the working directory and the other folders in one host search", async () => {
+  const registry = AtomRegistry.make();
+  registry.set(fileAccountScope, { key: "scope", organizationId: null });
+  calls.searchFiles.mockResolvedValue({
+    files: [
+      { path: "/repo/src/app.ts", display: "src/app.ts", isDir: false },
+      { path: "/work/api/src/app.ts", display: "/work/api/src/app.ts", label: "api/src/app.ts", isDir: false },
+      { path: "/work/api/src", display: "/work/api/src", label: "api/src", isDir: true },
+    ],
+  });
+  const query = searchFiles({
+    accountKey: "scope",
+    environmentId: EnvironmentId.make("first"),
+    input: { cwd: "/repo", roots: ["/repo", "/work/api"], query: "app", limit: 2 },
+  });
+  const stop = registry.mount(query);
+  try {
+    const result = await executeAtomQuery(registry, query);
+    expect(calls.searchFiles).toHaveBeenCalledExactlyOnceWith("app", ["/repo", "/work/api"]);
+    expect(result._tag === "Success" && result.value.entries).toEqual([
+      { kind: "file", path: "src/app.ts" },
+      { kind: "file", path: "/work/api/src/app.ts", label: "api/src/app.ts" },
+    ]);
+  } finally {
+    stop();
+    registry.dispose();
+  }
+});
+
+it("searches the index of each other folder and names each match by its folder", async () => {
+  const registry = AtomRegistry.make();
+  registry.set(fileAccountScope, { key: "scope", organizationId: null });
+  calls.listProjectFiles.mockReset();
+  calls.listProjectFiles.mockImplementation(async (_ctx, request) =>
+    request?.cwd === "/work/api"
+      ? { ok: true, root: "/work/api", files: ["src/app.ts", "README.md"], emptyDirectories: ["app-empty/"], truncated: false, source: "index" }
+      : { ok: true, root: "/work/web", files: ["web-app.ts"], truncated: true, source: "index" },
+  );
+  const query = (text: string) =>
+    searchFolderEntries({
+      accountKey: "scope",
+      environmentId: EnvironmentId.make("first"),
+      input: { folders: "/work/api\0/work/web", query: text, limit: 10 },
+    });
+  const stop = registry.mount(query("app"));
+  try {
+    const result = await executeAtomQuery(registry, query("app"));
+    // A folder row cannot expand in this list, so an empty folder is not a match.
+    expect(result._tag === "Success" && result.value).toEqual({
+      entries: [
+        { path: "/work/api/src/app.ts", label: "api/src/app.ts" },
+        { path: "/work/web/web-app.ts", label: "web/web-app.ts" },
+      ],
+      truncated: true,
+    });
+    // Each folder's index is read once; a new query filters it again.
+    await executeAtomQuery(registry, query("readme"));
+    expect(calls.listProjectFiles).toHaveBeenCalledTimes(2);
+  } finally {
+    stop();
+    registry.dispose();
+  }
 });

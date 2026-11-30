@@ -739,10 +739,12 @@ function mergeUsageAccount(
     fetchedAt: snapshot.fetchedAt,
   }
 
+  // A stale read without windows shows no last known values; its account notice reports it.
+  const showsLastKnownValues = stale && status === 'subscription'
   const existing = accountsByKey.get(dedupKey)
   if (!existing) {
     accountsByKey.set(dedupKey, candidate)
-    return stale
+    return showsLastKnownValues
   }
 
   const mergedHosts = existing.hosts.some((entry) => entry.serverId === host.serverId)
@@ -758,7 +760,7 @@ function mergeUsageAccount(
     planType: winner.planType ?? existing.planType,
     hosts: mergedHosts,
   })
-  return stale
+  return showsLastKnownValues
 }
 
 function mergeUnsupportedProvider(

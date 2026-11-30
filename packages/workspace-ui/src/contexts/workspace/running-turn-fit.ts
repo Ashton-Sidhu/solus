@@ -6,7 +6,7 @@ import type { SurfaceContext } from '../app/surface-context.svelte'
 import type { WorkspaceContext } from './workspace.context.svelte'
 
 /** What a fit reads and changes in the workspace. */
-type FitWorkspace = SurfaceContext & Pick<WorkspaceContext, 'eventReducer' | 'apiFor' | 'sessionFor' | 'applyRuntimeAttach' | 'applyPendingQuestions'>
+type FitWorkspace = SurfaceContext & Pick<WorkspaceContext, 'eventReducer' | 'apiFor' | 'sessionFor' | 'applyRuntimeAttach' | 'applyWatchReply'>
 
 /** What an open read: the turn its page left out, and the turn its watch replayed. */
 export interface OpenedTurns {
@@ -44,5 +44,5 @@ export async function fitTranscriptToWatch(
   session.historyPendingMessages = transcript.pendingMessages
   if (!watched) return
   workspace.applyRuntimeAttach(tabId, watched.runtime)
-  workspace.applyPendingQuestions(tabId, watched.pendingQuestions)
+  workspace.applyWatchReply(session, watched)
 }

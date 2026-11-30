@@ -8,6 +8,7 @@ import {
   type WebhookDeliveryOutcome,
   type WebhookVerificationFailure,
 } from '@solus/contracts/webhooks'
+import type { HostAddressSource } from '@solus/contracts/host-addresses'
 import { createLogger } from '../../logger'
 import type { FetchLike } from '../../admission/access-tokens'
 import { afterDatabaseCommit, getDatabase } from '../../db/database'
@@ -29,6 +30,9 @@ const log = createLogger('webhooks', 'receiver.ts')
  * 2. Unknown webhook or wrong token → 404, the same answer for both.
  * 3. More than 60 deliveries in one minute → 429, before verification, so an
  *    unsigned flood costs no signature check.
+ * 3a. A host address the webhook does not take (docs/webhooks.md) → 404, the
+ *    answer of an unknown webhook. A delivery the forwarder proves came
+ *    through `solus`.
  * 4. Verification fails → 401, logged with the step that failed.
  * 5. An unverified organization webhook the policy does not allow → 403; paused
  *    by the owner or an organization admin → 409. After verification, so a
@@ -42,6 +46,8 @@ const log = createLogger('webhooks', 'receiver.ts')
 
 export interface ReceiverRequest {
   method: string
+  /** The host address the request came through (`addressSourceOf`), or `self` for the host's own Send test. */
+  via: HostAddressSource | 'self'
   webhookId: string
   token: string
   headers: Iterable<[string, string]>
@@ -78,6 +84,16 @@ export interface WebhookReceiverDeps {
 }
 
 const ALLOWED_METHODS = new Set(['POST', 'PUT', 'PATCH'])
+
+/**
+ * Whether a webhook takes a request that came through `via`. Funnel and Serve
+ * are one mapping: with Funnel on, a tailnet device reaches the Funnel address
+ * without the Funnel header, so a webhook that takes Funnel takes it too.
+ */
+export function takesRequestVia(addresses: readonly HostAddressSource[], via: HostAddressSource | 'self'): boolean {
+  if (via === 'self') return true
+  return addresses.includes(via) || (via === 'tailscale-serve' && addresses.includes('tailscale-funnel'))
+}
 
 function answer(status: ReceiverAnswer['status'], outcome: WebhookAnswerOutcome, body: ReceiverAnswer['body'] = {}): ReceiverAnswer {
   return { status, outcome, body }
@@ -141,6 +157,12 @@ export function createWebhookReceiver(deps: WebhookReceiverDeps) {
 
     const data = requestData(request.method, request.headers, request.query, request.body)
     const proven = readDeliveryProof({ headers: data.headers, hostId: deps.hostId(), webhookId: webhook.id, arrivedAt, forwarderSecret: deps.forwarderSecret() })
+    // A proven delivery came from the forwarder, however it reached the host.
+    const via = proven.source === 'direct' ? request.via : 'solus'
+    if (!takesRequestVia(webhook.addresses, via)) {
+      log.info('webhook_address_refused', { webhookId: webhook.id, via })
+      return answer(404, 'not_found', { error: 'not found' })
+    }
     const verified = await verifyRequest(webhook.verification, data, { secret: verificationSecretOf(stored), now: proven.receivedAt, fetchImpl: deps.fetchImpl })
     if (!verified.ok) {
       await logRefused(webhook, proven, arrivedAt, data, 'unverified', 'Verification failed.', verified.failure)

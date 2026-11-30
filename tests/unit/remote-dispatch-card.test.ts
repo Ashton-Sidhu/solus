@@ -100,3 +100,11 @@ describe('remote dispatch conversation card', () => {
     ])
   })
 })
+
+describe('a Run on send of a codebase', () => {
+  test('names the copy step for the codebase from Send on, as the host card does', () => {
+    // WHY: the card must not say "repository" and then change its words when the host's card joins it.
+    const card = buildRemoteDispatchCard({ tabId: 'tab-1', hostLabel: 'Studio', phase: 'repository', copiesCodebase: true })
+    expect(card.steps.find((step) => step.id === 'repository')?.label).toBe('Copying codebase')
+  })
+})

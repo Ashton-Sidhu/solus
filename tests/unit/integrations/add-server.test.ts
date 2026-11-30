@@ -1,7 +1,8 @@
 import { afterAll, afterEach, beforeAll, describe, expect, mock, spyOn, test } from 'bun:test'
 import { INTEGRATION_OAUTH_LOOPBACK_URL } from '@solus/contracts/integrations/oauth-callback'
-import { readFileSync, rmSync } from 'node:fs'
-import { join } from 'node:path'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { basename, join } from 'node:path'
 import { DatabaseSync } from '../helpers/bun-sqlite'
 import type { Integration, IntegrationAuthChoice, IntegrationChangedEvent, IntegrationConnectionChangedEvent } from '@solus/contracts/integration-types'
 import type { AgentToolContext } from '@solus/server/execution/agents/tools/agent-tool'
@@ -282,5 +283,43 @@ describe('the header values of a headers server', () => {
     await handle('integrationConnectSubmit', { id: keyed.id, values: [{ name: 'X-Api-Key', value: KEY }] })
     expect(await handle('integrationDisconnect', { id: keyed.id })).toEqual({ disconnected: true })
     expect(connections.headersFor(keyed.id, OWNER)).toBeNull()
+  })
+})
+
+describe('where a server from Settings is available (docs/plans/project-mcp-servers.md)', () => {
+  test('an add in a project makes a project server, which replaces the all-projects server of its name there', async () => {
+    const { handle, add, stored } = setup()
+    const project = mkdtempSync(join(tmpdir(), 'solus-mcp-scope-'))
+    try {
+      const forAll = await add(fake.keyedMcpUrl, { kind: 'headers', names: ['X-Api-Key'] })
+      const projectServer = await handle<Integration>('integrationCreate', { name: 'Server', url: fake.keyedMcpUrl, auth: { kind: 'headers', names: ['X-Api-Key'] }, projectPath: project })
+      expect(projectServer.projectName).toBe(basename(project))
+      // WHY: two servers of one name in one project would show their tools twice.
+      expect(stored(forAll.id)!.offInProjects).toEqual([projectServer.projectKey!])
+    } finally {
+      rmSync(project, { recursive: true, force: true })
+    }
+  })
+
+  test('the switch and the move change only where the server joins runs, and each goes alone', async () => {
+    const { add, update, stored } = setup()
+    const project = mkdtempSync(join(tmpdir(), 'solus-mcp-scope-'))
+    try {
+      const server = await add(fake.keyedMcpUrl, { kind: 'headers', names: ['X-Api-Key'] })
+      const off = await update({ id: server.id, inPlace: { place: { projectPath: project }, enabled: false } })
+      expect(off.offInProjects).toHaveLength(1)
+      expect((await update({ id: server.id, inPlace: { place: { projectPath: project }, enabled: true } })).offInProjects).toBeUndefined()
+
+      const limited = await update({ id: server.id, availableIn: { projectPath: project } })
+      expect(limited).toMatchObject({ id: server.id, slug: server.slug, projectName: basename(project) })
+      const widened = await update({ id: server.id, availableIn: 'all_projects' })
+      expect(widened.projectKey).toBeUndefined()
+
+      // WHY: a move with another change would hide one of the two changes from the person.
+      await expect(update({ id: server.id, name: 'Renamed', availableIn: 'all_projects' })).rejects.toThrow()
+      expect(stored(server.id)!.name).toBe('Server')
+    } finally {
+      rmSync(project, { recursive: true, force: true })
+    }
   })
 })

@@ -9,6 +9,7 @@ import {
   type WebhookActionResult,
   type WebhookWithUrl,
 } from '@solus/contracts/webhooks'
+import { HOST_ADDRESS_SOURCES } from '@solus/contracts/host-addresses'
 import { standingAllows, type ResourceVerb } from '@solus/contracts/permissions'
 import { createLogger } from '../../../logger'
 import { sql } from 'drizzle-orm'
@@ -144,6 +145,7 @@ const manageFields = {
   actions: actionsSchema.optional().describe('create: required. update: replaces all.'),
   replay_key: z.string().nullable().optional(),
   enabled: z.boolean().optional(),
+  addresses: z.array(z.enum(HOST_ADDRESS_SOURCES)).optional().describe('The host addresses where the webhook takes requests; a request at another one gets 404. create: defaults to every address. update: replaces the list.'),
 }
 
 // ─── Descriptions ───
@@ -153,8 +155,8 @@ const SCHEMES = 'Verification (required; scheme none only for a sender that acce
 const ACTIONS = '1 to 10 actions, each with id, type, enabled, filters (all must match; none means every delivery), template. start_session: agentProvider, modelId, reasoningEffort, cwd, useWorktree. send_to_session: sessionId (a busy session queues it). run_automation: automationId (the template is the run\'s webhook context). call_app: appId (an app\'s id or slug) and operation (a mutation of it), with an empty template; the mutation gets {headers, query, body}. Up to 16 filters: {path, op equals|notEquals|in|exists, value or values}.'
 const TEMPLATES = 'Templates and filter paths: {{body.path}}, {{headers.name}}, {{query.name}}, {{body}}, {{request}}; a segment ending in [] tests each list item (body.labels[].name); values compare as text. replay_key is a template: a second delivery with the same key starts nothing.'
 
-const MANAGE_DESC = `Change the webhooks on this host. create: a secret URL that other services call to start agent work. update: any subset; pause or resume with enabled alone. delete: removes the webhook, its deliveries log, and its secrets; its URL stops working. rotate: a new URL token; the old URL stops working at once, and the sender needs the new URL. ${SCHEMES} For a secret, call request_secret first and pass its secretRef as verification.secretRef; never put a secret in the input. ${ACTIONS} ${TEMPLATES} Test with read_webhooks dry_run before you create it. ${SAFETY} create and rotate give the URL and its mode; when the host has no URL, ask the user to link the host to Solus Cloud or to set its public URL.`
-const READ_DESC = 'Read the webhooks on this host. list: each webhook with its id, state, URL mode, actions, and newest delivery; never the URL token. deliveries: the deliveries log of a webhook, or one delivery with its request (credential-like headers hidden), each action\'s filter results, rendered prompt, status, error, and session. dry_run: test a sample request (method, headers and query as [name, value] pairs, the raw body) against a saved webhook or a list of actions, and get each filter result and rendered prompt; it starts nothing and stores nothing. See manage_webhooks for schemes, actions, and templates.'
+const MANAGE_DESC = `Change the webhooks on this host. create: a secret URL that other services call to start agent work. update: any subset; pause or resume with enabled alone. delete: removes the webhook, its deliveries log, and its secrets; its URL stops working. rotate: a new URL token; the old URL stops working at once, and the sender needs the new URL. ${SCHEMES} For a secret, call request_secret first and pass its secretRef as verification.secretRef; never put a secret in the input. ${ACTIONS} ${TEMPLATES} Test with read_webhooks dry_run before you create it. ${SAFETY} Addresses: solus (Solus Cloud; holds requests while the host is offline), tailscale-funnel and custom (the internet), tailscale-serve and tailnet (the user's tailnet), lan (the local network), localhost (this machine). Give a sender a URL it can reach: an internet one for a hosted service. create and rotate give the webhook's URLs; when it has none that the sender can reach, ask the user to link the host to Solus Cloud, to turn on Tailscale Funnel, or to set the host's address in Settings → Sharing & access.`
+const READ_DESC = 'Read the webhooks on this host. list: each webhook with its id, state, reach, addresses, actions, and newest delivery; never the URL token. deliveries: the deliveries log of a webhook, or one delivery with its request (credential-like headers hidden), each action\'s filter results, rendered prompt, status, error, and session. dry_run: test a sample request (method, headers and query as [name, value] pairs, the raw body) against a saved webhook or a list of actions, and get each filter result and rendered prompt; it starts nothing and stores nothing. See manage_webhooks for schemes, actions, and templates.'
 
 // ─── Helpers ───
 
@@ -175,15 +177,16 @@ function notFound(id: string): AgentToolResult {
 }
 
 function describeUrl(webhook: WebhookWithUrl): string {
-  if (webhook.url.mode === 'none') return `This host has no URL for it (path ${webhook.url.path}). Ask the user to link this host to Solus Cloud, or to set its public URL in host settings.`
-  return `URL (${webhook.url.mode}): ${webhook.url.url}`
+  const urls = webhook.urls.filter((url) => url.url !== null && webhook.addresses.includes(url.source))
+  if (!urls.length) return 'It has no URL now: the host has none of its addresses. Ask the user to link this host to Solus Cloud, to turn on Tailscale Funnel, or to set the host\'s address in Settings → Sharing & access.'
+  return `URLs:\n${urls.map((url) => `- ${url.source} (${url.reach}): ${url.url}`).join('\n')}`
 }
 
 function describeWebhook(webhook: Webhook): string {
   const state = webhook.pausedByAdmin ? 'paused by organization admin' : webhook.enabled ? 'active' : 'paused'
   const last = webhook.lastDelivery ? `, last delivery ${new Date(webhook.lastDelivery.at).toISOString()} (${webhook.lastDelivery.outcome})` : ''
   const verification = webhook.verification.scheme === 'none' ? `UNVERIFIED (${webhook.verification.reason})` : webhook.verification.scheme
-  return `- ${webhook.id} — "${webhook.name}" (${state}; ${webhook.urlMode} URL; ${verification}; actions: ${webhook.actions.map((action) => `${action.id}:${action.type}`).join(', ')}${last})`
+  return `- ${webhook.id} — "${webhook.name}" (${state}; reach ${webhook.reach}; addresses ${webhook.addresses.join(', ') || 'none'}; ${verification}; actions: ${webhook.actions.map((action) => `${action.id}:${action.type}`).join(', ')}${last})`
 }
 
 function describeResults(results: WebhookActionResult[]): string {
@@ -233,6 +236,7 @@ async function createWebhook(input: z.output<z.ZodObject<typeof manageFields>>, 
     actions: input.actions,
     replayKey: input.replay_key ?? null,
     enabled: input.enabled,
+    addresses: input.addresses,
   }), await toolAgentAttribution({ sessionId: sessionId ?? undefined, agentProvider: context.provider }), organizationId, sessionId)
   return { ok: true, text: `Created webhook "${created.name}" (id: ${created.id}). ${describeUrl(created)}` }
 }
@@ -246,6 +250,7 @@ async function updateWebhook(id: string, input: z.output<z.ZodObject<typeof mana
     actions: input.actions,
     replayKey: input.replay_key,
     enabled: input.enabled,
+    addresses: input.addresses,
   }), context.sessionId() ?? null)
   return updated ? { ok: true, text: `Updated webhook "${updated.name}".` } : notFound(id)
 }

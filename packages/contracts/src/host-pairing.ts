@@ -42,6 +42,8 @@ export interface HostPairingHealth {
 export interface HostPairingsSnapshot {
   hosts: HostPairing[]
   forgotten: string[]
+  /** Introductions through which this host can pair a new client. Older hosts omit them. */
+  introductions?: Array<{ listing: HostListing; introducedAt: number }>
 }
 
 /** A fresh, one-use code for this client; never the host's stored session token. */

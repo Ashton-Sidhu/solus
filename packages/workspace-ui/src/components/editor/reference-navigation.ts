@@ -8,6 +8,7 @@ import { serversStore } from '../../contexts/connections/servers.store.svelte'
 import { runHost } from '../../contexts/workspace/run-location'
 import { resolveSessionLinkMeta } from '../conversation/lib/session-link'
 import { connectionsNav } from '../connections/connections-nav.svelte'
+import type { PrReferenceToken } from './reference-tokens'
 
 interface ReferenceNavigationScope {
   workingDirectory: () => string | undefined
@@ -28,11 +29,13 @@ export function createReferenceNavigation(
     openWork(workId: string, title?: string): void {
       void session.openWorkModal(workId, title)
     },
-    openPr(number: number, title?: string): void {
-      const workingDirectory = scope.workingDirectory()
-      void session.prReview.openPullRequest({ number, title }, {
-        ctx: workingDirectory
-          ? session.ctxForDirectory(workingDirectory)
+    /** A pull request of another folder of the session opens from that folder,
+     *  and the review checks that it is the repository the chip names. */
+    openPr(pr: PrReferenceToken): void {
+      const folder = pr.cwd ?? scope.workingDirectory()
+      void session.prReview.openPullRequest({ number: pr.number, title: pr.title, ...(pr.repo && { expectedRepo: pr.repo }) }, {
+        ctx: folder
+          ? session.ctxForDirectory(folder)
           : session.ctx,
       })
     },

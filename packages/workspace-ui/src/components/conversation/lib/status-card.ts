@@ -83,14 +83,15 @@ export function substepElapsedNote(substep: Pick<StatusCardSubstep, 'status' | '
 }
 
 /**
- * What the row of a sub-step says at its end once it stopped: "skipped", or
+ * What the row of a sub-step says at its end once it stopped: "skipped" or its reason, or
  * the time that its repository took, from the times of the host. A sub-step
  * that waits says nothing, and one that runs has its elapsed time
  * (`substepElapsedNote`) beside the session sidebar's working dots.
  */
 export function substepNote(substep: StatusCardSubstep): string {
   if (substep.status === 'active') return ''
-  if (substep.status === 'skipped') return 'skipped'
+  // A skipped repository can say why: a Run on copy that this host has already says "on this host".
+  if (substep.status === 'skipped') return substep.detail ?? 'skipped'
   const durationMs = stepDurationMs(substep)
   return durationMs === undefined ? '' : formatStepDuration(durationMs)
 }

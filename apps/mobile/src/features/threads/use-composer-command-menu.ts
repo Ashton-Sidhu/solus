@@ -354,6 +354,8 @@ export function useComposerCommandMenu({
   const pathSearch = useComposerPathSearch({
     environmentId,
     cwd: trigger?.kind === "path" ? projectCwd : null,
+    threadId: currentThreadId,
+    isDraft: !hasThread,
     query: trigger?.kind === "path" ? trigger.query : null,
   });
   // Mounts older settled threads matching the mention, here and on linked machines, which shells
@@ -550,7 +552,8 @@ export function useComposerCommandMenu({
         ...environmentItems,
         ...modelItems,
         ...pathSearch.entries.map((entry) => {
-          const parts = entry.path.normalize("NFC").split("/");
+          // A match in another folder of the session shows `<folder>/<path>` and inserts its absolute path.
+          const parts = (entry.label ?? entry.path).normalize("NFC").split("/");
           return {
             id: `path:${entry.path}`,
             type: "path" as const,

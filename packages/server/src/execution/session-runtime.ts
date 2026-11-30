@@ -43,7 +43,7 @@ import { SessionStatuses } from './sessions/session-statuses'
 import { ProviderEvents } from './sessions/provider-events'
 import { InputRequests } from './sessions/input-requests'
 import { RunLauncher } from './sessions/run-launcher'
-import type { RepositoryRun } from './sessions/dispatch-repository'
+import type { CodebaseCopyRun, RepositoryRun } from './sessions/dispatch-repository'
 import { SessionWatchers } from './sessions/session-watchers'
 import { SessionHistory } from './sessions/session-history'
 import { ProviderHandoffs } from './sessions/provider-handoffs'
@@ -70,7 +70,7 @@ function isTurnPrompt(event: NormalizedEvent): boolean {
 /** The hooks the session orchestrator takes run facts through. */
 type OrchestrationHooks = Pick<SessionOrchestrator,
   | 'runQueued' | 'runStarted' | 'runRateLimited' | 'runSettled' | 'runCancelled' | 'sessionStarted'
-  | 'reportsAccepted' | 'reportsDisposed' | 'inputRequested' | 'inputResolved' | 'runEvent' | 'targetStopped' | 'isAwaitingReplies' | 'cancelSentBy' | 'senderTurnEnded'
+  | 'reportsAccepted' | 'reportsDisposed' | 'inputRequested' | 'inputResolved' | 'runEvent' | 'targetStopped' | 'isWaitingForAgents' | 'cancelSentBy' | 'senderTurnEnded'
   | 'backgroundExchangeIds' | 'backgroundEnded' | 'childrenAtWork' | 'stopChildren' | 'delegatedRequestOf'>
 
 export interface SessionRunLifecycle {
@@ -114,17 +114,23 @@ export interface SessionRunRequest {
   reportExchangeIds?: string[]
   /** The session that created this one, recorded with the new thread's first
    *  index row so the child is never indexed without its parent. */
-  delegation?: { parentSessionId: string; messageId: string; intent: 'delegate' | 'fire_and_forget'; createdAt: number }
+  delegation?: { parentSessionId: string; messageId: string; createdAt: number }
   /** What started this session, recorded with the new thread's first index row
    *  and the session's record (docs/plans/session-starter.md). Set on a run that
    *  makes a session; a later run leaves it unset, and the record keeps its value. */
   startedBy?: SessionStarter
+  /** The name the starter gave the new session: saved at its first init as is,
+   *  never generated. Set only on a run that makes a session. */
+  title?: string
   /** Who asked and whose provider seat the turn runs on (Step 2 plan §3.3). Unset
    *  for the host's own work: automations, agent follow-ups, and local prompts. */
   actor?: Actor
   /** The repository to copy before the run starts: a Run on send to a host
    *  that has no checkout yet. Kept only in memory, as it can hold a credential. */
   repository?: RepositoryRun
+  /** The other members of the run's codebase to copy before the run starts.
+   *  Kept only in memory, as it can hold a credential. */
+  codebaseCopy?: CodebaseCopyRun
 }
 
 interface SessionRuntimeOptions {

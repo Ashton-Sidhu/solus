@@ -2,10 +2,6 @@ import { expect, mock, spyOn, test } from 'bun:test'
 
 const bootstrapRuntimeTabs = mock(async () => {})
 
-mock.module('@solus/workspace-ui/contexts/workspace/session-bootstrap', () => ({
-  bootstrapRuntimeTabs,
-  prioritizeTabHydration: () => {},
-}))
 // The stall toasts have their own test (host-stall-notice.test.ts); here they only add a listener.
 mock.module('@solus/workspace-ui/contexts/connections/host-stall-toasts', () => ({
   startHostStallToasts: () => () => {},
@@ -30,7 +26,7 @@ test('restores persisted sessions without waiting for the host\'s machine facts'
   const loadPinnedSessions = mock(async () => {})
 
   const stop = initializeRuntime(
-    { lifecycle: { readRunOnAgents: () => agents }, settings: { lastProject: null }, unstartedSourceIds: () => [], tabOrder: [] } as never,
+    { bootstrap: { bootstrapRuntimeTabs, prioritizeTabHydration: () => {} }, lifecycle: { readRunOnAgents: () => agents }, settings: { lastProject: null }, unstartedSourceIds: () => [], tabOrder: [] } as never,
     { loadPinnedSessions } as never,
   )
 
@@ -47,9 +43,9 @@ test('reconnect refreshes do not register more app listeners, and unmount releas
   const stopReadiness = mock(() => {})
   const connections = spyOn(serverConnections, 'onConnectionCreated').mockReturnValue(stopConnections)
   const readiness = spyOn(serverConnections, 'onReadinessChange').mockReturnValue(stopReadiness)
-  // SAFETY: bootstrap is mocked above; these are the only workspace and sidebar
-  // members this test reaches (the gone-machine pass reads the last two).
-  const workspace = { lifecycle: { readRunOnAgents: async () => {} }, settings: { lastProject: null }, unstartedSourceIds: () => [], tabOrder: [] } as unknown as Parameters<typeof initializeRuntime>[0]
+  // SAFETY: these are the only workspace and sidebar members this test
+  // reaches (the gone-machine pass reads the last two).
+  const workspace = { bootstrap: { bootstrapRuntimeTabs: async () => {}, prioritizeTabHydration: () => {} }, lifecycle: { readRunOnAgents: async () => {} }, settings: { lastProject: null }, unstartedSourceIds: () => [], tabOrder: [] } as unknown as Parameters<typeof initializeRuntime>[0]
   // SAFETY: the fixture covers the one sidebar command called by initialization and refresh.
   const sidebar = { loadPinnedSessions: async () => {} } as Parameters<typeof initializeRuntime>[1]
   try {
@@ -79,6 +75,7 @@ test('a host that is ready again reloads the conversations shown on screen', () 
   const loadShownConversations = mock(() => {})
   // SAFETY: bootstrap and the outbox are not reached by these members' callers; the ready handler reads only these.
   const workspace = {
+    bootstrap: { bootstrapRuntimeTabs: async () => {}, prioritizeTabHydration: () => {} },
     lifecycle: { readRunOnAgents: async () => {} },
     settings: { lastProject: null },
     unstartedSourceIds: () => [],

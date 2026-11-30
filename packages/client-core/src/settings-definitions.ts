@@ -155,7 +155,7 @@ export const settingsDefinitions = {
   },
   "appearance.sidebar-rows": {
     label: "Session rows",
-    description: "The items each session row in the sidebar shows, on which line and in which order, and whether the title wraps. Pins, folder rows, and the Snoozed and Completed shelves keep one line.",
+    description: "How many lines each session row in the sidebar has, the items it shows, on which line and in which order, and whether the title wraps. Pins, folder rows, and the Snoozed and Completed shelves keep one line.",
   },
   "appearance.sidebar-motion": {
     label: "Sidebar animation",

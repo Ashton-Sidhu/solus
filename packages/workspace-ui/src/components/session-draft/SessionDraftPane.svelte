@@ -10,7 +10,6 @@
   } from "../../contexts";
   import { projectDirLabel } from "../../lib/paths";
   import { isChat } from "@solus/contracts/chat";
-  import { homeGitDetails } from "../../lib/git-context";
   import { cn } from "../../lib/utils";
   import { requestInputFocus } from "../../lib/inputFocus";
   import type { SessionDraft } from "../../contexts/workspace/session-draft.svelte";
@@ -23,7 +22,7 @@
   import { useSkyScene } from "../../lib/sky-scene.svelte";
   import GetStartedList from "../onboarding/GetStartedList.svelte";
   import ProjectFavicon from "../ui/ProjectFavicon.svelte";
-  import { checkoutGit, checkoutPlace, codebaseOf } from "../../contexts/workspace/run-location";
+  import { codebaseOf, projectHome } from "../../contexts/workspace/run-location";
 
   let {
     params,
@@ -109,18 +108,8 @@
     return () => cancelAnimationFrame(focusFrame);
   });
 
-  // The project keeps its own name even when the session will run in a worktree
-  // of it, so the label reads off the repo root rather than the checkout.
-  const gitHome = $derived(
-    homeGitDetails(
-      checkoutPlace(draft?.run)?.path ?? "~",
-      checkoutGit(draft?.run) ?? null,
-      null,
-    ),
-  );
-  const projectRoot = $derived(
-    gitHome.projectRoot ?? checkoutPlace(draft?.run)?.path ?? "~",
-  );
+  const project = $derived(draft ? projectHome(draft.run) : undefined);
+  const projectRoot = $derived(project?.path ?? "~");
   // A draft in a codebase this client knows names the codebase, as its sidebar row and the picker do.
   const codebaseId = $derived(codebaseOf(draft?.run));
   const codebaseName = $derived(codebaseId ? codebasesStore.codebaseOf(codebaseId)?.name : undefined);
@@ -203,7 +192,7 @@
         title={projectName}
         class="group inline-flex max-w-64 items-baseline align-baseline whitespace-nowrap focus-visible:outline-none"
         ><ProjectFavicon
-          projectKey={groupKeyFor(checkoutPlace(draft?.run)?.serverId ?? "", projectRoot)}
+          projectKey={groupKeyFor(project?.serverId ?? "", projectRoot)}
           {codebaseId}
           class="mr-[0.28em] ml-[0.05em] size-[1cap] translate-y-[0.08em] self-center"
         /><span

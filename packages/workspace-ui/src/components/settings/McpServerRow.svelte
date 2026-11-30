@@ -12,15 +12,19 @@
    * its port (§9.3), in a neutral color, and lists its tools when it runs again.
    * Its menu turns all its tools off or on, and, for a server that came from
    * another tool's config file, opens that file or deletes the entry there
-   * (§8.8). A server with every tool off says Off.
+   * (§8.8). A server with every tool off says Off. Where it is available and
+   * on (docs/plans/project-mcp-servers.md) is "Where it runs" in its menu
+   * (`McpServerPlacesMenu`), and in a scope, the switch of that place beside
+   * the menu (`McpServerScope`).
    * Until a server is connected, its details are the add dialog's timeline
    * (docs/plans/mcp-add-server.md): the server, its sign-in, then its tools.
    */
-  import { ChevronRight, ChevronUp, CircleAlert, CircleCheck, CirclePause, CircleX, Ellipsis, Folder, LoaderCircle, Monitor, Pencil, SquareTerminal, ToggleLeft, ToggleRight, Trash2 } from "@lucide/svelte";
+  import { ChevronDown, ChevronRight, CircleAlert, CircleCheck, CirclePause, CircleX, Ellipsis, Folder, LoaderCircle, Monitor, Pencil, SquareTerminal, ToggleLeft, ToggleRight, Trash2 } from "@lucide/svelte";
+  import { availabilityLabel, type McpPlaceChoice, type McpScope } from "@solus/client-core/mcp-scope";
   import type { Snippet } from "svelte";
   import type { FoundPlace, FoundServer, Integration, IntegrationFoundChange } from "@solus/contracts/integration-types";
   import { COMMAND_ADMIN_ONLY, commandLineText } from "@solus/contracts/integrations/command-server";
-  import { NOT_RUNNING_LABEL, foundDeleteQuestion, notRunningText, projectOnlyLabel, type FoundFileAction } from "@solus/contracts/integrations/found-server-labels";
+  import { NOT_RUNNING_LABEL, foundDeleteQuestion, notRunningText, type FoundFileAction } from "@solus/contracts/integrations/found-server-labels";
   import { Button } from "../ui/button";
   import { Input } from "../ui/input";
   import * as DropdownMenu from "../ui/dropdown-menu";
@@ -32,6 +36,8 @@
   import McpFoundFileItems from "./McpFoundFileItems.svelte";
   import McpCliSkipNote from "./McpCliSkipNote.svelte";
   import McpToolSwitches from "./McpToolSwitches.svelte";
+  import McpServerScope from "./McpServerScope.svelte";
+  import McpServerPlacesMenu from "./McpServerPlacesMenu.svelte";
   import IntegrationOAuthClientForm from "./IntegrationOAuthClientForm.svelte";
   import McpCommandFields from "./McpCommandFields.svelte";
   import McpCommandProcess from "./McpCommandProcess.svelte";
@@ -43,6 +49,8 @@
   import { IntegrationLabels, urlHost } from "./lib/integration-labels";
   import { signInWords } from "./lib/connect-timeline";
   import { mcpRowIsOpen } from "./lib/mcp-row-open";
+  import { matchesSearch } from "../../lib/search-match";
+  import { SearchField } from "../ui/search-field";
 
   interface Props {
     serverId: string;
@@ -59,9 +67,15 @@
     onOpenFile: (place: FoundPlace) => void;
     /** The error's words, or null when the file changed. */
     onFileChange: (server: FoundServer, place: FoundPlace, change: IntegrationFoundChange) => Promise<string | null>;
+    /** The project or codebase of the page's scope, or null for all projects. */
+    scope: McpScope | null;
+    /** The projects and codebases of the host, each with the server's switch there. */
+    choices: McpPlaceChoice[];
+    /** A more specific server of the same name replaces it in the scope. */
+    isReplacedHere: boolean;
   }
 
-  let { serverId, hostLabel, integration, isExpanded, onToggle, onRemoved, onConnect, found, canOpenFiles, isChangingFile, onOpenFile, onFileChange }: Props = $props();
+  let { serverId, hostLabel, integration, isExpanded, onToggle, onRemoved, onConnect, found, canOpenFiles, isChangingFile, onOpenFile, onFileChange, scope, choices, isReplacedHere }: Props = $props();
   let fileDelete = $state<FoundFileAction | null>(null);
   let isConfirmingFileDelete = $state(false);
   let fileError = $state("");
@@ -93,6 +107,13 @@
   /** Every tool is off, as far as the listed tools show: agents get nothing from it. */
   const isOff = $derived(!!toolList?.length && toolList.every((tool) => disabledTools.has(tool.name)));
   const toolsOnCount = $derived(toolList?.filter((tool) => !disabledTools.has(tool.name)).length ?? 0);
+  /** A short list needs no search; a long one (Lovable lists 49) does. */
+  const offersToolSearch = $derived((toolList?.length ?? 0) > 8);
+  let toolQuery = $state("");
+  /** The tools whose title, name, or description holds every word of the search. */
+  const shownTools = $derived(toolQuery.trim() && toolList
+    ? toolList.filter((tool) => matchesSearch(`${tool.title ?? ""} ${tool.name} ${tool.description ?? ""}`, toolQuery))
+    : toolList);
   const cliSkips = $derived(hostState?.facts.get(integration.id)?.cliSkips ?? []);
   const isNotRunning = $derived(!!hostState?.processes.isNotRunning(integration));
   // An integration is personal: only its owner changes it (docs/plans/access-model.md §2.7).
@@ -215,10 +236,11 @@
 </script>
 
 {#snippet field(label: string, content: Snippet)}
-  <!-- A small muted label over its content, as the page's own groups are headed. -->
-  <div class="flex min-w-0 flex-col gap-1.5">
-    <p class="text-chrome-dense font-medium text-muted-foreground">{label}</p>
-    <div class="flex min-w-0 flex-col">{@render content()}</div>
+  <!-- One row of the card, as a Settings row reads: its label in a column of its
+       own once there is room, its content and actions beside it. -->
+  <div class="flex min-w-0 flex-col gap-2 py-3.5 @min-[40rem]/pane:grid @min-[40rem]/pane:grid-cols-[9rem_minmax(0,1fr)] @min-[40rem]/pane:items-start @min-[40rem]/pane:gap-6">
+    <p class="text-workspace-chrome leading-7 font-medium text-foreground">{label}</p>
+    <div class="flex min-w-0 flex-col @min-[40rem]/pane:min-h-7 @min-[40rem]/pane:justify-center">{@render content()}</div>
   </div>
 {/snippet}
 
@@ -293,7 +315,13 @@
   {:else if list.length === 0}
     <p class="text-workspace-chrome text-muted-foreground">This server lists no tools.</p>
   {:else}
-    <McpToolSwitches integrationName={integration.name} tools={list} {disabledTools} isDisabled={isBusy || isOffline} onToggle={setTool} />
+    {#if shownTools?.length}
+      <div class="rounded-lg border border-border/70 px-3 py-1">
+        <McpToolSwitches integrationName={integration.name} tools={shownTools} {disabledTools} isDisabled={isBusy || isOffline} onToggle={setTool} class="max-h-[36rem]" />
+      </div>
+    {:else}
+      <p role="status" class="rounded-lg border border-dashed border-border/70 px-3 py-6 text-center text-workspace-chrome text-muted-foreground">No tools match “{toolQuery.trim()}”.</p>
+    {/if}
     {#if !isRenaming && !isConfirmingRemove && hostState?.writeError}
       <p role="alert" class="mt-2 break-words text-chrome-dense text-(--solus-status-error)">{hostState.writeError}</p>
     {/if}
@@ -302,14 +330,14 @@
 
 <!-- A tile in the Installed grid, drawn as a catalog entry is. Open, it spans
      the grid as a card, and the tiles after it flow on below. -->
-<li class="min-w-0 {isOpen ? 'col-span-full my-2 rounded-xl border border-border bg-white px-4 pt-1 pb-2 shadow-[0_1px_2px_rgb(0_0_0/0.04),0_4px_12px_-6px_rgb(0_0_0/0.08)] dark:bg-card dark:shadow-none' : 'py-3'}"
+<li class="min-w-0 {isOpen ? 'col-span-full my-2 rounded-xl border border-border bg-white px-4 pt-1 pb-2 shadow-[0_1px_2px_rgb(0_0_0/0.04),0_4px_12px_-6px_rgb(0_0_0/0.08)] dark:bg-card dark:shadow-none' : '-mx-3 rounded-xl px-3 py-3 transition-colors duration-100 hover:bg-muted/50'}"
   data-testid="integration-row" data-integration-id={integration.id}>
   <div class="flex min-w-0 items-center gap-3 {isOpen ? 'py-2' : ''}">
     <button
       type="button"
       class="flex min-w-0 flex-1 items-center gap-3.5 overflow-hidden rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
       aria-expanded={isOpen}
-      aria-label="{integration.name}{integration.projectName ? `, ${projectOnlyLabel(integration.projectName)}` : ''}, {status.text}{isNotRunning ? `, ${NOT_RUNNING_LABEL}` : ''}"
+      aria-label="{integration.name}, {availabilityLabel(integration, choices)}, {status.text}{isNotRunning ? `, ${NOT_RUNNING_LABEL}` : ''}"
       onclick={toggleOpen}
     >
       <McpServerIcon name={integration.name} url={integration.url} serverIcon={integration.icon} />
@@ -324,10 +352,6 @@
             {:else}<CirclePause size={14} class="shrink-0" aria-hidden="true" />{/if}
             <span class="truncate">{rowStatus.text}</span>
           </span>
-          {#if integration.projectName}
-            <!-- A server from a project's file joins only that project's runs (mcp-first-class.md §8.4). -->
-            <span class="max-w-[45%] shrink-0 truncate rounded-md bg-muted px-1.5 py-0.5 text-chrome-dense text-(--solus-text-secondary)">{projectOnlyLabel(integration.projectName)}</span>
-          {/if}
         </span>
         <!-- Open, a command's line shows in full below, so the header names its kind. -->
         <span class="truncate text-chrome-dense leading-5 text-muted-foreground {isCommand && !isOpen ? 'font-mono' : ''}">{isCommand && isOpen ? "Command server" : subtitle}</span>
@@ -339,6 +363,9 @@
     {:else if showConnect}
       <Button variant="outline" size="sm" class="shrink-0 pointer-coarse:min-h-11" disabled={isOffline}
         onclick={onConnect} aria-label="{connection ? 'Reconnect' : 'Connect'} {integration.name}">{connection ? "Reconnect" : "Connect"}</Button>
+    {/if}
+    {#if scope}
+      <McpServerScope {serverId} {integration} {scope} {isReplacedHere} isDisabled={!canEdit || isBusy || isOffline} />
     {/if}
     <DropdownMenu.Root>
       <DropdownMenu.Trigger>
@@ -353,6 +380,7 @@
         {#if isCommand}
           <DropdownMenu.Item disabled={!canEdit || !mayRunCommands} onSelect={editCommand}><SquareTerminal size={14} />Edit command</DropdownMenu.Item>
         {/if}
+        <McpServerPlacesMenu {serverId} {integration} {choices} {mayRunCommands} isDisabled={!canEdit || isBusy} />
         {#if toolsListable && !isNotRunning}
           <DropdownMenu.Item disabled={!canEdit} onSelect={() => setAllTools(false)}><ToggleLeft size={14} />Turn off all tools</DropdownMenu.Item>
           {#if disabledTools.size}<DropdownMenu.Item disabled={!canEdit} onSelect={() => setAllTools(true)}><ToggleRight size={14} />Turn on all tools</DropdownMenu.Item>{/if}
@@ -393,19 +421,19 @@
         text={fileDelete ? `${foundDeleteQuestion(found.name, fileDelete.place)} It stays in Solus.` : ""} action="Delete" busyAction="Deleting…"
         isBusy={isChangingFile} error={fileError} onConfirm={confirmFileDelete} />
     {/if}
-    {#if isOpen}
-      <!-- Closed, the tile itself opens the details; open, this closes them. -->
-      <Button variant="ghost" size="icon-sm" class="shrink-0 text-muted-foreground pointer-coarse:tap-area" onclick={toggleOpen} aria-label="Hide the details of {integration.name}" aria-expanded={isOpen}>
-        <ChevronUp size={16} />
-      </Button>
-    {/if}
+    <!-- The tile opens the details too; the chevron shows that it does. -->
+    <Button variant="ghost" size="icon-sm" class="shrink-0 text-muted-foreground pointer-coarse:tap-area" onclick={toggleOpen}
+      aria-label="{isOpen ? 'Hide' : 'Show'} the details of {integration.name}" aria-expanded={isOpen}>
+      <ChevronDown size={16} class="transition-transform duration-150 motion-reduce:transition-none {isOpen ? 'rotate-180' : ''}" />
+    </Button>
   </div>
 
   {#if isOpen}
-    <!-- Inset to the name above it once there is room, so the details read as the server's. -->
-    <div class="flex flex-col gap-5 pt-1 pb-2 @min-[30rem]/pane:pl-11.5">
+    <!-- Inset to the name above it once there is room, so the details read as the
+         server's. A hairline sits under the header and between rows, as in a RowCard. -->
+    <div class="flex flex-col border-t border-border/70 @min-[30rem]/pane:ml-11.5 [&>*+*]:relative [&>*+*]:before:absolute [&>*+*]:before:inset-x-0 [&>*+*]:before:top-0 [&>*+*]:before:h-px [&>*+*]:before:bg-border/70">
       {#if isRenaming}
-        <form class="flex flex-wrap items-center gap-2" onsubmit={(event) => { event.preventDefault(); void saveRename(); }}>
+        <form class="flex flex-wrap items-center gap-2 py-3.5" onsubmit={(event) => { event.preventDefault(); void saveRename(); }}>
           <!-- svelte-ignore a11y_autofocus -->
           <Input bind:value={renameDraft} aria-label="Name of {integration.name}" class="h-8 min-w-0 flex-1 text-workspace-chrome" autofocus
             onkeydown={(event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); isRenaming = false; } }} />
@@ -414,17 +442,17 @@
         </form>
       {/if}
       {#if isRenaming && hostState?.writeError}
-        <p role="alert" class="break-words text-workspace-chrome text-(--solus-status-error)">{hostState.writeError}</p>
+        <p role="alert" class="break-words pb-3.5 text-workspace-chrome text-(--solus-status-error)">{hostState.writeError}</p>
       {/if}
       {#if isCommand}
-        <div class="flex min-w-0 flex-col gap-3">
+        <div class="flex min-w-0 flex-col gap-3 py-3.5">
           {@render command()}
           <McpCommandProcess {serverId} {integration} {mayRunCommands} />
         </div>
       {/if}
       {#if showsSetupSteps}
         <!-- Not connected yet: the add dialog's timeline, with the sign-in step open. -->
-        <div class="text-workspace-chrome">
+        <div class="py-3.5 text-workspace-chrome">
           <StepRail steps={setupSteps}>
             {#snippet detail(step)}
               {#if step.key === "sign-in"}
@@ -445,6 +473,29 @@
           </StepRail>
         </div>
       {:else}
+      <!-- The tools come first and take the card's full width: they are what a
+           connected server is for. The list is in a bordered box of its own, so a
+           long list scrolls inside a visible edge. The sign-in rows follow. -->
+      <div class="flex min-w-0 flex-col gap-3 pt-4 pb-5">
+        <div class="flex min-h-8 flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <p class="mr-auto flex items-baseline gap-2 text-base font-semibold tracking-[-0.01em] text-foreground">
+            Tools
+            {#if toolList?.length && toolsListable && !isNotRunning}
+              <span class="text-chrome-dense font-normal text-muted-foreground tabular-nums">{toolsOnCount} of {toolList.length} on</span>
+            {/if}
+          </p>
+          {#if offersToolSearch && toolsListable && !isNotRunning}
+            <!-- Escape clears a search first; an empty search lets Escape close what holds the page. -->
+            <SearchField bind:value={toolQuery} placeholder="Search tools" class="max-w-64 basis-48 text-workspace-chrome"
+              onkeydown={(event) => { if (event.key === "Escape" && toolQuery) { event.preventDefault(); event.stopPropagation(); toolQuery = ""; } }} />
+          {/if}
+          {#if toolList?.length && toolsListable && !isNotRunning}
+            <Button variant="outline" size="sm" class="shrink-0 pointer-coarse:min-h-11" disabled={!canEdit || isBusy || isOffline}
+              onclick={() => setAllTools(isOff)}>{isOff ? "Turn all on" : "Turn all off"}</Button>
+          {/if}
+        </div>
+        {@render tools()}
+      </div>
       {#if offersOAuthClientSetup}
         {@render field("OAuth client", oauthClient)}
         {@render field("Scopes", scopes)}
@@ -455,31 +506,17 @@
       {#if integration.auth.kind !== "none" && !integration.usesHostCredentials}
         {@render field(takesValues ? "Values" : "Account", account)}
       {/if}
-      <div class="flex min-w-0 flex-col gap-1.5">
-        <div class="flex min-h-7 items-center justify-between gap-4">
-          <p class="flex items-baseline gap-2 text-chrome-dense font-medium text-muted-foreground">
-            Tools
-            {#if toolList?.length && toolsListable && !isNotRunning}
-              <span class="font-normal tabular-nums">{toolsOnCount} of {toolList.length} on</span>
-            {/if}
-          </p>
-          {#if toolList?.length && toolsListable && !isNotRunning}
-            <Button variant="outline" size="sm" class="shrink-0 pointer-coarse:min-h-11" disabled={!canEdit || isBusy || isOffline}
-              onclick={() => setAllTools(isOff)}>{isOff ? "Turn all on" : "Turn all off"}</Button>
-          {/if}
-        </div>
-        {@render tools()}
-      </div>
       {/if}
       {#if cliSkips.length}
-        {@render field("CLI copy", cliCopies)}
+        {@render field("Other copies", cliCopies)}
       {/if}
       {#if hostState?.facts.get(integration.id)?.instructions}
-        <details class="group text-workspace-chrome">
-          <summary class="-ml-1 flex min-h-8 w-fit cursor-pointer list-none items-center gap-2 rounded-md px-1 text-(--solus-text-secondary) outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
-            <ChevronRight size={16} class="shrink-0 transition-transform group-open:rotate-90 motion-reduce:transition-none" />Instructions for the agent
+        <details class="group py-3.5 text-workspace-chrome">
+          <summary class="-ml-1 flex min-h-7 w-fit cursor-pointer list-none items-center gap-2 rounded-md px-1 font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
+            Instructions for the agent<ChevronRight size={16} class="shrink-0 text-muted-foreground transition-transform group-open:rotate-90 motion-reduce:transition-none" />
           </summary>
-          <p class="mt-1 whitespace-pre-wrap break-words pl-6 text-(--solus-text-secondary)" data-testid="integration-instructions">{hostState.facts.get(integration.id)?.instructions}</p>
+          <!-- The server's own words, quoted in a quiet well that scrolls when they run long. -->
+          <p class="mt-2 max-h-72 overflow-y-auto whitespace-pre-wrap break-words rounded-lg bg-muted/60 px-3.5 py-3 text-chrome-dense leading-relaxed text-(--solus-text-secondary)" data-testid="integration-instructions">{hostState.facts.get(integration.id)?.instructions}</p>
         </details>
       {/if}
     </div>

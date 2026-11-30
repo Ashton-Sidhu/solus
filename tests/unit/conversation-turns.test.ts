@@ -519,6 +519,36 @@ describe('turn collapse', () => {
     ])
   })
 
+  test('start_sessions from another Solus server keeps its row', () => {
+    // WHY: a session tool from another server, such as a claude.ai connector to
+    // Solus, reaches the host with no calling session, so no card opens in this
+    // thread. Folding its row hid the call completely.
+    const items = groupMessages([
+      msg({ role: 'user', content: 'start one' }),
+      tool('mcp__claude_ai_Solus__start_sessions', '{"sessions":[{"prompt":"a"}]}'),
+      msg({ role: 'assistant', content: 'Started one.' }),
+    ])
+
+    expect(items.map((item) => item.kind)).toEqual(['user', 'tool-group', 'assistant'])
+    const row = items[1]
+    expect(row?.kind === 'tool-group' ? row.messages.map((m) => m.toolName) : []).toEqual(['mcp__claude_ai_Solus__start_sessions'])
+  })
+
+  test("a Codex MCP call to this host's start_sessions still folds into its card", () => {
+    // WHY: Codex names a Solus MCP call `solus.<tool>`. The exact name rule
+    // must keep that spelling, or each Codex start shows a row and a card.
+    const items = groupMessages([
+      msg({ role: 'user', content: 'start one' }),
+      tool('solus.start_sessions', '{"sessions":[{"prompt":"a"}]}'),
+      msg({
+        role: 'assistant',
+        agentConversationRef: { agentSessionId: 'a', provider: 'codex', title: 'A', cwd: '/r', origin: 'created', exchanges: [] },
+      }),
+    ])
+
+    expect(items.map((item) => item.kind)).toEqual(['user', 'agent-conversation-group'])
+  })
+
   test('prose and other cards between dispatches do not split the agent-conversation stack', () => {
     // WHY: the agent reports on each session as it dispatches the next one. If
     // that commentary closed the stack, one turn's briefings would scatter into

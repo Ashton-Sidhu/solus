@@ -165,4 +165,11 @@
       0 0 0 1px var(--solus-container-border),
       0 1px 3px rgb(0 0 0 / 0.08);
   }
+  [data-testid="pdf-file-preview"] :global(.pdfViewer .textLayer ::selection) {
+    background: color-mix(in srgb, Highlight 45%, transparent);
+    color: transparent;
+  }
+  [data-testid="pdf-file-preview"] :global(.find-bar__input) {
+    caret-color: AccentColor;
+  }
 </style>

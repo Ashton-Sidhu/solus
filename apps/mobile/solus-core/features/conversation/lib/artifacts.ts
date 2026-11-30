@@ -40,7 +40,7 @@ export function artifactHtmlRender(render: ArtifactRender) {
  *  Only the receipt names a saved artifact version: a preview, an update of
  *  another kind of work, and a failed call name none. */
 export function artifactFromHistory(toolName: string, result: WireSessionLoadMessage): ArtifactRender | null {
-  if (result.status === 'error') return null
+  if (result.status === 'error' || result.toolStatus === 'error') return null
   if (!isArtifactRenderTool(toolName) && !toolName.endsWith('update_work')) return null
   const ref = result.artifactWorkRef
   if (!ref?.contentVersion) return null

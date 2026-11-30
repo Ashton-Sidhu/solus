@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from 'bun:test'
+import { HOST_ADDRESS_SOURCES } from '@solus/contracts/host-addresses'
 import { createHmac } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -90,6 +91,7 @@ async function makeWebhook(overrides: Partial<import('@solus/server/data/webhook
     replayKey: '{{headers.x-github-delivery}}',
     actions: [{ id: 'a1', type: 'send_to_session', sessionId: 's1', enabled: true, filters: [], template: 'x' }],
     createdBy: { kind: 'system' },
+    addresses: [...HOST_ADDRESS_SOURCES],
     copiedUrlHash: null,
     lostCount: 0,
     lostAt: null,
@@ -127,7 +129,7 @@ function request(webhookId: string, deliveryId: string, replayKey: string) {
     ['x-solus-hook-delivery-id', deliveryId], ['x-solus-hook-received-at', receivedAt], ['x-solus-hook-proof', proof],
     ['x-github-delivery', replayKey],
   ]
-  return { method: 'POST', webhookId, token: TOKEN, headers, query: [], body: Buffer.from(body) }
+  return { method: 'POST', via: 'localhost' as const, webhookId, token: TOKEN, headers, query: [], body: Buffer.from(body) }
 }
 
 const settle = () => new Promise((resolve) => setImmediate(resolve))

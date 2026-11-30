@@ -4,7 +4,7 @@ import type { PrProjectListing, PrSyncChange, PullRequest } from '@solus/contrac
 import { keepEqual } from '@solus/client-core/keep-equal'
 import { pullRequestRows } from '../../apps/mobile/solus-core/features/prs/lib/pull-request-list'
 import { retainDetail, retainListing } from '../../apps/mobile/solus-core/features/prs/lib/pull-request-retain'
-import { memoryPullRequestCacheDatabase, PullRequestCache } from '@solus/client-core/pull-request-cache'
+import { memoryOfflineCacheDatabase, OfflineCache } from '@solus/client-core/offline-cache'
 import { PullRequestDirectory, type HostPullRequests } from '../../apps/mobile/solus-core/features/prs/pull-request-directory'
 import { PullRequestListSelection } from '../../apps/mobile/solus-core/features/prs/pull-request-list-selection'
 import { HostReads, shownValue, type LoadState } from '../../apps/mobile/solus-core/features/prs/pull-request-reads'
@@ -32,7 +32,7 @@ async function listWorld(prs: () => PullRequest[] = () => [pullRequest(7), pullR
     .on('providerViewer', () => ({ login: 'me' }))
     .on('prSetInterest', () => sync({}))
   const world = await hostWorld(api, { connected: true })
-  const cache = new PullRequestCache(memoryPullRequestCacheDatabase())
+  const cache = new OfflineCache(memoryOfflineCacheDatabase())
   const directory = new PullRequestDirectory((hostId) => world.connections.connection(hostId), () => null, cache)
   return { api, world, directory, answer, cache }
 }
@@ -46,7 +46,7 @@ describe('PR reads keep equal answers', () => {
   test('an equal refetch changes the state twice and the shown value never', async () => {
     const world = await hostWorld(new FakeApi(), { connected: true })
     const changes = new Listeners()
-    const reads = new HostReads(changes, (id) => world.connections.connection(id), new PullRequestCache(memoryPullRequestCacheDatabase()))
+    const reads = new HostReads(changes, (id) => world.connections.connection(id), new OfflineCache(memoryOfflineCacheDatabase()))
     const map = new Map<string, LoadState<{ title: string; labels: string[] }>>()
     const run = async (_connection: unknown, _previous: unknown, show: (partial: { title: string; labels: string[] }) => void) => {
       // A part equal to what shows is not shown again.

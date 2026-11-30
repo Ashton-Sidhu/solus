@@ -61,6 +61,11 @@ it("opens files and shows Git for a checkout without terminal controls", () => {
       act(() => root.render(<ThreadHeader {...props} draft={draft} />));
       expect(container.textContent).toBe("Open filesGit controls");
       container.querySelector("button")!.click();
+
+      act(() => root.render(
+        <ThreadHeader {...props} draft={draft} gitControls={{ ...props.gitControls, canOpenFiles: false }} />,
+      ));
+      expect(container.textContent).toBe("Git controls");
     }
     expect(openFiles).toHaveBeenCalledTimes(2);
     expect(terminalMenu).not.toHaveBeenCalled();

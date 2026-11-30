@@ -96,6 +96,8 @@ export interface WindowsTaskOptions {
   runtimeDir?: string
   host?: string
   port?: string
+  /** Where the task appends the console output of the supervisor and the server. */
+  consoleLogFile?: string
 }
 
 /** A value inside a quoted `cmd.exe` argument. Windows paths cannot hold `"`;
@@ -109,7 +111,9 @@ function cmdQuote(value: string): string {
  * The task's program and its arguments. A task action cannot set environment
  * variables, so `cmd.exe` sets them and then runs the launcher.
  * `conhost.exe --headless` gives the console programs a console with no
- * window, so no window opens at logon. The server writes its own log file.
+ * window, so no window opens at logon. The server writes its own log file;
+ * the console output goes to another file. It holds what never reaches that
+ * log, such as the stack of a crash, and the headless console would lose it.
  */
 export function windowsTaskAction(options: WindowsTaskOptions) {
   const start = [
@@ -120,6 +124,7 @@ export function windowsTaskAction(options: WindowsTaskOptions) {
     options.dataDir ? ` --data-dir ${cmdQuote(options.dataDir)}` : '',
     options.host ? ` --host ${cmdQuote(options.host)}` : '',
     options.port ? ` --port ${cmdQuote(options.port)}` : '',
+    options.consoleLogFile ? ` >> ${cmdQuote(options.consoleLogFile)} 2>&1` : '',
   ].join('')
   return {
     command: windowsSystemTool('conhost.exe', options.systemRoot),
@@ -292,11 +297,19 @@ function windowsTaskOptionsFor(env: ServiceEnv): WindowsTaskOptions {
     runtimeDir: env.runtimeDir,
     host: env.host,
     port: env.port,
+    consoleLogFile: windowsConsoleLogFile(env),
   }
+}
+
+/** Beside the server's log; a second writer to `solus.log` itself would interleave with it. */
+function windowsConsoleLogFile(env: ServiceEnv): string {
+  return join(dirname(env.logFile), 'solus-console.log')
 }
 
 function installWindowsService(env: ServiceEnv): void {
   const schtasks = windowsSystemTool('schtasks.exe')
+  // cmd.exe cannot open the redirect in a folder that does not exist, and the task would not start.
+  mkdirSync(dirname(env.logFile), { recursive: true })
   const definition = windowsTaskXml(windowsTaskOptionsFor(env))
   const directory = mkdtempSync(join(tmpdir(), 'solus-task-'))
   try {

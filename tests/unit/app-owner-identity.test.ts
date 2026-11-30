@@ -32,7 +32,7 @@ afterAll(async () => {
 
 const APP: AppRecord = {
   id: 'app-owner-identity', organizationId: 'local', ownerKey: 'owner', slug: 'notes', name: 'Notes', description: 'Keeps notes.',
-  customName: null, customDescription: null, colorHue: null, activeVersion: null, stopped: false, agentAccess: true, repository: '/nowhere',
+  customName: null, customDescription: null, colorHue: null, activeVersion: null, stopped: false, agentAccess: true, operationAgentSettings: {}, repository: '/nowhere',
   latestRevision: null, project: null, createdBy: { kind: 'system' }, webhookIds: {}, createdAt: 0, updatedAt: 0,
 }
 

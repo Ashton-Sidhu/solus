@@ -113,34 +113,32 @@ function concurrentThread(count: number) {
   return { turns, calls, replies, started, read, finish, peak: () => peak }
 }
 
-test('three turn reads overlap, preserve order, and do not exceed the requested turns', async () => {
-  const thread = concurrentThread(5)
-  const result = loadCodexHistoryPage('thread', thread.turns, thread.read, 4)
-  expect(thread.calls.map((call) => call.turnId)).toEqual(['4', '3', '2'])
+test('up to ten turn reads overlap, preserve order, and do not exceed the requested turns', async () => {
+  const thread = concurrentThread(12)
+  const result = loadCodexHistoryPage('thread', thread.turns, thread.read, 11)
+  expect(thread.calls.map((call) => call.turnId)).toEqual(['11', '10', '9', '8', '7', '6', '5', '4', '3', '2'])
   // Older replies arrive first. They must not change chronology or advance
   // the shared budget before the newest turn has been consumed.
-  thread.finish('2')
-  thread.finish('3')
-  thread.finish('4')
+  for (let id = 2; id <= 11; id++) thread.finish(String(id))
   await thread.started.get('1')!.promise
   thread.finish('1')
   const page = await result
-  expect(thread.peak()).toBe(3)
-  expect(page.messages.map((message) => message.content)).toEqual(['1', '2', '3', '4'])
-  expect(thread.calls.map((call) => call.turnId)).toEqual(['4', '3', '2', '1'])
+  expect(thread.peak()).toBe(10)
+  expect(page.messages.map((message) => message.content)).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11'])
+  expect(thread.calls.map((call) => call.turnId)).toEqual(['11', '10', '9', '8', '7', '6', '5', '4', '3', '2', '1'])
   expect(page.before).toBe(JSON.stringify({ turn: '1' }))
 })
 
 test('a full page stops scheduling and ignores errors in unused speculative reads', async () => {
-  const thread = concurrentThread(5)
-  const result = loadCodexHistoryPage('thread', thread.turns, thread.read, 5)
-  thread.replies.get('2')!.reject(new Error('unused older turn'))
-  thread.replies.get('3')!.reject(new Error('unused older turn'))
-  thread.finish('4', 'x'.repeat(HISTORY_PAGE_BYTES))
+  const thread = concurrentThread(12)
+  const result = loadCodexHistoryPage('thread', thread.turns, thread.read, 12)
+  thread.replies.get('9')!.reject(new Error('unused older turn'))
+  thread.replies.get('10')!.reject(new Error('unused older turn'))
+  thread.finish('11', 'x'.repeat(HISTORY_PAGE_BYTES))
   const page = await result
   expect(page.messages).toHaveLength(1)
-  expect(page.before).toBe(JSON.stringify({ turn: '4' }))
-  expect(thread.calls.map((call) => call.turnId)).toEqual(['4', '3', '2'])
+  expect(page.before).toBe(JSON.stringify({ turn: '11' }))
+  expect(thread.calls.map((call) => call.turnId)).toEqual(['11', '10', '9', '8', '7', '6', '5', '4', '3', '2'])
 })
 
 test('an error in a needed prefetched turn still fails the page', async () => {

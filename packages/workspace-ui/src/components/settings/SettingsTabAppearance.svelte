@@ -41,7 +41,7 @@
   import { isDefaultPanelHiddenItems } from "../project-panel/lib/panel-items";
   import ProjectPanelItemsMenu from "../project-panel/ProjectPanelItemsMenu.svelte";
   import SidebarPlacesMenu from "../session/SidebarPlacesMenu.svelte";
-  import SidebarRowLayoutEditor from "../session/SidebarRowLayoutEditor.svelte";
+  import SidebarRowLayoutDialog from "../session/SidebarRowLayoutDialog.svelte";
   import { isPlacesLayoutChanged } from "../../lib/sidebar-places";
   import FontSizeSelect from "./FontSizeSelect.svelte";
 
@@ -201,7 +201,6 @@
   <SettingsRow
     {...settingsDefinitions["appearance.sidebar-rows"]}
     visible={isVisible("sidebar-rows")}
-    bodyVisible={isRowLayoutOpen}
   >
     {#snippet control()}
       {#if Object.keys(theme.sidebarRowLayout).length > 0}
@@ -213,17 +212,12 @@
         variant="outline"
         size="sm"
         class="pointer-coarse:min-h-11"
-        aria-expanded={isRowLayoutOpen}
-        aria-controls="sidebar-row-layout-editor"
-        onclick={() => (isRowLayoutOpen = !isRowLayoutOpen)}
+        aria-haspopup="dialog"
+        onclick={() => (isRowLayoutOpen = true)}
       >
-        {isRowLayoutOpen ? "Done" : "Customize…"}
+        Customize…
       </Button>
-    {/snippet}
-    {#snippet body()}
-      <div id="sidebar-row-layout-editor">
-        <SidebarRowLayoutEditor />
-      </div>
+      <SidebarRowLayoutDialog bind:isOpen={isRowLayoutOpen} />
     {/snippet}
   </SettingsRow>
 

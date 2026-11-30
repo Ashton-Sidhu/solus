@@ -1,5 +1,6 @@
 import type { HostReadiness } from '@solus/contracts/types'
-import type { Footer, StepMarker, StepStatus } from '../../onboarding/lib/onboarding-model'
+import type { Footer } from '../../onboarding/lib/onboarding-model'
+import type { TimelineStepMarker, TimelineStepStatus } from '../../ui/timeline'
 import { hostOnboardingSteps, type OnboardingStepId, type PairingView } from './host-onboarding'
 
 /**
@@ -15,8 +16,8 @@ export const HOST_STAGE_STEPS: readonly HostStageStep[] = ['pair', 'agents', 'gi
 export interface HostStageEntry {
   step: HostStageStep
   number: number
-  status: StepStatus
-  marker: StepMarker
+  status: TimelineStepStatus
+  marker: TimelineStepMarker
 }
 
 export interface HostStageInput {

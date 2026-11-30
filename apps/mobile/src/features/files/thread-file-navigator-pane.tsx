@@ -15,6 +15,8 @@ export function ThreadFileNavigatorPane(props: {
   readonly cwd: string;
   readonly environmentId: EnvironmentId;
   readonly projectName: string;
+  /** The conversation's other folders on its host, joined by `\0`, for the search. */
+  readonly otherFolders?: string;
   readonly selectedPath: string | null;
   readonly onSelectFile: (path: string) => void;
 }) {
@@ -31,6 +33,7 @@ export function ThreadFileNavigatorPane(props: {
     environmentId: props.environmentId,
     cwd: canReadFiles ? props.cwd : null,
     searchQuery,
+    otherFolders: props.otherFolders,
   });
   const handlePreviewFile = (relativePath: string) => {
     preloadWorkspaceFileContents({
@@ -61,6 +64,7 @@ export function ThreadFileNavigatorPane(props: {
       isRefreshing={entriesQuery.isRefreshing}
       searchQuery={searchQuery}
       searchResultPaths={entriesQuery.searchResultPaths}
+      folderEntries={entriesQuery.folderEntries}
       searchTruncated={entriesQuery.searchTruncated}
       selectedPath={props.selectedPath ?? entriesQuery.selectedPath}
       onPreviewFile={handlePreviewFile}

@@ -470,3 +470,18 @@ export function parseHeaderLines(text: string): [string, string][] {
   }
   return headers
 }
+
+/** Which steps of the editor are complete, for their check marks: each is what a save needs from it. */
+export interface CompletedEditorSteps {
+  name: boolean
+  sender: boolean
+  actions: boolean
+}
+
+export function completedEditorSteps(draft: WebhookDraft, storedScheme: WebhookVerificationScheme | null): CompletedEditorSteps {
+  return {
+    name: draft.name.trim() !== '',
+    sender: verificationFromDraft(draft.verification, storedScheme).ok,
+    actions: actionsFromDraft(draft.actions).ok,
+  }
+}

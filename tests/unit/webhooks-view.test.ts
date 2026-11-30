@@ -22,7 +22,8 @@ function webhook(patch: Partial<Webhook>): Webhook {
     verification: { scheme: 'standard_webhooks' },
     replayKey: null,
     actions: [],
-    urlMode: 'cloud',
+    addresses: ['solus'],
+    reach: 'internet',
     urlChanged: false,
     lostCount: 0,
     lostAt: null,
@@ -39,12 +40,12 @@ function webhook(patch: Partial<Webhook>): Webhook {
 const rows: WebhookRow[] = [
   { serverId: 'host-a', webhook: webhook({ id: 'ok', lastDelivery: { at: 1, outcome: 'ran' } }) },
   { serverId: 'host-a', webhook: webhook({ id: 'partial', name: 'Linear', project: '/repo/other', lastDelivery: { at: 1, outcome: 'partial' } }) },
-  { serverId: 'host-b', webhook: webhook({ id: 'unverified', name: 'Sentry', lastDelivery: { at: 1, outcome: 'unverified' }, urlMode: 'direct' }) },
+  { serverId: 'host-b', webhook: webhook({ id: 'unverified', name: 'Sentry', lastDelivery: { at: 1, outcome: 'unverified' }, reach: 'lan' }) },
   { serverId: 'host-b', webhook: webhook({ id: 'admin', name: 'Deploys', pausedByAdmin: true, enabled: false, organizationId: 'org-1', ownerKey: 'owner-b' }) },
   { serverId: 'host-b', webhook: webhook({ id: 'paused', name: 'Paused', enabled: false, lastDelivery: { at: 1, outcome: 'failed' } }) },
 ]
 
-const ids = (view: Partial<WebhooksView>) => filterWebhookRows(rows, { ...EMPTY_WEBHOOKS_VIEW, ...view }).map((row) => row.webhook.id)
+const ids = (view: Partial<WebhooksView>, scopedServerId: string | null = null) => filterWebhookRows(rows, { ...EMPTY_WEBHOOKS_VIEW, ...view }, scopedServerId).map((row) => row.webhook.id)
 
 // The filters are kept in the page URL so a link opens the same view
 // (docs/plans/webhooks.md §4): every field must survive the round trip.
@@ -54,11 +55,10 @@ describe('webhooks view in the URL', () => {
       scope: 'organization',
       adminOrganization: 'org-2',
       query: 'ci & deploy',
-      host: 'host-a',
       project: '/repo/app with space',
       state: 'admin-paused',
       outcome: 'failing',
-      urlMode: 'direct',
+      reach: 'tailnet',
       owner: 'owner-a',
       organization: 'org-1',
       open: { kind: 'webhook', serverId: 'host-a', webhookId: 'w/1' },
@@ -74,10 +74,10 @@ describe('webhooks view in the URL', () => {
   })
 
   test('an unknown value from an old link is dropped, not trusted', () => {
-    const view = parseWebhooksView('state=gone&outcome=nope&mode=ftp&open=w1')
+    const view = parseWebhooksView('state=gone&outcome=nope&reach=ftp&open=w1')
     expect(view.state).toBeNull()
     expect(view.outcome).toBeNull()
-    expect(view.urlMode).toBeNull()
+    expect(view.reach).toBeNull()
     // A webhook id without its host cannot name a webhook: two hosts can hold the same id.
     expect(view.open).toBeNull()
   })
@@ -121,10 +121,12 @@ describe('webhook table filters', () => {
     expect(ids({ state: 'admin-paused' })).toEqual(['admin'])
   })
 
-  test('host, project, URL mode, owner, organization, and text all narrow the rows', () => {
-    expect(ids({ host: 'host-a' })).toEqual(['ok', 'partial'])
+  test('the Settings host scope, project, reach, owner, organization, and text all narrow the rows', () => {
+    // WHY (docs/plans/settings-scope.md): the page follows the one host menu of Settings, not a filter of its own.
+    expect(ids({}, 'host-a')).toEqual(['ok', 'partial'])
+    expect(ids({}, null)).toHaveLength(rows.length)
     expect(ids({ project: '/repo/other/' })).toEqual(['partial'])
-    expect(ids({ urlMode: 'direct' })).toEqual(['unverified'])
+    expect(ids({ reach: 'lan' })).toEqual(['unverified'])
     expect(ids({ owner: 'owner-b' })).toEqual(['admin'])
     expect(ids({ organization: 'org-1' })).toEqual(['admin'])
     expect(ids({ query: 'repo/other' })).toEqual(['partial'])

@@ -1,11 +1,11 @@
 import { isArtifactRenderTool } from '@solus/contracts/agent-tools'
 import { stripSessionReferenceContext } from '@solus/contracts/injected-context'
 import { measureOpenStep } from '../../lib/mount-timing'
-import { INITIAL_HISTORY_TURNS, requestSessionHistoryPage } from '@solus/client-core/session-history-page'
+import { INITIAL_HISTORY_TURNS, sessionHistoryReader } from '@solus/client-core/session-history-page'
 import type { AgentId, AutomationTrigger, IpcContext, Message, NormalizedEvent, PermissionRequest, QueuedPromptSnapshot, QuestionRequest, Session, SessionProgress } from '@solus/contracts/types'
 import { z } from 'zod'
 import { encodePathAsFolder } from '@solus/contracts/types'
-import type { SessionHistoryPage, AgentConversationResultProjection, WireSessionLoadMessage } from '@solus/contracts/session-history'
+import type { SessionHistoryPage, WireSessionLoadMessage } from '@solus/contracts/session-history'
 import { uuid } from '@solus/contracts/uuid'
 import { workUpdateFromHistory, loadArtifactFileBodies, worksArtifactHtmlSources } from './artifact-history'
 import { imageRefAttachments, isAgentNotice, splitSentAttachments, nextMsgId, progressFromMessages, toPermissionRequest, toQuestionRequest, recoverQuestionRemarks } from './session.utils'
@@ -65,14 +65,6 @@ function resolveSavedAutomation(
   if (!found) return undefined
   claimed.add(found.id)
   return { automationId: found.id, name: found.name, trigger: found.trigger, enabled: found.enabled }
-}
-
-function agentConversationResultsFor(
-  history: WireSessionLoadMessage[],
-  toolId: string | undefined,
-): AgentConversationResultProjection[] {
-  if (!toolId) return []
-  return history.find((m) => m.role === 'tool_result' && m.toolResultForId === toolId)?.agentConversationResults ?? []
 }
 
 /**
@@ -150,7 +142,7 @@ export async function loadSessionTranscript(ctx: SurfaceContext, args: SessionTr
   const detail = { sessionId: args.sessionId, olderPage: !!args.before }
   const api = ctx.apiForSession(args.ctx.session.sessionId)
   const loaded = await (args.history ?? (args.turnLimit
-    ? requestSessionHistoryPage(api, {
+    ? sessionHistoryReader.consumeOrLoad(api, undefined, {
         sessionId: args.sessionId, projectPath: args.loadPath, provider: args.provider,
         turnLimit: args.turnLimit, before: args.before, deferArtifactHtml: true, replyLayout: true,
       })
@@ -228,9 +220,12 @@ export function materializeSessionTranscript(
   const agentConversations = new TranscriptAgentConversations(messages)
 
   const loadedHistory = history
-  const resultsByToolId = new Map(history.flatMap((message) =>
-    message.role === 'tool_result' && message.toolResultForId ? [[message.toolResultForId, message] as const] : [],
-  ))
+  const resultsByToolId = new Map<string, WireSessionLoadMessage>()
+  for (const message of history) {
+    if (message.role === 'tool_result' && message.toolResultForId) {
+      resultsByToolId.set(message.toolResultForId, message)
+    }
+  }
   // History has no span boundaries. Keep the first timestamp for the next tool duration.
   let thinkingRunStartedAt: number | null = null
   const reader = ctx.presence?.currentUserId(serverId) ?? null
@@ -513,18 +508,21 @@ export function materializeSessionTranscript(
       // A session-orchestration call replays as a tool row (debug visibility)
       // followed by its agent-conversation card; report user turns below fill replies in.
       messages.push(msg)
-      agentConversations.applyToolRow(
+      const waited = agentConversations.applyToolRow(
         m.toolName ?? '',
         m.toolInput,
-        m.agentConversationResults ?? agentConversationResultsFor(loadedHistory, m.toolId),
+        m.agentConversationResults ?? (m.toolId ? resultsByToolId.get(m.toolId)?.agentConversationResults : undefined) ?? [],
         m.timestamp ?? Date.now(),
       )
+      if (waited) messages.push(waited)
       continue
     } else if (m.role === 'user') {
       // A [session report] turn is model context, never a bubble — its payload
-      // lands in the agent-conversation card it settles. A genuine user turn cuts the
+      // lands in the agent-conversation card it settles, and a "From" row names
+      // its sessions above the reply. A genuine user turn cuts the
       // one-card-per-agent-per-turn boundary.
-      if (agentConversations.applyUserRow(m.content || '', msgTimestamp)) continue
+      const relay = agentConversations.applyUserRow(m.content || '', msgTimestamp)
+      if (relay) { messages.push(relay); continue }
       if (!isAgentNotice(m.content || '')) agentConversations.closeTurn()
     } else if (m.role === 'tool' && isCodexImageGenerationTool(m.toolName)) {
       // The image path was already resolved in the main process (codexItemToMessage).

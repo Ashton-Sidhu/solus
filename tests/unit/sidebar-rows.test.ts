@@ -33,6 +33,7 @@ import {
   isWorkingStatus,
   sortRowsByReturn,
   sessionRowBranchName,
+  tabRowBranchName,
   sidebarStatusFor,
   type SidebarSession,
   type SidebarStatus,
@@ -1082,5 +1083,23 @@ describe('sortRowsByReturn', () => {
       task('c', 'idle', { createdAt: 2_000 }),
     ]
     expect(sortRowsByReturn(rows, (row) => row.createdAt).map((row) => row.id)).toEqual(['b', 'c', 'a'])
+  })
+})
+
+describe('tabRowBranchName', () => {
+  it('names the live branch over the recorded one', () => {
+    const checkout = { branch: 'feature/live', targetBranch: 'main' }
+    expect(tabRowBranchName({ checkout, branch: 'feature/live' }, 'main')).toBe('feature/live')
+  })
+
+  it('names the recorded branch when the folder has no checkout now, as the closed row does', () => {
+    // The checkout was deleted: the host reads no repository, but the session still worked on main.
+    expect(tabRowBranchName({ checkout: null, branch: null }, 'main')).toBe('main')
+    expect(tabRowBranchName({ checkout: null, branch: null }, undefined)).toBeNull()
+  })
+
+  it('keeps a detached checkout without a branch', () => {
+    const detached = { branch: null, detachedHeadSha: 'abc123', targetBranch: 'main' }
+    expect(tabRowBranchName({ checkout: detached, branch: null }, 'main')).toBeNull()
   })
 })

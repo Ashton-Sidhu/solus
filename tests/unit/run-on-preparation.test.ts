@@ -37,7 +37,7 @@ afterAll(() => Object.assign(runes, previous))
 const { PromptDispatch } = await import('@solus/workspace-ui/contexts/workspace/prompt-dispatch')
 const { IpcContextBuilder } = await import('@solus/workspace-ui/contexts/workspace/ipc-context')
 const { cloneUrlForRepoKey, delegatedGithubCredential, dispatchRepository } = await import('@solus/workspace-ui/components/servers/run-on')
-const { dispatchTo, chooseStart, folderLocation, pendingClone } = await import('@solus/workspace-ui/contexts/workspace/run-location')
+const { dispatchTo, chooseStart, folderLocation, openFolder, pendingClone } = await import('@solus/workspace-ui/contexts/workspace/run-location')
 
 type Connections = {
   localServerId: () => string | null
@@ -117,7 +117,7 @@ async function settle(): Promise<void> {
 
 /** One clone run to the `studio` host. `sendFails` makes the target's prompt
  *  replies fail until the test clears it. */
-function cloneRunHarness() {
+function cloneRunHarness(options: { location?: (home: Session['run']['location']) => Session['run']['location']; homeApi?: object } = {}) {
   const targetCalls: string[] = []
   const prompts: SessionCtx[] = []
   const retries: SessionCtx[] = []
@@ -138,7 +138,7 @@ function cloneRunHarness() {
   connections.ensure = () => ({ target: { label: 'Studio' }, api: target })
   connections.capabilitiesFor = async () => { targetCalls.push('capabilities'); return {} }
   connections.cachedCapabilitiesFor = () => ({})
-  connections.apiFor = (serverId) => serverId === LOCAL_SERVER_ID ? { githubExportCredential: async () => CALLER } : target
+  connections.apiFor = (serverId) => serverId === LOCAL_SERVER_ID ? { githubExportCredential: async () => CALLER, ...options.homeApi } : target
 
   const home = folderLocation(HOME, { git: { repoRoot: HOME.path, branch: 'main', targetBranch: 'main' }, newWorktree: { baseBranch: 'main' } })
   const session = {
@@ -154,7 +154,7 @@ function cloneRunHarness() {
     task: { kind: 'none' },
     readOnlyReason: null,
     run: {
-      location: dispatchTo(home, 'studio', REPO_KEY),
+      location: options.location ? options.location(home) : dispatchTo(home, 'studio', REPO_KEY),
       provider: 'claude-code',
       permissionMode: 'supervised',
       modelConfig: { modelId: null, reasoningEffort: 'medium', contextWindow: null, fastMode: false },
@@ -209,6 +209,28 @@ describe('a Run on send that copies the repository', () => {
     expect(session.statusCard?.steps.slice(0, 2).map((step) => [step.id, step.status])).toEqual([['connection', 'done'], ['repository', 'active']])
     // The run stays a clone until the host names the folder it made.
     expect(pendingClone(session.run)).not.toBeNull()
+  })
+})
+
+describe('a Run on send into a copy that the host has', () => {
+  test('carries the members of the codebase, so the host copies the ones it lacks', async () => {
+    // WHY: the host has the repository the run works in but maybe not the rest
+    // of the codebase. Before, such a send carried nothing, and the rest stayed home.
+    const members = [
+      { path: HOME.path, name: 'solus', state: 'git', repositoryKey: REPO_KEY, rootPath: HOME.path, discovered: false, hasCommit: true, submodule: false },
+      { path: '/Users/me/solus-cloud', name: 'solus-cloud', state: 'git', repositoryKey: 'github.com/solus-sh/solus-cloud', rootPath: '/Users/me/solus-cloud', discovered: false, hasCommit: true, submodule: false },
+    ]
+    const { dispatch, prompts } = cloneRunHarness({
+      location: (home) => openFolder({ ...home, codebaseId: 'codebase-1' }, { serverId: 'studio', path: '/home/me/projects/solus' }, { keepProject: true }),
+      homeApi: { codebaseMembers: async () => members, readWorktreeIncludedFiles: async () => [] },
+    })
+    expect(dispatch.sendMessage('hello', undefined, 'tab-1')).toBe(true)
+    await settle()
+    expect(prompts).toHaveLength(1)
+    expect(prompts[0].repository).toBeUndefined()
+    expect(prompts[0].codebaseMembers).toEqual([
+      { name: 'solus-cloud', repository: { cloneUrl: 'https://github.com/solus-sh/solus-cloud.git', credential: CALLER } },
+    ])
   })
 })
 

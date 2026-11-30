@@ -16,7 +16,7 @@
 
 {#if settings && status?.install !== 'cloud' && status?.providers.some((provider) => provider.installation)}
   <SettingsSection label="Agent updates">
-    <SettingsRow label="Automatic agent updates" description="Update native agents installed through Solus on this host. Active turns keep their current version. Other installations keep their existing package manager." {managed} disabled={!mayEdit}>
+    <SettingsRow label="Automatic agent updates" description="Keep the agents that Solus manages up to date. Active turns keep their version." {managed} disabled={!mayEdit}>
       {#snippet control()}
         <Switch checked={settings.agentAutoUpdates} disabled={settings.saving || !mayEdit} aria-label="Automatic agent updates" onCheckedChange={(enabled) => void hostSettingsStore.setAgentAutoUpdates(serverId, enabled)} />
       {/snippet}

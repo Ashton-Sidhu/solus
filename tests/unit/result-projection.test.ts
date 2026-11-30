@@ -160,6 +160,34 @@ describe('session result projection', () => {
     ])
   })
 
+  test('start_sessions from another Solus server opens no card on reload', () => {
+    // WHY: the host started that session for an outside app, not for this
+    // session. A card here would show it as this session's child.
+    const projected = projectSessionHistory([
+      { role: 'tool', content: '', toolName: 'mcp__claude_ai_Solus__start_sessions', toolId: 'start-1', timestamp: 1 },
+      {
+        role: 'tool_result',
+        content: `Started 1 of 1 sessions.\n1. ${formatExchangeTag({ messageId: 'm0', sessionId: 's0', provider: 'codex', item: 0 })}`,
+        toolResultForId: 'start-1',
+        timestamp: 2,
+      },
+    ])
+    expect(projected[1]!.agentConversationResults).toBeUndefined()
+  })
+
+  test('send_session keeps the notice that ended its wait, since no notice turn follows', () => {
+    // WHY: the parent read the question in the call's result. A reload must know
+    // that, so the "From" line shows where the parent read it (docs/plans/meta-thread.md).
+    const notice = formatOrchestrationItem({ type: 'notice', notice: { messageId: 'm1', sessionId: 's1', kind: 'question', questionId: 'q1', questions: [{ question: 'Toast?', options: [] }] } })
+    const projected = projectSessionHistory([
+      { role: 'tool', content: '', toolName: 'mcp__solus__send_session', toolId: 'send-1', timestamp: 1 },
+      { role: 'tool_result', content: `Sent to s1.\n${formatExchangeTag({ messageId: 'm1', sessionId: 's1', provider: 'codex' })}\n\n${notice}`, toolResultForId: 'send-1', timestamp: 2 },
+    ])
+    expect(projected[1]!.agentConversationResults).toEqual([
+      { sessionId: 's1', messageId: 'm1', provider: 'codex', notice: expect.objectContaining({ kind: 'question', questionId: 'q1' }) },
+    ])
+  })
+
   test("stamps each exchange a page names with the host's word as of the read", () => {
     // WHY: a card rebuilt from history must show where its exchange stands now,
     // not where the transcript left it, without a second lookup that can miss.

@@ -1,27 +1,29 @@
 import { expect, mock, test } from 'bun:test'
-import { requestSessionHistoryPage } from '@solus/client-core/session-history-page'
+import { SessionHistoryReader } from '@solus/client-core/session-history-page'
+import { SessionHistoryCache } from '@solus/client-core/session-history-cache'
+
+// Reads with no host id skip the device cache: these tests cover the early reads alone.
+const reader = new SessionHistoryReader(new SessionHistoryCache())
 
 const request = { sessionId: 'session', provider: 'codex' as const, turnLimit: 10 }
 
 test.each(['codex', 'claude-code'] as const)('restore consumes pending startup history once for %s', async (provider) => {
-  const { prefetchSessionHistoryPage } = await import('@solus/client-core/session-history-page')
   let finish!: (page: { messages: []; before: null }) => void
   const pending = new Promise<{ messages: []; before: null }>((resolve) => { finish = resolve })
   const loadSessionPage = mock(() => pending)
   const api = { loadSessionPage }
   const providerRequest = { ...request, provider }
-  const prefetch = prefetchSessionHistoryPage(api, providerRequest)
+  const prefetch = reader.prefetch(api, undefined, providerRequest)
   expect(loadSessionPage).toHaveBeenCalledTimes(1)
-  const restored = requestSessionHistoryPage(api, providerRequest)
+  const restored = reader.consumeOrLoad(api, undefined, providerRequest)
   expect(loadSessionPage).toHaveBeenCalledTimes(1)
   finish({ messages: [], before: null })
   expect(await restored).toBe(await prefetch)
-  await requestSessionHistoryPage(api, providerRequest)
+  await reader.consumeOrLoad(api, undefined, providerRequest)
   expect(loadSessionPage).toHaveBeenCalledTimes(2)
 })
 
 test('startup history never crosses a host or a changed request', async () => {
-  const { prefetchSessionHistoryPage } = await import('@solus/client-core/session-history-page')
   for (const changed of [
     { ...request, sessionId: 'other' },
     { ...request, projectPath: '/other' },
@@ -30,51 +32,47 @@ test('startup history never crosses a host or a changed request', async () => {
     { ...request, before: 'older' },
   ]) {
     const api = { loadSessionPage: mock(async () => ({ messages: [], before: null })) }
-    await prefetchSessionHistoryPage(api, request)
-    await requestSessionHistoryPage(api, changed)
+    await reader.prefetch(api, undefined, request)
+    await reader.consumeOrLoad(api, undefined, changed)
     expect(api.loadSessionPage).toHaveBeenCalledTimes(2)
   }
   const first = { loadSessionPage: mock(async () => ({ messages: [], before: null })) }
   const second = { loadSessionPage: mock(async () => ({ messages: [], before: null })) }
-  await prefetchSessionHistoryPage(first, request)
-  await requestSessionHistoryPage(second, request)
+  await reader.prefetch(first, undefined, request)
+  await reader.consumeOrLoad(second, undefined, request)
   expect(second.loadSessionPage).toHaveBeenCalledTimes(1)
 })
 
 test('a failed speculative read is not reused; restore reads again', async () => {
-  const { prefetchSessionHistoryPage } = await import('@solus/client-core/session-history-page')
   const page = { messages: [], before: null }
   let calls = 0
   const api = { loadSessionPage: mock(async () => { if (++calls === 1) throw new Error('Disconnected'); return page }) }
-  await prefetchSessionHistoryPage(api, request).catch(() => {})
-  expect(await requestSessionHistoryPage(api, request)).toBe(page)
+  await reader.prefetch(api, undefined, request).catch(() => {})
+  expect(await reader.consumeOrLoad(api, undefined, request)).toBe(page)
   expect(api.loadSessionPage).toHaveBeenCalledTimes(2)
 })
 
 test('settled startup history is available synchronously before normal hydration consumes it', async () => {
-  const { prefetchSessionHistoryPage, readPrefetchedSessionHistoryPage } = await import('@solus/client-core/session-history-page')
   const page = { messages: [{ role: 'user', content: 'first visible transcript', timestamp: 1 }], before: null }
   const api = { loadSessionPage: mock(async () => page) }
-  const pending = prefetchSessionHistoryPage(api, request)
-  expect(readPrefetchedSessionHistoryPage(api, request)).toBeUndefined()
+  const pending = reader.prefetch(api, undefined, request)
+  expect(reader.peekPrefetched(api, request)).toBeUndefined()
   await pending
-  expect(readPrefetchedSessionHistoryPage(api, request)).toBe(page)
-  expect(readPrefetchedSessionHistoryPage(api, { ...request, sessionId: 'different' })).toBeUndefined()
-  expect(await requestSessionHistoryPage(api, request)).toBe(page)
-  expect(readPrefetchedSessionHistoryPage(api, request)).toBeUndefined()
+  expect(reader.peekPrefetched(api, request)).toBe(page)
+  expect(reader.peekPrefetched(api, { ...request, sessionId: 'different' })).toBeUndefined()
+  expect(await reader.consumeOrLoad(api, undefined, request)).toBe(page)
+  expect(reader.peekPrefetched(api, request)).toBeUndefined()
   expect(api.loadSessionPage).toHaveBeenCalledTimes(1)
 })
 
 test('a mobile account change or reconnect cannot consume the previous first page', async () => {
-  const { prefetchSessionHistoryPage } = await import('@solus/client-core/session-history-page')
   const api = { loadSessionPage: mock(async () => ({ messages: [], before: null })) }
-  await prefetchSessionHistoryPage(api, request, 3_000, 'previous')
-  await requestSessionHistoryPage(api, request, 'current')
+  await reader.prefetch(api, undefined, request, { maxAgeMs: 3_000, scope: 'previous' })
+  await reader.consumeOrLoad(api, undefined, request, { scope: 'current' })
   expect(api.loadSessionPage).toHaveBeenCalledTimes(2)
 })
 
 test('a page read on hover serves the click only while the same run goes on', async () => {
-  const { prefetchSessionHistoryPage } = await import('@solus/client-core/session-history-page')
   const { sessionRunKey } = await import('@solus/contracts/session-execution')
   const working = { revision: 1, current: { runId: 'run-1', phase: 'running' as const, startedAt: 1 }, lastTurn: null }
   let execution: Parameters<typeof sessionRunKey>[0] = working
@@ -83,28 +81,27 @@ test('a page read on hover serves the click only while the same run goes on', as
   const isCurrent = () => sessionRunKey(execution) === readDuring
 
   // The same run goes on: the watch replays it, so the hovered page serves the click.
-  await prefetchSessionHistoryPage(api, request, 10_000, undefined, undefined, isCurrent)
+  await reader.prefetch(api, undefined, request, { maxAgeMs: 10_000, isCurrent })
   execution = { ...working, revision: 2 }
-  await requestSessionHistoryPage(api, request)
+  await reader.consumeOrLoad(api, undefined, request)
   expect(api.loadSessionPage).toHaveBeenCalledTimes(1)
 
   // The run ended before the click: its end is in no replay, so the click reads again.
   execution = working
-  await prefetchSessionHistoryPage(api, request, 10_000, undefined, undefined, isCurrent)
+  await reader.prefetch(api, undefined, request, { maxAgeMs: 10_000, isCurrent })
   execution = { revision: 3, current: null, lastTurn: { runId: 'run-1', outcome: 'completed', startedAt: 1, endedAt: 2 } }
-  await requestSessionHistoryPage(api, request)
+  await reader.consumeOrLoad(api, undefined, request)
   expect(api.loadSessionPage).toHaveBeenCalledTimes(3)
 })
 
 test('the pointer-down read replaces a hovered page that went stale', async () => {
-  const { prefetchSessionHistoryPage } = await import('@solus/client-core/session-history-page')
   const api = { loadSessionPage: mock(async () => ({ messages: [], before: null })) }
   let isStale = false
-  await prefetchSessionHistoryPage(api, request, 10_000, undefined, undefined, () => !isStale)
+  await reader.prefetch(api, undefined, request, { maxAgeMs: 10_000, isCurrent: () => !isStale })
   isStale = true
-  const pressed = await prefetchSessionHistoryPage(api, request)
+  const pressed = await reader.prefetch(api, undefined, request)
   expect(api.loadSessionPage).toHaveBeenCalledTimes(2)
-  expect(await requestSessionHistoryPage(api, request)).toBe(pressed)
+  expect(await reader.consumeOrLoad(api, undefined, request)).toBe(pressed)
   expect(api.loadSessionPage).toHaveBeenCalledTimes(2)
 })
 

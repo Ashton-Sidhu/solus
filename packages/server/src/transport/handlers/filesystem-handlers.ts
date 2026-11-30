@@ -1,17 +1,18 @@
 import { assertPathInScope, pathScopeOf } from '../../data/sessions/guest-path-scope'
-import { relativeHostPath, sameHostPath, trimTrailingSeparators } from '@solus/contracts/host-path'
+import { relativeHostPath } from '@solus/contracts/host-path'
 import { basename, dirname, join, relative, resolve as pathResolve } from 'path'
 import { mkdir, readdir, readFile, realpath, stat, writeFile } from 'fs/promises'
 import { z } from 'zod'
-import type { CreateDirectoryResult, DirectoryEntry, DirectoryListResult, FileMatch, ProjectContentSearchResult, ProjectFileMutationResult, ProjectFilesResult, WriteFileResult } from '@solus/contracts/types'
+import type { CreateDirectoryResult, DirectoryEntry, DirectoryListResult, ProjectContentSearchResult, ProjectFileMutationResult, ProjectFilesResult, WriteFileResult } from '@solus/contracts/types'
 import { listProjects } from '../../project-config/projects-manifest'
 import { createLogger } from '../../logger'
 import { isInsideRoot } from '../../paths'
 import { getFinder, refreshFinder } from '../../files/file-finder'
+import { searchFileRoots } from '../../files/file-search'
 import type { SolusServer } from '../server'
 import { browseFileMatches } from '../../files/file-browse'
 import { compareFileNames } from '../../files/name-order'
-import { searchProjectContents } from '../../files/content-search'
+import { searchProjectContentRoots } from '../../files/content-search'
 import { expandHome } from '../../files/host-path'
 import { projectRootForRequest, readFilePreview, resolvePreviewPath } from '../../files/file-preview'
 import { isExternalCheckoutPath, listLinkedCheckoutFolders, resolveCheckoutLink } from '../../files/checkout-links'
@@ -315,62 +316,34 @@ export function registerFilesystemHandlers(server: SolusServer): void {
   })
 
   server.register('searchFiles', async (args, handlerCtx) => {
-    const [query, cwd] = args
-    assertPathInScope('searchFiles', handlerCtx.principal, cwd)
-    // Keep the native page small: results render ranked by match score, and a
-    // large page buries good matches in noise. fff does not index dotfiles or
-    // dot-directories, so hidden paths are intentionally absent from results.
-    const MAX = 25
-
-    // Relative to the project, so an `@` mention resolves in the session's own
-    // checkout. A `/` prefix cut never matched a Windows path, and the mention
-    // was the main checkout's absolute path even in a worktree.
-    const toDisplay = (p: string): string => relativeHostPath(cwd, p) || (sameHostPath(cwd, p) ? basename(p) : p)
+    const [query, roots] = args
+    // `roots[0]` is the working directory; the others are the session's other
+    // folders on this host. fff does not index dotfiles or dot-directories, so
+    // hidden paths are intentionally absent from results.
+    for (const root of roots) assertPathInScope('searchFiles', handlerCtx.principal, root)
+    const [workingDirectory] = roots
+    if (!workingDirectory) return { files: [] }
 
     // Explicit paths browse one directory, including paths outside the project.
     // Only plain project queries may create a recursive index.
-    const browsed = await browseFileMatches(query, cwd)
+    const browsed = await browseFileMatches(query, workingDirectory)
     if (browsed) return { files: browsed }
-
-    const base = cwd
-    const search = query
-
-    const finder = await getFinder(base)
-    if (!finder) return { files: [] }
-
-    const result = finder.mixedSearch(search, { pageSize: MAX })
-    if (!result.ok) {
-      log.warn('search_files_mixed_search_failed', { search, base, error: result.error })
-      return { files: [] }
-    }
-
-    const files: FileMatch[] = []
-    for (const entry of result.value.items) {
-      const relativePath =
-        entry.type === 'directory' && (
-          entry.item.relativePath === '' ||
-          entry.item.relativePath === '.' ||
-          entry.item.relativePath === '/'
-        )
-          ? trimTrailingSeparators(entry.item.dirName)
-          : entry.item.relativePath
-      const path = trimTrailingSeparators(join(base, relativePath))
-      files.push({ path, display: toDisplay(path), isDir: entry.type === 'directory' })
-    }
 
     // mixedSearch already returns relevance order. Unlike browse mode above,
     // do not regroup directories ahead of files after the user starts typing.
-    return { files }
+    return { files: await searchFileRoots(query, roots) }
   })
 
   server.register('searchProjectContents', async (args, handlerCtx) => {
     const [ctx, request] = args
     assertPathInScope('searchProjectContents', handlerCtx.principal, ctx.session.workingDirectory)
-    // Scoped to the caller's environment cwd, which already resolves to the
+    // The caller's environment cwd first, which already resolves to the
     // worktree path for an isolated session — searching the main checkout would
-    // return matches the session cannot act on.
-    const rawRoot = projectRootForRequest(ctx, request?.cwd)
+    // return matches the session cannot act on. Then the session's other folders.
+    const [first, ...others] = request?.roots ?? []
+    const rawRoot = projectRootForRequest(ctx, first)
     if (!rawRoot) return { ok: false, error: 'No project directory is available.' } satisfies ProjectContentSearchResult
+    for (const root of [rawRoot, ...others]) assertPathInScope('searchProjectContents', handlerCtx.principal, root)
 
     let root: string
     try {
@@ -378,7 +351,15 @@ export function registerFilesystemHandlers(server: SolusServer): void {
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) } satisfies ProjectContentSearchResult
     }
-    return searchProjectContents(root, request)
+    // Another folder that is gone adds no matches.
+    const otherRoots = await Promise.all(others.map(async (requested) => {
+      const real = await realpath(requested).catch(() => null)
+      return real && real !== root ? { requested, real } : null
+    }))
+    return searchProjectContentRoots(
+      [{ requested: rawRoot, real: root }, ...otherRoots.filter((each) => each !== null)],
+      request,
+    )
   })
 
   server.register('readProjectFile', async (args, handlerCtx) => {

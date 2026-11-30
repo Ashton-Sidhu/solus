@@ -1,5 +1,6 @@
 import { serverConnections } from '@solus/client-core/server-connections'
 import type { SolusAPI } from '@solus/contracts/host-api'
+import type { ProviderUpdateOperation } from '@solus/contracts/host-update-types'
 import type {
   DeviceCodePrompt,
   GitCommitIdentity,
@@ -194,7 +195,7 @@ export class HostSetupSession {
   }
 
   /** Updates the provider's CLI; `hostUpdater` is the one caller, and it reports. Answers the failure, or null. */
-  async installProviderUpdate(provider: SetupAgent): Promise<string | null> {
+  async installProviderUpdate(provider: SetupAgent, installation?: 'native'): Promise<string | ProviderUpdateOperation | null> {
     if (this.providerStages[provider]) return 'An update is already running.'
     this.retain()
     this.providerStages[provider] = 'install'
@@ -202,11 +203,15 @@ export class HostSetupSession {
       // Keep this provider's own failure: `stepError` is one slot, and a second
       // provider updating at the same time overwrites it.
       let failure: string | undefined
-      const succeeded = await this.run('providers', (api) => api.setupInstallAgentCli({ agent: provider }).catch((err) => {
+      let operation: ProviderUpdateOperation | undefined
+      const succeeded = await this.run('providers', (api) => api.setupInstallAgentCli({ agent: provider, installation }).then((result) => {
+        operation = result.providerUpdate
+        return result
+      }).catch((err) => {
         failure = messageFor(err)
         throw err
       }), provider)
-      return succeeded ? null : failure ?? 'The update did not finish.'
+      return succeeded ? operation ?? null : failure ?? 'The update did not finish.'
     } finally {
       this.providerStages[provider] = null
       this.release()

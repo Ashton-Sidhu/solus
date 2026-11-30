@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { PrReferenceToken } from "../editor/reference-tokens";
   import { untrack } from "svelte";
   import type { VoicePartial } from "@solus/contracts/voice-stream";
   import { getPullRequestsContext, getWorkspaceContext, getPlanStore } from "../../contexts";
@@ -21,6 +22,7 @@
   import { createReferenceNavigation } from "../editor/reference-navigation";
 
   import type { ComposerPaste } from "../input/lib/composer-clipboard";
+  import { codebaseOf } from "../../contexts/workspace/run-location";
 
   interface Props {
     value: string;
@@ -31,6 +33,8 @@
     provider: AgentId;
     /** Directory used for @-file search, plan preload, and work loading. */
     workingDirectory: string | undefined;
+    /** Folders that `@` and `#` also search, on the same host as `workingDirectory`. */
+    otherFolders?: readonly string[];
     /** Session tab whose checkout and host own autocomplete requests. */
     tabId?: string;
     /** Host selected for a run that may not have a tab yet. */
@@ -68,7 +72,7 @@
     onBlur?: () => void;
     onPlanRefClick?: (planId: string) => void;
     onWorkRefClick?: (workId: string, title?: string) => void;
-    onPrRefClick?: (number: number, title?: string) => void;
+    onPrRefClick?: (pr: PrReferenceToken) => void;
     onFileRefClick?: (path: string, line?: number) => void;
     onLinkRefClick?: (href: string, title: string) => void;
     placeholder?: string;
@@ -102,6 +106,7 @@
     pluginCommands,
     provider,
     workingDirectory,
+    otherFolders = [],
     tabId,
     serverId,
     sessionId,
@@ -175,6 +180,8 @@
     serverId: () => autocompleteScope.serverId,
     sessionId: () => sessionId,
     workingDirectory: () => autocompleteScope.workingDirectory,
+    codebaseId: () => codebaseOf(session.runFor(autocompleteScope.tabId)),
+    otherFolders: () => otherFolders,
     // The chip says whether a host answers, not what runs on it, so the menu needs no session counts.
     hosts: () => fleetStore.machines(new Map()),
     useRelativeFilePaths: () => useRelativeFilePaths,

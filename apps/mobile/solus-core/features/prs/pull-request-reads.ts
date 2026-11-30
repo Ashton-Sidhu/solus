@@ -1,7 +1,7 @@
 import { Listeners } from '../../lib/listeners'
 import type { HostConnection } from '../hosts/host-connections'
 import { isGithubAuthError } from './lib/pr-presentation'
-import type { PullRequestCache } from '@solus/client-core/pull-request-cache'
+import type { OfflineCache } from '@solus/client-core/offline-cache'
 
 /**
  * The read rules every pull request store shares: a read and what it last
@@ -66,7 +66,7 @@ export class HostReads {
   constructor(
     private readonly changes: Listeners,
     private readonly connectionFor: (hostId: string) => HostConnection | null,
-    private readonly cache: PullRequestCache,
+    private readonly cache: OfflineCache,
   ) {}
 
   /**

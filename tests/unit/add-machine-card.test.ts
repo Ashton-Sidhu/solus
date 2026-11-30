@@ -41,6 +41,7 @@ function harness(candidates: AddMachineCandidate[], overrides: Partial<{
   passwordIssue: () => string
   watchSshProgress: (requestId: string, onProgress: (progress: SshAddProgress) => void) => () => void
   ask: AddMachineAsk
+  sessionHostUser: string
 }> = {}) {
   const calls = { ssh: [] as SshAddRequest[], pair: [] as HostPairRequest[], answers: [] as Record<string, string>[], added: [] as string[] }
   const card = new AddMachineCardState({
@@ -52,6 +53,7 @@ function harness(candidates: AddMachineCandidate[], overrides: Partial<{
     mint: overrides.mint ?? (async () => '123456'),
     answer: async (answers) => { calls.answers.push(answers); return true },
     passwordIssue: overrides.passwordIssue ?? (() => ''),
+    sessionHostUser: () => overrides.sessionHostUser ?? '',
     afterSshAdd: async () => {},
     deviceLabel: () => 'This Mac',
     noticeAdded: (label) => { calls.added.push(label) },
@@ -146,8 +148,12 @@ describe('the card', () => {
     const { card, calls } = harness([windows], {
       addOverSsh: async () => refuse ? { status: 'needs-auth', sshTarget: 'solus-windows', message: 'SSH refused the key.' } : { status: 'linked', installationId: 'win', label: 'Windows' },
     })
+    card.openSshDetails()
     await card.add()
     expect(card.isPasswordAsked).toBe(true)
+    // A refused key is not a machine SSH cannot reach: the card stays on SSH.
+    expect(card.isSshDetailsOpen).toBe(true)
+    expect(card.useCode).toBe(false)
     expect(card.failure?.field).toBe('password')
     expect(card.phase).toBe('choose')
     expect(calls.answers).toEqual([])
@@ -165,7 +171,7 @@ describe('the card', () => {
 
   test('SSH: a password does not go to a host over an unencrypted connection', async () => {
     const { card, calls } = harness([windows], { passwordIssue: () => 'Connect over HTTPS first.' })
-    card.isPasswordAsked = true
+    card.openSshDetails()
     card.password = 'secret-pass'
     await card.add()
     expect(calls.ssh).toEqual([])
@@ -175,7 +181,8 @@ describe('the card', () => {
 
   test('a found machine joins with no code, and is never asked to approve unless the person chooses it', async () => {
     const { card, calls } = harness([nearby])
-    expect(card.showsCodeField).toBe(true)
+    // A code is the last way, so its field does not show before Add.
+    expect(card.showsCodeField).toBe(false)
     await card.add()
     expect(calls.pair).toEqual([{ url: nearby.url! }])
     expect(card.approval).toBeNull()
@@ -234,7 +241,7 @@ describe('the card', () => {
     expect(calls.added).toEqual(['Target'])
   })
 
-  test('SSH: the host steps show as a setup card while the add runs, and stay where it stopped when it fails', async () => {
+  test('SSH: the host steps show as a setup card while the add runs, and a failure shows on the card', async () => {
     // WHY: the person must see which step is slow or failed, not one line that each step replaces.
     let report!: (progress: SshAddProgress) => void
     let fail!: (error: Error) => void
@@ -243,6 +250,7 @@ describe('the card', () => {
       addOverSsh: () => new Promise((_, reject) => { fail = reject }),
     })
     expect(card.statusCard).toBeNull()
+    card.openSshDetails()
     const adding = card.add()
     report({ requestId: '', step: 'connect', message: 'Connecting to solus-windows' })
     report({ requestId: '', step: 'install', message: 'Installing Solus', percent: 40 })
@@ -252,12 +260,16 @@ describe('the card', () => {
     fail(new Error('Port 7420 is in use on the machine.'))
     await adding
     expect(card.phase).toBe('choose')
-    expect(card.statusCard?.status).toBe('error')
-    expect(card.statusCard?.steps.at(-1)).toEqual({ id: 'install', label: 'Installing Solus', status: 'error', detail: 'Port 7420 is in use on the machine.' })
-
-    // Another machine is a new choice: the old add no longer shows.
-    card.select(nearby.key)
     expect(card.statusCard).toBeNull()
+    expect(card.failure).toEqual({ field: 'general', message: 'Port 7420 is in use on the machine.' })
+    expect(card.isSshDetailsOpen).toBe(true)
+
+    // Back is the way to another machine.
+    card.select(nearby.key)
+    expect(card.selectedKey).toBe(windows.key)
+    card.closeSshDetails()
+    card.select(nearby.key)
+    expect(card.selectedKey).toBe(nearby.key)
   })
 
   test('a value refused before anything is sent shows at its field, not as a setup card', async () => {
@@ -345,7 +357,8 @@ describe('SSH with a target and a key the person names', () => {
     const { card, calls } = harness([windows])
     card.select(OTHER_MACHINE_KEY)
     card.otherMachine = ec2.sshTarget
-    card.openKeyField()
+    await card.add()
+    expect(card.sshUser).toBe('ubuntu')
     card.identityFile = ec2.identityFile
     await card.add()
     expect(calls.ssh[0]).toMatchObject(ec2)
@@ -361,13 +374,35 @@ describe('SSH with a target and a key the person names', () => {
     expect(card.statusCard).toBeNull()
   })
 
-  test('a config row uses its config key until the person asks for another one', async () => {
-    // WHY: a key typed for another row must not go to this machine while its field is hidden.
-    const { card, calls } = harness([windows])
-    card.identityFile = '~/.ssh/other.pem'
-    expect(card.showsKeyField).toBe(false)
+  // WHY: a config row has no Solus address to join, so Add opens its details, as a drop opens the SSH form.
+  test('Add on an SSH config row opens its details first and sends nothing; the user starts as the target\'s, else the session host\'s', async () => {
+    const config: AddMachineCandidate = { key: 'ssh:box', label: 'box', detail: '10.10.1.50', way: 'ssh', minted: false, sshTarget: 'box', isMatch: false }
+    const { card, calls } = harness([config], { sessionHostUser: 'sidhu' })
     await card.add()
-    expect(calls.ssh[0].identityFile).toBeUndefined()
+    expect(calls.ssh).toEqual([])
+    expect(card.isSshDetailsOpen).toBe(true)
+    expect(card.sshUser).toBe('sidhu')
+    expect(card.sshDestination).toBe('box')
+    await card.add()
+    expect(calls.ssh[0].sshTarget).toBe('sidhu@box')
+
+    const named = harness([{ ...config, sshTarget: 'ashto@box' }], { sessionHostUser: 'sidhu' })
+    await named.card.add()
+    expect(named.card.sshUser).toBe('ashto')
+    named.card.sshUser = ''
+    await named.card.add()
+    // An empty user leaves SSH to choose it, from ~/.ssh/config.
+    expect(named.calls.ssh[0].sshTarget).toBe('box')
+  })
+
+  test('Back returns to the list and keeps no password', async () => {
+    const { card, calls } = harness([windows, nearby])
+    await card.add()
+    card.password = 'secret-pass'
+    card.closeSshDetails()
+    expect(card.isSshDetailsOpen).toBe(false)
+    expect(card.password).toBe('')
+    expect(calls.ssh).toEqual([])
   })
 
   test('the agent\'s target and key fill the card: a typed target opens its own row', () => {
@@ -375,18 +410,12 @@ describe('SSH with a target and a key the person names', () => {
     expect(card.selectedKey).toBe(OTHER_MACHINE_KEY)
     expect(card.otherMachine).toBe(ec2.sshTarget)
     expect(card.identityFile).toBe(ec2.identityFile)
-    expect(card.showsKeyField).toBe(true)
   })
 
-  test('the agent\'s target that is a config alias selects that row, with its key field open when a key was named', () => {
+  test('the agent\'s target that is a config alias selects that row, with the key it named', () => {
     const { card } = harness([nearby, windows], { ask: { reason: 'Add Windows.', sshTarget: 'solus-windows', identityFile: '~/.ssh/win.pem' } })
     expect(card.selectedKey).toBe(windows.key)
-    expect(card.isKeyFieldOpen).toBe(true)
-    expect(card.showsKeyField).toBe(true)
-    // The way back: the config's key again, and no key is sent.
-    card.closeKeyField()
-    expect(card.identityFile).toBe('')
-    expect(card.showsKeyField).toBe(false)
+    expect(card.identityFile).toBe('~/.ssh/win.pem')
   })
 
   test('the agent\'s alias selects its row once the config hosts arrive', () => {
@@ -395,7 +424,6 @@ describe('SSH with a target and a key the person names', () => {
     expect(card.selectedKey).toBe(OTHER_MACHINE_KEY)
     candidates.push(windows)
     expect(card.selectedKey).toBe(windows.key)
-    expect(card.isKeyFieldOpen).toBe(false)
   })
 
   test('a key that others can read is offered a fix, and the fix is the same add, asking the host to fix the key first', async () => {
@@ -406,6 +434,7 @@ describe('SSH with a target and a key the person names', () => {
         ? { status: 'linked', installationId: 'ec2', label: 'EC2' }
         : { status: 'key-permissions', identityFile: ec2.identityFile, message: 'Other users on Mac can read ~/.ssh/aws.pem, so SSH refuses it.' },
     })
+    card.openSshDetails()
     await card.add()
     expect(calls.ssh[0]?.fixIdentityFilePermissions).toBeUndefined()
     expect(card.keyPermissions).toEqual({ identityFile: ec2.identityFile, message: 'Other users on Mac can read ~/.ssh/aws.pem, so SSH refuses it.' })
@@ -429,6 +458,7 @@ describe('SSH with a target and a key the person names', () => {
         return { status: 'key-permissions', identityFile: ec2.identityFile, message: 'SSH refuses it.' }
       },
     })
+    card.openSshDetails()
     await card.add()
     await card.fixKeyPermissions()
     expect(card.failure?.message).toBe('~/.ssh/aws.pem belongs to another user, so Solus does not change it.')
@@ -442,6 +472,7 @@ describe('SSH with a target and a key the person names', () => {
       ask: { reason: 'Add the EC2 box.', ...ec2 },
       addOverSsh: async () => { throw new Error('No file at ~/.ssh/aws.pem on Mac. Choose the private key on Mac.') },
     })
+    card.openSshDetails()
     await card.add()
     expect(card.failure).toEqual({ field: 'identity', message: 'No file at ~/.ssh/aws.pem on Mac. Choose the private key on Mac.' })
     expect(card.statusCard).toBeNull()
@@ -449,5 +480,92 @@ describe('SSH with a target and a key the person names', () => {
 
   test('the SSH result for a readable key maps to a fix', () => {
     expect(sshCardOutcome({ status: 'key-permissions', identityFile: '~/k.pem', message: 'Refused.' })).toEqual({ kind: 'key-permissions', identityFile: '~/k.pem', message: 'Refused.' })
+  })
+})
+
+// The order of a drop on the host map (docs/host-map.md, "How Solus pairs a machine"):
+// a join with no code, then SSH with the access the session host has, then a code.
+describe('a found machine: join, then SSH, then a code', () => {
+  const found: AddMachineCandidate = { key: 'nearby:y', label: 'HLUSMAC', detail: 'http://10.10.1.237:3001', way: 'code', minted: false, url: 'http://10.10.1.237:3001', sshTarget: '10.10.1.237', isMatch: false }
+  const refuseJoin = async (): Promise<HostListing> => { throw new Error('That machine needs a pairing code.') }
+
+  test('one Add joins with no code first; nothing goes over SSH when the join works', async () => {
+    const { card, calls } = harness([found], { sessionHostUser: 'sidhu' })
+    await card.add()
+    expect(calls.pair).toEqual([{ url: found.url }])
+    expect(calls.ssh).toEqual([])
+    expect(readAddMachineOutcome(calls.answers[0])).toMatchObject({ status: 'added', way: 'code' })
+  })
+
+  test('a refused join tries SSH with the session host\'s user and keys, in the same Add', async () => {
+    const { card, calls } = harness([found], { sessionHostUser: 'sidhu', pair: refuseJoin })
+    await card.add()
+    expect(calls.ssh).toHaveLength(1)
+    expect(calls.ssh[0]).toMatchObject({ sshTarget: 'sidhu@10.10.1.237' })
+    expect(calls.ssh[0].authSecret).toBeUndefined()
+    expect(card.isSshDetailsOpen).toBe(false)
+    expect(readAddMachineOutcome(calls.answers[0])).toMatchObject({ status: 'added', way: 'ssh' })
+  })
+
+  test('refused keys open the SSH details, with the user filled in, and the password goes next', async () => {
+    let refuse = true
+    const { card, calls } = harness([found], {
+      sessionHostUser: 'sidhu',
+      pair: refuseJoin,
+      addOverSsh: async () => refuse ? { status: 'needs-auth', sshTarget: 'sidhu@10.10.1.237', message: 'SSH refused the keys.' } : { status: 'linked', installationId: 'mac', label: 'Mac' },
+    })
+    await card.add()
+    expect(card.isSshDetailsOpen).toBe(true)
+    expect(card.sshUser).toBe('sidhu')
+    expect(card.failure?.field).toBe('password')
+    expect(calls.answers).toEqual([])
+
+    refuse = false
+    card.password = 'secret-pass'
+    await card.add()
+    // From the details, Add goes over SSH at once: the join was already refused.
+    expect(calls.pair).toHaveLength(1)
+    expect(calls.ssh[1]).toMatchObject({ sshTarget: 'sidhu@10.10.1.237', authSecret: 'secret-pass' })
+    expect(readAddMachineOutcome(calls.answers[0])).toMatchObject({ status: 'added', way: 'ssh' })
+  })
+
+  test('SSH that cannot connect leaves a code, the last way, and SSH is the way back', async () => {
+    const { card } = harness([found], {
+      pair: refuseJoin,
+      addOverSsh: async () => { throw new Error('Solus could not read 10.10.1.237. ssh: connect to host 10.10.1.237 port 22: Connection refused') },
+    })
+    await card.add()
+    expect(card.isSshDetailsOpen).toBe(false)
+    expect(card.useCode).toBe(true)
+    expect(card.showsCodeField).toBe(true)
+    expect(card.failure).toEqual({ field: 'general', message: 'SSH could not reach 10.10.1.237: connection refused.' })
+    expect(card.canUseSsh).toBe(true)
+
+    card.useSsh()
+    expect(card.isSshDetailsOpen).toBe(true)
+    expect(card.useCode).toBe(false)
+    expect(card.canUseCode).toBe(true)
+  })
+
+  test('a row the person chose a code for does not try SSH', async () => {
+    const { card, calls } = harness([found], { pair: refuseJoin })
+    card.enterCode()
+    await card.add()
+    expect(calls.ssh).toEqual([])
+    expect(card.failure?.field).toBe('code')
+  })
+
+  test('a config row with no Solus address has no code to fall back to', async () => {
+    const config: AddMachineCandidate = { key: 'ssh:box', label: 'box', detail: '10.10.1.50', way: 'ssh', minted: false, sshTarget: 'box', isMatch: false }
+    const { card } = harness([config], {
+      addOverSsh: async () => { throw new Error('ssh: connect to host box port 22: Operation timed out') },
+    })
+    expect(card.canUseSsh).toBe(false)
+    await card.add()
+    expect(card.canUseCode).toBe(false)
+    await card.add()
+    expect(card.useCode).toBe(false)
+    expect(card.isSshDetailsOpen).toBe(true)
+    expect(card.failure?.field).toBe('general')
   })
 })

@@ -1,4 +1,5 @@
-import { prefetchStartupTranscript } from '@solus/workspace-ui/contexts/workspace/startup-transcript'
+import { startupTranscript } from '@solus/workspace-ui/contexts/workspace/startup-transcript'
+import { attachSessionHistoryDeviceCache } from '@solus/workspace-ui/contexts/workspace/session-history-device-cache'
 import '@solus/workspace-ui/index.css'
 import { TransportDisconnectedError } from '@solus/client-core/ws-transport'
 import { localHost } from '@solus/client-core/server-connection'
@@ -10,6 +11,7 @@ import { renderFatal } from './boot-scene'
 import { startScrollReveal } from '@solus/workspace-ui/lib/scroll-reveal'
 import type { LocalConnectionInfo, NativeSolusAPI } from '@solus/contracts/host-api'
 import { appWindowRequestOf, type AppWindowRequest } from '@solus/contracts/app-shortcuts'
+import { keepLoadingMarkInPhase } from '@solus/workspace-ui/lib/loading-mark'
 
 window.addEventListener('unhandledrejection', (event) => {
   if (event.reason instanceof TransportDisconnectedError) event.preventDefault()
@@ -82,7 +84,8 @@ async function boot(): Promise<void> {
   } else {
     bootWithoutLocalHost(nativeApi)
   }
-  void prefetchStartupTranscript()
+  attachSessionHistoryDeviceCache()
+  void startupTranscript.prefetch()
   // Every catalog entry is eagerly desired: known remote hosts hold live
   // supervised sockets from boot, so their rows go live instead of cached. The
   // catalog names no listed host before its list is read (the servers store
@@ -99,6 +102,8 @@ async function boot(): Promise<void> {
     import('@solus/workspace-ui/components/layout/WorkspaceLayout.svelte'),
   ])
   performance.mark('solus.boot.modules')
+  // A loading mark that takes the splash's place continues its drawing.
+  keepLoadingMarkInPhase(root)
   root.innerHTML = ''
   mount(App, {
     target: root,

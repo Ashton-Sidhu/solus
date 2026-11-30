@@ -9,7 +9,9 @@
 // Editor mechanics sit behind AutocompleteEditor so the same machine drives the
 // CodeMirror prompt input and the Tiptap document editor without leaking either
 // editor's transaction model.
-import { planKey, worktreeProjectRoot } from "@solus/contracts/types";
+import { planKey } from "@solus/contracts/types";
+import type { IntegrationPlace } from "@solus/contracts/integration-types";
+import { mcpListPlace } from "@solus/client-core/mcp-scope";
 import { joinHostPath } from "@solus/contracts/host-path";
 import type {
   AgentId,
@@ -54,6 +56,7 @@ import {
 import { ReferenceIndex } from "./unified-autocomplete/reference-index.svelte";
 import type { FleetMachine } from "../fleet/lib/fleet-model";
 import { autocompleteSessionChangedFiles } from "./autocomplete-scope";
+import { searchFolders } from "../../lib/search-folders";
 import { serverConnections } from "@solus/client-core/server-connections";
 import { mcpStore } from "../../contexts/mcp";
 import type { McpPromptChoice } from "../input/lib/mcp-prompt-composer.svelte";
@@ -76,6 +79,11 @@ export interface AutocompleteDeps {
    *  detached editor has no session and therefore no session-file group. */
   sessionId?: () => string | undefined;
   workingDirectory: () => string | undefined;
+  /** The codebase of the composer's session: its MCP prompts and resources list in place of the project's. */
+  codebaseId?: () => string | null | undefined;
+  /** Folders that `@` files, `#` plans, and `#` pull requests also search, on
+   *  the same host as the working directory. Absent: the working directory only. */
+  otherFolders?: () => readonly string[];
   /** The hosts of this client, for the `#` menu's Hosts category. */
   hosts: () => readonly FleetMachine[];
   useRelativeFilePaths: () => boolean;
@@ -168,6 +176,7 @@ export class UnifiedAutocompleteController {
       pullRequests: deps.pullRequests,
       planStore: deps.planStore,
       workingDirectory: () => deps.workingDirectory(),
+      otherFolders: () => deps.otherFolders?.() ?? [],
       tabId: () => deps.tabId(),
       hosts: () => deps.hosts(),
     });
@@ -249,7 +258,7 @@ export class UnifiedAutocompleteController {
   #mcpPromptList = $derived.by(() => {
     const serverId = this.deps.serverId?.();
     if (!serverId || !this.deps.onMcpPrompt?.()) return null;
-    return mcpStore.prompts.listFor(serverId, this.#mcpProjectPath());
+    return mcpStore.prompts.listFor(serverId, this.#mcpPlace());
   });
 
   #mcpPromptItems = $derived.by((): MenuItem[] =>
@@ -278,20 +287,23 @@ export class UnifiedAutocompleteController {
     const open = new Set(this.#openFileItems.map((item) => item.token.kind === "file" ? item.token.path : ""));
     return this.#fileResults
       .map((file) => {
+        // The mention writes the path the setting asks for. The row always shows the
+        // short form: relative to the working directory, else `<folder>/<path>`.
         const path = this.deps.useRelativeFilePaths() ? file.display : file.path;
         return fileMenuItem(
           file.isDir ? `${path}/` : path,
           file.isDir,
           file.isDir ? file.path : undefined,
+          file.label ?? file.display,
         );
       })
       .filter((item) => !open.has(item.token.kind === "file" ? item.token.path : ""));
   });
 
   /** The folder the MCP lists are kept for: the project of the working directory, so every worktree of it shares one list. */
-  #mcpProjectPath(): string | undefined {
-    const workingDirectory = this.deps.workingDirectory();
-    return workingDirectory && worktreeProjectRoot(workingDirectory);
+  /** The place whose MCP lists the menus show (docs/plans/project-mcp-servers.md decision 9). */
+  #mcpPlace(): IntegrationPlace | undefined {
+    return mcpListPlace(this.deps.codebaseId?.(), this.deps.workingDirectory());
   }
 
   /** The host whose MCP resources `@` lists: the run's, else the tab's. */
@@ -303,9 +315,8 @@ export class UnifiedAutocompleteController {
     if (!this.deps.onResource?.()) return [];
     const serverId = this.#resourceServerId();
     const integrations = resourceAttachments.integrationsOf(serverId);
-    const projectPath = this.#mcpProjectPath();
     const serverOf = (integrationId: string) => integrations.find((candidate) => candidate.id === integrationId);
-    const lists = mcpStore.resources.listFor(serverId, projectPath);
+    const lists = mcpStore.resources.listFor(serverId, this.#mcpPlace());
     const resources = lists.resources.flatMap((entry) => {
       const integration = serverOf(entry.integrationId);
       return integration ? [resourceMenuItem(entry, integration)] : [];
@@ -487,7 +498,7 @@ export class UnifiedAutocompleteController {
       this.#warmedForAnchor = trigger.anchor;
       if (this.deps.onResource?.()) {
         resourceAttachments.loadInstalled();
-        mcpStore.resources.ensure(this.#resourceServerId(), this.#mcpProjectPath());
+        mcpStore.resources.ensure(this.#resourceServerId(), this.#mcpPlace());
       }
     }
     if (trigger.char === "/" && this.#warmedForAnchor !== trigger.anchor) {
@@ -510,8 +521,8 @@ export class UnifiedAutocompleteController {
     if (this.#fileSearchTimer) clearTimeout(this.#fileSearchTimer);
     this.#fileSearchTimer = setTimeout(
       async () => {
-        const workingDirectory = this.deps.workingDirectory();
-        if (!workingDirectory) {
+        const roots = searchFolders(this.deps.workingDirectory(), this.deps.otherFolders?.() ?? []);
+        if (roots.length === 0) {
           this.#fileResults = [];
           this.#fileTotal = 0;
           this.#fileSearchTimer = null;
@@ -521,10 +532,7 @@ export class UnifiedAutocompleteController {
         const api = serverId
           ? serverConnections.apiFor(serverId)
           : this.deps.session.apiFor(this.deps.tabId());
-        const result = await api.searchFiles(
-          query,
-          workingDirectory,
-        );
+        const result = await api.searchFiles(query, roots);
         if (searchId !== this.#fileSearchId) return;
         this.#fileResults = result.files;
         this.#fileTotal = result.files.length;
@@ -540,7 +548,7 @@ export class UnifiedAutocompleteController {
   /** Opening `/` reads the MCP prompts once if they were never read; a kept list stays fresh through host events. */
   #warmMcpPrompts() {
     const serverId = this.deps.serverId?.();
-    if (serverId && this.deps.onMcpPrompt?.()) mcpStore.prompts.ensure(serverId, this.#mcpProjectPath());
+    if (serverId && this.deps.onMcpPrompt?.()) mcpStore.prompts.ensure(serverId, this.#mcpPlace());
   }
 
   /** One key, one index: opening `#` warms all six categories concurrently,

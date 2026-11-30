@@ -8,7 +8,7 @@ import { CloudTranscriptStore, workspaceCloudTranscriptDeps } from './cloud-tran
 import { recordHomeOf } from './machine-references'
 import { splitHostKey } from '@solus/client-core/host-key'
 import { browserStore } from '../browser/browser.store.svelte'
-import type { AgentId, PermissionMode, Tab, Prompt, Session, SessionSpec, RunConfig, RunLocation, Attachment, PlanDescriptor, SessionCtx, IpcContext, ModelConfig, RuntimeSessionInfo, GitCheckout, ThreadGoal, ThreadGoalSetRequest, QuestionRequest, SessionReference } from '@solus/contracts/types'
+import type { AgentId, PermissionMode, Tab, Prompt, Session, SessionSpec, RunConfig, RunLocation, Attachment, PlanDescriptor, SessionCtx, IpcContext, ModelConfig, RuntimeSessionInfo, GitCheckout, ThreadGoal, ThreadGoalSetRequest, SessionReference, WatchSessionResult } from '@solus/contracts/types'
 import { type RepoRef } from '@solus/contracts/providers'
 import { type ReviewGuideTarget } from '@solus/contracts/review'
 import type { SolusEventMap, Via } from '@solus/contracts/analytics-events'
@@ -75,7 +75,7 @@ import { requestInputFocus } from '../../lib/inputFocus'
 import { projectDirLabel } from '../../lib/paths'
 import { NEW_CHAT_DIRECTORY } from '@solus/contracts/chat'
 import { disposeGitActions } from '../../lib/git-actions.svelte'
-import { prioritizeTabHydration } from './session-bootstrap'
+import { SessionBootstrap } from './session-bootstrap'
 import { serverConnections } from '@solus/client-core/server-connections'
 import { isWaitingForHost } from '@solus/client-core/host-readiness'
 import { LOCAL_SERVER_ID } from '@solus/client-core/known-host'
@@ -198,6 +198,8 @@ export class WorkspaceContext implements SurfaceContext {
   readonly prReview: PrReviewActions
   readonly metadata: SessionMetadata
   readonly opening: SessionOpening
+  /** Tab restoration, restored-tab hydration, and reconnect resync. */
+  readonly bootstrap: SessionBootstrap
   readonly drafts: SessionDrafts
   readonly dispatch: PromptDispatch
   /** A started session's run host changes between turns (docs/plans/portable-sessions.md §10). */
@@ -257,6 +259,7 @@ export class WorkspaceContext implements SurfaceContext {
     this.prReview = new PrReviewActions(this)
     this.metadata = new SessionMetadata(this)
     this.opening = new SessionOpening(this)
+    this.bootstrap = new SessionBootstrap(this)
     this.drafts = new SessionDrafts(this)
     this.dispatch = new PromptDispatch(this)
     this.runHosts = new RunHostChanges(this, (tabId) => {
@@ -633,9 +636,9 @@ export class WorkspaceContext implements SurfaceContext {
    *  surface shows a tab that is not active, and a page can cover one that is.
    *  A tab already loaded is left as it is. */
   loadShownConversations(): void {
-    if (this.showsConversation && this.activeTabId) prioritizeTabHydration(this, this.activeTabId)
+    if (this.showsConversation && this.activeTabId) this.bootstrap.prioritizeTabHydration(this.activeTabId)
     const surfaceTabId = this.chatSurfaceTabId
-    if (surfaceTabId) prioritizeTabHydration(this, surfaceTabId)
+    if (surfaceTabId) this.bootstrap.prioritizeTabHydration(surfaceTabId)
   }
 
   setActiveTab(tabId: string): void {
@@ -1059,14 +1062,19 @@ export class WorkspaceContext implements SurfaceContext {
     void this.refreshThreadGoal(session.id)
   }
 
-  applyPendingQuestions(tabId: string, pendingQuestions: QuestionRequest[] | undefined): void {
-    const session = this.sessionFor(tabId)
-    if (!session || !pendingQuestions) return
-    for (const question of pendingQuestions) {
+  /**
+   * The state that a watch reply carries: the open questions, the folders, and
+   * the codebase. A reply is never held or dropped as the replayed events of an
+   * opening watch can be, so this state cannot be lost. Later changes come as events.
+   */
+  applyWatchReply(session: Session, watched: Pick<WatchSessionResult, 'pendingQuestions' | 'sessionFolders' | 'codebase'>): void {
+    for (const question of watched.pendingQuestions ?? []) {
       if (!session.questionQueue.some((current) => current.questionId === question.questionId)) {
         session.questionQueue.push(question)
       }
     }
+    if (watched.sessionFolders) session.sessionFolders = watched.sessionFolders
+    if (watched.codebase) this.eventReducer.applySessionCodebase(session, watched.codebase.codebaseId)
   }
 
   async refreshThreadGoal(sessionId: string): Promise<void> {
@@ -1297,7 +1305,7 @@ export class WorkspaceContext implements SurfaceContext {
     // retries a failed load. Showing it is what loads it the first time
     // (`loadShownConversations`), but a conversation already on screen changes
     // no location, so only the click can try again.
-    prioritizeTabHydration(this, tabId)
+    this.bootstrap.prioritizeTabHydration(tabId)
     const companion = this.router.companionPane
     if (companion && tabId === this.chatSurfaceTabId) {
       this.router.focusPane(companion.id)
@@ -2160,6 +2168,11 @@ export class WorkspaceContext implements SurfaceContext {
     return this.router.params('settings')?.projectCwd ?? null
   }
 
+  /** The codebase of the MCP page's scope (docs/plans/project-mcp-servers.md), or null. */
+  get settingsScopeCodebaseId(): string | null {
+    return this.settingsTab === 'mcp' ? this.router.params('settings')?.codebase ?? null : null
+  }
+
   /** The Webhooks page's view, as query text; empty when the page has none. */
   get settingsWebhooksView(): string {
     return this.router.params('settings')?.webhooks ?? ''
@@ -2333,13 +2346,14 @@ export class WorkspaceContext implements SurfaceContext {
     })
   }
 
-  openFileInFiles(file: FilePreviewRequest, sourceId: string): void {
+  /** `folder` opens the Files pane on another folder of the session, on the same host: a search result of that folder. */
+  openFileInFiles(file: FilePreviewRequest, sourceId: string, folder?: string): void {
     const run = this.runFor(sourceId)
-    const environment = this.environment.environmentFor(run)
-    if (!environment.cwd || environment.cwd === '~') return
+    const cwd = folder ?? this.environment.environmentFor(run).cwd
+    if (!cwd || cwd === '~') return
     this.router.navigate({
       name: 'files',
-      params: { serverId: this.serverIdForRun(run), cwd: environment.cwd, path: file.path, line: file.line },
+      params: { serverId: this.serverIdForRun(run), cwd, path: file.path, line: file.line },
     })
   }
 

@@ -1,13 +1,15 @@
 import { materializeStartupTranscript } from './startup-session'
 import { NEW_CHAT_DIRECTORY } from '@solus/contracts/chat'
 import { afterPaint } from '../../lib/after-paint'
-import { markStartupTranscriptApplied } from './startup-transcript'
-import { INITIAL_HISTORY_TURNS, requestSessionHistoryPage } from '@solus/client-core/session-history-page'
-import { defaultContextWindowFor, isSessionBusyStatus, PERMISSION_MODES, type Message, type ModelConfig, type RunConfig, type Session, type SessionMeta, type WatchSessionResult } from '@solus/contracts/types'
+import { startupTranscript } from './startup-transcript'
+import { INITIAL_HISTORY_TURNS, sessionHistoryReader } from '@solus/client-core/session-history-page'
+import type { SessionHistoryPageRequest } from '@solus/contracts/session-history'
+import { defaultContextWindowFor, isSessionBusyStatus, PERMISSION_MODES, type Message, type ModelConfig, type RunConfig, type Session, type SessionDescription, type SessionMeta, type WatchSessionResult } from '@solus/contracts/types'
 import { hostCatalog } from '@solus/client-core/host-catalog'
 import { makePrompt, makeSession, makeTab } from './session.factories'
 import { taskTargetFrom } from './session-draft.svelte'
 import { loadRestoredSessionTranscript } from './session-transcript'
+import { canReusePaintedPage, seedCachedSessionTranscript } from './session-open-cache'
 import { fitTranscriptToWatch } from './running-turn-fit'
 import { applyRuntimeConfig, followThreadProvider, nextMsgId, parentSessionIdOf } from './session.utils'
 import { initDraftState, loadCachedStart, loadDrafts, loadPersistedSessionDrafts, loadPersistedTabs, type PersistedTab, type PersistedTabs, type TabDrafts } from './tab-persistence'
@@ -28,14 +30,186 @@ interface RestoredHydrationState {
   hasStartedMetadataReads: boolean
 }
 
-interface RestoredWorkspaceState {
-  snapshot: PersistedTabs | null
-  hydration: RestoredHydrationState | null
-}
+/**
+ * Owns tab restoration, cold-tab hydration, and reconnect resync state for one
+ * workspace (sibling to `SessionOpening`).
+ */
+export class SessionBootstrap {
+  private materialized = false
+  private snapshot: PersistedTabs | null = null
+  private hydration: RestoredHydrationState | null = null
 
-/** One restore record per workspace. The snapshot guards synchronous
- * materialization; hydration owns all later startup, selection, and retry work. */
-const restorations = new WeakMap<WorkspaceContext, RestoredWorkspaceState>()
+  constructor(private readonly workspace: WorkspaceContext) {}
+
+  private async hydrateRestoredTab(tabId: string): Promise<void> {
+    const state = this.hydration
+    if (!state) return
+    const snapTab = state.pending.get(tabId)
+    if (!snapTab) return
+    const existing = state.running.get(tabId)
+    if (existing) return existing
+
+    const hydration = hydrateTab(this.workspace, snapTab)
+      .then((applied) => {
+        if (applied) state.pending.delete(tabId)
+      })
+      .finally(() => {
+        state.running.delete(tabId)
+      })
+    state.running.set(tabId, hydration)
+    return hydration
+  }
+
+  /** Hydrate an inactive persisted tab when the user selects it (or it is live). */
+  prioritizeTabHydration(tabId: string): void {
+    if (!this.hydration?.pending.has(tabId)) return
+    // A connection failure leaves the tab pending. Selection, startup retry, or
+    // reconnect will call the same operation again; no separate retry path exists.
+    void this.hydrateRestoredTab(tabId).catch(() => null)
+  }
+
+  /**
+   * Synchronous first step: read persisted tabs and drafts from localStorage
+   * and materialize tabs into the workspace context so the tab strip paints on
+   * the first mounted frame.
+   */
+  materializeTabs(): void {
+    if (this.materialized) return
+    this.materialized = true
+    const ctx = this.workspace
+    const snapshot = loadPersistedTabs()
+    const drafts = loadDrafts()
+    this.snapshot = snapshot
+    this.hydration = null
+    initDraftState(drafts)
+    const persistedDrafts = loadPersistedSessionDrafts()
+    if (persistedDrafts) ctx.drafts.restoreSessionDrafts(persistedDrafts)
+    ctx.router.restoreStrips(snapshot?.strips)
+    if (!snapshot?.tabs?.length) {
+      const hasCurrentDraftSnapshot = ctx.drafts.sessionDrafts.size > 0
+      if (drafts) ctx.activeInput.text = drafts.activeInputText
+      this.restoreLocation(snapshot?.location)
+      const destination = ctx.router.destination
+      const hasVisibleDraft = destination.name === 'draft' && ctx.drafts.sessionDrafts.has(destination.params.draftId)
+      if (!hasVisibleDraft && destination.name === 'chat') {
+        let latestDraftId: string | null = null
+        for (const draftId of ctx.drafts.sessionDrafts.keys()) latestDraftId = draftId
+        if (latestDraftId) ctx.drafts.openDraft(latestDraftId)
+      }
+      seedSessionDraft(ctx)
+      if (!hasCurrentDraftSnapshot && ctx.activeInput.text) {
+        let latestDraftId: string | null = null
+        for (const draftId of ctx.drafts.sessionDrafts.keys()) latestDraftId = draftId
+        const draft = latestDraftId ? ctx.drafts.sessionDrafts.get(latestDraftId) : undefined
+        if (draft?.isEmpty) {
+          draft.prompt.text = ctx.activeInput.text
+          ctx.activeInput.text = ''
+        }
+      }
+      ctx.lifecycle.hydrating = false
+      return
+    }
+    _materializeTabs(ctx, snapshot.tabs, snapshot.tabOrder, snapshot.activeTabId, drafts)
+    this.restoreLocation(snapshot.location)
+    materializeStartupTranscript(ctx, snapshot)
+    seedSessionDraft(ctx)
+    ctx.lifecycle.hydrating = false
+  }
+
+  restoreLocation(serialized: string | undefined): void {
+    if (!serialized) return
+    this.workspace.router.enter(serialized, { replace: true })
+    this.reconcileReloadLocation()
+  }
+
+  reconcileReloadLocation(): void {
+    const ctx = this.workspace
+    const hasRestoredTab = ctx.tabOrder.some((tabId) => !!ctx.tabs[tabId])
+    ctx.router.closeSurfacesWhere((ref) =>
+      (ref.name === 'chat' && !!ref.params.sessionId && !ctx.tabIdForSession(ref.params.sessionId))
+      || (ref.name === 'draft' && !ctx.drafts.sessionDrafts.has(ref.params.draftId)))
+    const destination = ctx.router.destination
+    if (destination.name === 'draft' && (hasRestoredTab || !ctx.drafts.sessionDrafts.has(destination.params.draftId))) {
+      ctx.router.closePane(ctx.router.leadingPane.id)
+    }
+  }
+
+  async bootstrapRuntimeTabs(): Promise<void> {
+    if (!this.materialized) this.materializeTabs()
+    if (!this.snapshot?.tabs?.length) return
+    const snapshot = this.snapshot
+    const ctx = this.workspace
+
+    let state = this.hydration
+    if (!state) {
+      state = {
+        pending: new Map(snapshot.tabs.map((snapTab) => [snapTab.tabId, snapTab])),
+        running: new Map(),
+        hasStartedMetadataReads: false,
+      }
+      this.hydration = state
+    }
+
+    if (!ctx.tabs[ctx.activeTabId]) {
+      ctx.activeTabId = ctx.tabOrder.find((tabId) => ctx.tabs[tabId]) ?? ''
+    }
+    ctx.pruneTabOrder()
+    const activeHydration = ctx.activeTabId ? this.hydrateRestoredTab(ctx.activeTabId) : Promise.resolve()
+    const surfaceTabId = ctx.chatSurfaceTabId
+    if (surfaceTabId) void this.hydrateRestoredTab(surfaceTabId).catch(() => null)
+    void afterPaint().then(() => startRestoredMetadataReads(ctx, snapshot.tabs, state))
+    await activeHydration
+  }
+
+  async resyncRuntime(serverId?: string): Promise<void> {
+    const ctx = this.workspace
+    const tabIds = ctx.tabOrder.filter((tabId) => !serverId || runHost(ctx.sessionFor(tabId)?.run) === serverId)
+    for (const tabId of tabIds) {
+      const sessionId = ctx.tabs[tabId]?.sessionId
+      if (!sessionId) continue
+      const session = ctx.sessions.byId[sessionId]
+      if (session) session.isStreamingText = false
+      delete ctx.lifecycle.turnSnapshots[sessionId]
+    }
+    const sessionIds = [...new Set(tabIds.map((tabId) => ctx.tabs[tabId]?.sessionId).filter(Boolean))]
+    await Promise.all(sessionIds.map(async (sessionId) => {
+      const session = ctx.sessions.byId[sessionId]
+      const tabId = ctx.tabIdsForSession(sessionId)[0]
+      if (!session || !tabId || session.forked) return
+
+      if (this.hydration?.pending.has(tabId)) {
+        await this.hydrateRestoredTab(tabId).catch(() => null)
+        return
+      }
+
+      const api = ctx.apiFor(tabId)
+      const afterEvent = ctx.eventReducer.cursorOf(sessionId)
+      const resumed = afterEvent ? await api.watchSession({ sessionId, attachRuntime: true, afterEvent }).catch(() => null) : null
+      const watched = resumed?.resumed ? resumed : await api.watchSession({
+        sessionId,
+        attachRuntime: true,
+      }).catch(() => null)
+      if (watched?.execution) ctx.sessions.adoptExecution(runHost(session.run), sessionId, watched.execution)
+
+      void ctx.queue.refresh(tabId).catch(() => null)
+
+      const environmentRefresh = ctx.environment.refreshEnvironment(ctx, { sourceId: tabId, level: 'status', force: false }).catch(() => null)
+
+      const info = watched?.runtime ?? null
+      if (info) {
+        applyRuntimeConfig(session, info)
+        session.status = info.status
+        session.rateLimitInfo = info.rateLimitInfo
+        ctx.lifecycle.reconcileQueuedPrompts(tabId, info.queuedPrompts)
+      } else if (session.agentSessionId) {
+        session.status = 'idle'
+        session.rateLimitInfo = null
+      }
+      if (session.agentSessionId) void ctx.refreshThreadGoal(session.id)
+      await environmentRefresh
+    }))
+  }
+}
 
 /** History hydration replaces the provider transcript wholesale. Preserve an
  * activity row (an agent switch, a decision) that arrived live while a restored
@@ -49,98 +223,6 @@ export function replaceHydratedMessages(session: Pick<Session, 'messages'>, hydr
   session.messages.splice(0, session.messages.length, ...hydrated, ...liveActivity)
 }
 
-async function hydrateRestoredTab(
-  ctx: WorkspaceContext,
-  state: RestoredHydrationState,
-  tabId: string,
-): Promise<void> {
-  const snapTab = state.pending.get(tabId)
-  if (!snapTab) return
-  const existing = state.running.get(tabId)
-  if (existing) return existing
-
-  const hydration = hydrateTab(ctx, snapTab)
-    .then((applied) => {
-      if (applied) state.pending.delete(tabId)
-    })
-    .finally(() => {
-      state.running.delete(tabId)
-    })
-  state.running.set(tabId, hydration)
-  return hydration
-}
-
-/** Hydrate an inactive persisted tab when the user selects it (or it is live). */
-export function prioritizeTabHydration(ctx: WorkspaceContext, tabId: string): void {
-  const state = restorations.get(ctx)?.hydration
-  if (!state?.pending.has(tabId)) return
-  // A connection failure leaves the tab pending. Selection, startup retry, or
-  // reconnect will call the same operation again; no separate retry path exists.
-  void hydrateRestoredTab(ctx, state, tabId).catch(() => null)
-}
-
-/**
- * Synchronous first step: read the persisted snapshot + drafts from localStorage
- * and materialize all tabs/sessions/order/active-tab into the workspace context so
- * the tab strip paints on the very first mounted frame — no server round trip gates
- * this. The async runtime-attach (createTab registrations, transcript load, bind)
- * runs later from bootstrapRuntimeTabs.
- *
- * Releases the `hydrating` gate: in-memory state now mirrors the saved snapshot, so
- * the persist effects can re-run without clobbering it. Per-session `loadingHistory`
- * (set during attach) covers the conversation skeleton, so the gate need not wait on
- * transcript/bind. Call once during App setup; re-entry is guarded.
- */
-export function materializeTabs(ctx: WorkspaceContext): void {
-  if (restorations.has(ctx)) return
-  const snapshot = loadPersistedTabs()
-  const drafts = loadDrafts()
-  restorations.set(ctx, { snapshot, hydration: null })
-  // Seed the live draft map so unvisited tabs retain their saved drafts even
-  // though the new per-keystroke effect only patches the active tab.
-  initDraftState(drafts)
-  // Before the location, so a restored `draft/<id>` route resolves to the draft
-  // it names rather than being dropped as a dead pane.
-  const persistedDrafts = loadPersistedSessionDrafts()
-  if (persistedDrafts) ctx.drafts.restoreSessionDrafts(persistedDrafts)
-  // Before the location too: entering it shows the restored destination's strip.
-  ctx.router.restoreStrips(snapshot?.strips)
-  if (!snapshot?.tabs?.length) {
-    const hasCurrentDraftSnapshot = ctx.drafts.sessionDrafts.size > 0
-    if (drafts) ctx.activeInput.text = drafts.activeInputText
-    restoreLocation(ctx, snapshot?.location)
-    const destination = ctx.router.destination
-    const hasVisibleDraft = destination.name === 'draft' && ctx.drafts.sessionDrafts.has(destination.params.draftId)
-    // Keep a restored page in place. Only replace the empty chat pool, which
-    // has no conversation to render in this state.
-    if (!hasVisibleDraft && destination.name === 'chat') {
-      let latestDraftId: string | null = null
-      for (const draftId of ctx.drafts.sessionDrafts.keys()) latestDraftId = draftId
-      if (latestDraftId) ctx.drafts.openDraft(latestDraftId)
-    }
-    seedSessionDraft(ctx)
-    // Migrate the pre-session-draft text slot once. It no longer has a send
-    // path of its own, so leaving text there would make the new draft look
-    // empty while an invisible legacy composer still held the user's words.
-    if (!hasCurrentDraftSnapshot && ctx.activeInput.text) {
-      let latestDraftId: string | null = null
-      for (const draftId of ctx.drafts.sessionDrafts.keys()) latestDraftId = draftId
-      const draft = latestDraftId ? ctx.drafts.sessionDrafts.get(latestDraftId) : undefined
-      if (draft?.isEmpty) {
-        draft.prompt.text = ctx.activeInput.text
-        ctx.activeInput.text = ''
-      }
-    }
-    ctx.lifecycle.hydrating = false
-    return
-  }
-  _materializeTabs(ctx, snapshot.tabs, snapshot.tabOrder, snapshot.activeTabId, drafts)
-  restoreLocation(ctx, snapshot.location)
-  materializeStartupTranscript(ctx, snapshot)
-  seedSessionDraft(ctx)
-  ctx.lifecycle.hydrating = false
-}
-
 /**
  * A workspace with nothing restored opens onto a draft — the prompt the user was
  * going to write anyway. Nothing is created but the draft itself: no session, no
@@ -152,141 +234,6 @@ function seedSessionDraft(ctx: WorkspaceContext): void {
   // A restored draft is already the thing the seed would have created.
   if (ctx.drafts.sessionDrafts.size > 0) return
   ctx.drafts.openSessionDraft({ reveal: false })
-}
-
-/**
- * Re-enter the saved location, then drop any pane that points at a tab this boot
- * did not restore. The codec is already total, so a route that no longer parses
- * is gone by this point; this covers the one thing it cannot know — whether the
- * chat a pane names still exists.
- */
-export function restoreLocation(ctx: WorkspaceContext, serialized: string | undefined): void {
-  if (!serialized) return
-  ctx.router.enter(serialized, { replace: true })
-  reconcileReloadLocation(ctx)
-}
-
-/** Make a reloaded location consistent with the durable tab snapshot. A draft
- * may remain saved for later, but it must not replace a session that survived
- * this reload. Web calls this after the address bar has supplied its location;
- * desktop calls it through restoreLocation above. */
-export function reconcileReloadLocation(ctx: WorkspaceContext): void {
-  const hasRestoredTab = ctx.tabOrder.some((tabId) => !!ctx.tabs[tabId])
-  // A surface that names a conversation or a draft this boot did not restore
-  // would render nothing.
-  ctx.router.closeSurfacesWhere((ref) =>
-    (ref.name === 'chat' && !!ref.params.sessionId && !ctx.tabIdForSession(ref.params.sessionId))
-    || (ref.name === 'draft' && !ctx.drafts.sessionDrafts.has(ref.params.draftId)))
-  // A draft must not replace a session that survived this reload; an empty one
-  // that was deliberately not restored is gone. The leading pane falls back to
-  // the active conversation.
-  const destination = ctx.router.destination
-  if (destination.name === 'draft' && (hasRestoredTab || !ctx.drafts.sessionDrafts.has(destination.params.draftId))) {
-    ctx.router.closePane(ctx.router.leadingPane.id)
-  }
-}
-
-/**
- * Async second step: register the materialized tabs with the server, hydrate the
- * active tab's transcript + bind its live session. Cold inactive tabs stay as
- * metadata until selected; busy tabs are promoted immediately. Assumes
- * materializeTabs already built the client-side tabs and falls back to running
- * it if the caller skipped it. Re-entry retries the active tab after a failed
- * connection; the per-tab running promise deduplicates concurrent callers.
- */
-export async function bootstrapRuntimeTabs(ctx: WorkspaceContext): Promise<void> {
-  if (!restorations.has(ctx)) materializeTabs(ctx)
-  const restoration = restorations.get(ctx)
-  if (!restoration?.snapshot?.tabs?.length) return
-  const snapshot = restoration.snapshot
-
-  let state = restoration.hydration
-  if (!state) {
-    state = {
-      pending: new Map(snapshot.tabs.map((snapTab) => [snapTab.tabId, snapTab])),
-      running: new Map(),
-      hasStartedMetadataReads: false,
-    }
-    restoration.hydration = state
-  }
-
-  if (!ctx.tabs[ctx.activeTabId]) {
-    ctx.activeTabId = ctx.tabOrder.find((tabId) => ctx.tabs[tabId]) ?? ''
-  }
-  ctx.pruneTabOrder()
-  const activeHydration = ctx.activeTabId ? hydrateRestoredTab(ctx, state, ctx.activeTabId) : Promise.resolve()
-  // A chat surface restored beside it is on screen too. Later navigation loads
-  // what it shows itself (`loadShownConversations`).
-  const surfaceTabId = ctx.chatSurfaceTabId
-  if (surfaceTabId) void hydrateRestoredTab(ctx, state, surfaceTabId).catch(() => null)
-  void afterPaint().then(() => startRestoredMetadataReads(ctx, snapshot.tabs, state))
-  await activeHydration
-}
-
-/**
- * Re-register tabs with the server and re-bind any alive sessions without
- * clearing client state. Used by the network-gap recovery path.
- */
-export async function resyncRuntime(ctx: WorkspaceContext, serverId?: string): Promise<void> {
-    const tabIds = ctx.tabOrder.filter((tabId) => !serverId || runHost(ctx.sessionFor(tabId)?.run) === serverId)
-    // Clear only the affected host's in-flight activity before replay without
-    // churning healthy tabs on other connections.
-    for (const tabId of tabIds) {
-      const sessionId = ctx.tabs[tabId]?.sessionId
-      if (!sessionId) continue
-      const session = ctx.sessions.byId[sessionId]
-      if (session) session.isStreamingText = false
-      delete ctx.lifecycle.turnSnapshots[sessionId]
-    }
-    // Re-register per session, not per tab: a split chat is one watch, and one
-    // watch is what the host fans out to.
-    const sessionIds = [...new Set(tabIds.map((tabId) => ctx.tabs[tabId]?.sessionId).filter(Boolean))]
-    await Promise.all(sessionIds.map(async (sessionId) => {
-      const session = ctx.sessions.byId[sessionId]
-      const tabId = ctx.tabIdsForSession(sessionId)[0]
-      if (!session || !tabId || session.forked) return
-
-      // A reset can arrive while this restored tab still has no durable history.
-      // Use the same history -> watch -> bind operation as boot and selection;
-      // subscribing here first would recreate the startup race.
-      const restoredState = restorations.get(ctx)?.hydration
-      if (restoredState?.pending.has(tabId)) {
-        await hydrateRestoredTab(ctx, restoredState, tabId).catch(() => null)
-        return
-      }
-
-      // Re-register with the server so event routing is alive again. The same
-      // round trip attaches to a live or starting turn. The rows on screen stay,
-      // so the replay resumes after the last event applied; a host that cannot
-      // resume it replays the turn from its start.
-      const api = ctx.apiFor(tabId)
-      const afterEvent = ctx.eventReducer.cursorOf(sessionId)
-      const resumed = afterEvent ? await api.watchSession({ sessionId, attachRuntime: true, afterEvent }).catch(() => null) : null
-      const watched = resumed?.resumed ? resumed : await api.watchSession({
-        sessionId,
-        attachRuntime: true,
-      }).catch(() => null)
-      if (watched?.execution) ctx.sessions.adoptExecution(runHost(session.run), sessionId, watched.execution)
-
-      void ctx.queue.refresh(tabId).catch(() => null)
-
-      // Registration needs the watch above, hence not earlier.
-      const environmentRefresh = ctx.environment.refreshEnvironment(ctx, { sourceId: tabId, level: 'status', force: false }).catch(() => null)
-
-      const info = watched?.runtime ?? null
-      if (info) {
-        applyRuntimeConfig(session, info)
-        session.status = info.status
-        session.rateLimitInfo = info.rateLimitInfo
-        ctx.lifecycle.reconcileQueuedPrompts(tabId, info.queuedPrompts)
-      } else if (session.agentSessionId) {
-        // Session no longer alive.
-        session.status = 'idle'
-        session.rateLimitInfo = null
-      }
-      if (session.agentSessionId) void ctx.refreshThreadGoal(session.id)
-      await environmentRefresh
-    }))
 }
 
 /** Snapshots written before tabs carried a window have `contextWindow: null`,
@@ -441,7 +388,7 @@ function startRestoredMetadataReads(
         const session = tab ? ctx.sessions.byId[tab.sessionId] : undefined
         if (session?.agentSessionId !== snapTab.agentSessionId || !meta) return
         applyRestoredSessionMeta(session, meta)
-        if (isSessionBusyStatus(session.status)) prioritizeTabHydration(ctx, snapTab.tabId)
+        if (isSessionBusyStatus(session.status)) ctx.bootstrap.prioritizeTabHydration(snapTab.tabId)
       })
       .catch(() => null)
   }
@@ -496,32 +443,97 @@ async function hydrateTab(ctx: WorkspaceContext, snapTab: PersistedTab): Promise
   // bytes alongside the lineage, but build cards using the lineage below. A
   // worktree transcript lives under its checkout, not the repo root.
   const loadPath = checkoutGit(snapTab)?.worktreePath || displayCwd
+  const hostId = runHost(session.run)
+  const pageRequest: SessionHistoryPageRequest = {
+    sessionId: session.id, projectPath: loadPath, provider: snapshotProvider,
+    turnLimit: INITIAL_HISTORY_TURNS, deferArtifactHtml: true, replyLayout: true,
+    knownHistoryBlocks: [],
+  }
+  const usesCombinedOpen = !!snapTab.agentSessionId && !sessionHistoryReader.hasPrefetched(api, pageRequest)
+  let combinedDescription: SessionDescription | undefined
+  let combinedWatch: WatchSessionResult | undefined
+  let watching: Promise<WatchSessionResult> | undefined
+  if (usesCombinedOpen) ctx.eventReducer.holdEvents(session.id)
   const history = snapTab.agentSessionId
-    ? requestSessionHistoryPage(api, {
-        sessionId: session.id, projectPath: loadPath, provider: snapshotProvider,
-        turnLimit: INITIAL_HISTORY_TURNS, deferArtifactHtml: true, replyLayout: true,
-      })
+    ? (usesCombinedOpen
+        ? sessionHistoryReader.open(api, hostId, { ...pageRequest, openSession: true }, {
+            resume: {
+              onOpened: (opened) => {
+                combinedDescription = opened.openingDescription
+                combinedWatch = opened.resumedWatch
+              },
+            },
+          })
+        : sessionHistoryReader.consumeOrLoad(api, hostId, pageRequest))
     : undefined
   // Observe an early rejection while lineage is pending; awaiting history below
   // still propagates it so selection/reconnect can retry the hydration.
   void history?.catch(() => null)
-  const handoff = (await api.describeSession(session.id).catch(() => null))?.lineage ?? null
-  if (ctx.sessionFor(snapTab.tabId) !== session) return false
+  // Paint a resting restored tab from L1 or L2 IndexedDB cache immediately while
+  // waiting for the host (especially remote hosts connecting at boot).
+  const seeded = snapTab.agentSessionId && session.messages.length === 0 && !isSessionBusyStatus(session.status)
+    ? seedCachedSessionTranscript({
+        workspace: ctx,
+        tabId: snapTab.tabId,
+        serverId: hostId,
+        request: { ...pageRequest, projectPath: loadPath },
+        displayCwd,
+        targetSession: session,
+        applyMessages: (target, messages) => replaceHydratedMessages(target, messages),
+        onApplied: () => startupTranscript.markApplied(snapTab.tabId),
+      })
+    : { page: null }
+  if (!usesCombinedOpen && session.agentSessionId) {
+    // When startup already prefetched the history page, start the watch in
+    // parallel with describeSession instead of waiting an extra round trip.
+    ctx.eventReducer.holdEvents(session.id)
+    watching = api.watchSession({ sessionId: session.id, attachRuntime: true })
+    void watching.then((watched) => {
+      if (ctx.sessionFor(snapTab.tabId) === session) ctx.applyWatchReply(session, watched)
+    }, () => null)
+  }
+  let handoff: SessionDescription['lineage'] = null
+  if (usesCombinedOpen) {
+    try {
+      await history
+    } catch (error) {
+      ctx.eventReducer.releaseEvents(session.id)
+      session.loadingHistory = false
+      throw error
+    }
+    if (ctx.sessionFor(snapTab.tabId) !== session) {
+      if (combinedWatch) void api.unwatchSession(session.id).catch(() => {})
+      ctx.eventReducer.releaseEvents(session.id)
+      return false
+    }
+    handoff = combinedDescription?.lineage ?? null
+    if (combinedWatch) {
+      ctx.applyWatchReply(session, combinedWatch)
+      watching = Promise.resolve(combinedWatch)
+    }
+  } else {
+    handoff = (await api.describeSession(session.id).catch(() => null))?.lineage ?? null
+    if (ctx.sessionFor(snapTab.tabId) !== session) {
+      if (watching) {
+        void watching.then(() => api.unwatchSession(session.id).catch(() => {}), () => {})
+        ctx.eventReducer.releaseEvents(session.id)
+      }
+      return false
+    }
+  }
   const activeMember = handoff?.active
   if (activeMember) {
     session.handoffPending = !activeMember.providerSessionId
     followThreadProvider(session, activeMember.provider)
     session.agentSessionId = activeMember.providerSessionId
   }
-  // The watch travels beside the page and attaches to the live runtime. Its
-  // events are held until the page is applied: a page that leaves out a
-  // running turn paints with the watch's replay of it, so the conversation
-  // opens once with that turn (docs/plans/running-turn-open.md).
-  let watching: Promise<WatchSessionResult> | undefined
-  if (session.agentSessionId) {
+  // A pending-handoff tab learns its agentSessionId from describeSession above.
+  if (!watching && session.agentSessionId) {
     ctx.eventReducer.holdEvents(session.id)
     watching = api.watchSession({ sessionId: session.id, attachRuntime: true })
-    void watching.catch(() => null)
+    void watching.then((watched) => {
+      if (ctx.sessionFor(snapTab.tabId) === session) ctx.applyWatchReply(session, watched)
+    }, () => null)
   }
 
   if (snapTab.agentSessionId || handoff) {
@@ -551,7 +563,8 @@ async function hydrateTab(ctx: WorkspaceContext, snapTab: PersistedTab): Promise
           })
         : { messages: [], planIds: [], progress: null, truncated: false, before: undefined, pendingMessages: undefined }
       if (!shouldApply()) return false
-      const pageTurn = (await history?.catch(() => null))?.runningTurnStartedAt
+      const loadedPage = await history?.catch(() => null)
+      const pageTurn = loadedPage?.runningTurnStartedAt
       const watchedEarly = pageTurn === undefined ? undefined : await watching?.catch(() => null)
       if (!shouldApply()) return false
       const t = ctx.tabs[tabId]
@@ -561,16 +574,20 @@ async function hydrateTab(ctx: WorkspaceContext, snapTab: PersistedTab): Promise
         s.historyCursor = transcript.before
         s.historyPendingMessages = transcript.pendingMessages
       }
-      if (s && transcript.messages.length > 0) {
+      const alreadyPaintedSame = canReusePaintedPage(seeded.page, loadedPage ?? null, pageTurn)
+      if (s && transcript.messages.length > 0 && !alreadyPaintedSame) {
         // The host's rows take the place of a cloud copy shown while it was away.
         ctx.cloudTranscripts.release(s.id)
         replaceHydratedMessages(s, transcript.messages)
-        markStartupTranscriptApplied(tabId)
+        startupTranscript.markApplied(tabId)
         ctx.eventReducer.rebuildAgentConversations(s)
         s.progress = transcript.progress
         ctx.lifecycle.recomputeChangedFiles(tabId)
         for (const planId of transcript.planIds) void ctx.planStore.hydrateAnnotations(planId)
         if (transcript.endsInRefusedLogin) ctx.offerSignInAgain(s.id, s)
+      } else if (s && alreadyPaintedSame) {
+        ctx.lifecycle.recomputeChangedFiles(tabId)
+        for (const planId of transcript.planIds) void ctx.planStore.hydrateAnnotations(planId)
       }
       if (watchedEarly && watchedEarly.runningTurnStartedAt === pageTurn) ctx.eventReducer.releaseEvents(session.id)
       isPageRead = true
@@ -623,7 +640,6 @@ async function hydrateTab(ctx: WorkspaceContext, snapTab: PersistedTab): Promise
       ctx.eventReducer.releaseEvents(session.id)
     }
     if (watched.execution) ctx.sessions.adoptExecution(runHost(session.run), session.id, watched.execution)
-    ctx.applyPendingQuestions(snapTab.tabId, watched.pendingQuestions)
     const info = watched.runtime ?? null
     if (info && session) {
       applyRuntimeConfig(session, info)

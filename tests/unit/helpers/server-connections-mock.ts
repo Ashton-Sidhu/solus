@@ -13,7 +13,7 @@ const capabilities: HostCapabilities = {
   skillsSearch: true,
   voiceModel: true,
   automations: true,
-  editors: ['vscode', 'vim', 'nvim', 'helix'],
+  codeIntel: true,
   githubProvider: true,
 }
 

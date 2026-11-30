@@ -12,7 +12,12 @@
    * loopback servers it has (§9.1); no page, no scan. On your hosts lists the
    * servers found on this host and on each other host it reaches for the
    * person, one group for each host as its answer arrives (§8.9); an add, a
-   * test, or a change goes to that host through this one.
+   * test, or a change goes to that host through this one. With a project in
+   * the page's scope (docs/plans/project-mcp-servers.md), Installed lists the
+   * servers that can join that project's runs, each with its switch there, and
+   * a new server is available in that project only. A codebase scope is the
+   * same for the codebase, and On your hosts reads the files of each of its
+   * member projects (decision 12). `SettingsTabMcpScope` resolves the scope.
    */
   import { onDestroy, tick, untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
@@ -23,7 +28,8 @@
   import { hostPathBaseName } from "@solus/contracts/host-path";
   import { projectScopeOf } from "@solus/contracts/types";
   import { isChat } from "@solus/contracts/chat";
-  import { getSettingsContext, getWorkspaceContext, hosts } from "../../contexts";
+  import { codebasesStore, getSettingsContext, getWorkspaceContext, hosts, projectsStore } from "../../contexts";
+  import { isReplacedInScope, mcpPlaceChoices, mcpPlaceOf, mcpServersInScope, type McpScope } from "@solus/client-core/mcp-scope";
   import { serverConnections } from "@solus/client-core/server-connections";
   import { canOpenInConfiguredEditor, openInConfiguredEditor } from "../../lib/openExternalEditor";
   import { runningServers } from "../../contexts/running-servers/running-servers.store.svelte";
@@ -49,8 +55,10 @@
     serverId: string;
     hostLabel: string;
     searchQuery?: string;
+    /** The project or codebase of the page's scope on this host, as the host resolved it, or null for all projects. */
+    scope: McpScope | null;
   }
-  let { serverId, hostLabel, searchQuery = "" }: Props = $props();
+  let { serverId, hostLabel, searchQuery = "", scope }: Props = $props();
 
   /** What the page lists: everything, the installed servers alone, the servers in the host's config files, or one catalog category. */
   type McpView = "all" | "installed" | "found" | CatalogCategoryId;
@@ -68,11 +76,15 @@
   const workspace = getWorkspaceContext();
   /** The project of the open session, when it is on this host: its files are read too (§8.1). */
   const sessionScope = $derived(workspace.serverIdForContextOrNull(workspace.ctx) === serverId ? projectScopeOf(workspace.ctx.session) : null);
-  // A chat has no project (docs/plans/projectless-chat.md): only the host's own files are read then.
-  const projectPath = $derived(sessionScope && !isChat(sessionScope) ? sessionScope : null);
-  const projectName = $derived(projectPath ? hostPathBaseName(projectPath) || projectPath : null);
-  // Read once for the page's project when it opens; Refresh reads the files again.
-  const discovery = untrack(() => new McpDiscovery(serverId, projectPath));
+  /**
+   * The projects whose files the page reads with the host's own: the scope's
+   * project, or the members of its codebase; with no scope, the open
+   * session's project. A chat has no project (docs/plans/projectless-chat.md).
+   */
+  const scopeProjects = untrack(() => scope?.kind === "codebase" ? scope.members : scope ? [{ path: scope.path, name: scope.name }]
+    : sessionScope && !isChat(sessionScope) ? [{ path: sessionScope, name: hostPathBaseName(sessionScope) || sessionScope }] : []);
+  // Read once for the page's projects when it opens; Refresh reads the files again.
+  const discovery = new McpDiscovery(untrack(() => serverId), scopeProjects[0]?.path ?? null, scopeProjects.slice(1));
   /** The servers in this host's config files: its group in On your hosts, and the file actions of an installed row. */
   const found = discovery.self;
   const settings = getSettingsContext();
@@ -82,7 +94,10 @@
 
   const hostState = $derived(mcpStore.integrations.states.get(serverId));
   const hostServers = $derived(runningServers.forHost(serverId));
-  const installed = $derived(hostState?.integrations ?? []);
+  const allInstalled = $derived(hostState?.integrations ?? []);
+  const hostProjects = $derived(projectsStore.projectsFor(serverId));
+  /** The servers of the scope: every one for all projects, else the ones that can join the runs of its project or codebase. */
+  const installed = $derived(mcpServersInScope(allInstalled, scope));
   const installedByUrl = $derived(new Map(installed.map((integration) => [integration.url, integration])));
   const visibleInstalled = $derived(
     installed.filter((integration) => !catalog.query.trim() || wordsMatch(catalog.query, [integration.name, integration.slug, urlHost(integration.url), integration.launch?.command ?? ""])),
@@ -129,7 +144,12 @@
   }
 
   function addServer(source = "") {
-    connectRequest = source ? { name: "", url: "", addsServer: true, source } : { name: "", url: "", addsServer: true };
+    connectRequest = withScope(source ? { name: "", url: "", addsServer: true, source } : { name: "", url: "", addsServer: true });
+  }
+
+  /** A new server from this page is available in the project of the scope only. */
+  function withScope(request: ConnectRequest): ConnectRequest {
+    return scope ? { ...request, place: { place: mcpPlaceOf(scope), name: scope.name } } : request;
   }
 
   async function confirmFound(useFileValues: boolean) {
@@ -226,7 +246,7 @@
   function onSearchKeydown(event: KeyboardEvent) {
     if (event.key === "Enter" && typedUrl && !typedUrlProblem) {
       event.preventDefault();
-      connectRequest = { name: urlHost(typedUrl), url: typedUrl, integrationId: installedByUrl.get(typedUrl)?.id };
+      connectRequest = withScope({ name: urlHost(typedUrl), url: typedUrl, integrationId: installedByUrl.get(typedUrl)?.id });
     } else if (event.key === "Escape" && catalog.query) {
       event.preventDefault();
       event.stopPropagation();
@@ -271,7 +291,7 @@
     <span class="flex h-7 shrink-0 items-center px-2.5 pointer-coarse:min-h-11" title="Connected"><Check size={16} strokeWidth={2.5} class="text-(--solus-status-complete)" aria-hidden="true" /><span class="sr-only">Connected</span></span>
   {:else}
     <Button variant="outline" size="sm" class="shrink-0 border-border/70 text-workspace-chrome shadow-xs pointer-coarse:min-h-11" disabled={isOffline}
-      onclick={() => { connectRequest = { name: integration?.name ?? name, url, icon, integrationId: integration?.id, authHelp }; }} aria-label="Connect {name}">Connect</Button>
+      onclick={() => { connectRequest = withScope({ name: integration?.name ?? name, url, icon, integrationId: integration?.id, authHelp }); }} aria-label="Connect {name}">Connect</Button>
   {/if}
 {/snippet}
 
@@ -309,9 +329,9 @@
 {#snippet installedSection()}
   <!-- Drawn as the catalog group below is: a small muted label over plain rows,
        so an installed server and a catalog entry read as the same kind of row. -->
-  <section class="flex flex-col gap-1" aria-labelledby="mcp-installed-label">
+  <section class="flex flex-col gap-1" aria-labelledby="mcp-installed-label-{serverId}">
     <div class="flex min-h-7 items-center justify-between gap-4">
-      <h2 id="mcp-installed-label" class="flex items-baseline gap-2 text-chrome-dense font-medium text-muted-foreground">
+      <h2 id="mcp-installed-label-{serverId}" class="flex items-baseline gap-2 text-chrome-dense font-medium text-muted-foreground">
         {settingsDefinitions["mcp.section-installed"].label}
         {#if installed.length > 0}<span class="font-normal tabular-nums">{installed.length}</span>{/if}
       </h2>
@@ -324,7 +344,9 @@
       </div>
     {:else if visibleInstalled.length === 0}
       <p class="rounded-xl border border-dashed border-border p-6 text-center text-workspace-chrome text-muted-foreground">
-        {installed.length === 0 ? "No MCP servers yet. Connect one from the catalog, or add a server by its command or URL." : `No installed server matches “${catalog.query.trim()}”.`}
+        {installed.length > 0 ? `No installed server matches “${catalog.query.trim()}”.`
+          : scope ? `No MCP server can join ${scope.name}. Connect one from the catalog, or add a server for ${scope.name} only.`
+          : "No MCP servers yet. Connect one from the catalog, or add a server by its command or URL."}
       </p>
     {:else}
       <!-- The catalog's grid. An open server spans it, and dense flow lets the
@@ -344,11 +366,16 @@
             isChangingFile={!!found.changing}
             onOpenFile={openConfigFile}
             onFileChange={(server, place, change) => found.change(server, place, change)}
+            {scope}
+            choices={mcpPlaceChoices(integration, hostProjects, codebasesStore.codebases)}
+            isReplacedHere={scope ? isReplacedInScope(integration, allInstalled, scope) : false}
           />
         {/each}
       </ul>
     {/if}
-    <p class="pt-3 text-chrome-dense text-muted-foreground">Their tools reach every agent on {hostLabel}. Servers with sign-in use your own account.</p>
+    <p class="pt-3 text-chrome-dense text-muted-foreground">{scope
+      ? `Each switch changes ${scope.name} only. A server you add here is available in ${scope.name} only.`
+      : `Their tools reach every agent on ${hostLabel}. Servers with sign-in use your own account.`}</p>
   </section>
 {/snippet}
 
@@ -362,8 +389,9 @@
       </Button>
     {/snippet}
     <div class="flex flex-col gap-4">
-      {#each discovery.hosts as group (group.hostId ?? "")}
-        <McpFoundHostSection found={group} hostLabel={group.hostId ? group.host.label : hostLabel} {isOffline} isRefreshing={discovery.refreshing}
+      {#each discovery.hosts as group (group.key)}
+        <!-- A member project of the codebase reads on this host: its group names the project. -->
+        <McpFoundHostSection found={group} hostLabel={group.hostId ? group.host.label : group.isMemberProject ? `${hostLabel} · ${group.host.label}` : hostLabel} {isOffline} isRefreshing={discovery.refreshing}
           canOpenFiles={!group.hostId && canOpenFiles}
           onReview={(next) => { addError = ""; reviewing = { server: next, group }; }} onOpen={openConfigFile} />
       {/each}
@@ -508,7 +536,7 @@
     <!-- Another host's integrations are not on this client: a changed row there shows the file's entry only. -->
     <McpFoundDialog server={review.server}
       current={review.group.hostId ? null : installed.find((integration) => integration.id === review.server.integrationId) ?? null}
-      projectName={review.group.hostId ? null : projectName} hostLabel={review.group.hostId ? review.group.host.label : hostLabel}
+      projectName={review.group.hostId || !review.group.projectFolder ? null : hostPathBaseName(review.group.projectFolder) || review.group.projectFolder} hostLabel={review.group.hostId ? review.group.host.label : hostLabel}
       isAdding={review.group.adding === review.server.foundId} error={addError} onConfirm={confirmFound} onClose={foundDialogClosed} />
   {/key}
 {/if}

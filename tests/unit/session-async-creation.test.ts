@@ -43,7 +43,7 @@ function fixture(previousReply?: string) {
 describe('async session creation', () => {
   test('an explicit wait receives a startup failure without a second automatic report', async () => {
     const { startup, orders, prompts, orchestrator, order, drain } = fixture()
-    const waiting = orchestrator.spawn('parent', order, true, 10_000)
+    const waiting = orchestrator.spawn('parent', order, 10_000)
     expect(orders).toHaveLength(1)
     startup.reject(new Error('Provider unavailable'))
     const result = await waiting
@@ -54,14 +54,14 @@ describe('async session creation', () => {
 
   test('returns an accepted exchange before provider initialization and retries do not duplicate work', async () => {
     const { startup, orders, updates, orchestrator, order, drain } = fixture()
-    const accepted = await orchestrator.spawn('parent', order, true, 0, 'review-1')
+    const accepted = await orchestrator.spawn('parent', order, 0, 'review-1')
     expect(accepted.starting).toBe(true)
     // WHY: the new session's id is chosen before its provider starts, so the
     // sender's card and its tools name the real session from the first moment.
     expect(accepted.sessionId).toBe(orders[0]!.sessionId!)
     expect(orchestrator.readExchange('parent', accepted.exchangeId)?.state).toBe('dispatched')
     expect(updates).toHaveLength(1)
-    const retried = await orchestrator.spawn('parent', order, true, 0, 'review-1')
+    const retried = await orchestrator.spawn('parent', order, 0, 'review-1')
     expect(retried).toMatchObject({ exchangeId: accepted.exchangeId, sessionId: accepted.sessionId, starting: true })
     expect(orders).toHaveLength(1)
     startup.resolve({ sessionId: accepted.sessionId })
@@ -71,7 +71,7 @@ describe('async session creation', () => {
 
   test('reports startup failures once through the original exchange', async () => {
     const { startup, orders, prompts, orchestrator, order, drain } = fixture()
-    const accepted = await orchestrator.spawn('parent', order, true, 0, 'review-1')
+    const accepted = await orchestrator.spawn('parent', order, 0, 'review-1')
     startup.reject(new Error('Provider unavailable'))
     await drain()
     expect(orchestrator.readExchange('parent', accepted.exchangeId)).toMatchObject({
@@ -79,14 +79,14 @@ describe('async session creation', () => {
     })
     expect(prompts).toHaveLength(1)
     expect(prompts[0]).toContain('Provider unavailable')
-    await orchestrator.spawn('parent', order, true, 0, 'review-1')
+    await orchestrator.spawn('parent', order, 0, 'review-1')
     expect(orders).toHaveLength(1)
     expect(prompts).toHaveLength(1)
   })
 
   test('the final reply wakes the parent after asynchronous startup', async () => {
     const { startup, orders, prompts, orchestrator, order, drain } = fixture()
-    const accepted = await orchestrator.spawn('parent', order, true)
+    const accepted = await orchestrator.spawn('parent', order)
     startup.resolve({ sessionId: orders[0]!.sessionId! })
     await drain()
     const run = { sessionId: orders[0]!.sessionId!, runId: 'child-run', exchangeIds: [accepted.exchangeId] }
@@ -98,9 +98,9 @@ describe('async session creation', () => {
     expect(orchestrator.readExchange('parent', accepted.exchangeId)?.state).toBe('settled')
   })
 
-  test('report=false still creates asynchronously and keeps a readable failure without waking the parent', async () => {
+  test('an independent session still creates asynchronously and keeps a readable failure without waking the parent', async () => {
     const { startup, prompts, orchestrator, order, drain } = fixture()
-    const accepted = await orchestrator.spawn('parent', order, false)
+    const accepted = await orchestrator.spawn('parent', { ...order, independent: true })
     expect(accepted.starting).toBe(true)
     startup.reject(new Error('Startup failed'))
     await drain()
@@ -115,7 +115,7 @@ describe('async session creation', () => {
 describe('a failed run reports why it failed', () => {
   async function startedChild(previousReply: string) {
     const fixture_ = fixture(previousReply)
-    const accepted = await fixture_.orchestrator.spawn('parent', fixture_.order, true)
+    const accepted = await fixture_.orchestrator.spawn('parent', fixture_.order)
     fixture_.startup.resolve({ sessionId: fixture_.orders[0]!.sessionId! })
     await fixture_.drain()
     const run = { sessionId: fixture_.orders[0]!.sessionId!, runId: 'child-run', exchangeIds: [accepted.exchangeId] }

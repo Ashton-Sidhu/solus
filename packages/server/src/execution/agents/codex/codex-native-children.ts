@@ -243,6 +243,13 @@ export class CodexNativeChildren {
     return false
   }
 
+  hasWorkOn(client: CodexAppServerClient): boolean {
+    for (const child of this.children.values()) {
+      if (child.client === client && child.isWorking) return true
+    }
+    return false
+  }
+
   /** The turns of the active root run's children, for a Stop during that run. */
   runningTurnsOf(sessionId: string): ChildTurn[] {
     const turns: ChildTurn[] = []

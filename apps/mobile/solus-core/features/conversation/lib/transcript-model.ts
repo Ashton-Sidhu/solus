@@ -256,6 +256,10 @@ export class TranscriptModel {
           const item = this.items.get(id)
           if (item && row.turnItem) savedTurnItems.set(item, row.turnItem)
           if (item) this.trackAgent(item)
+          if (item?.kind === 'tool') {
+            const render = artifactFromHistory(item.toolName, row)
+            if (render) this.place({ kind: 'artifact', id: this.mintId('r'), ...render })
+          }
         }
       }
     }
@@ -294,8 +298,13 @@ export class TranscriptModel {
     }
     if (row.role === 'user') {
       const backgroundCommand = row.attachedFilePaths ? null : backgroundCommandWake(row.content)
-      // A [session report] or notice is the orchestrator's, not the person's: it settles a card.
-      if (!row.attachedFilePaths && !backgroundCommand && this.agentCards.applyUserRow(row.content, row.timestamp)) return null
+      // A [session report] or notice is the orchestrator's, not the person's: it
+      // settles a card, and a "From" line names its sessions above the reply.
+      const relay = !row.attachedFilePaths && !backgroundCommand ? this.agentCards.applyUserRow(row.content, row.timestamp) : null
+      if (relay) {
+        this.items.set(id, { kind: 'notice', id, text: relay, tone: 'info' })
+        return id
+      }
       this.agentCards.closeTurn()
       if (backgroundCommand) {
         this.items.set(id, { kind: 'user', id, sender: row.sender, text: row.content, timestamp: row.timestamp, sourceSessionId: row.sourceSessionId, delivery: 'sent', error: null, attachments: [], backgroundCommand })
@@ -328,7 +337,8 @@ export class TranscriptModel {
         secretOutcomes: row.secretOutcomes,
       })
       if (!isAgentConversationTool(toolName)) return id
-      this.agentCards.applyToolRow(toolName, row.toolInput, row.agentConversationResults ?? [], row.timestamp)
+      const waited = this.agentCards.applyToolRow(toolName, row.toolInput, row.agentConversationResults ?? [], row.timestamp)
+      if (waited) this.place({ kind: 'notice', id: this.mintId('relay'), text: waited, tone: 'info' })
       if (status === 'error') return id
       this.heldTools.add(id)
       return null
@@ -637,6 +647,11 @@ export class TranscriptModel {
       case 'agent_conversation_update':
         this.agentPlans.apply(event.update)
         this.agentCards.apply(event.update)
+        {
+          // An update that ended a waiting call gets its "From" line here: no prompt will carry it.
+          const waited = this.agentCards.waitedRelayText(event.update)
+          if (waited) this.append({ kind: 'notice', id: this.mintId('relay'), text: waited, tone: 'info' })
+        }
         this.metaChanged = true
         return true
       case 'pending_input_sync':
@@ -980,7 +995,14 @@ export class TranscriptModel {
 
   private applyUserMessage(event: Extract<WireNormalizedEvent, { type: 'user_message' }>): void {
     // A sub-agent's report and a question answer are not the person's prompt.
-    if (event.via === 'session-report' || event.via === 'question-answer') return
+    // A report gets its "From" line above the reply it wakes; a replay adds no second one.
+    if (event.via === 'session-report') {
+      const id = event.clientPromptId ?? this.mintId('relay')
+      const relay = this.items.has(id) ? null : this.agentCards.relayText(event.text)
+      if (relay) this.append({ kind: 'notice', id, text: relay, tone: 'info' })
+      return
+    }
+    if (event.via === 'question-answer') return
     this.agentCards.closeTurn()
     this.finishStream()
     this.proseSinceUser = false

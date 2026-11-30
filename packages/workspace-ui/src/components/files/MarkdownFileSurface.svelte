@@ -149,7 +149,7 @@
   }
 </script>
 
-<div class="relative flex h-full min-h-0 min-w-0 flex-1 flex-col">
+<div class="markdown-file-surface relative flex h-full min-h-0 min-w-0 flex-1 flex-col">
   {#if hasMountedRendered}
     <div
       class="relative h-full min-h-0 min-w-0 flex-1"
@@ -213,3 +213,36 @@
     </div>
   {/if}
 </div>
+
+<style>
+  .markdown-file-surface :global(.ProseMirror) {
+    caret-color: AccentColor;
+  }
+  .markdown-file-surface :global(.solus-doc-editor.is-dragging .ProseMirror),
+  .markdown-file-surface :global(.solus-doc-editor.is-dragging .ProseMirror *) {
+    caret-color: transparent;
+  }
+  .markdown-file-surface :global(.ProseMirror .selectedCell::after) {
+    background: color-mix(in srgb, Highlight 45%, transparent);
+  }
+  .markdown-file-surface :global(.ProseMirror .ProseMirror-selectednode),
+  .markdown-file-surface :global(.ProseMirror img.ProseMirror-selectednode) {
+    outline-color: AccentColor;
+  }
+  .markdown-file-surface :global(.ProseMirror li.ProseMirror-selectednode::after) {
+    border-color: AccentColor;
+  }
+  .markdown-file-surface :global(.ProseMirror .column-resize-handle) {
+    background: AccentColor;
+  }
+  .markdown-file-surface :global(.solus-dropcursor) {
+    background-color: AccentColor !important;
+  }
+  .markdown-file-surface :global(.find-bar__input) {
+    caret-color: AccentColor;
+  }
+  .markdown-file-surface :global(.find-bar__input::selection) {
+    background-color: Highlight;
+    color: HighlightText;
+  }
+</style>

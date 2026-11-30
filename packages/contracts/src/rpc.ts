@@ -156,8 +156,7 @@ export const RPC_INVOKE_METHODS = [
   'openExternal',
   'openInFileManager',
   'openDesktopFile',
-  'openInTerminal',
-  'openWorktreeTerminal',
+  'openWorkspaceTarget',
   'resolveTerminal',
   'attachFiles',
   'pickAttachmentFolder',
@@ -213,7 +212,6 @@ export const RPC_INVOKE_METHODS = [
   'codebaseSave',
   'codebaseMembers',
   'codebaseScanFolder',
-  'sessionFolders',
   'sessionAttachFolder',
   'sessionDetachFolder',
   'taskFolderOf',
@@ -258,7 +256,6 @@ export const RPC_INVOKE_METHODS = [
 
   // Editor integration
   'detectEditors',
-  'openInEditor',
 
   // Plugins
   'getPluginCommands',
@@ -422,6 +419,7 @@ export const RPC_INVOKE_METHODS = [
   'integrationCreate',
   'integrationUpdate',
   'integrationRemove',
+  'integrationPlace',
   'integrationTools',
   'integrationFacts',
   'integrationProcessStart',
@@ -740,6 +738,7 @@ export const RPC_INVOKE_METHODS = [
   'appContainerRemove',
   'appContainerManage',
   'appSetAgentAccess',
+  'appSetOperationAgentSetting',
   'appUpdate',
   'appCallRead',
   'appMetrics',

@@ -2,7 +2,7 @@ import { basename, join, resolve } from 'node:path'
 import type { Codebase, CodebaseMember, SessionAttachedFolder, SessionFolder, SessionFolderSource, TaskFolder } from '@solus/contracts/codebases'
 import type { ExecutionPreferences } from '@solus/contracts/settings'
 import { hostPathBaseName, sameHostPath } from '@solus/contracts/host-path'
-import type { NormalizedEvent, PermissionMode, SessionRecordUpsert } from '@solus/contracts/types'
+import type { NormalizedEvent, PermissionMode, SessionRecordUpsert, WatchSessionResult } from '@solus/contracts/types'
 import type { Actor } from '../../admission/actor'
 import { getInstallationId } from '../../admission/auth'
 import { ANY_ORGANIZATION, organizationForNew } from '../../admission/principal'
@@ -678,28 +678,28 @@ export class SessionFolders implements SessionFolderGate {
   }
 
   /**
-   * Give one client the folders and the codebase of a session it starts to
-   * watch. The folders go now, before a `git_context` names one of them. The
-   * codebase goes after a read of its record: the copy of this session is as
-   * old as its last turn start, and a person can delete the codebase after
-   * that. A deleted codebase is not sent, so the client has none for the session.
+   * What a client that watches the session must know at once: its folders and
+   * its codebase. They are state, so they go in the reply to the watch, never
+   * as replayed events: a client holds the events of a session it opens and can
+   * drop them (`running-turn-fit.ts`). A change after the watch goes as an
+   * event. A deleted codebase is left out. A read that fails leaves its part
+   * out: the next turn start sends the folders again.
    */
-  replayTo(sessionId: string, clientId: string): void {
-    const folders = this.foldersOf(sessionId)
-    if (folders.length) this.rt.publish(sessionId, { type: 'session_folders', folders }, { only: clientId })
-    const codebaseId = this.sessions.get(sessionId)?.codebase?.id
-    if (codebaseId) void this.replayCodebase(sessionId, codebaseId, clientId)
-  }
-
-  private async replayCodebase(sessionId: string, codebaseId: string, clientId: string): Promise<void> {
-    try {
-      // The session has this codebase already. The read asks only if its record is deleted now.
-      const codebase = await getCodebase(ANY_ORGANIZATION, codebaseId)
-      if (!codebase || codebase.deletedAt !== null) return
-      this.rt.publish(sessionId, { type: 'session_codebase', codebaseId: codebase.id, name: codebase.name }, { only: clientId })
-    } catch (error) {
-      log.warn('session_codebase_replay_failed', { sessionId, codebaseId, error: error instanceof Error ? error.message : String(error) })
-    }
+  async watchReply(sessionId: string, actor: Actor): Promise<Pick<WatchSessionResult, 'sessionFolders' | 'codebase'>> {
+    const [sessionFolders, codebase] = await Promise.all([
+      this.read(sessionId, actor).catch((error: unknown) => {
+        log.warn('session_folders_watch_read_failed', { sessionId, error: error instanceof Error ? error.message : String(error) })
+        return undefined
+      }),
+      this.codebaseIdOf(sessionId)
+        .then((codebaseId) => (codebaseId ? getCodebase(ANY_ORGANIZATION, codebaseId) : null))
+        .then((record) => (record && record.deletedAt === null ? { codebaseId: record.id, name: record.name } : undefined))
+        .catch((error: unknown) => {
+          log.warn('session_codebase_watch_read_failed', { sessionId, error: error instanceof Error ? error.message : String(error) })
+          return undefined
+        }),
+    ])
+    return { ...(sessionFolders && { sessionFolders }), ...(codebase && { codebase }) }
   }
 
   /**

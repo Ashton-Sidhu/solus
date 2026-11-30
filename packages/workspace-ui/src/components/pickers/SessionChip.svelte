@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { checkoutGit } from "../../contexts/workspace/run-location";
+  import { checkoutGit, checkoutPlace, pendingClone } from "../../contexts/workspace/run-location";
   import { agentForProject, agentProjectInstance } from "@solus/contracts/provider-instance-models";
   import { isModelPickerAgentVisible } from "@solus/client-core/model-picker-agents";
   import { hosts } from "../../contexts/hosts/hosts.svelte";
@@ -153,23 +153,34 @@
   const browsesOtherAgent = $derived(activeAgent !== savedAgent);
 
   // The work's policy on its host: the session's record organization, else the window's (plans/030 §7).
-  const policyHostId = $derived(serverId ?? ((tabId || draftId) ? session.serverIdFor(tabId ?? draftId!) : undefined));
+  const pickerRun = $derived(sess?.run ?? (draftId ? session.drafts.sessionDrafts.get(draftId)?.run : run));
+  const policyHostId = $derived(serverId ?? (tabId || draftId
+    ? session.serverIdFor(tabId ?? draftId!)
+    : run ? session.serverIdForRun(run) : undefined));
   const policy = $derived(policyHostId ? workPolicy(policyHostId, sess?.organizationId) : null);
 
-  const modelCatalogCwd = $derived(modelOnly ? undefined : checkoutGit(sess?.run ?? (draftId ? session.drafts.sessionDrafts.get(draftId)?.run : undefined))?.repoRoot ?? ctx.workingDirectory);
-  const metadata = $derived.by(() => {
-    const hostId = policyHostId;
-    const hostAgents = agents ?? (hostId ? hosts.get(hostId).machineInfo?.agents : undefined);
-    if (!hostAgents) return agentContext.metadata;
+  const modelCatalogCwd = $derived(modelOnly || pendingClone(pickerRun)
+    ? undefined
+    : checkoutGit(pickerRun)?.repoRoot ?? checkoutPlace(pickerRun)?.path ?? ctx.workingDirectory);
+  const catalogMachine = $derived(!agents && policyHostId ? hosts.get(policyHostId).machine : undefined);
+  const metadata: Record<string, AgentMetadata | null> = $derived.by(() => {
+    const hostAgents = agents ?? (catalogMachine?.state === "ready" ? catalogMachine.value.agents : undefined);
+    if (!hostAgents) return catalogMachine ? {} : agentContext.metadata;
     const entries = hostAgents.map((agent) => [agent.id, agentForProject(agent, modelCatalogCwd)] as const);
     return Object.fromEntries(entries);
   });
 
   const modelMeta = $derived(
-    metadata[activeAgent] ?? (detached ? null : agentContext.activeMetadata),
+    metadata[activeAgent] ?? (policyHostId || detached ? null : agentContext.activeMetadata),
+  );
+  const modelUnavailable = $derived(!!policyHostId && modelMeta?.available !== true);
+  const modelUnavailableReason = $derived(
+    catalogMachine?.state === "loading" ? "Loading providers…"
+      : catalogMachine && catalogMachine.state !== "ready" ? "Could not load providers for this host."
+      : modelMeta?.unavailableReason ?? "This provider is unavailable on this host.",
   );
   const models = $derived(
-    !isModelPickerAgentVisible(activeAgent, Boolean(import.meta.env.DEV)) || (modelOnly && modelMeta?.available === false)
+    modelUnavailable || !isModelPickerAgentVisible(activeAgent, Boolean(import.meta.env.DEV)) || (modelOnly && modelMeta?.available === false)
       ? []
       : detached
         ? modelOptionsFor(activeAgent, metadata)
@@ -232,7 +243,7 @@
   // flyout blank whenever a binary probe came back empty, with nothing on screen
   // to say why there was nothing to pick.
   const agentRows = $derived(
-    withProviderPolicy(buildAgentAvailabilityRows(agents ?? agentContext.agents, metadata, Boolean(import.meta.env.DEV)), policy),
+    withProviderPolicy(buildAgentAvailabilityRows(metadata, Boolean(import.meta.env.DEV)), policy),
   );
   const agentName = $derived(agentLabel(activeAgent, metadata));
 
@@ -267,10 +278,10 @@
   // The right column tracks whatever model is under the cursor — otherwise the
   // preview check can land on a level that model doesn't offer.
   const shownReasoningLevels = $derived(
-    hoveredModelId ? reasoningLevelsFor(activeAgent, hoveredModelId, modelMeta) : reasoningLevels,
+    modelUnavailable ? [] : hoveredModelId ? reasoningLevelsFor(activeAgent, hoveredModelId, modelMeta) : reasoningLevels,
   );
   const showsFastMode = $derived(
-    allowFastMode && isCodex && supportsFastModeFor(activeAgent, isAuto ? defaultModel : currentModelId, modelMeta),
+    !modelUnavailable && allowFastMode && isCodex && supportsFastModeFor(activeAgent, isAuto ? defaultModel : currentModelId, modelMeta),
   );
   const showsFooter = $derived(
     !modelOnly && (allowPermissionMode || canRoute || (allowFastMode && offersFastMode(agentRows.map((agent) => agent.id), metadata))),
@@ -317,7 +328,11 @@
       levels: modelOnly || isAuto ? [] : reasoningLevels,
     });
     const rows = [...pickerItems(target.column), ...pickerItems(target.column === "model" ? "reasoning" : "model"), ...pickerItems("footer")];
-    (rows.find((row) => row.dataset.pickerValue === target.value) ?? pickerItems("model")[0])?.focus();
+    const focusTarget = rows.find((row) => row.dataset.pickerValue === target.value)
+      ?? pickerItems("model")[0]
+      ?? pickerItems("rail").find((row) => !row.hasAttribute("data-disabled"))
+      ?? contentEl;
+    focusTarget?.focus();
   }
 
   // The picker stays up after a model pick, on that model's current level, so
@@ -644,7 +659,7 @@
              disabled row takes no pointer. -->
         <DropdownMenu.RadioGroup value={activeAgent} aria-label="Agent" class="flex w-12 shrink-0 flex-col items-center gap-1 rounded-l-[inherit] bg-(--solus-menu-rail-bg) p-1.5">
           {#each agentRows as agent (agent.id)}
-            <span class="block" title={agent.enabled ? agent.label : `${agent.label}: ${agent.policyDenial ? "Not allowed" : "Not installed"}`}>
+            <span class="block" title={agent.enabled ? agent.label : agent.reason}>
               <DropdownMenu.RadioItem
                 value={agent.id}
                 disabled={!agent.enabled}
@@ -692,6 +707,9 @@
             {#if modelOnly}{@render agentMenuMark(activeAgent)}{/if}
             <span class="min-w-0 truncate">{agentName}</span>
           </DropdownMenu.GroupHeading>
+          {#if modelUnavailable}
+            <p class="px-2 py-2 text-(--solus-text-tertiary)" role="status">{modelUnavailableReason}</p>
+          {/if}
           {#each modelSections.current as model (model.id)}
             {@const denial = modelPolicyDenial(policy, activeAgent, model.id)}
             <DropdownMenu.RadioItem

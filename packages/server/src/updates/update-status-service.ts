@@ -3,7 +3,7 @@ import { isServerUpdateActive, type ServerUpdateSupport } from '@solus/contracts
 import { FIRST_CHECK_DELAY_MS, CHECK_INTERVAL_MS } from '@solus/contracts/update-cadence'
 import type { SetupAgent } from '@solus/contracts/types'
 import { createLogger } from '../logger'
-import { AgentSoftware } from './agent-software'
+import { AgentSoftware, type AgentSoftwareOptions } from './agent-software'
 import { ClaudeSoftwareAdapter } from './claude-software-adapter'
 import { CodexSoftwareAdapter } from './codex-software-adapter'
 import { AntigravitySoftwareAdapter, antigravityVersion, verifyAntigravityPackage } from './antigravity-software-adapter'
@@ -17,6 +17,7 @@ interface UpdateServiceDeps {
   latest(): Promise<LatestRelease>
   agents?: Readonly<Record<SetupAgent, AgentSoftware>>
   automaticUpdates?: () => boolean
+  activateCodex?: AgentSoftwareOptions['activate']
   canCheck?: () => boolean
   assertInstallAllowed?: () => void
   publish(status: HostUpdateStatus): void
@@ -53,7 +54,7 @@ export class UpdateStatusService {
     }
     this.agents = deps.agents ?? {
       claude: new AgentSoftware(new ClaudeSoftwareAdapter(), options),
-      codex: new AgentSoftware(new CodexSoftwareAdapter(), options),
+      codex: new AgentSoftware(new CodexSoftwareAdapter(), { ...options, activate: deps.activateCodex }),
       agy: new AgentSoftware(new AntigravitySoftwareAdapter(), { ...options, version: antigravityVersion, verify: verifyAntigravityPackage }),
     }
     for (const agent of Object.values(this.agents)) {

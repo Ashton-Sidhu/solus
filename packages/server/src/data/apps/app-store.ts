@@ -1,6 +1,6 @@
 import { sql, type SQL } from 'drizzle-orm'
 import { z } from 'zod'
-import { appCallerSchema, appDescriptorSchema, appLogLineSchema, appSpanSchema, type AppCallKind, type AppCallOutcome, type AppCallTerm, type AppCaller, type AppCallerKind, type AppDescriptor, type AppLogLine, type AppSpan, type AppVersionActivation, type AppVersionState } from '@solus/contracts/apps'
+import { appCallerSchema, appDescriptorSchema, appLogLineSchema, appOperationAgentSettingSchema, appSpanSchema, type AppCallKind, type AppCallOutcome, type AppCallTerm, type AppCaller, type AppCallerKind, type AppDescriptor, type AppLogLine, type AppOperationAgentSettings, type AppSpan, type AppVersionActivation, type AppVersionState } from '@solus/contracts/apps'
 import { attributionSchema, type Attribution } from '@solus/contracts/user'
 import type { RecordScope } from '../../admission/principal'
 import { getDatabase, type Db } from '../../db/database'
@@ -34,6 +34,8 @@ export interface AppRecord {
   activeVersion: number | null
   stopped: boolean
   agentAccess: boolean
+  /** What the person chose for agents, by operation. An operation with no entry has the app's default. */
+  operationAgentSettings: AppOperationAgentSettings
   repository: string
   /** The newest revision; null until the first save wrote it. */
   latestRevision: string | null
@@ -158,6 +160,7 @@ const appRowSchema = z.object({
   active_version: nullableNumberSchema,
   stopped: flagSchema,
   agent_access: flagSchema,
+  operation_agent_settings: z.string(),
   repository: z.string(),
   latest_revision: z.string().nullable(),
   project: z.string().nullable(),
@@ -181,6 +184,7 @@ function appFromRow(row: z.infer<typeof appRowSchema>): AppRecord {
     activeVersion: row.active_version,
     stopped: row.stopped,
     agentAccess: row.agent_access,
+    operationAgentSettings: z.record(z.string(), appOperationAgentSettingSchema).parse(JSON.parse(row.operation_agent_settings)),
     repository: row.repository,
     latestRevision: row.latest_revision,
     project: row.project,
@@ -193,10 +197,10 @@ function appFromRow(row: z.infer<typeof appRowSchema>): AppRecord {
 
 export async function insertApp(record: AppRecord, db: Db = getDatabase()): Promise<void> {
   await db.run(sql`
-    INSERT INTO ${apps} (id, organization_id, created_by, slug, name, description, custom_name, custom_description, color_hue, active_version, stopped, agent_access, repository, latest_revision, project, author, webhook_ids, created_at, updated_at)
+    INSERT INTO ${apps} (id, organization_id, created_by, slug, name, description, custom_name, custom_description, color_hue, active_version, stopped, agent_access, operation_agent_settings, repository, latest_revision, project, author, webhook_ids, created_at, updated_at)
     VALUES (
       ${record.id}, ${record.organizationId}, ${record.ownerKey}, ${record.slug}, ${record.name}, ${record.description}, ${record.customName}, ${record.customDescription}, ${record.colorHue}, ${record.activeVersion},
-      ${flag(db, record.stopped)}, ${flag(db, record.agentAccess)}, ${record.repository}, ${record.latestRevision}, ${record.project}, ${attributionJson(record.createdBy)}, ${JSON.stringify(record.webhookIds)},
+      ${flag(db, record.stopped)}, ${flag(db, record.agentAccess)}, ${JSON.stringify(record.operationAgentSettings)}, ${record.repository}, ${record.latestRevision}, ${record.project}, ${attributionJson(record.createdBy)}, ${JSON.stringify(record.webhookIds)},
       ${record.createdAt}, ${record.updatedAt}
     )
   `)
@@ -214,6 +218,7 @@ export async function saveApp(record: AppRecord, db: Db = getDatabase()): Promis
       active_version = ${record.activeVersion},
       stopped = ${flag(db, record.stopped)},
       agent_access = ${flag(db, record.agentAccess)},
+      operation_agent_settings = ${JSON.stringify(record.operationAgentSettings)},
       latest_revision = ${record.latestRevision},
       webhook_ids = ${JSON.stringify(record.webhookIds)},
       updated_at = ${record.updatedAt}

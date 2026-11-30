@@ -1,4 +1,5 @@
-import { prefetchStartupTranscript } from '@solus/workspace-ui/contexts/workspace/startup-transcript'
+import { startupTranscript } from '@solus/workspace-ui/contexts/workspace/startup-transcript'
+import { attachSessionHistoryDeviceCache } from '@solus/workspace-ui/contexts/workspace/session-history-device-cache'
 import { mount, unmount } from 'svelte'
 import '@solus/workspace-ui/index.css'
 import { TransportDisconnectedError } from '@solus/client-core/ws-transport'
@@ -33,6 +34,7 @@ import WebToaster from './components/WebToaster.svelte'
 import { isStaleBuildError, reportStaleBuild } from './lib/stale-build'
 import { stylesheetsApplied } from './lib/page-styles'
 import { BOOT_SPLASH_ID } from '@solus/workspace-ui/lib/boot-splash'
+import { keepLoadingMarkInPhase } from '@solus/workspace-ui/lib/loading-mark'
 import { installWindowSolusApi } from '@solus/client-core/native-api-overlay'
 import { createNoHostSolusApi } from '@solus/client-core/no-host-api'
 import { z } from 'zod'
@@ -117,7 +119,10 @@ const pageStyled = stylesheetsApplied(document)
 
 /** The boot splash shows until a surface takes its place. */
 function removeBootSplash(): void {
-  document.getElementById(BOOT_SPLASH_ID)?.remove()
+  const splash = document.getElementById(BOOT_SPLASH_ID)
+  // A loading mark that takes its place continues the splash's drawing.
+  if (splash) keepLoadingMarkInPhase(splash)
+  splash?.remove()
 }
 
 /** No surface mounts: the splash goes, so it does not cover the toast that says why. */
@@ -175,7 +180,8 @@ async function connectToServer(serverId: string, intent?: BootIntent): Promise<v
     ? serverConnections.resolveId(intent.firstServerId)
     : intent?.runnerHostId ? knownRunnerFor(intent.runnerHostId) : null
   if (firstServerId && firstServerId !== serverId) serverConnections.ensure(firstServerId)
-  if (!intent?.opensResource) void prefetchStartupTranscript()
+  attachSessionHistoryDeviceCache()
+  if (!intent?.opensResource) void startupTranscript.prefetch()
   // Every known host is eagerly desired, not only the one this boot chose.
   serverConnections.startCatalogSupervisors()
   hostCatalog.touchLastConnected(serverId)

@@ -188,7 +188,7 @@ describe('organization isolation through HTTP operations and retained RPC', () =
     connectionsHandlers.registerConnectionsHandlers(server, {
       getServerInfo: () => ({ host: '0.0.0.0', port: 3000, allowLan: true, remoteAccess: true, requireAuth: true, trustLocalNetwork: false, hostKind: 'api', roles: ['collaboration'] }),
       getActiveSessions: () => [],
-      discoverLanServers: async () => [],
+      discoverServers: async () => [],
       getTailscaleServe: async () => ({ enabled: false, funnel: false, port: 3000, state: 'off', url: null, error: null }),
       setRemoteAccess: async () => { throw new Error('not here') },
       setTrustLocalNetwork: () => { throw new Error('not here') },
@@ -247,7 +247,7 @@ describe('organization isolation through HTTP operations and retained RPC', () =
       sessionId: 's-where', provider: 'claude-code', projectPath: '-repo', lastActivityAt: 3, execution,
       cwd: '/home/vm/repo', slug: 'brave-otter', isWorktree: true, branch: 'feat/x', projectRoot: '/home/vm/repo',
       parentSessionId: 's-parent', rootSessionId: 's-parent',
-      delegation: { messageId: 'm-1', depth: 1, intent: 'delegate', createdAt: 2 },
+      delegation: { messageId: 'm-1', depth: 1, createdAt: 2 },
     }], ctx(runner1))
     await server.handle('sessionRecordUpsert', [{ sessionId: 's-where', provider: 'claude-code', projectPath: '-repo', lastActivityAt: 4 }], ctx(runner1))
 
@@ -255,7 +255,7 @@ describe('organization isolation through HTTP operations and retained RPC', () =
     expect(page.items.find(item => item.id === 's-where')).toMatchObject({
       execution,
       cwd: '/home/vm/repo', slug: 'brave-otter', isWorktree: true, branch: 'feat/x', projectRoot: '/home/vm/repo',
-      delegation: { messageId: 'm-1', depth: 1, intent: 'delegate', createdAt: 2 },
+      delegation: { messageId: 'm-1', depth: 1, createdAt: 2 },
     })
     expect((await api.getSession(authority(alice), 's-where')).execution).toEqual(execution)
     // The service has no first sweep: its list is always its whole list.

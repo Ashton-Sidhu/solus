@@ -1,14 +1,26 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { open, type FileHandle } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
-import { startsHistoryTurn, type ProviderHistoryPage, type SessionLoadMessage } from '@solus/contracts/session-history'
+import { historyPageIsFull, historyPageMustCut, startsHistoryTurn, type ProviderHistoryPage, type SessionLoadMessage } from '@solus/contracts/session-history'
 import { formatExchangeTag, formatSessionReport } from '@solus/contracts/session-exchange'
 import { attributionSchema } from '@solus/contracts/user'
 import type { AgentConversationUpdate, NormalizedEvent } from '@solus/contracts/types'
 import { createLogger } from '../../logger'
+import { historyFileRevision, ProviderHistoryPages } from './history-page-cache'
+import {
+  buildJsonlAnchor,
+  jsonlAnchorCursorSchema,
+  LazyPageByteBudget,
+  readJsonlTailLines,
+  verifyJsonlAnchor,
+} from './jsonl-tail-reader'
 
 const log = createLogger('KeptHistory', 'kept-history.ts')
 
+const MAX_CURSOR_UPDATE_BYTES = 8 * 1024
+
+const toolStatusSchema = z.enum(['running', 'completed', 'error'])
 const rowSchema = z.object({
   role: z.string(),
   content: z.string(),
@@ -16,7 +28,7 @@ const rowSchema = z.object({
   toolName: z.string().optional(),
   toolId: z.string().optional(),
   toolInput: z.string().optional(),
-  toolStatus: z.enum(['running', 'completed', 'error']).optional(),
+  toolStatus: toolStatusSchema.optional(),
   isSubagent: z.boolean().optional(),
   subagentType: z.string().optional(),
   parentToolUseId: z.string().optional(),
@@ -27,18 +39,85 @@ const rowSchema = z.object({
   planToolUseId: z.string().optional(),
   updatesTool: z.literal(true).optional(),
 })
-const historySchema = z.array(rowSchema)
 type KeptHistoryRow = SessionLoadMessage & { updatesTool?: true }
+type ToolUpdateEntry = { content: string; toolStatus: SessionLoadMessage['toolStatus'] }
+
+const cursorSchema = jsonlAnchorCursorSchema.extend({
+  updates: z.array(z.tuple([z.string(), z.string(), toolStatusSchema.optional()])).optional(),
+})
+type KeptCursor = z.infer<typeof cursorSchema>
+
+function estimateRowBytes(row: SessionLoadMessage): number {
+  let size = 192 + Buffer.byteLength(row.content)
+  if (row.toolInput) size += Buffer.byteLength(row.toolInput)
+  if (row.planContent) size += Buffer.byteLength(row.planContent)
+  return size
+}
+
+function parseHistoryLine(line: string, file: string): KeptHistoryRow | null {
+  if (!line.trim()) return null
+  try {
+    const parsed = rowSchema.safeParse(JSON.parse(line))
+    return parsed.success ? parsed.data : null
+  } catch {
+    log.warn('kept_history_line_unreadable', { file })
+    return null
+  }
+}
+
+function applyBackwardsRow(
+  parsed: KeptHistoryRow,
+  pendingUpdates: Map<string, ToolUpdateEntry>,
+): SessionLoadMessage | null {
+  const { updatesTool, ...message } = parsed
+  if (updatesTool && message.toolId) {
+    const key = `${message.timestamp}:${message.toolId}`
+    if (!pendingUpdates.has(key)) pendingUpdates.set(key, { content: message.content, toolStatus: message.toolStatus })
+    return null
+  }
+  if (message.toolStatus === 'running' && message.toolId) {
+    const key = `${message.timestamp}:${message.toolId}`
+    const update = pendingUpdates.get(key)
+    if (update) {
+      message.content = update.content
+      message.toolStatus = update.toolStatus
+      pendingUpdates.delete(key)
+    }
+  }
+  return message
+}
+
+function encodeCursor(
+  offset: number,
+  inode: string,
+  anchor: Buffer,
+  pendingUpdates: ReadonlyMap<string, ToolUpdateEntry>,
+): string {
+  const base: KeptCursor = buildJsonlAnchor(offset, inode, anchor)
+  if (pendingUpdates.size > 0) {
+    const updates: Array<[string, string, SessionLoadMessage['toolStatus']]> = []
+    let bytes = 0
+    for (const [key, value] of pendingUpdates) {
+      const entryBytes = Buffer.byteLength(key) + Buffer.byteLength(value.content) + 32
+      if (bytes + entryBytes > MAX_CURSOR_UPDATE_BYTES) break
+      updates.push([key, value.content, value.toolStatus])
+      bytes += entryBytes
+    }
+    if (updates.length > 0) base.updates = updates
+  }
+  return JSON.stringify(base)
+}
 
 /**
  * The transcript rows that Solus keeps for a provider whose own history it
  * does not read: the replay backend, and the ACP backend
- * (docs/plans/antigravity-provider.md §5.4). One file per provider thread, a
- * row on each line: a turn only appends, so the session cloud copy carries the
- * file as it carries a provider's own (`threadFiles`). A file from before that
- * holds one JSON array; the first append moves its rows to the new file.
+ * (docs/plans/antigravity-provider.md §5.4). One JSONL file per provider
+ * thread, a row on each line: a turn only appends, so the session cloud copy
+ * carries the file as it carries a provider's own (`threadFiles`).
  */
 export class KeptHistory {
+  private readonly historyPages = new ProviderHistoryPages()
+
   constructor(private readonly directory: string) {}
 
   /** The thread's file name, also its name in a session's cloud copy. */
@@ -51,21 +130,9 @@ export class KeptHistory {
     return join(this.directory, this.fileName(threadId))
   }
 
-  private legacyFile(threadId: string): string {
-    return join(this.directory, `${threadId.replace(/[^\w-]/g, '_')}.json`)
-  }
-
   read(threadId: string): SessionLoadMessage[] {
     const file = this.file(threadId)
-    if (existsSync(file)) return this.readLines(file)
-    const legacy = this.legacyFile(threadId)
-    if (!existsSync(legacy)) return []
-    try {
-      return historySchema.parse(JSON.parse(readFileSync(legacy, 'utf8')))
-    } catch (error) {
-      log.warn('kept_history_unreadable', { file: legacy, error: error instanceof Error ? error.message : String(error) })
-      return []
-    }
+    return existsSync(file) ? this.readLines(file) : []
   }
 
   /** A line that does not parse, such as one a crash cut short, is left out; the others still read. */
@@ -73,27 +140,22 @@ export class KeptHistory {
     const rows: SessionLoadMessage[] = []
     const runningTools = new Map<string, SessionLoadMessage>()
     for (const line of readFileSync(file, 'utf8').split('\n')) {
-      if (!line.trim()) continue
-      try {
-        const row = rowSchema.safeParse(JSON.parse(line))
-        if (!row.success) continue
-        const { updatesTool, ...message } = row.data
-        if (updatesTool && message.toolId) {
-          const key = `${message.timestamp}:${message.toolId}`
-          const earlier = runningTools.get(key)
-          if (earlier) {
-            earlier.content = message.content
-            earlier.toolStatus = message.toolStatus
-          }
-          runningTools.delete(key)
-        } else {
-          rows.push(message)
-          if (message.toolStatus === 'running' && message.toolId) {
-            runningTools.set(`${message.timestamp}:${message.toolId}`, message)
-          }
+      const parsed = parseHistoryLine(line, file)
+      if (!parsed) continue
+      const { updatesTool, ...message } = parsed
+      if (updatesTool && message.toolId) {
+        const key = `${message.timestamp}:${message.toolId}`
+        const earlier = runningTools.get(key)
+        if (earlier) {
+          earlier.content = message.content
+          earlier.toolStatus = message.toolStatus
         }
-      } catch {
-        log.warn('kept_history_line_unreadable', { file })
+        runningTools.delete(key)
+      } else {
+        rows.push(message)
+        if (message.toolStatus === 'running' && message.toolId) {
+          runningTools.set(`${message.timestamp}:${message.toolId}`, message)
+        }
       }
     }
     return rows
@@ -102,13 +164,8 @@ export class KeptHistory {
   append(threadId: string, rows: KeptHistoryRow[]): void {
     try {
       mkdirSync(this.directory, { recursive: true })
-      const file = this.file(threadId)
-      const legacy = this.legacyFile(threadId)
-      const earlier = !existsSync(file) && existsSync(legacy) ? this.read(threadId) : []
-      const lines = [...earlier, ...rows].map((row) => `${JSON.stringify(row)}\n`).join('')
-      if (earlier.length) writeFileSync(file, lines)
-      else appendFileSync(file, lines)
-      if (earlier.length) unlinkSync(legacy)
+      const lines = rows.map((row) => `${JSON.stringify(row)}\n`).join('')
+      appendFileSync(this.file(threadId), lines)
     } catch (error) {
       log.warn('kept_history_write_failed', { error: error instanceof Error ? error.message : String(error) })
     }
@@ -131,17 +188,78 @@ export class KeptHistory {
     return second < 0 ? rows : rows.slice(0, second)
   }
 
-  /** `before` is the index of the first row of the page after this one. */
-  page(threadId: string, turnLimit: number, before?: string): ProviderHistoryPage {
-    const rows = this.read(threadId)
-    const end = before === undefined ? rows.length : Math.max(0, Math.min(rows.length, Number(before)))
-    let start = end
-    let turns = 0
-    while (start > 0 && turns < turnLimit) {
-      start -= 1
-      if (startsHistoryTurn(rows[start]!)) turns += 1
+  /**
+   * Read backwards from a byte boundary in growing chunks (64 KiB to 2 MiB)
+   * until `turnLimit` user turns are complete or the page is full at a turn
+   * start. Huge turns past `historyPageMustCut` split cleanly at a line
+   * boundary. Appending live messages cannot shift an older page's boundary.
+   * When `cachePage` is true, revision-validated pages are served from memory.
+   */
+  async page(threadId: string, turnLimit: number, before?: string, cachePage = false): Promise<ProviderHistoryPage> {
+    const filePath = this.file(threadId)
+    if (!cachePage) return this.readPageFromDisk(filePath, turnLimit, before)
+    const revision = await historyFileRevision(filePath)
+    if (!revision) return { messages: [], before: null }
+    const key = JSON.stringify([filePath, turnLimit, before])
+    const { page } = await this.historyPages.readOrLoad(
+      key,
+      revision,
+      () => historyFileRevision(filePath),
+      () => this.readPageFromDisk(filePath, turnLimit, before),
+    )
+    return page
+  }
+
+  private async openHistoryFile(filePath: string): Promise<FileHandle | null> {
+    try {
+      return await open(filePath, 'r')
+    } catch (error) {
+      if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return null
+      throw error
     }
-    return { messages: rows.slice(start, end), before: start > 0 ? String(start) : null }
+  }
+
+  private async readPageFromDisk(filePath: string, turnLimit: number, before?: string): Promise<ProviderHistoryPage> {
+    const file = await this.openHistoryFile(filePath)
+    if (!file) return { messages: [], before: null }
+    try {
+      const stat = await file.stat()
+      const inode = String(stat.ino)
+      const cursor = before ? cursorSchema.parse(JSON.parse(before)) : null
+      if (cursor) await verifyJsonlAnchor(file, cursor, inode, stat.size)
+      const pendingUpdates = new Map<string, ToolUpdateEntry>(
+        cursor?.updates?.map(([key, content, toolStatus]) => [key, { content, toolStatus }]) ?? [],
+      )
+      const reversed: SessionLoadMessage[] = []
+      const budget = new LazyPageByteBudget(estimateRowBytes)
+      let turns = 0
+      let firstLineOffset = cursor?.offset ?? stat.size
+      let firstLineAnchor: Buffer | null = null
+
+      await readJsonlTailLines(file, cursor?.offset ?? stat.size, (entry) => {
+        const parsed = parseHistoryLine(entry.bytes.toString('utf8'), filePath)
+        if (!parsed) return false
+        const message = applyBackwardsRow(parsed, pendingUpdates)
+        if (!message) return false
+        reversed.push(message)
+        firstLineOffset = entry.offset
+        firstLineAnchor = entry.bytes
+        const bytes = budget.add(message)
+        if (startsHistoryTurn(message)) {
+          turns += 1
+          return turns >= turnLimit || historyPageIsFull(reversed.length, bytes)
+        }
+        return historyPageMustCut(reversed.length, bytes)
+      })
+
+      reversed.reverse()
+      const nextBefore = firstLineOffset > 0 && firstLineAnchor
+        ? encodeCursor(firstLineOffset, inode, firstLineAnchor, pendingUpdates)
+        : null
+      return { messages: reversed, before: nextBefore }
+    } finally {
+      await file.close()
+    }
   }
 }
 

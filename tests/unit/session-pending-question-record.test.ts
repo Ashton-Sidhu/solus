@@ -55,11 +55,11 @@ test('a list read carries a waiting non-blocking question until it is answered',
     type: 'question_request', questionId: 'codex-async:thread-asking:q1', responseMode: 'message',
     questions: [{ id: '0', question: 'Which package?', options: [], multiSelect: false }],
   }
-  questions.saveAsyncQuestion('asking', 'thread-asking', question)
+  questions.asyncQuestionStore.saveQuestion('asking', 'thread-asking', question)
   expect(await pendingIn()).toEqual({ asking: true, quiet: undefined })
 
   // Answered: the next read no longer asks for the person.
-  expect(questions.claimAsyncQuestion('asking', question.questionId)).not.toBeNull()
-  questions.settleAsyncQuestion(question.questionId, 'answered')
+  expect(questions.asyncQuestionStore.claim('asking', question.questionId)).not.toBeNull()
+  questions.asyncQuestionStore.settle(question.questionId, 'answered')
   expect(await pendingIn()).toEqual({ asking: undefined, quiet: undefined })
 })

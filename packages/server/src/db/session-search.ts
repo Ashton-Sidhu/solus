@@ -255,7 +255,7 @@ function pageResults(
     SELECT
       session_id, provider, cwd, project_path, is_worktree, slug, first_message, custom_title,
       last_timestamp, size, model, reasoning_effort, project_root, branch, parent_session_id, root_session_id,
-      delegation_exchange_id, delegation_depth, delegation_intent, delegation_created_at
+      delegation_exchange_id, delegation_depth, delegation_created_at
     FROM transcript_index
     WHERE session_id IN (${sessionIds.map(() => '?').join(', ')})
   `).all(...sessionIds)).map((row) => [row.session_id, row]))

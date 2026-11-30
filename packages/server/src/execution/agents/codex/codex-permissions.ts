@@ -113,6 +113,13 @@ export class CodexPermissionResponder implements PermissionResponder {
     this.pending.set(questionId, { req, client })
   }
 
+  hasPendingOn(client: CodexAppServerClient): boolean {
+    for (const entry of this.pending.values()) {
+      if (entry.client === client) return true
+    }
+    return false
+  }
+
   getPendingInfo(questionId: string): { toolName: string; sessionId: string | null } | undefined {
     const req = this.pending.get(questionId)?.req
     return req ? { toolName: req.method, sessionId: req.sessionId } : undefined

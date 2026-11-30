@@ -1,12 +1,13 @@
 import { z } from 'zod'
-import { HistoryPageManifests, resumeHistoryPage } from '../../data/sessions/history-blocks'
+import { HistoryPageManifests } from '../../data/sessions/history-blocks'
+import { prepareHistoryPageResponse } from '../../data/sessions/history-page-response'
 import type { SessionRuntime } from '../../execution/session-runtime'
 import { isResponseForkCursor, needsResponseFork, readResponseForkPage, savedResponseFork } from '../../execution/sessions/response-fork'
 import { readSessionExecution } from '../../data/sessions/session-executions'
 import { readSessionTree } from '../../data/sessions/session-digests'
 import { sessionTreeRelations } from '../../data/sessions/session-tree-relations'
 import { hostStarterOf } from '@solus/contracts/session-starter'
-import type { AgentId, ExchangeProgress, IpcContext, SessionMeta } from '@solus/contracts/types'
+import { agentIdSchema, type AgentId, type ExchangeProgress, type IpcContext, type SessionMeta } from '@solus/contracts/types'
 import { loadAnnotations, saveAnnotations, toggleBookmarkAnnotations } from '../../plans/annotations'
 import { listRecentProjects, trackRecentProject } from '../../recent-projects'
 import { formContainerCodebases } from '../../execution/sessions/session-codebase-formation'
@@ -32,20 +33,19 @@ import { sessionExecutionPreferences } from '../../data/sessions/session-states'
 import { actingPreferences } from '../../execution/person-settings'
 import { emitSessionTasksChanged } from '../../data/tasks/task-sessions'
 import type { HostEventPublisher } from '../events/host-event-publisher'
-import { recordArtifactFrameHeight, withArtifactLayouts, withReplyHtmlLayouts } from '../../data/works/artifact-layout'
+import { artifactLayoutStore } from '../../data/works/artifact-layout'
 import { readHistoryThroughEntry } from '../../data/sessions/history-through-entry'
-import { withTurnItemBodies, projectPromptFiles, projectSessionHistory, serializedBytes, withExchangeProgress } from '../../data/sessions/result-projection'
+import { projectSessionHistory, serializedBytes, withExchangeProgress } from '../../data/sessions/result-projection'
 import { storePromptImages } from '../../data/assets/transcript-images'
-import { deferSavedArtifactHtml, deferSessionToolInputs, selectSessionToolInputs } from '../../data/sessions/session-tool-inputs'
+import { deferSessionToolInputs, selectSessionToolInputs } from '../../data/sessions/session-tool-inputs'
 import type { HistoryReadProfile } from '../../execution/sessions/session-history'
-import { MAX_SESSION_TOOL_INPUTS, type ProviderHistoryPage, type SessionHistoryPage, type SessionHistoryPageRequest, type SessionLoadMessage, type WireSessionLoadMessage } from '@solus/contracts/session-history'
-import { activityFor, historyWindow, mergePageActivity, mergeWindowActivity, pageWindow, readActivityPageCursor, type ActivityWindow } from '../../data/activity/activity'
-import { agentIdSchema } from '@solus/contracts/types'
+import { MAX_SESSION_TOOL_INPUTS, sessionHistoryPageRequestSchema, type ProviderHistoryPage, type SessionHistoryPage, type SessionHistoryPageRequest, type SessionLoadMessage, type WireSessionLoadMessage } from '@solus/contracts/session-history'
+import { activityFor, historyWindow, mergeWindowActivity, pageWindow, readActivityPageCursor, type ActivityWindow } from '../../data/activity/activity'
 
 const log = createLogger('main', 'history-handlers')
 
-/** The fields of a page request that decide whether it opens the session or joins its watch. */
-type OpeningRequest = Pick<SessionHistoryPageRequest, 'sessionId' | 'before' | 'throughEntryId' | 'openSession' | 'watchIfHistoryRevision'>
+/** The fields of a page request that decide whether it opens the session. */
+type OpeningRequest = Pick<SessionHistoryPageRequest, 'sessionId' | 'before' | 'throughEntryId' | 'openSession'>
 
 /** A host page's rows as a client reads them: prompt images stored as assets, then projected. Adds each step's time to `profile`. */
 function projectHostPage(source: ProviderHistoryPage, profile: { promptImagesMs: number; projectionMs: number }): ProviderHistoryPage & { messages: WireSessionLoadMessage[] } {
@@ -249,40 +249,17 @@ export function registerHistoryHandlers(server: SolusServer, deps: HistoryDeps):
     }
   }
 
-  /** A reopened page that matches the revision the client holds joins the session's watch. */
-  const watchIfCurrent = async (
-    request: OpeningRequest,
-    mirrored: boolean, page: SessionHistoryPage, handlerCtx: HandlerCtx,
-  ): Promise<SessionHistoryPage> => {
-    if (request.before || request.throughEntryId || mirrored || request.openSession) return page
-    if (!request.watchIfHistoryRevision || request.watchIfHistoryRevision !== page.historyRevision || page.messages.length) return page
-    if (sessionRuntime.hasRun(request.sessionId)) return page
-    const resumedWatch = await server.handle('watchSession', [{ sessionId: request.sessionId, attachRuntime: true }], handlerCtx)
-    return { ...page, resumedWatch }
-  }
-
   const manifests = new HistoryPageManifests()
   server.register('loadSessionPage', async ([input], handlerCtx) => {
     const startedAt = Date.now()
-    const request = z.object({
-      sessionId: z.string().min(1),
-      provider: agentIdSchema,
-      projectPath: z.string().optional(),
-      turnLimit: z.number().int().min(1).max(100),
-      before: z.string().max(16384).optional(),
-      deferArtifactHtml: z.boolean().optional(),
-      replyLayout: z.boolean().optional(), promptFiles: z.boolean().optional(), turnItems: z.boolean().optional(),
-      throughEntryId: z.string().min(1).max(16384).optional(),
-      openSession: z.boolean().optional(),
-      watchIfHistoryRevision: z.string().regex(/^[a-f0-9]{64}$/).optional(),
-      knownHistoryBlocks: z.array(z.string().regex(/^[a-f0-9]{64}$/)).max(128).optional(),
-    }).parse(input)
+    const request = sessionHistoryPageRequestSchema.parse(input)
     const mirrored = isApiMode()
     const opening = openSessionBesidePage(request, mirrored, handlerCtx)
-    const resumeWatch = (page: SessionHistoryPage) => opening ? opening.complete(page) : watchIfCurrent(request, mirrored, page, handlerCtx)
-    // An open's page leaves out the turn its watch replays; any other read, the turn running when it reads.
-    const turnLeftOut = opening ? opening.runningTurnStartedAt() : Promise.resolve(undefined)
-    void turnLeftOut.catch(() => {})
+    const finishPage = (page: SessionHistoryPage) => opening ? opening.complete(page) : Promise.resolve(page)
+    // An open's page starts immediately in parallel with `watchSession` and
+    // `describeSession`, awaiting `turnLeftOut` only when trimming the running turn.
+    const turnLeftOut = opening ? opening.runningTurnStartedAt() : undefined
+    void turnLeftOut?.catch(() => {})
     const readPage = async (): Promise<SessionHistoryPage> => {
       const profileStartedAt = performance.now()
       const cursor = readActivityPageCursor(request.before)
@@ -291,7 +268,7 @@ export function registerHistoryHandlers(server: SolusServer, deps: HistoryDeps):
       const source = await readHistoryThroughEntry(async before => {
         if (mirrored) return readTranscriptPage(recordScopeOf(handlerCtx.principal), request.sessionId, request.turnLimit, before)
         const page = await forkHistory(handlerCtx, request.sessionId, request.turnLimit, before)
-          ?? await sessionRuntime.history.loadSessionPage({ ...request, before }, readProfile, await turnLeftOut)
+          ?? await sessionRuntime.history.loadSessionPage({ ...request, before }, readProfile, turnLeftOut)
         runningTurnStartedAt ??= page.runningTurnStartedAt
         return page
       }, cursor.before, request.throughEntryId)
@@ -299,55 +276,37 @@ export function registerHistoryHandlers(server: SolusServer, deps: HistoryDeps):
       const historyReadyAt = performance.now()
       const activity = await sessionActivityOf(handlerCtx, request.sessionId, pageWindow(source, cursor.at))
       const activityReadAt = performance.now()
-      // Preview measurements can change without an edit to a provider row.
-      const hasRender = request.replyLayout && source.messages.some(row => row.role === 'assistant' && /(?:`{3,}|~{3,})[ \t]*html\b/i.test(row.content))
-      const key = !hasRender && request.knownHistoryBlocks && manifests.sourceKey(
-        (mirrored ? 'mirror' : request.provider) + (request.replyLayout ? ':layout' : '') + (request.promptFiles ? ':files' : '') + (request.turnItems ? ':items' : ''), request.sessionId, !!request.deferArtifactHtml, cursor.at, source, activity)
-      if (key && request.knownHistoryBlocks) {
-        const resumed = manifests.resume(key, request.knownHistoryBlocks)
-        if (resumed) {
-          recordOtelDuration('load_session_page', Date.now() - startedAt, { provider: request.provider, count: 0 })
-          return resumeWatch(withRunningTurn(resumed))
-        }
-      }
-      const blocksCheckedAt = performance.now()
-      const projection = { promptImagesMs: 0, projectionMs: 0 }
-      const page = mirrored ? source : projectHostPage(source, projection)
-      const projectedAt = performance.now()
-      const { messages, before } = mergePageActivity(page, activity, cursor.at)
-      const activityReadyAt = performance.now()
-      recordOtelDuration('load_session_page', Date.now() - startedAt, { provider: request.provider, count: messages.length })
-      log.info('session_history_page_loaded', {
-        sessionId: request.sessionId, provider: request.provider, messageCount: messages.length,
-        olderPage: !!request.before, hasMore: page.before !== null, durationMs: Date.now() - startedAt,
+      const prepared = await prepareHistoryPageResponse({
+        manifests,
+        providerKey: mirrored ? 'mirror' : request.provider,
+        request,
+        cursorAt: cursor.at,
+        source,
+        activity,
+        projectSource: mirrored ? undefined : projectHostPage,
+        exchangeProgress,
       })
-      const current = withExchangeProgress(messages, exchangeProgress)
-      const full = {
-        messages: deferSessionToolInputs(request.deferArtifactHtml ? deferSavedArtifactHtml(current) : current),
-        before,
+      const { result, fromManifest, timings } = prepared
+      recordOtelDuration('load_session_page', Date.now() - startedAt, { provider: request.provider, count: result.messages.length })
+      if (!fromManifest) {
+        log.info('session_history_page_loaded', {
+          sessionId: request.sessionId, provider: request.provider, messageCount: result.messages.length,
+          olderPage: !!request.before, hasMore: result.before !== null, durationMs: Date.now() - startedAt,
+        })
+        const preparedAt = performance.now()
+        const bytes = isDebugEnabled() ? serializedBytes(result) : undefined
+        log.info('session_history_response_profile', {
+          sessionId: request.sessionId, provider: request.provider, olderPage: !!request.before,
+          messageCount: result.messages.length, bytes,
+          historyMs: historyReadyAt - profileStartedAt,
+          ...readProfile,
+          activityReadMs: activityReadAt - historyReadyAt,
+          ...timings,
+          sizeMeasurementMs: performance.now() - preparedAt,
+          durationMs: preparedAt - profileStartedAt,
+        })
       }
-      if (request.promptFiles) full.messages = projectPromptFiles(full.messages)
-      if (hasRender) full.messages = await withReplyHtmlLayouts(full.messages)
-      if (request.replyLayout) full.messages = await withArtifactLayouts(full.messages)
-      if (request.turnItems) full.messages = withTurnItemBodies(full.messages)
-      const result = request.knownHistoryBlocks ? resumeHistoryPage(full, request.knownHistoryBlocks) : full
-      if (key) manifests.remember(key, result, full.messages)
-      const preparedAt = performance.now()
-      const bytes = isDebugEnabled() ? serializedBytes(result) : undefined
-      log.info('session_history_response_profile', {
-        sessionId: request.sessionId, provider: request.provider, olderPage: !!request.before,
-        messageCount: result.messages.length, bytes,
-        historyMs: historyReadyAt - profileStartedAt,
-        ...readProfile,
-        activityReadMs: activityReadAt - historyReadyAt,
-        blockCheckMs: blocksCheckedAt - activityReadAt,
-        ...projection,
-        activityMergeMs: activityReadyAt - projectedAt,
-        preparationMs: preparedAt - activityReadyAt,
-        sizeMeasurementMs: performance.now() - preparedAt,
-        durationMs: preparedAt - profileStartedAt,
-      })
-      return resumeWatch(withRunningTurn(result))
+      return finishPage(withRunningTurn(result))
     }
     try {
       return await readPage()
@@ -393,7 +352,7 @@ export function registerHistoryHandlers(server: SolusServer, deps: HistoryDeps):
       width: z.number().int().min(120).max(4096),
       height: z.number().int().min(1).max(20_000),
     }).parse(input)
-    await recordArtifactFrameHeight(report.attachmentId, report.width, report.height)
+    await artifactLayoutStore.recordFrameHeight(report.attachmentId, report.width, report.height)
   })
 
   server.register('loadSessionPreview', async (args) => {

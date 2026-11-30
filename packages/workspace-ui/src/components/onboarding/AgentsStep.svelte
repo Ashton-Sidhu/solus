@@ -9,8 +9,9 @@
    * the code the page gives back. The row's own line says what to do.
    */
   import { onMount } from "svelte";
+  import { SvelteMap } from "svelte/reactivity";
   import { localApi } from "@solus/client-core/local-api";
-  import { ArrowUpRight as ExternalIcon } from "@lucide/svelte";
+  import { ArrowUpRight as ExternalIcon, LoaderCircle as SpinnerIcon } from "@lucide/svelte";
   import { Button } from "../ui/button";
   import { Input } from "../ui/input";
   import { codingProviderRows } from "../servers/lib/host-onboarding";
@@ -29,6 +30,12 @@
     }),
   );
   const codes = $state<Partial<Record<SetupAgent, string>>>({});
+  /**
+   * The sign-in each agent's pasted code went to. Its Connect says Checking until
+   * the host ends that sign-in, which takes the field away; a new sign-in is a new
+   * one, so its field starts fresh.
+   */
+  const sentTo = new SvelteMap<SetupAgent, ReturnType<HostSetupSession["verificationFor"]>>();
 
   onMount(() => {
     setup.retain();
@@ -37,10 +44,18 @@
     return () => setup.release();
   });
 
-  function submitCode(event: SubmitEvent, agent: SetupAgent) {
+  async function submitCode(event: SubmitEvent, agent: SetupAgent) {
     event.preventDefault();
     const code = codes[agent]?.trim();
-    if (code) void setup.submitAgentSignInCode(agent, code);
+    const verification = setup.verificationFor(agent);
+    if (!code || !verification || sentTo.get(agent) === verification) return;
+    sentTo.set(agent, verification);
+    try {
+      await setup.submitAgentSignInCode(agent, code);
+    } catch {
+      // The host refused the code: the row says why, and the field takes another.
+      sentTo.delete(agent);
+    }
   }
 </script>
 
@@ -56,6 +71,7 @@
     {@const verification = setup.verificationFor(agent)}
     {@const view = agentRow({ row, verification, machineNoun })}
     {@const failure = setup.stepError?.provider === agent ? setup.stepError.message : null}
+    {@const isChecking = !!verification && sentTo.get(agent) === verification}
     <AgentRow {agent} name={row.label} detail={failure ?? view.detail} trailing={view.trailing} onaction={row.run}>
       {#if verification}
         <div class="flex flex-col gap-2 pb-2 pl-8.5">
@@ -68,8 +84,10 @@
           {#if verification.requiresCodeInput}
             <form class="flex gap-2" onsubmit={(event) => submitCode(event, agent)}>
               <!-- The page's own field look (CodeStep's search): the shared form fill is white on this white page, with no edge at rest. -->
-              <Input bind:value={codes[agent]} placeholder="Paste code" aria-label="{row.label} sign-in code" class="h-8.5 flex-1 rounded-md border border-border bg-transparent px-3 text-[13px] text-(--solus-text-primary) placeholder:text-(--solus-text-tertiary) focus-visible:border-ring focus-visible:ring-0" autocomplete="off" spellcheck={false} />
-              <Button type="submit" variant="outline" class="h-8.5 rounded-md px-3 text-[13px]">Connect</Button>
+              <Input bind:value={codes[agent]} disabled={isChecking} placeholder="Paste code" aria-label="{row.label} sign-in code" class="h-8.5 flex-1 rounded-md border border-border bg-transparent px-3 text-[13px] text-(--solus-text-primary) placeholder:text-(--solus-text-tertiary) focus-visible:border-ring focus-visible:ring-0" autocomplete="off" spellcheck={false} />
+              <Button type="submit" variant="outline" disabled={isChecking} class="h-8.5 gap-1.5 rounded-md px-3 text-[13px]">
+                {#if isChecking}<SpinnerIcon size={13} class="animate-spin motion-reduce:animate-none" />Checking…{:else}Connect{/if}
+              </Button>
             </form>
           {/if}
           <div class="flex items-center gap-1.5 text-[13px] leading-4.5 text-(--solus-text-tertiary)">

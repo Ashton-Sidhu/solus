@@ -122,7 +122,7 @@ function reloaded(toolName: string, result: string) {
 describe('the acting session tools', () => {
   test('send_session sends from the calling session and returns the message it opened', async () => {
     calls.length = 0
-    const result = await sessionTools.executeSessionTool('send_session', { session_id: 'solus-peer', message: 'next step', delivery: 'steer', report: true }, deps())
+    const result = await sessionTools.executeSessionTool('send_session', { session_id: 'solus-peer', message: 'next step', delivery: 'steer' }, deps())
     expect(result.ok).toBe(true)
     expect(calls).toEqual([{ method: 'send', args: ['solus-parent', 'solus-peer', { prompt: 'next step', delivery: 'steer', notify: true, waitMs: 0 }] }])
     expect(reloaded('mcp__solus__send_session', result.text)).toEqual([{ sessionId: 'solus-peer', messageId: 'm-sent', provider: 'codex' }])
@@ -149,10 +149,17 @@ describe('the acting session tools', () => {
     expect(calls).toEqual([])
   })
 
-  test('send_session with report off asks for nothing back', async () => {
+  // WHY: a session hears back from each message it sends, so it can tell the
+  // person what came of it. The host decides this; the tool has no switch for it.
+  test('send_session always asks for the outcome back', async () => {
     calls.length = 0
-    await sessionTools.executeSessionTool('send_session', { session_id: 'solus-peer', message: 'fyi', report: false }, deps())
-    expect(calls[0]!.args[2]).toEqual({ prompt: 'fyi', delivery: 'queue', notify: false, waitMs: 0 })
+    const result = await sessionTools.executeSessionTool('send_session', { session_id: 'solus-peer', message: 'fyi' }, deps())
+    expect(calls[0]!.args[2]).toEqual({ prompt: 'fyi', delivery: 'queue', notify: true, waitMs: 0 })
+    expect(result.text).toContain('Its outcome comes back here.')
+    // The old switch is refused, not ignored, so no agent believes it turned reports off.
+    calls.length = 0
+    expect((await sessionTools.executeSessionTool('send_session', { session_id: 'solus-peer', message: 'fyi', report: false }, deps())).ok).toBe(false)
+    expect(calls).toEqual([])
   })
 
   test('send_session with wait_seconds returns the report it waited for, and a reload reads it from the result', async () => {
@@ -175,10 +182,10 @@ describe('the acting session tools', () => {
 
   test('start_sessions hands the orchestrator each order and returns results a reload reads back', async () => {
     calls.length = 0
-    const result = await startSessions({ sessions: [{ ...start.sessions[0], report: false }] })
+    const result = await startSessions(start)
     expect(result.ok).toBe(true)
     expect(calls).toHaveLength(1)
-    expect(calls[0]).toMatchObject({ method: 'spawn', args: ['solus-parent', { prompt: 'build it', provider: 'codex', modelId: 'gpt-test', cwd: '/repo' }, false, 0, undefined, undefined] })
+    expect(calls[0]).toMatchObject({ method: 'spawn', args: ['solus-parent', { prompt: 'build it', provider: 'codex', modelId: 'gpt-test', cwd: '/repo' }, 0, undefined, undefined] })
     expect(reloaded('start_sessions', result.text)).toEqual([{ sessionId: 'solus-child', messageId: 'm-created', provider: 'codex', item: 0 }])
   })
 
@@ -278,7 +285,7 @@ test('retry keys reach both orchestration commands', async () => {
   await sessionTools.executeSessionTool('send_session', { session_id: 'solus-peer', message: 'retry me', request_id: 'send-1' }, deps())
   expect(calls[0]!.args[2]).toMatchObject({ requestId: 'send-1', waitMs: 0, notify: true })
   await startSessions({ ...start, request_id: 'start-1' })
-  expect(calls[1]!.args[4]).toBe('start-1#0')
+  expect(calls[1]!.args[3]).toBe('start-1#0')
 })
 
 test('saved exchange reads expose a result without consuming its queued report', async () => {

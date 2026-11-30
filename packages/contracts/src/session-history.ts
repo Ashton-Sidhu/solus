@@ -1,5 +1,6 @@
-import type { AgentId, ContextCompaction, ExchangeProgress, SessionDescription, WatchSessionResult, PromptImageRef, PromptSender, QuestionAnswer, ToolResultAudio, ToolResultImage } from './types'
-import type { SessionReport } from './session-exchange'
+import { z } from 'zod'
+import { agentIdSchema, type AgentId, type ContextCompaction, type ExchangeProgress, type SessionDescription, type WatchSessionResult, type PromptImageRef, type PromptSender, type QuestionAnswer, type ToolResultAudio, type ToolResultImage } from './types'
+import type { SessionNotice, SessionReport } from './session-exchange'
 import type { SecretOutcomeRecord } from './secret-request'
 import type { Activity } from './activity'
 import type { User } from './user'
@@ -29,8 +30,6 @@ export interface SessionHistoryPageRequest {
   deferArtifactHtml?: boolean
   /** Hashes of groups of rows held by this reader. Only these clients receive a historyBlocks manifest. */
   knownHistoryBlocks?: string[]
-  /** Join the settled session when this authorized opening page is still current. */
-  watchIfHistoryRevision?: string
   /** Include the description and join the requesting reader to a settled session. Opening page only. */
   openSession?: boolean
   /** Include layout for HTML pages inside assistant replies. */
@@ -40,6 +39,27 @@ export interface SessionHistoryPageRequest {
   /** Send T3 turn-item bodies alongside Solus history metadata. */
   turnItems?: boolean
 }
+
+const historyBlockHashSchema = z.string().regex(/^[a-f0-9]{64}$/)
+
+/** Shared request validation schema for `loadSessionPage` on hosts and Solus Cloud. */
+export const sessionHistoryPageRequestBaseSchema = z.object({
+  sessionId: z.string().min(1),
+  projectPath: z.string().optional(),
+  turnLimit: z.number().int().min(1).max(100),
+  before: z.string().max(16384).optional(),
+  deferArtifactHtml: z.boolean().optional(),
+  replyLayout: z.boolean().optional(),
+  promptFiles: z.boolean().optional(),
+  turnItems: z.boolean().optional(),
+  throughEntryId: z.string().min(1).max(16384).optional(),
+  knownHistoryBlocks: z.array(historyBlockHashSchema).max(128).optional(),
+})
+
+export const sessionHistoryPageRequestSchema = sessionHistoryPageRequestBaseSchema.extend({
+  provider: agentIdSchema,
+  openSession: z.boolean().optional(),
+})
 
 /** The rows after which a history page ends at its next turn start. */
 export const HISTORY_PAGE_ROWS = 500
@@ -185,6 +205,9 @@ export interface AgentConversationResultProjection {
   /** The report a waiting tool call returned: the exchange settled inside the
    *  call, so no report turn follows in the transcript. */
   report?: SessionReport
+  /** The notice a waiting tool call returned: the exchange stopped for a person
+   *  inside the call, so no notice turn follows in the transcript. */
+  notice?: SessionNotice
   /** The host's word on the exchange as of this read. Absent when the host no
    *  longer carries it: a restart ended it, or its receipt expired. */
   progress?: ExchangeProgress

@@ -3,7 +3,7 @@ import { addMachineOutcomeAnswers, hostProvidersSkipAnswers } from '@solus/contr
 import { cloudMachineAnswers } from '@solus/contracts/cloud-machine-card'
 import { createLogger } from '../../logger'
 import { captureServerEvent } from '../../analytics'
-import { claimAsyncQuestion, pendingAsyncQuestions, saveAsyncAnswer, settleAsyncQuestion } from '../../data/sessions/async-questions'
+import { asyncQuestionStore } from '../../data/sessions/async-questions'
 import type { ResolvedInput } from '../orchestration/session-outputs'
 import type { AgentBackend } from '../agents/agent-backend'
 import type { NormalizedEvent, PermissionDecision, QuestionAnswer } from '@solus/contracts/types'
@@ -93,7 +93,7 @@ export class InputRequests {
   constructor(private readonly rt: SessionRuntime) {}
 
   pendingInputEventsForSession(sessionId: string): NormalizedEvent[] {
-    return [...(this.rt.activeSessions.get(sessionId)?.pendingInputEvents ?? []), ...pendingAsyncQuestions(sessionId)]
+    return [...(this.rt.activeSessions.get(sessionId)?.pendingInputEvents ?? []), ...asyncQuestionStore.pendingQuestions(sessionId)]
   }
 
   /** Attention entries are keyed by the provider's thread id (seam (b)). */
@@ -176,7 +176,7 @@ export class InputRequests {
     const sessionId = askingSessionId
     const admission = this.rt.dispatch.admission
     if (agent && admission && !await mayAnswerFor(actor.principal, sessionId, admission)) return false
-    const asyncQuestion = claimAsyncQuestion(sessionId, questionId)
+    const asyncQuestion = asyncQuestionStore.claim(sessionId, questionId)
     if (asyncQuestion) {
       await this.respondToAsyncQuestion(sessionId, asyncQuestion.agentSessionId, { questionId, questions: asyncQuestion.questions, answers }, actor, agent)
       return true
@@ -199,13 +199,13 @@ export class InputRequests {
     const { questionId, answers } = answer
     const reply = questionReply(answer)
     if (!reply) {
-      settleAsyncQuestion(questionId, 'dismissed')
+      asyncQuestionStore.settle(questionId, 'dismissed')
       this.rt.publish(sessionId, { type: 'permission_resolved', questionId })
       this.rt.statuses.questionsChanged(agentSessionId, sessionId)
       return
     }
     try {
-      saveAsyncAnswer(questionId, answers)
+      asyncQuestionStore.saveAnswer(questionId, answers)
       const sender = agent && attributionOf(actor, agent)
       // Steering can interrupt a provider callback. Let any other open blocking card settle first.
       const delivery = agent && this.rt.activeSessions.get(sessionId)?.hasPendingInput ? 'queue' : 'steer'
@@ -213,10 +213,10 @@ export class InputRequests {
         actor, via: 'question-answer', sender: sender?.kind === 'agent' ? sender : undefined,
       })
     } catch (error) {
-      settleAsyncQuestion(questionId, 'pending')
+      asyncQuestionStore.settle(questionId, 'pending')
       throw error
     }
-    settleAsyncQuestion(questionId, 'answered')
+    asyncQuestionStore.settle(questionId, 'answered')
     this.rt.statuses.questionsChanged(agentSessionId, sessionId)
     this.recordQuestionAnswer(sessionId, answer, actor, agent)
   }

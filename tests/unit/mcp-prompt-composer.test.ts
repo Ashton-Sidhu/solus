@@ -114,19 +114,19 @@ describe('the prompt list store', () => {
     let reads = 0
     let answer: IntegrationPromptList = LIST
     connections.registerHost('prompts-host', { integrationPromptList: async () => { reads++; return answer } })
-    integrationPromptsStore.ensure('prompts-host', '/repo')
+    integrationPromptsStore.ensure('prompts-host', { projectPath: '/repo' })
     await flush()
     // WHY: the slash menu is in the typing path; a keystroke must cost no request.
-    for (let index = 0; index < 5; index++) integrationPromptsStore.ensure('prompts-host', '/repo')
+    for (let index = 0; index < 5; index++) integrationPromptsStore.ensure('prompts-host', { projectPath: '/repo' })
     expect(reads).toBe(1)
-    expect(integrationPromptsStore.listFor('prompts-host', '/repo').prompts).toHaveLength(3)
+    expect(integrationPromptsStore.listFor('prompts-host', { projectPath: '/repo' }).prompts).toHaveLength(3)
     // A removed integration takes its prompts with it.
     answer = { prompts: [standup], signIn: [] }
     connections.emit('prompts-host', 'integration.changed', { integrationId: 'github', change: 'removed' })
-    expect(integrationPromptsStore.listFor('prompts-host', '/repo').prompts).toHaveLength(3)
+    expect(integrationPromptsStore.listFor('prompts-host', { projectPath: '/repo' }).prompts).toHaveLength(3)
     await flush()
     expect(reads).toBe(2)
-    expect(integrationPromptsStore.listFor('prompts-host', '/repo').prompts.map((prompt) => prompt.command)).toEqual(['/linear:standup'])
+    expect(integrationPromptsStore.listFor('prompts-host', { projectPath: '/repo' }).prompts.map((prompt) => prompt.command)).toEqual(['/linear:standup'])
   })
 })
 
@@ -143,6 +143,7 @@ describe('sending an MCP prompt', () => {
     let composerText = ''
     const prompts = useMcpPromptComposer({
       serverId: () => serverId,
+      codebaseId: () => null,
       projectPath: () => projectPath,
       sessionId: () => 'session-1',
       draftId: () => undefined,
@@ -160,7 +161,7 @@ describe('sending an MCP prompt', () => {
     // WHY: the text is the person's message for Claude and Codex alike; the client must not rewrite it.
     const image: Attachment = { id: 'a1', type: 'image', name: 'shot.png', path: '/host/a/shot.png', hostPath: '/host/a/shot.png', mimeType: 'image/png' }
     const { prompts, requests, sent } = composer('send-host', async () => ({ kind: 'text', text: 'Sort the bugs.\n\nAssistant:\nOK.', attachments: [image] }))
-    integrationPromptsStore.ensure('send-host', '/repo')
+    integrationPromptsStore.ensure('send-host', { projectPath: '/repo' })
     await flush()
     expect(prompts.startFromLine('/github:triage bug')).toBe(true)
     await flush()
@@ -170,7 +171,7 @@ describe('sending an MCP prompt', () => {
 
   test('a required argument left empty in the form sends nothing; filled, it sends', async () => {
     const { prompts, requests, sent } = composer('form-host', async () => ({ kind: 'text', text: 'Review 42.', attachments: [] }))
-    integrationPromptsStore.ensure('form-host', '/repo')
+    integrationPromptsStore.ensure('form-host', { projectPath: '/repo' })
     await flush()
     prompts.choose({ kind: 'prompt', prompt: review })
     expect(prompts.form?.prompt).toBe(review)
@@ -184,7 +185,7 @@ describe('sending an MCP prompt', () => {
 
   test('a server that needs a sign-in opens the sign-in, not an error, and the line stays', async () => {
     const { prompts, sent, reports, signIns } = composer('signin-host', async () => ({ kind: 'connection-required', integrationId: 'linear', integrationName: 'Linear', needs: 'sign-in' }))
-    integrationPromptsStore.ensure('signin-host', '/repo')
+    integrationPromptsStore.ensure('signin-host', { projectPath: '/repo' })
     await flush()
     expect(prompts.startFromLine('/linear:standup')).toBe(true)
     await flush()
@@ -195,7 +196,7 @@ describe('sending an MCP prompt', () => {
 
   test('a failed prompts/get reports the reason and sends nothing', async () => {
     const { prompts, sent, reports } = composer('error-host', async () => { throw new Error('Linear could not give the prompt standup: timeout') })
-    integrationPromptsStore.ensure('error-host', '/repo')
+    integrationPromptsStore.ensure('error-host', { projectPath: '/repo' })
     await flush()
     prompts.startFromLine('/linear:standup')
     await flush()
@@ -206,7 +207,7 @@ describe('sending an MCP prompt', () => {
   test('a composer in a worktree uses the list kept for its project root', async () => {
     // WHY: every worktree of one project shares one kept list; the host answers a worktree with its project root's list.
     const { prompts, requests } = composer('worktree-host', async () => ({ kind: 'text', text: 'Sort the bugs.', attachments: [] }), '/repo/.git/solus/worktrees/a')
-    integrationPromptsStore.ensure('worktree-host', '/repo')
+    integrationPromptsStore.ensure('worktree-host', { projectPath: '/repo' })
     await flush()
     expect(prompts.startFromLine('/github:triage bug')).toBe(true)
     await flush()

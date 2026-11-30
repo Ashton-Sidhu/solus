@@ -45,7 +45,7 @@ function fixture() {
   const order = { prompt: 'Review the parser', provider: 'codex' as const, modelId: 'gpt-test', reasoningEffort: 'medium' as const, contextWindow: null, cwd: '/fixture', codebaseId: null }
   /** `sender` starts a session and its first turn runs. */
   const start = async (sender: string, options: { independent?: boolean } = {}) => {
-    const spawned = await orchestrator.spawn(sender, { ...order, ...options }, true)
+    const spawned = await orchestrator.spawn(sender, { ...order, ...options })
     const run = { sessionId: spawned.sessionId, runId: `run-${spawned.sessionId}`, exchangeIds: [spawned.exchangeId] }
     orchestrator.runStarted(run)
     return run

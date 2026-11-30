@@ -1,6 +1,6 @@
 import { organizationOfSession } from '../../data/sessions/session-records'
 import type { ExecutionPreferences } from '@solus/contracts/settings'
-import type { SessionMeta, SessionGeneratedMetadata, SessionTitleChangedEvent } from '@solus/contracts/types'
+import type { PromptOptions, SessionMeta, SessionGeneratedMetadata, SessionTitleChangedEvent } from '@solus/contracts/types'
 import type { Actor } from '../../admission/actor'
 import { ANY_ORGANIZATION } from '../../admission/principal'
 import { getIndexedSession, setSessionGeneratedTitle } from '../../db/session-indexer'
@@ -28,21 +28,26 @@ export interface BackgroundSessionTitlePorts {
 const defaultPorts: BackgroundSessionTitlePorts = {
   read: getIndexedSession,
   save: setSessionGeneratedTitle,
-  generate: async (runtime, prompt, cwd, request) => generateSessionMetadata(runtime, prompt, cwd, { sessionId: request.sessionId }, (provider) => runtime.seatForTurn(request.actor, provider), await organizationOfSession(request.sessionId), request.preferences),
+  generate: async (runtime, prompt, cwd, request) => generateSessionMetadata(runtime, prompt, cwd, { sessionId: request.sessionId, ...request.images }, (provider) => runtime.seatForTurn(request.actor, provider), await organizationOfSession(request.sessionId), request.preferences),
   refresh: (sessionId) => emitSessionTasksChanged(ANY_ORGANIZATION, sessionId),
 }
 
 export interface BackgroundSessionTitleRequest {
   sessionId: string
+  /** The session's first turn has just started on this host: name it whoever
+   *  started it. Without it only a worker, or a session its starter named, is named. */
+  isNewSession?: boolean
   /** The name its starter gave it: saved as is, never generated. */
   title?: string
   prompt?: string
+  /** The images of the opening prompt: the main context of a UI issue. */
+  images?: Pick<PromptOptions, 'imageAttachments' | 'imageAttachmentRefs'>
   cwd?: string
   preferences?: ExecutionPreferences
   actor?: Actor
 }
 
-/** Name one worker on its execution host. The indexed title is the authority. */
+/** Name one session on its execution host. The indexed title is the authority. */
 export function ensureBackgroundSessionTitle(
   runtime: SessionRuntime,
   events: SessionTitleBroadcaster,
@@ -56,7 +61,7 @@ export function ensureBackgroundSessionTitle(
   return run
 }
 
-/** A name made from the worker's prompt, unless its person turned that off. */
+/** A name made from the opening prompt, unless its person turned that off. */
 function generatedMetadata(
   runtime: SessionRuntime,
   request: BackgroundSessionTitleRequest,
@@ -77,8 +82,8 @@ async function nameSession(
   ports: BackgroundSessionTitlePorts,
 ): Promise<string | null> {
   const meta = ports.read(request.sessionId)
-  // A worker is named; so is any session its starter named.
-  if (!meta || (!meta.delegation && !request.title)) return null
+  // A new session is named; a repair names only a worker or a session its starter named.
+  if (!meta || (!request.isNewSession && !meta.delegation && !request.title)) return null
   if (meta.customTitle) return meta.customTitle
   const metadata: Pick<SessionGeneratedMetadata, 'title'> & Partial<SessionGeneratedMetadata> | null =
     request.title ? { title: request.title } : await generatedMetadata(runtime, request, meta, ports)

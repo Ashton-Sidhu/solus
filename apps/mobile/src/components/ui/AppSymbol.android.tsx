@@ -145,9 +145,11 @@ import type { AndroidSymbol, SFSymbol, SymbolViewProps } from "expo-symbols";
 import { StyleSheet, View } from "react-native";
 import { withUniwind } from "uniwind";
 import { githubOcticons } from "./GitHubOcticons";
+import { operatingSystemLogos } from "./OperatingSystemLogos";
 
 const ANDROID_ICON_BY_SF_SYMBOL = {
   ...githubOcticons,
+  ...operatingSystemLogos,
   plusminus: IconPlusMinus,
   "git.commit": IconGitCommit,
   "arrow.branch": IconGitBranch,
@@ -305,6 +307,7 @@ const ANDROID_ICON_BY_SF_SYMBOL = {
   Record<
     | SFSymbol
     | keyof typeof githubOcticons
+    | keyof typeof operatingSystemLogos
     | "git.commit"
     | "file.diff"
     | "workflow"
@@ -316,6 +319,7 @@ const SF_ICON_LOOKUP: Partial<
   Record<
     | SFSymbol
     | keyof typeof githubOcticons
+    | keyof typeof operatingSystemLogos
     | "git.commit"
     | "file.diff"
     | "workflow"

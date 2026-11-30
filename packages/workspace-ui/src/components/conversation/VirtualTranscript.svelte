@@ -1,6 +1,6 @@
 <script lang="ts">
   import { transcriptPaintProfiler } from "../../lib/mount-timing";
-  import { observeStartupTranscriptPaint } from "../../contexts/workspace/startup-transcript";
+  import { startupTranscript } from "../../contexts/workspace/startup-transcript";
   import { untrack, type Snippet } from "svelte";
   import type { Turn } from "./lib/turns";
   import { userBurstAt, type UserBurst } from "./lib/user-burst";
@@ -53,7 +53,7 @@
     return virtualizer.geometry.total;
   });
   $effect(() => {
-    if (hasVisibleRows) return observeStartupTranscriptPaint(tabId);
+    if (hasVisibleRows) return startupTranscript.observePaint(tabId);
   });
   // Runs after the slots reach the DOM, before paint: a row that mounted or
   // unmounted above the reader is corrected in the same frame.

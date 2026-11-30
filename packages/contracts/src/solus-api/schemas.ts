@@ -379,7 +379,6 @@ export const workspaceSessionSchema = z.strictObject({
   delegation: z.strictObject({
     messageId: z.string().max(256),
     depth: z.number().int().min(0),
-    intent: z.enum(['delegate', 'fire_and_forget']),
     createdAt: z.number().int().min(0),
   }).nullable(),
   /** Where the session runs: a chat or a project. Null for a session made before the host recorded it. */

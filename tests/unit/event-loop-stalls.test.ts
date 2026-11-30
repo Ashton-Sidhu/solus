@@ -110,7 +110,7 @@ describe('connectionsGetServerInfo', () => {
     registerConnectionsHandlers(server, {
       getServerInfo: () => ({ host: '127.0.0.1', port: 3000, allowLan: false, remoteAccess: false, requireAuth: false, trustLocalNetwork: false, hostKind: 'personal', roles: ['execution', 'collaboration'] }),
       getActiveSessions: () => [],
-      discoverLanServers: async () => [],
+      discoverServers: async () => [],
       setRemoteAccess: async () => { throw new Error('not here') },
       setTrustLocalNetwork: () => { throw new Error('not here') },
       introducedHosts: { list: async () => { throw new Error('not here') }, issue: async () => { throw new Error('not here') }, accept: async () => { throw new Error('not here') }, forget: async () => { throw new Error('not here') }, allow: async () => { throw new Error('not here') } },

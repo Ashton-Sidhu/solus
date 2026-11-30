@@ -66,8 +66,7 @@ export const RPC_PLANES = {
   openExternal: 'execution',
   openInFileManager: 'execution',
   openDesktopFile: 'execution',
-  openInTerminal: 'execution',
-  openWorktreeTerminal: 'execution',
+  openWorkspaceTarget: 'execution',
   resolveTerminal: 'execution',
   attachFiles: 'execution',
   pickAttachmentFolder: 'execution',
@@ -125,7 +124,6 @@ export const RPC_PLANES = {
   codebaseMembers: 'execution',
   codebaseScanFolder: 'execution',
   // The folders of a session are on the disk of its run host.
-  sessionFolders: 'execution',
   sessionAttachFolder: 'execution',
   sessionDetachFolder: 'execution',
   // A task folder and its worktrees are on the disk of the run host.
@@ -174,7 +172,6 @@ export const RPC_PLANES = {
 
   // Editor integration
   detectEditors: 'execution',
-  openInEditor: 'execution',
 
   // Plugins
   getPluginCommands: 'execution',
@@ -327,6 +324,7 @@ export const RPC_PLANES = {
   integrationCreate: 'execution',
   integrationUpdate: 'execution',
   integrationRemove: 'execution',
+  integrationPlace: 'execution',
   integrationTools: 'execution',
   integrationFacts: 'execution',
   // The host starts and stops a stdio integration's process (mcp-first-class.md §7.3)
@@ -647,6 +645,7 @@ export const RPC_PLANES = {
   appContainerRemove: 'execution',
   appContainerManage: 'execution',
   appSetAgentAccess: 'execution',
+  appSetOperationAgentSetting: 'execution',
   appUpdate: 'execution',
   appCallRead: 'execution',
   appMetrics: 'execution',

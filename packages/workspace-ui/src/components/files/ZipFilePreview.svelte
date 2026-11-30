@@ -131,6 +131,7 @@
             bind:value={filter}
             placeholder="Filter archive entries"
             aria-label="Filter archive entries"
+            class="caret-[AccentColor]"
             dictation={false}
           />
         </div>
@@ -141,7 +142,7 @@
               role="option"
               aria-selected={selectedPath === item.path}
               disabled={item.entry.directory}
-              class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-workspace-chrome transition-colors hover:bg-muted disabled:opacity-60 {selectedPath === item.path ? 'bg-muted text-(--solus-text-primary)' : 'text-(--solus-text-secondary)'}"
+              class="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-workspace-chrome transition-colors hover:bg-muted disabled:cursor-default disabled:opacity-60 {selectedPath === item.path ? 'bg-muted text-(--solus-text-primary)' : 'text-(--solus-text-secondary)'}"
               onclick={() => { selectedPath = item.path; }}
             >
               {#if item.entry.directory}
@@ -174,7 +175,7 @@
               {selectedText.truncated ? "Truncated · " : ""}{formatFileSize(selectedItem.entry.size)}
             </span>
           </div>
-          <pre class="min-h-0 flex-1 overflow-auto p-4 font-mono text-xs leading-relaxed text-(--solus-text-primary) whitespace-pre-wrap break-words">{selectedText.text}</pre>
+          <pre class="select-text cursor-text min-h-0 flex-1 overflow-auto p-4 font-mono text-xs leading-relaxed text-(--solus-text-primary) whitespace-pre-wrap break-words">{selectedText.text}</pre>
         {:else}
           <div class="m-auto flex flex-col items-center gap-1 p-6 text-center">
             <p class="text-workspace-chrome text-(--solus-text-primary)">{selectedItem.path}</p>

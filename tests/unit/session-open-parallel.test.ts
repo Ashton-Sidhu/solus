@@ -46,7 +46,7 @@ function hostWithSlowPage() {
   let releasePage!: (page: ProviderHistoryPage) => void
   let failPage!: (error: Error) => void
   const unwatched: string[] = []
-  const pageTurns: Array<number | null | undefined> = []
+  const pageTurns: Array<number | null | undefined | Promise<number | null | undefined>> = []
   const activeRunRequests = new Map<string, unknown>()
   let replayedTurn: number | undefined
   const server = new serverModule.SolusServer()
@@ -56,7 +56,7 @@ function hostWithSlowPage() {
       hasRun: (sessionId: string) => activeRunRequests.has(sessionId),
       runningTurnStartedAt: () => undefined,
       history: {
-        loadSessionPage: (_request: unknown, _profile: unknown, runningTurnStartedAt?: number | null) => {
+        loadSessionPage: (_request: unknown, _profile: unknown, runningTurnStartedAt?: number | null | Promise<number | null | undefined>) => {
           started.push('page')
           pageTurns.push(runningTurnStartedAt)
           return new Promise<ProviderHistoryPage>((resolve, reject) => { releasePage = resolve; failPage = reject })
@@ -95,7 +95,7 @@ test('an opening read describes the session while its page is read, and watches 
   expect(await host.steps()).toEqual(['describe', 'page', 'watch'])
   expect(host.started.indexOf('watch')).toBeLessThan(host.started.indexOf('page'))
   // No turn was replayed: the page leaves nothing out.
-  expect(host.pageTurns).toEqual([null])
+  expect(await Promise.all(host.pageTurns)).toEqual([null])
   host.release({ messages: [{ role: 'user', content: 'hello', timestamp: 1 }], before: null })
   expect(await opened).toMatchObject({
     messages: [{ role: 'user', content: 'hello' }],
@@ -110,7 +110,7 @@ test('an opening read of a running session leaves out the very turn its watch re
   host.replays(1_000)
   const opened = host.server.handle('loadSessionPage', [opening], ctx)
   expect(await host.steps()).toEqual(['describe', 'page', 'watch'])
-  expect(host.pageTurns).toEqual([1_000])
+  expect(await Promise.all(host.pageTurns)).toEqual([1_000])
   host.release({ messages: [], before: null, runningTurnStartedAt: 1_000 })
   const page = await opened
   expect(page.openingDescription).toEqual({ lineage: null, meta: null })

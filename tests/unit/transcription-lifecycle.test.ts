@@ -185,3 +185,25 @@ test('concurrent preparation shares one request and active capture accepts renew
     expect(blockers.size).toBe(0)
   } finally { time.restore() }
 })
+
+test('warm keepalive from the stream owner extends an active silent capture past the idle limit', async () => {
+  const time = clock()
+  try {
+    const streamId = await voice.startVoiceStream('client-a', () => {})
+    const current = workers.at(-1)!
+    // Without feeds, refreshing every 15s keeps the active stream alive past 30s.
+    for (let i = 0; i < 3; i++) {
+      time.advance(15_000)
+      await voice.warmTranscription('client-a')
+    }
+    expect(current.stopped).toBe(false)
+    expect(await voice.feedVoiceStream('client-a', streamId, Float32Array.of(0.1))).toEqual({
+      stable: 'stable',
+      tentative: ' tentative',
+    })
+    // A silent stream whose owner stops refreshing still times out and releases power.
+    time.advance(30_000)
+    expect(current.stopped).toBe(true)
+    expect(blockers.size).toBe(0)
+  } finally { time.restore() }
+})

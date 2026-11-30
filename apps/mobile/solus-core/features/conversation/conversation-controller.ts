@@ -630,7 +630,6 @@ export class ConversationController {
         void this.suggestions.refresh()
         void this.mcpTasks.refresh()
         void this.resourceWatches.refresh()
-        void this.refreshSessionFolders()
         void this.drainOutbox()
         return
       }
@@ -650,19 +649,28 @@ export class ConversationController {
       },
     }
     const cache = this.target.record && !this.target.movedFrom && !this.target.fromCloud ? this.deps.sessionCache : undefined
+    // An L1 memory hit paints synchronously and sends the host confirmation on the same tick.
+    const syncCached = cache?.historySync?.(this.run.sessionId) ?? null
     // A prefetch under way is the saved page: the open paints its answer.
-    const prefetched = cache?.prefetching(this.run.sessionId) ?? false
-    const cached = cache?.history(this.run.sessionId).catch(() => null)
-    void cached?.then(page => {
-      preview.saved = page
-      if (page) preview.timing?.savedPageRead(prefetched)
-      if (!preview.shown && page && preview.acceptsCachedPage?.(page) !== false) preview.paint(page, prefetched ? 'prefetch' : 'saved')
-    })
+    const prefetched = !syncCached && (cache?.prefetching(this.run.sessionId) ?? false)
+    const cached = syncCached ? Promise.resolve(syncCached) : cache?.history(this.run.sessionId).catch(() => null)
+    if (!syncCached) {
+      void cached?.then(page => {
+        preview.saved = page
+        if (page) preview.timing?.savedPageRead(prefetched)
+        if (!preview.shown && page && preview.acceptsCachedPage?.(page) !== false) preview.paint(page, prefetched ? 'prefetch' : 'saved')
+      })
+    }
     this.held = []
     this.watching = false
     this.setPhase({ kind: 'loading' })
     try {
-      const history = this.readHistory(generation, cached, preview)
+      const history = this.readHistory(generation, cached, preview, syncCached)
+      if (syncCached) {
+        preview.saved = syncCached
+        preview.timing?.savedPageRead(false)
+        if (!preview.shown && preview.acceptsCachedPage?.(syncCached) !== false) preview.paint(syncCached, 'saved')
+      }
       const settings = this.applyRunSettingsOnce()
       this.runOptionsLoaded = settings.then(() => {
         if (!this.closed && generation === this.loadGeneration) return this.loadRunOptions(generation)
@@ -703,7 +711,6 @@ export class ConversationController {
         void this.suggestions.refresh()
         void this.mcpTasks.refresh()
         void this.resourceWatches.refresh()
-        void this.refreshSessionFolders()
       }
       this.flush(true)
       if (this.started && !this.openedOnHost) {
@@ -808,7 +815,12 @@ export class ConversationController {
   /** The first history page as a fresh model, or null when a newer load began.
    *  A session that no prompt started has no history. A new session that a
    *  prompt started has history, so a reset reads it again. */
-  private async readHistory(generation: number, cached: Promise<SessionHistoryPage | null> | undefined, preview: HistoryPreview): Promise<TranscriptModel | null> {
+  private async readHistory(
+    generation: number,
+    cached: Promise<SessionHistoryPage | null> | undefined,
+    preview: HistoryPreview,
+    syncCached: SessionHistoryPage | null = null,
+  ): Promise<TranscriptModel | null> {
     if (!this.started) return new TranscriptModel(this.run.sessionId)
     const api = this.deps.connection.api
     const timing = preview.timing
@@ -854,7 +866,7 @@ export class ConversationController {
       : this.deps.sessionCache?.prefetching(this.run.sessionId) ? PREFETCH_WAIT_MS : HISTORY_CACHE_WAIT_MS
     const firstPage = this.target.movedFrom || this.target.fromCloud ? null
       : loadSessionHistoryPage(historyApi, { ...firstSource, turnLimit, ...sessionFeedHistoryOptions, knownHistoryBlocks: [], ...(opens && { openSession: true }) },
-        hasSavedPage && cached ? () => cached : undefined, cacheWaitMs,
+        syncCached ?? (hasSavedPage && cached ? () => cached : undefined), cacheWaitMs,
         {
           cachedTurnLimit: largeOpening ? page => {
             // Older installs can have a full page. Validate that window when disk supplied it in time.
@@ -1795,6 +1807,9 @@ export class ConversationController {
 
   private applyWatch(watched: WatchSessionResult): void {
     if (watched.execution) this.applyExecution(watched.execution)
+    // The folders and the codebase are state: the reply carries them, and later changes come as events.
+    if (watched.sessionFolders) this.model.apply({ type: 'session_folders', folders: watched.sessionFolders })
+    if (watched.codebase) this.followSessionCodebase({ type: 'session_codebase', ...watched.codebase })
     for (const question of watched.pendingQuestions ?? []) {
       this.model.apply({ type: 'question_request', questionId: question.questionId, questions: question.questions, responseMode: question.responseMode, kind: question.kind, ...(question.hostLink && { hostLink: question.hostLink }), ...(question.hostProviders && { hostProviders: question.hostProviders }), ...(question.cloudMachine && { cloudMachine: question.cloudMachine }) })
     }
@@ -1989,16 +2004,6 @@ export class ConversationController {
     return isTaskFolderPath(this.run.workingDirectory)
   }
 
-  /** Read the folders again. The event gives each later change. An older host has no folders. */
-  async refreshSessionFolders(): Promise<void> {
-    if (!this.started) return
-    const sessionId = this.run.sessionId
-    try {
-      this.applySessionFolders(sessionId, await this.deps.connection.api.sessionFolders(sessionId))
-    } catch {
-      // The list stays as the last event gave it.
-    }
-  }
 
   /** A person attaches a folder: no card (docs/plans/codebases.md §6). An observed folder becomes a granted one. */
   async attachFolder(path: string): Promise<void> {
@@ -2019,11 +2024,10 @@ export class ConversationController {
     return this.deps.connection.api.sessionWorktreeCandidates(this.run.sessionId)
   }
 
-  /** "Track with Git" for a plain session folder. The host then sends the folders again with the state `git`. */
+  /** "Track with Git" for a plain session folder. The host then sends the folders again with the state `git` (`session_folders`). */
   async trackFolderWithGit(path: string): Promise<void> {
     if (!this.mayDrive) throw new Error('You cannot change this session.')
     await this.deps.connection.api.gitInitRepository(path)
-    await this.refreshSessionFolders()
   }
 
   private async changeSessionFolders(change: (api: SolusAPI, sessionId: string) => Promise<SessionFolder[]>): Promise<void> {
@@ -2058,15 +2062,16 @@ export class ConversationController {
 
   /**
    * Names a session this device started from its opening prompt, as desktop
-   * does (`session-metadata.svelte.ts`): the host writes the name, and the
-   * session's provider id must exist to hang it on. Once only, and never over
-   * a name the session already has. Silent on failure: the prompt-derived
-   * title stays.
+   * does (`session-metadata.svelte.ts`), on an older host only: a current host
+   * names each new session itself. The session's provider id must exist to
+   * hang the name on. Once only, and never over a name the session already
+   * has. Silent on failure: the prompt-derived title stays.
    */
   private async nameSession(agentSessionId: string): Promise<void> {
     const prompt = this.openingPrompt
     this.openingPrompt = null
     if (!prompt || this.run.title || !this.deps.autoRenameSessions?.()) return
+    if (hasHostCapability(await this.deps.connection.facts.when('capabilities'), 'namesNewSessions')) return
     const { api } = this.deps.connection
     const metadata = await api.generateSessionMetadata(prompt, this.run.workingDirectory, { sessionId: agentSessionId }).catch(() => null)
     // Renamed by hand, or resumed into another provider thread, meanwhile.

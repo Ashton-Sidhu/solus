@@ -5,10 +5,12 @@
    * preselected and sized, or the person's own computer, linked with one
    * command. The host starts in the background while the person goes on.
    */
+  import { Check as CheckIcon, Copy as CopyIcon } from "@lucide/svelte";
   import { onMount, tick } from "svelte";
+  import { copyText } from "../../lib/toasts";
+  import { Button } from "../ui/button";
   import { serversStore } from "../../contexts";
   import * as Select from "../ui/select";
-  import { TerminalOutput } from "../ui/terminal-output";
   import ChoiceRow from "./ChoiceRow.svelte";
   import { cloudOnboardingStore as cloud } from "./cloud-onboarding.store.svelte";
   import { defaultSize, reachability, sizeSummary } from "./lib/cloud-compute";
@@ -26,8 +28,23 @@
   const size = $derived(sizes.find((entry) => entry.id === store.sizeId) ?? defaultSize(catalog));
   const linkCommand = $derived(cloud.linkCode ? hostLinkCommand(cloud.linkCode) : null);
 
+  /** "Your own computer" with no machine yet needs the command; it is ready without a click. */
+  const needsLinkCommand = $derived(store.machineTarget === "own" && store.machineTargets.own && !own);
+  let isCopied = $state(false);
+
+  async function copyCommand() {
+    if (!linkCommand || !(await copyText(linkCommand))) return;
+    isCopied = true;
+    setTimeout(() => (isCopied = false), 1500);
+  }
+
   onMount(() => {
     void serversStore.refreshDirectory().then(() => cloud.dialMachines());
+  });
+
+  // WHY: fetching the link code is a side effect of the choice; a failure stops here until Continue retries.
+  $effect(() => {
+    if (needsLinkCommand && !cloud.linkCode && !cloud.linkError && !cloud.isRequestingLinkCode) void cloud.requestLinkCode();
   });
 
   async function onGroupKeydown(event: KeyboardEvent) {
@@ -76,10 +93,24 @@
   {/if}
 </div>
 
-{#if store.machineTarget === "own" && linkCommand}
-  <div class="flex flex-col gap-2 pb-2 pl-7.5">
-    <p class="m-0 text-[13px] leading-4.5 text-(--solus-text-tertiary)">Run this on the computer. It links when Solus starts there.</p>
-    <TerminalOutput label="Command that installs and links Solus" output={linkCommand} class="max-h-32" />
+{#if needsLinkCommand && (linkCommand || !cloud.linkError)}
+  <div class="pb-2 pl-7.5">
+    <div class="flex h-9 min-w-0 items-center gap-2 rounded-lg bg-(--solus-terminal-bg) pr-1 pl-3 shadow-[shadow:0_0_0_0.03125rem_var(--solus-terminal-border)]">
+      <code class="min-w-0 flex-1 truncate font-mono text-tool-step text-(--solus-terminal-fg)" title={linkCommand ?? undefined}>
+        {#if linkCommand}{linkCommand}{:else}<span class="text-(--solus-terminal-dim)">Getting the command…</span>{/if}
+      </code>
+      <Button
+        size="icon-xs"
+        variant="ghost"
+        class="text-(--solus-terminal-dim) hover:bg-[color:color-mix(in_oklch,var(--solus-terminal-fg)_10%,transparent)] hover:text-(--solus-terminal-fg)"
+        aria-label={isCopied ? "Copied" : "Copy the command"}
+        title="Copy the command"
+        disabled={!linkCommand}
+        onclick={copyCommand}
+      >
+        {#if isCopied}<CheckIcon />{:else}<CopyIcon />{/if}
+      </Button>
+    </div>
   </div>
 {/if}
 {#if cloud.linkError || cloud.hostError}

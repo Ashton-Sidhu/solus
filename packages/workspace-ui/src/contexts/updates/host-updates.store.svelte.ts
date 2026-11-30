@@ -9,7 +9,7 @@ import type { SetupAgent } from '@solus/contracts/types'
 import { isProviderUpdateActive } from '@solus/contracts/host-update-types'
 
 /** One release the client can install on one host: Solus itself, or a provider's CLI. */
-export interface HostUpdateItem { serverId: string; target: 'solus' | SetupAgent; version: string }
+export interface HostUpdateItem { serverId: string; target: 'solus' | SetupAgent; version: string; installation?: 'native' }
 type ManualOutcome = 'up-to-date' | 'error'
 
 type UpdateConnections = Pick<typeof serverConnections, 'resolveId' | 'readinessFor' | 'capabilitiesFor' | 'serverIds' | 'onConnectionCreated' | 'onReadinessChange'> & {

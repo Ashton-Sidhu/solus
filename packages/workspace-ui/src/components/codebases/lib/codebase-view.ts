@@ -147,3 +147,18 @@ export function scanSummary(scan: CodebaseFolderScan): string {
   }
   return scan.state === 'git' ? 'A Git repository. It is one project.' : 'A folder with no repository of its own. It is one project.'
 }
+
+/**
+ * The repository the copied files dialog of one host opens from: the first
+ * member there that Run on copies (a repository with a remote). Null when the
+ * host is not ready or has none, so the host shows no entry.
+ */
+export function copiedFilesAnchor(group: CodebaseHostMembers): string | null {
+  if (group.presence !== 'ready' || !group.serverId) return null
+  for (const entry of group.roots) {
+    for (const member of [...(entry.member ? [entry.member] : []), ...entry.found]) {
+      if (member.state === 'git' && member.repositoryKey && !member.submodule) return member.path
+    }
+  }
+  return null
+}

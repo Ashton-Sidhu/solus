@@ -8,7 +8,7 @@ import type { ProviderMarkId } from '../../insights/lib/provider'
  * or the action that moves it on.
  * - `ready`, `synced`: a check in the success tone (`synced`: the account's
  *   login, in the cloud flow).
- * - `waiting`: an amber dot; the browser or a code is awaited.
+ * - `waiting`: a clock; the browser or a code is awaited.
  * - `busy`: an install or a check runs.
  * - `action`: a button (`row.run`).
  */

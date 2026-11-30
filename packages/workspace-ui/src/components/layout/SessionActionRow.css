@@ -11,8 +11,6 @@
   }
 
   .session-action-root {
-    width: min(calc(100% - 2rem), var(--solus-reading-max));
-
     /* The row rides on the composer's live top edge, so a fold moves it. The
        bar's own tween is a WAAPI height animation on the card, which the dock
        reports at its destination height from the first frame — so without this

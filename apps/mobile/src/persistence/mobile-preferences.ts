@@ -175,7 +175,7 @@ export interface Preferences {
   readonly projectGroupingEnabled?: boolean;
   readonly projectGroupingMode?: SidebarProjectGroupingMode;
   readonly toolCallVisibility?: ToolCallVisibility;
-  /** Thread list card layout, stored like the web client's `sidebarRowLayout`. */
+  /** Thread list card layout, stored as upstream stores it: top, middle, bottom, and hidden lists of `id` or `id:form`. */
   readonly threadRowLayout?: Readonly<Record<string, ReadonlyArray<string>>>;
   readonly workingShelfEnabled?: boolean;
   readonly useLastProjectForNewThreads?: boolean;

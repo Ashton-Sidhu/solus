@@ -133,6 +133,7 @@ describe('starting a chat', () => {
     }
     const sessionRuntime = {
       isKnownSession: (sessionId: string) => watches.has(sessionId),
+      sessionFolders: { watchReply: async () => ({}) },
       watchers: {
         watches,
         watchSession: (input: { sessionId: string }, clientId: string) => {

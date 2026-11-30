@@ -5,8 +5,7 @@ import { HOST_USE } from '@solus/contracts/permissions'
 import { ownerKeyOf, type Actor } from '../admission/actor'
 import { recordScopeOf } from '../admission/principal'
 import { createLogger } from '../logger'
-import { resolveHomePath } from '../platform/paths'
-import { resolveProjectKey } from '../project-config/project-config'
+import { runPlaceOf, type RunPlace } from './integration-places'
 import type { AgentTool } from '../execution/agents/tools/agent-tool'
 import type { IntegrationGateway, UpstreamTool } from './gateway'
 import { mayRunCommands, type CommandStarter } from './command-admission'
@@ -61,15 +60,14 @@ async function toolsForRun(source: IntegrationGateway, integration: Integration,
 export interface IntegrationInstruction { name: string; slug: string; text: string }
 
 /**
- * Whether an integration joins this run. One from a project joins only the runs
- * of that project, a worktree of it included (docs/plans/mcp-first-class.md
- * §8.4); a chat has no project. One its owner turned off in a project joins no
- * run of that project (docs/plans/project-mcp-servers.md). A command joins only
- * the runs of a person who still holds `host.admin`, because it runs as code on
- * the host (§7.2, §7.8).
+ * Whether an integration joins a run of a project. One from a project joins
+ * only the runs of that project, a worktree of it included
+ * (docs/plans/mcp-first-class.md §8.4); a chat has no project. One its owner
+ * turned off in a project joins no run of that project, and one of a codebase
+ * joins no run of a plain project (docs/plans/project-mcp-servers.md).
  */
-function joinsRun(integration: Integration, actor: Actor, projectKey: () => string | null): boolean {
-  if (integration.kind === 'stdio' && !mayRunCommands(actor.principal)) return false
+function joinsProjectRun(integration: Integration, projectKey: () => string | null): boolean {
+  if (integration.codebaseId !== undefined) return false
   if (integration.projectKey !== undefined && integration.projectKey !== projectKey()) return false
   const offIn = integration.offInProjects ?? []
   if (offIn.length === 0) return true
@@ -78,14 +76,42 @@ function joinsRun(integration: Integration, actor: Actor, projectKey: () => stri
 }
 
 /**
- * The actor's integrations that join a run in `projectPath`, the run's working
- * directory: the toolbox lists their tools, the slash menu their MCP prompts.
+ * Whether an integration joins a run of a session in a codebase (decision 9):
+ * a server for all projects, the codebase's own, or a project server of one of
+ * its members, when the owner did not turn it off in the codebase. The project
+ * switches of the members do not apply.
  */
-export function integrationsForRun(source: Pick<IntegrationGateway, 'store'>, actor: Actor, projectPath?: string | null): Integration[] {
-  // The key asks git for the project root, so it is read only when a project integration needs it.
-  let projectKey: string | null | undefined
-  const runProjectKey = () => (projectKey ??= projectPath ? resolveProjectKey(resolveHomePath(projectPath)) : null)
-  return source.store.list(recordScopeOf(actor.principal), ownerKeyOf(actor)).filter((integration) => joinsRun(integration, actor, runProjectKey))
+function joinsCodebaseRun(integration: Integration, codebaseId: string, memberProjectKeys: ReadonlySet<string>): boolean {
+  if ((integration.offInCodebases ?? []).includes(codebaseId)) return false
+  if (integration.codebaseId !== undefined) return integration.codebaseId === codebaseId
+  return integration.projectKey === undefined || memberProjectKeys.has(integration.projectKey)
+}
+
+/**
+ * In a codebase run, a server for all projects is left out when a server of
+ * the codebase or of a member project with the same name joins (decision 10),
+ * so each tool shows once. It is read at each run: turning the other off in the
+ * codebase brings it back.
+ */
+function withoutReplaced(integrations: Integration[]): Integration[] {
+  const specific = new Set(integrations.filter((integration) => integration.projectKey !== undefined || integration.codebaseId !== undefined).map((integration) => integration.name.toLowerCase()))
+  return integrations.filter((integration) => integration.projectKey !== undefined || integration.codebaseId !== undefined || !specific.has(integration.name.toLowerCase()))
+}
+
+/**
+ * The actor's integrations that join a run at `place`: the toolbox lists their
+ * tools, the slash menu their MCP prompts, the `@` menu their resources. A
+ * command joins only the runs of a person who still holds `host.admin`,
+ * because it runs as code on the host (§7.2, §7.8).
+ */
+export async function integrationsForRun(source: Pick<IntegrationGateway, 'store'>, actor: Actor, place: RunPlace): Promise<Integration[]> {
+  const mayRun = (integration: Integration) => integration.kind !== 'stdio' || mayRunCommands(actor.principal)
+  const integrations = source.store.list(recordScopeOf(actor.principal), ownerKeyOf(actor)).filter(mayRun)
+  const { codebase } = place
+  if (!codebase) return integrations.filter((integration) => joinsProjectRun(integration, place.projectKey))
+  // The members are read from the disk only when a project server needs them.
+  const members = integrations.some((integration) => integration.projectKey !== undefined) ? await codebase.memberProjectKeys() : new Set<string>()
+  return withoutReplaced(integrations.filter((integration) => joinsCodebaseRun(integration, codebase.id, members)))
 }
 
 /**
@@ -93,11 +119,11 @@ export function integrationsForRun(source: Pick<IntegrationGateway, 'store'>, ac
  * `cliSkip`: each integration that adds a tool to this run, whose CLI copy the run leaves out (§8.5).
  * One that adds none (every tool off, not listed in time, not signed in) leaves the CLI's copy alone.
  */
-export async function integrationToolbox(actor: Actor, projectPath?: string | null): Promise<{ tools: AgentTool[]; instructions: IntegrationInstruction[]; cliSkip: RunCliSkip }> {
+export async function integrationToolbox(actor: Actor, projectPath?: string | null, codebaseId?: string | null): Promise<{ tools: AgentTool[]; instructions: IntegrationInstruction[]; cliSkip: RunCliSkip }> {
   const current = gateway
   if (!current) return { tools: [], instructions: [], cliSkip: runCliSkip(null, [], []) }
   const personKey = ownerKeyOf(actor)
-  const integrations = integrationsForRun(current, actor, projectPath)
+  const integrations = await integrationsForRun(current, actor, await runPlaceOf(actor.principal, projectPath, codebaseId))
   const listed = await Promise.all(integrations.map((integration) => toolsForRun(current, integration, personKey)))
   const tools: AgentTool[] = []
   const included = new Set<string>()

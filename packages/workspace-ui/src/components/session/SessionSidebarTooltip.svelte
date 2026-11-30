@@ -14,8 +14,9 @@
   import * as TooltipUI from "../ui/tooltip";
   import { MiddleTruncate } from "../ui/middle-truncate";
   import { worktreeDisplayName } from "../../lib/git-context";
-  import { modelLabelFor, type AgentId } from "@solus/contracts/types";
+  import { AGENT_LABELS, modelLabelFor, type AgentId } from "@solus/contracts/types";
   import ProviderMark from "../ui/ProviderMark.svelte";
+  import { providerMark, providerName } from "../insights/lib/provider";
   import { hostPathBaseName, isAbsoluteHostPath } from "@solus/contracts/host-path";
 
   interface Props {
@@ -69,10 +70,10 @@
     codebaseName ?? projectLabel ?? (projectKey ? hostPathBaseName(projectKey) : undefined),
   );
   const resolvedBranchLabel = $derived(branchName ? worktreeDisplayName(branchName) : "");
-  const providerMark = $derived(
-    provider === "claude-code" ? "claude" : provider === "codex" ? "codex" : null,
+  const mark = $derived(providerMark(provider));
+  const agentLabel = $derived(
+    modelLabelFor(provider, modelId) ?? (provider ? providerName(provider) ?? AGENT_LABELS[provider] : null),
   );
-  const modelLabel = $derived(modelLabelFor(provider, modelId) ?? "");
 </script>
 
 <TooltipUI.Content
@@ -102,12 +103,12 @@
           <span class="min-w-0 truncate text-(--solus-text-secondary)">{taskTitle}</span>
         </div>
       {/if}
-      {#if modelLabel}
+      {#if agentLabel}
         <div class="flex min-w-0 items-center gap-2">
           <span class="flex w-3.5 shrink-0 items-center justify-center">
-            <ProviderMark mark={providerMark} size={11} transparent />
+            <ProviderMark {mark} size={11} transparent />
           </span>
-          <span class="min-w-0 truncate text-(--solus-text-secondary)">{modelLabel}</span>
+          <span class="min-w-0 truncate text-(--solus-text-secondary)">{agentLabel}</span>
         </div>
       {/if}
       {#if !isGuest}

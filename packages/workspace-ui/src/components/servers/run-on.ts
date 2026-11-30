@@ -1,9 +1,11 @@
 import { serverConnections } from '@solus/client-core/server-connections'
 import { LOCAL_SERVER_ID } from '@solus/client-core/known-host'
-import { isSessionBusyStatus, type CloneCheckout, type CopiedProjectFile, type DispatchRepository, type GithubDelegatedCredential, type IpcContext, type ProjectIdentity, type RunConfig, type RunLocation, type Session } from '@solus/contracts/types'
+import { COPIED_FILES_MAX_TOTAL_BYTES, isSessionBusyStatus, type CloneCheckout, type CopiedProjectFile, type DispatchCodebaseMember, type DispatchRepository, type GithubDelegatedCredential, type IpcContext, type ProjectIdentity, type RunConfig, type RunLocation, type Session } from '@solus/contracts/types'
 import type { SolusAPI } from '@solus/contracts/host-api'
+import type { CodebaseMember } from '@solus/contracts/codebases'
+import { sameHostPath } from '@solus/contracts/host-path'
 import { hasSessionStarted } from '../../lib/sessionUtils'
-import { pendingClone, projectHome, runHost, startsWorktree, workingPlace } from '../../contexts/workspace/run-location'
+import { codebaseOf, pendingClone, projectHome, refusesCodebase, runHost, startsWorktree, workingPlace } from '../../contexts/workspace/run-location'
 
 /** Exactly what moving a tab to another host needs from the workspace context. */
 export interface RunOnWorkspace {
@@ -192,5 +194,94 @@ export async function delegatedGithubCredential(
   } catch (error) {
     console.warn('[Solus] GitHub credential delegation failed; using the target host credential.', error)
     return undefined
+  }
+}
+
+/** A Run on send of this run copies its codebase too: it clones, and its project is a member of a codebase. */
+export function copiesCodebase(run: Pick<RunConfig, 'location'>): boolean {
+  return !!pendingClone(run) && !!codebaseOf(run) && !refusesCodebase(run)
+}
+
+/** What one send may carry of copied files, as base64: the host checks the same. */
+const COPIED_FILES_MAX_BASE64 = Math.ceil(COPIED_FILES_MAX_TOTAL_BYTES / 3) * 4
+
+/**
+ * The copied files of each repository of one send, in the order of the
+ * repositories, cut to the limit of one send. A file that does not fit stays
+ * behind and the next files are tried, so the working repository, which is
+ * first, keeps its files.
+ */
+export function fitCopiedFiles(groups: readonly CopiedProjectFile[][]): CopiedProjectFile[][] {
+  let left = COPIED_FILES_MAX_BASE64
+  return groups.map((files) => files.filter((file) => {
+    if (file.contentBase64.length > left) return false
+    left -= file.contentBase64.length
+    return true
+  }))
+}
+
+/** What a Run on send carries of its codebase: the files of the working repository and the other members. */
+export interface DispatchCodebase {
+  workingFiles: CopiedProjectFile[]
+  members: DispatchCodebaseMember[]
+}
+
+/**
+ * The members of the run's codebase that a Run on send copies besides its
+ * working repository (docs/plans/run-on-codebases.md), read from the project's home
+ * host, with the copied files of each one. A repository with a remote is
+ * copied from that remote; a folder with no Git and a repository with no
+ * remote stay where they are. The working repository and a submodule are not
+ * in the list: the submodule follows its parent. All copied files of the send
+ * share one limit, and the working repository's files come first. When the
+ * home host cannot answer, the send copies only the working repository.
+ */
+export async function dispatchCodebase(
+  run: Pick<RunConfig, 'location'>,
+  codebaseId: string | null,
+  workingFiles: CopiedProjectFile[],
+  apiFor: (serverId: string) => Pick<SolusAPI, 'codebaseMembers' | 'readWorktreeIncludedFiles'> = (serverId) => serverConnections.apiFor(serverId),
+): Promise<DispatchCodebase> {
+  const home = projectHome(run)
+  if (!codebaseId || home.path === '~') return { workingFiles, members: [] }
+  const api = apiFor(home.serverId)
+  let members: CodebaseMember[]
+  try {
+    members = await api.codebaseMembers(codebaseId)
+  } catch (error) {
+    console.warn('[Solus] Reading the codebase members failed; the clone copies only its own repository.', error)
+    return { workingFiles, members: [] }
+  }
+  const working = members.find((member) => sameHostPath(member.path, home.path))
+  const copied = new Set(working?.repositoryKey ? [working.repositoryKey] : [])
+  const chosen: { member: CodebaseMember; cloneUrl: string | null }[] = []
+  for (const member of members) {
+    if (member === working || member.submodule || member.state === 'missing') continue
+    const key = member.state === 'git' ? member.repositoryKey : null
+    const cloneUrl = key ? cloneUrlForRepoKey(key) : null
+    // Two folders of one repository need one copy.
+    if (key && cloneUrl) {
+      if (copied.has(key)) continue
+      copied.add(key)
+    }
+    chosen.push({ member, cloneUrl })
+  }
+  const memberFiles = await Promise.all(chosen.map(async ({ member, cloneUrl }) => {
+    if (!cloneUrl) return []
+    try {
+      return await api.readWorktreeIncludedFiles(member.path)
+    } catch (error) {
+      console.warn('[Solus] Reading the .worktreeinclude files of a codebase member failed; its clone gets none.', error)
+      return []
+    }
+  }))
+  const [fittedWorking = [], ...fittedMembers] = fitCopiedFiles([workingFiles, ...memberFiles])
+  return {
+    workingFiles: fittedWorking,
+    members: chosen.map(({ member, cloneUrl }, index): DispatchCodebaseMember => {
+      if (!cloneUrl) return { name: member.name, repository: null }
+      const files = fittedMembers[index] ?? []
+      return { name: member.name, repository: files.length > 0 ? { cloneUrl, files } : { cloneUrl } }
+    }),
   }
 }

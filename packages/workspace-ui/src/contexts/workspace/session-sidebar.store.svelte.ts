@@ -23,6 +23,7 @@ import {
   sortRowsByReturn,
   sortSidebarSessions,
   sidebarStatusFor,
+  tabRowBranchName,
   type ProjectFilterChoice,
   type ProjectSummary,
   type SidebarLinkedIssue,
@@ -310,7 +311,7 @@ export class SessionSidebarStore {
       projectLabel: placeLabel(projectKey, codebaseOf(session.run)),
       groupKey: runGroupKey(session.run, projectKey),
       codebaseId: codebaseOf(session.run) ?? undefined,
-      branchName: environment.branch,
+      branchName: tabRowBranchName(environment, sessionListStore.listed(session.id)?.branch),
       worktreePath: environment.worktreePath,
       serverId,
       status: sidebarStatusFor(attention, isSettled),
@@ -359,6 +360,7 @@ export class SessionSidebarStore {
       codebaseId: listed.codebaseId,
       branchName: listed.branch,
       serverId: listed.serverId,
+      provider: listed.opensWith.provider,
       status: sidebarStatusFor(attention, !!state?.settledAt),
       attention,
       unread: isUnopenedShare(share, sessionListStore.openedGrantAt(listed.sessionId)),
@@ -1193,7 +1195,7 @@ export class SessionSidebarStore {
       codebaseId: codebaseIdOf(sess),
       // The mounted tab's environment is live, so it outranks whatever branch
       // the task record captured when it was last written.
-      branchName: environment.branch,
+      branchName: tabRowBranchName(environment, sess ? sessionListStore.listed(sess.id)?.branch : null),
       worktreePath: environment.worktreePath,
       runStartedAt: sess && attention === 'running' ? execution?.current?.startedAt ?? turnStartedAt(sess) : 0,
       limitResetsAt: (sess && sessionLimitResetsAt(sess)) ?? undefined,
@@ -1292,12 +1294,20 @@ export class SessionSidebarStore {
   /** Start the reads opening a listed session needs at the click, before the
    *  deferred switch: its metadata, then its first history page. */
   prepareOpen(row: SidebarSession): void {
-    if (row.tabIds.length || !row.sessionId || !row.serverId || sessionListStore.listed(row.sessionId)?.cloudOnly) return
+    if (row.tabIds.length || !row.sessionId || !row.serverId) return
+    const listed = sessionListStore.listed(row.sessionId)
+    if (listed && (listed.cloudOnly || listed.runnerOffline)) {
+      this.session.cloudTranscripts?.prefetchListed({
+        sessionId: listed.sessionId,
+        organizationId: listed.organizationId,
+        provider: listed.opensWith.provider,
+      })
+      return
+    }
     // Pointer down and the click both ask; one read serves both.
     if (this.preparedOpen?.rowKey === row.key && Date.now() - this.preparedOpen.at < 2_000) return
     // The list already holds what the page is read with: ask for it now, beside
     // the metadata read rather than after it.
-    const listed = sessionListStore.listed(row.sessionId)
     if (listed && !listed.runnerOffline) {
       this.session.opening.prefetchOpening({ sessionId: row.sessionId, serverId: listed.serverId, ...listed.opensWith })
       // The open takes its facts from the list: no metadata read is needed.
@@ -1322,9 +1332,17 @@ export class SessionSidebarStore {
     this.restTimer = null
     if (!isResting || row.tabIds.length || !row.sessionId) return
     const listed = sessionListStore.listed(row.sessionId)
-    if (!listed || listed.runnerOffline) return
+    if (!listed) return
     this.restTimer = setTimeout(() => {
       this.restTimer = null
+      if (listed.cloudOnly || listed.runnerOffline) {
+        this.session.cloudTranscripts?.prefetchListed({
+          sessionId: listed.sessionId,
+          organizationId: listed.organizationId,
+          provider: listed.opensWith.provider,
+        })
+        return
+      }
       const runs = () => sessionRunKey(this.session.sessions.executionFor(listed.serverId, listed.sessionId))
       const readDuring = runs()
       this.session.opening.prefetchOpening(

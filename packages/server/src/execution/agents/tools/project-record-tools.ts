@@ -48,9 +48,14 @@ function projectHolding(projects: readonly ProjectEntry[], folder: string): Proj
  * that `list_projects` lists for them. Null when none does.
  */
 export async function personProjectHolding(toolName: string, folder: string, context: AgentToolContext): Promise<ProjectEntry | null> {
-  let found: ProjectEntry | null = null
+  return projectHolding(await personProjects(toolName, context), folder)
+}
+
+/** The projects that the person of the call may use: the ones that `list_projects` lists for them. */
+export async function personProjects(toolName: string, context: AgentToolContext): Promise<ProjectEntry[]> {
+  let found: ProjectEntry[] = []
   const result = await asPerson(toolName, context, async (call) => {
-    found = projectHolding(await visibleProjects(call), folder)
+    found = await visibleProjects(call)
     return { ok: true, text: '' }
   })
   if (!result.ok) throw new Error(result.text)

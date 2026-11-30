@@ -111,7 +111,7 @@ describe('Codex history reader (WORKAROUND openai/codex#54472)', () => {
     const backend = backendWith(host, { ann, bob })
 
     await runTurn(backend, ann, 'thread-shared', memberSeat('ann'))
-    const page = await backend.loadSessionPage('thread-shared', undefined, 10)
+    const page = await backend.loadSessionPage({ sessionId: 'thread-shared', turnLimit: 10 })
     expect(page.messages.map((message) => message.content)).toEqual(['read on ann'])
 
     // Bob continues the thread, so only Bob's home holds its newest turn.

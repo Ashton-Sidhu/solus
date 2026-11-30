@@ -1,4 +1,4 @@
-import type { Integration, IntegrationEnvValue, IntegrationLaunch, IntegrationUpdateRequest } from '@solus/contracts/integration-types'
+import type { Integration, IntegrationEnvValue, IntegrationLaunch, IntegrationCommandCreateRequest, IntegrationPlace, IntegrationUpdateRequest } from '@solus/contracts/integration-types'
 import { splitCommandLine } from '@solus/contracts/integrations/command-line'
 import { checkCommandDraft, commandDraftOf, COMMAND_ADMIN_ONLY, parseEnvNames, type CommandDraftField } from '@solus/contracts/integrations/command-server'
 import { mcpStore } from '../../../contexts/mcp'
@@ -58,6 +58,8 @@ export class McpCommandForm {
     private readonly mayRunCommands: () => boolean,
     /** The command to edit; absent to add one. Edit leaves the name to Rename. */
     readonly editing: Integration | null = null,
+    /** A new command is available in this project or codebase only (docs/plans/project-mcp-servers.md). */
+    private readonly place?: IntegrationPlace,
   ) {
     if (editing?.launch) {
       const draft = commandDraftOf(editing.launch, envNamesOf(editing))
@@ -193,7 +195,9 @@ export class McpCommandForm {
       if (!this.editing && existing.name !== check.name) update.name = check.name
       saved = await mcpStore.integrations.update(this.serverId, update)
     } else {
-      saved = await mcpStore.integrations.create(this.serverId, { name: check.name, launch: check.launch, envNames: check.envNames })
+      const create: IntegrationCommandCreateRequest = { name: check.name, launch: check.launch, envNames: check.envNames }
+      if (this.place) Object.assign(create, this.place)
+      saved = await mcpStore.integrations.create(this.serverId, create)
     }
     this.isSaving = false
     if (!saved) {

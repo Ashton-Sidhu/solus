@@ -4,3 +4,7 @@ apps/mobile/modules/solus-highlights/cpp/generated/** linguist-generated=true
 
 # The Windows installer ships these as written; cmd.exe needs CRLF.
 packaging/windows/** eol=crlf
+
+# Drizzle records a migration by the hash of its bytes. A CRLF checkout on Windows
+# hashed the same SQL differently, so the next release could not open its database.
+packages/server/drizzle/** text eol=lf

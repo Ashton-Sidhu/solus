@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import {
-  memoryPullRequestCacheDatabase, prunedCacheKeys, PullRequestCache, PULL_REQUEST_CACHE_LIMITS, utf8Length,
-} from '@solus/client-core/pull-request-cache'
+  memoryOfflineCacheDatabase, prunedCacheKeys, OfflineCache, OFFLINE_CACHE_LIMITS, utf8Length,
+} from '@solus/client-core/offline-cache'
 import { PullRequestDirectory } from '../../apps/mobile/solus-core/features/prs/pull-request-directory'
 import { FakeApi, flushPromises } from './helpers/native-mobile-fakes'
 import { detailApi, hostWorld, PR_REF, pullRequest } from './helpers/native-mobile-prs-fixtures'
@@ -13,7 +13,7 @@ import { detailApi, hostWorld, PR_REF, pullRequest } from './helpers/native-mobi
 const DAY = 24 * 60 * 60_000
 const MiB = 1024 * 1024
 
-describe('pull request cache bounds (ported from T3 mobile-database saveCache)', () => {
+describe('offline cache bounds (ported from T3 mobile-database saveCache)', () => {
   test('keeps the newest records within the record, byte, and age limits', () => {
     const now = 100 * DAY
     const entries = Array.from({ length: 260 }, (_, index) => ({ key: `k${index}`, bytes: 10, updatedAt: now - index }))
@@ -28,17 +28,17 @@ describe('pull request cache bounds (ported from T3 mobile-database saveCache)',
   })
 
   test('a response over 4 MiB is not kept, and does not push others out', async () => {
-    const cache = new PullRequestCache(memoryPullRequestCacheDatabase())
+    const cache = new OfflineCache(memoryOfflineCacheDatabase())
     await cache.write('h', 'small', { a: 1 })
-    await cache.write('h', 'huge', 'x'.repeat(PULL_REQUEST_CACHE_LIMITS.maxRecordBytes))
+    await cache.write('h', 'huge', 'x'.repeat(OFFLINE_CACHE_LIMITS.maxRecordBytes))
     expect(await cache.read('h', 'huge')).toBeNull()
     expect(await cache.read('h', 'small')).toEqual({ a: 1 })
   })
 
   test('a record older than 30 days is not read, and a write prunes each host on its own', async () => {
     let now = 0
-    const database = memoryPullRequestCacheDatabase()
-    const cache = new PullRequestCache(database, () => now)
+    const database = memoryOfflineCacheDatabase()
+    const cache = new OfflineCache(database, () => now)
     await cache.write('h', 'old', 1)
     await cache.write('other', 'old', 1)
     now = 31 * DAY
@@ -50,7 +50,7 @@ describe('pull request cache bounds (ported from T3 mobile-database saveCache)',
 
   test('drafts are not bounded, and forgetting a host removes everything it kept', async () => {
     let now = 0
-    const cache = new PullRequestCache(memoryPullRequestCacheDatabase(), () => now)
+    const cache = new OfflineCache(memoryOfflineCacheDatabase(), () => now)
     await cache.writeDraft('h', 'draft', { summary: 'keep' })
     now = 365 * DAY
     for (let index = 0; index < 300; index += 1) await cache.write('h', `r${index}`, index)
@@ -61,8 +61,8 @@ describe('pull request cache bounds (ported from T3 mobile-database saveCache)',
   })
 
   test('a database that fails never fails a read', async () => {
-    const broken = { ...memoryPullRequestCacheDatabase(), get: async () => { throw new Error('disk') }, put: async () => { throw new Error('disk') } }
-    const cache = new PullRequestCache(broken)
+    const broken = { ...memoryOfflineCacheDatabase(), get: async () => { throw new Error('disk') }, put: async () => { throw new Error('disk') } }
+    const cache = new OfflineCache(broken)
     await cache.write('h', 'k', 1)
     expect(await cache.read('h', 'k')).toBeNull()
   })
@@ -70,7 +70,7 @@ describe('pull request cache bounds (ported from T3 mobile-database saveCache)',
 
 describe('offline reading', () => {
   test('a pull request read once shows its device copy when the host is not reachable', async () => {
-    const cache = new PullRequestCache(memoryPullRequestCacheDatabase())
+    const cache = new OfflineCache(memoryOfflineCacheDatabase())
     let reachable = true
     const api = detailApi(new FakeApi(), () => {
       if (!reachable) throw new Error('socket closed')
@@ -99,7 +99,7 @@ describe('offline reading', () => {
   })
 
   test('the loading state shows the device copy while the first read runs', async () => {
-    const cache = new PullRequestCache(memoryPullRequestCacheDatabase())
+    const cache = new OfflineCache(memoryOfflineCacheDatabase())
     await cache.write('inst-a', `detail:${PR_REF.projectPath}:${PR_REF.number}`, { overview: { pullRequest: pullRequest(7, { title: 'Kept' }), commits: [], reviewers: [] }, comments: [], threads: [], files: [], checks: null, stack: null, missing: [] })
     // WHY: the device copy is read beside the host, not before it, so a slow
     // host shows the copy and a fast one is not held back by the copy.

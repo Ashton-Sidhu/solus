@@ -1,4 +1,5 @@
-import type { OnboardingFlow, OnboardingStep, SetupChoice, StepStatus } from './onboarding-model'
+import type { OnboardingFlow, OnboardingStep, SetupChoice } from './onboarding-model'
+import type { TimelineStepStatus } from '../../ui/timeline'
 
 /** What the timeline says about the world, for the words of each step. */
 export interface StepCopyFacts {
@@ -39,7 +40,7 @@ function namesLine(names: readonly string[], empty: string): string {
   return `${names.slice(0, 3).join(', ')} and ${names.length - 3} more`
 }
 
-type CopyOf = (status: StepStatus, facts: StepCopyFacts) => StepCopy
+type CopyOf = (status: TimelineStepStatus, facts: StepCopyFacts) => StepCopy
 
 const setupCopy: CopyOf = (status, facts) => {
   const noun = facts.machineNoun
@@ -112,7 +113,7 @@ const COPY = {
 } satisfies Record<OnboardingStep, CopyOf>
 
 /** The title and the line under it, for a step in the given status. */
-export function stepCopy(step: OnboardingStep, status: StepStatus, facts: StepCopyFacts): StepCopy {
+export function stepCopy(step: OnboardingStep, status: TimelineStepStatus, facts: StepCopyFacts): StepCopy {
   return COPY[step](status, facts)
 }
 

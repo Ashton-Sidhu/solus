@@ -1,19 +1,19 @@
+import { withSshUser } from "@solus/client-core/add-machine-candidates";
 import type { AddMachineAsk } from "@solus/contracts/add-machine";
-import { OTHER_MACHINE } from "@solus-mobile/features/conversation/lib/add-machine-card";
+import type { AddMachineStep } from "@solus-mobile/features/conversation/lib/add-machine-card";
 import { useState } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 
-import { AppText as Text } from "../../components/ui/AppText";
+import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { IdentityFileField } from "../../solus/IdentityFileField";
 import { solus } from "../../solus/runtime";
+import { AddMachineNotice } from "./AddMachineNotice";
 import type { AddMachineFlow } from "./LinkRequestCard";
 
 /** The typed SSH key, filled first from the agent's ask. */
 export function useSshFields(ask: AddMachineAsk) {
   const [identityFile, setIdentityFile] = useState(ask.identityFile ?? "");
-  // On an SSH config alias the key of ~/.ssh/config is used until the person asks for another.
-  const [useAnotherKey, setUseAnotherKey] = useState(Boolean(ask.identityFile));
   // SSH refused a key that other users can read: Fix permissions, then the same add again.
   const [keyFix, setKeyFix] = useState<string | null>(null);
   const [identityError, setIdentityError] = useState<string | null>(null);
@@ -24,8 +24,6 @@ export function useSshFields(ask: AddMachineAsk) {
       setIdentityError(null);
       setKeyFix(null);
     },
-    useAnotherKey,
-    setUseAnotherKey,
     keyFix,
     setKeyFix,
     identityError,
@@ -33,53 +31,81 @@ export function useSshFields(ask: AddMachineAsk) {
   };
 }
 
-/** The key of an SSH step, and Fix permissions after SSH refused a key that other users can read. */
-export function SshKeySection(props: { readonly flow: AddMachineFlow; readonly disabled: boolean }) {
-  const { flow } = props;
-  if (flow.step?.kind !== "ssh") return null;
-  return (
-    <>
-      <SshKeyFields flow={flow} disabled={props.disabled} />
-      {flow.ssh.keyFix ? (
-        <KeyPermissionsFix message={flow.ssh.keyFix} disabled={props.disabled} onFix={flow.fixKeyAndAdd} />
-      ) : null}
-    </>
-  );
-}
-
 /**
- * The SSH key of the Add machine sheet. A target typed on "Other machine…"
- * takes an identity file. An SSH config alias uses the key that
- * `~/.ssh/config` names until the person chooses "Use another key…".
+ * The SSH details that Add opens on an SSH row: the user, a password, and an
+ * identity file, with a notice of what to leave empty, or why the last add stopped.
  */
-function SshKeyFields(props: { readonly flow: AddMachineFlow; readonly disabled: boolean }) {
+export function SshDetails(props: {
+  readonly flow: AddMachineFlow;
+  readonly step: Extract<AddMachineStep, { kind: "ssh" }>;
+  readonly disabled: boolean;
+}) {
   const { flow } = props;
   const { ssh } = flow;
   const hostLabel = solus.registry.host(flow.sessionHostId)?.label ?? "the session's host";
-  const identityField = (
-    <IdentityFileField
-      hostId={flow.sessionHostId}
-      hostLabel={hostLabel}
-      value={ssh.identityFile}
-      onChangeText={ssh.setIdentityFile}
-      error={ssh.identityError}
-      disabled={props.disabled}
-    />
-  );
-  if (flow.selectedKey === OTHER_MACHINE) return identityField;
-  if (ssh.useAnotherKey) return identityField;
+  const destination = withSshUser(props.step.sshTarget, "");
   return (
-    <View className="flex-row flex-wrap items-center gap-x-2 gap-y-1 px-1">
-      <Text className="font-sans text-sm text-foreground-muted">Key: from ~/.ssh/config</Text>
-      <Pressable
-        accessibilityRole="button"
+    <View className="gap-4">
+      <View className="gap-1">
+        <Text className="px-1 font-sans text-xs text-foreground-muted">User</Text>
+        <View className="flex-row items-center gap-2">
+          <View className="min-w-0 flex-1">
+            <TextInput
+              accessibilityLabel={`SSH user on ${destination}`}
+              value={flow.sshUser}
+              onChangeText={flow.setSshUser}
+              editable={!props.disabled}
+              autoFocus
+              autoCorrect={false}
+              autoCapitalize="none"
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </View>
+          <Text className="max-w-[45%] font-sans text-sm text-foreground-muted" numberOfLines={1}>
+            @{destination}
+          </Text>
+        </View>
+      </View>
+      <View className="gap-1">
+        <Text className="px-1 font-sans text-xs text-foreground-muted">Password (optional)</Text>
+        <TextInput
+          accessibilityLabel={`SSH password for ${destination}`}
+          placeholder="Not needed with a key"
+          value={flow.password}
+          onChangeText={flow.setPassword}
+          editable={!props.disabled}
+          secureTextEntry
+          autoCorrect={false}
+          autoCapitalize="none"
+          autoComplete="off"
+          textContentType="none"
+          spellCheck={false}
+        />
+      </View>
+      <IdentityFileField
+        hostId={flow.sessionHostId}
+        hostLabel={hostLabel}
+        value={ssh.identityFile}
+        onChangeText={ssh.setIdentityFile}
+        error={ssh.identityError}
         disabled={props.disabled}
-        hitSlop={8}
-        className="active:opacity-60"
-        onPress={() => ssh.setUseAnotherKey(true)}
-      >
-        <Text className="font-t3-bold text-sm text-foreground underline">Use another key…</Text>
-      </Pressable>
+      />
+      {ssh.keyFix ? (
+        <KeyPermissionsFix message={ssh.keyFix} disabled={props.disabled} onFix={flow.fixKeyAndAdd} />
+      ) : flow.needsAuth !== null ? (
+        <>
+          <AddMachineNotice kind="warning" text={flow.needsAuth} />
+          <AddMachineNotice kind="note" text="The password goes to the session's host once and is not saved." />
+        </>
+      ) : flow.error !== null ? (
+        <AddMachineNotice kind="error" text={flow.error} />
+      ) : (
+        <AddMachineNotice
+          kind="info"
+          text={`Leave password and identity file empty if ${hostLabel} already has SSH access: its keys, ~/.ssh/config, or known_hosts.`}
+        />
+      )}
     </View>
   );
 }
@@ -92,13 +118,7 @@ export function KeyPermissionsFix(props: {
 }) {
   return (
     <View className="gap-2">
-      <Text
-        accessibilityRole="alert"
-        accessibilityLiveRegion="polite"
-        className="font-sans text-sm text-danger-foreground"
-      >
-        {props.message}
-      </Text>
+      <AddMachineNotice kind="warning" text={props.message} />
       <Button
         label="Fix permissions"
         tone="secondary"

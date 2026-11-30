@@ -250,6 +250,12 @@ export class SessionEventReducer {
   }
 
   /** An optimistic user message opens the turn before its host confirmation. */
+  /** The host gave the session a codebase. The run names it from now on, so the next prompt names it too. */
+  applySessionCodebase(session: Session, codebaseId: string): void {
+    session.run.location = chooseCodebase(session.run.location, codebaseId)
+    this.deps.onSessionCodebase?.(session.id)
+  }
+
   closeAgentConversationTurn(session: Session): void {
     this.agentConversations.closeTurn(session)
   }
@@ -898,9 +904,7 @@ export class SessionEventReducer {
         break
 
       case 'session_codebase':
-        // The host gave the session a codebase. The run names it from now on, so the next prompt names it too.
-        session.run.location = chooseCodebase(session.run.location, event.codebaseId)
-        this.deps.onSessionCodebase?.(sessionId)
+        this.applySessionCodebase(session, event.codebaseId)
         break
 
       case 'git_context': {
@@ -952,8 +956,15 @@ export class SessionEventReducer {
 
       case 'user_message': {
         // An agent's report is turn input for the model, never a bubble —
-        // the agent-conversation card already carries the reply via its `settled` update.
-        if (event.via === 'session-report') break
+        // the agent-conversation card already carries the reply via its `settled`
+        // update. A "From" row names its sessions above the reply it wakes.
+        if (event.via === 'session-report') {
+          const id = event.clientPromptId ?? nextMsgId()
+          if (session.messages.some((message) => message.id === id)) break
+          const relay = this.agentConversations.relayRow(session, event.text, id, Date.now())
+          if (relay) session.messages.push(relay)
+          break
+        }
         // The accepted-answer event owns the visible async Q&A receipt.
         if (event.via === 'question-answer') break
         // The provider persists an interrupt as a user turn so its transcript
@@ -1266,6 +1277,9 @@ export class SessionEventReducer {
 
       case 'agent_conversation_update': {
         const { newCard, needsAttention } = this.agentConversations.apply(session, event.update)
+        // An update that ended a waiting call gets its "From" row here: no prompt will carry it.
+        const waited = this.agentConversations.waitedRelayRow(session, event.update, Date.now())
+        if (waited) session.messages.push(waited)
         if (newCard) this.deps.playNotificationIfHidden(sessionId, 'agent_conversation_new_card')
         else if (needsAttention) this.deps.playNotificationIfHidden(sessionId, 'agent_conversation_needs_attention')
         break

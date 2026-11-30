@@ -1,5 +1,5 @@
 import { hosts } from '../hosts/hosts.svelte'
-import type { Session, RunConfig, Message, SessionDescription, SessionMeta } from '@solus/contracts/types'
+import type { Session, RunConfig, Message, SessionDescription, SessionMeta, WatchSessionResult } from '@solus/contracts/types'
 import type { Via } from '@solus/contracts/analytics-events'
 import type { SurfaceContext } from '../app/surface-context.svelte'
 import { findOpenTabForSession } from '../../lib/sessionUtils'
@@ -16,8 +16,9 @@ import { toasts } from '../../lib/toasts'
 import { makeSession, makeTab } from './session.factories'
 import { worktreeProjectRoot, gitCheckoutFromState, isSolusWorktreePath, sessionProjectRoot } from '@solus/contracts/types'
 import { isTaskFolderPath } from '@solus/contracts/codebases'
-import { INITIAL_HISTORY_TURNS, prefetchSessionHistoryPage, requestSessionHistoryPage } from '@solus/client-core/session-history-page'
-import type { SessionHistoryPageRequest } from '@solus/contracts/session-history'
+import { INITIAL_HISTORY_TURNS, sessionHistoryReader } from '@solus/client-core/session-history-page'
+import type { SessionHistoryPage, SessionHistoryPageRequest } from '@solus/contracts/session-history'
+import { canReusePaintedPage, seedCachedSessionTranscript, type SeededHistoryBox } from './session-open-cache'
 import { loadSessionTranscript, readTranscriptDependencies } from './session-transcript'
 import { fitTranscriptToWatch } from './running-turn-fit'
 import { measureOpenStep } from '../../lib/mount-timing'
@@ -52,7 +53,7 @@ type SessionOpeningWorkspace = Pick<WorkspaceContext,
   | 'adoptSessionId'
   | 'apiFor'
   | 'applyRuntimeAttach'
-  | 'applyPendingQuestions'
+  | 'applyWatchReply'
   | 'config'
   | 'createTab'
   | 'ctxFor'
@@ -118,8 +119,12 @@ export interface OpeningPrefetchLife {
   isCurrent?: () => boolean
 }
 
-/** A press opens at once; its reads serve that open for this long. */
-const PRESSED_OPENING_LIFE_MS = 30_000
+/** Bounded hover/press description prefetches kept per SessionOpening instance. */
+const MAX_PREFETCHED_DESCRIPTIONS = 16
+
+function descriptionKey(serverId: string, sessionId: string): string {
+  return `${serverId}\u0000${sessionId}`
+}
 
 interface PrefetchedDescription {
   serverId: string
@@ -203,9 +208,9 @@ export class SessionOpening {
   /** Counts task opens. A slow open checks it after each wait, so a task the
    *  reader clicked past cannot take the screen back when its reads land. */
   private taskOpenCount = 0
-  /** The description a rest or a press on a row asked for. The open of that
-   *  session takes it, so the transcript does not wait a round trip for it. */
-  private prefetchedDescription: PrefetchedDescription | null = null
+  /** Descriptions that rests or presses on rows asked for. Opening one of those
+   *  sessions takes its read without waiting a round trip for it. */
+  private prefetchedDescriptions = new Map<string, PrefetchedDescription>()
 
   constructor(private readonly workspace: SessionOpeningWorkspace) {}
 
@@ -410,6 +415,7 @@ export class SessionOpening {
       turnLimit: INITIAL_HISTORY_TURNS,
       deferArtifactHtml: true,
       replyLayout: true,
+      knownHistoryBlocks: [],
     }
   }
 
@@ -419,14 +425,17 @@ export class SessionOpening {
    *  the same session takes these reads, so they travel while the tab is
    *  created, or while the pointer rests on the row. `life` bounds how long
    *  the reads may serve an open; without it they serve the press's open. */
-  prefetchOpening(meta: FirstPageFacts, life: OpeningPrefetchLife = { maxAgeMs: PRESSED_OPENING_LIFE_MS }): void {
+  prefetchOpening(meta: FirstPageFacts, life: OpeningPrefetchLife = { maxAgeMs: 30_000 }): void {
     const { serverId } = meta
     if (!serverId || !hosts.hasExecution(serverId)) return
     const request = this.firstPageRequest(meta)
     if (findOpenTabForSession(meta.sessionId, this.workspace.tabs, this.workspace.sessions.byId,
       this.workspace.tabOrder, request.provider, serverId)) return
     const api = serverConnections.apiFor(serverId)
-    void prefetchSessionHistoryPage(api, request, life.maxAgeMs, undefined, undefined, life.isCurrent)
+    void sessionHistoryReader.prefetch(api, serverId, request, {
+      maxAgeMs: life.maxAgeMs,
+      isCurrent: life.isCurrent,
+    })
       .then((page) => {
         const dependencies = readTranscriptDependencies(this.workspace, page.messages, serverId)
         void dependencies.automations.catch(() => null)
@@ -436,19 +445,53 @@ export class SessionOpening {
     if (this.servesDescription(serverId, meta.sessionId)) return
     const result = api.describeSession(meta.sessionId)
     result.catch(() => {})
-    this.prefetchedDescription = { serverId, sessionId: meta.sessionId, expiresAt: Date.now() + life.maxAgeMs, isCurrent: life.isCurrent, result }
+    const key = descriptionKey(serverId, meta.sessionId)
+    this.prefetchedDescriptions.delete(key)
+    this.prefetchedDescriptions.set(key, { serverId, sessionId: meta.sessionId, expiresAt: Date.now() + life.maxAgeMs, isCurrent: life.isCurrent, result })
+    while (this.prefetchedDescriptions.size > MAX_PREFETCHED_DESCRIPTIONS) {
+      const oldest = this.prefetchedDescriptions.keys().next().value
+      if (oldest === undefined) break
+      this.prefetchedDescriptions.delete(oldest)
+    }
+  }
+
+  /**
+   * Paint a resting session immediately from L1 memory cache (synchronous) or
+   * L2 IndexedDB cache (async, before a remote host answers) while the host
+   * validates its description, watch, and block manifest in parallel.
+   */
+  private seedCachedTranscript(
+    tabId: string,
+    serverId: string,
+    request: SessionHistoryPageRequest & { projectPath: string },
+    workingDirectory: string,
+    meta: SessionMeta,
+  ): SeededHistoryBox {
+    if (meta.status === 'running' || meta.status === 'connecting') return { page: null }
+    const targetSession = this.workspace.sessionFor(tabId)
+    if (!targetSession) return { page: null }
+    return seedCachedSessionTranscript({
+      workspace: this.workspace,
+      tabId,
+      serverId,
+      request,
+      displayCwd: workingDirectory,
+      targetSession,
+      requireLoadingHistory: true,
+      applyMessages: (session, messages) => { session.messages.splice(0, session.messages.length, ...messages) },
+    })
   }
 
   private servesDescription(serverId: string, sessionId: string): boolean {
-    const held = this.prefetchedDescription
-    return !!held && held.serverId === serverId && held.sessionId === sessionId
-      && held.expiresAt > Date.now() && (held.isCurrent?.() ?? true)
+    const held = this.prefetchedDescriptions.get(descriptionKey(serverId, sessionId))
+    return !!held && held.expiresAt > Date.now() && (held.isCurrent?.() ?? true)
   }
 
   /** The prefetched description of this session, once; else a new read. */
   private describe(serverId: string, sessionId: string): Promise<SessionDescription> {
-    const held = this.servesDescription(serverId, sessionId) ? this.prefetchedDescription!.result : null
-    this.prefetchedDescription = null
+    const key = descriptionKey(serverId, sessionId)
+    const held = this.servesDescription(serverId, sessionId) ? this.prefetchedDescriptions.get(key)!.result : null
+    this.prefetchedDescriptions.delete(key)
     return held ?? serverConnections.apiFor(serverId).describeSession(sessionId)
   }
 
@@ -468,15 +511,68 @@ export class SessionOpening {
     sessionListStore.markOpened({ serverId: meta.serverId, sessionId: meta.sessionId, organizationId: meta.organizationId, publication: meta.publication })
     if (!hosts.hasExecution(meta.serverId)) return this.openFromRecordHome(meta.sessionId, meta.serverId)
     const selectedServerId = meta.serverId
-    if (!opts?.intoTabId) this.prefetchOpening(meta)
     // `meta.sessionId` is the session id; its lineage names the thread to read
     // (docs/plans/session-identity.md).
     const resumedSessionId = meta.sessionId
+    const background = opts?.background ?? false
+    const intoTabId = opts?.intoTabId
+    if (!intoTabId) {
+      if (opts?.stillWanted?.() === false) return ''
+      const earlyProvider = meta.provider ?? this.workspace.settings.activeAgent
+      const openTabId = findOpenTabForSession(
+        resumedSessionId,
+        this.workspace.tabs,
+        this.workspace.sessions.byId,
+        this.workspace.tabOrder,
+        earlyProvider,
+        selectedServerId,
+      )
+      if (openTabId) {
+        if (!background) {
+          if (openTabId === this.workspace.activeTabId) this.workspace.revealConversation()
+          else this.workspace.selectTab(openTabId, 'click')
+        }
+        return openTabId
+      }
+    }
+    const wasPrefetched = !intoTabId && this.servesDescription(selectedServerId, resumedSessionId)
+    // A non-prefetched open uses one combined `openSession: true` RPC returning
+    // the history page, session description, and live watch in one round trip.
+    let combinedHistory: Promise<SessionHistoryPage> | null = null
+    let combinedDescription: SessionDescription | undefined
+    let combinedWatch: WatchSessionResult | undefined
+    const usesCombinedOpen = !opts?.intoTabId && !wasPrefetched
+    let describing: Promise<SessionDescription>
     const descriptionStartedAt = performance.now()
-    const describing = this.describe(selectedServerId, resumedSessionId).then((description) => {
-      measureOpenStep('describeSession', descriptionStartedAt, { sessionId: resumedSessionId })
-      return description
-    })
+    if (usesCombinedOpen) {
+      const api = serverConnections.apiFor(selectedServerId)
+      const combinedRequest = this.firstPageRequest(meta)
+      this.workspace.eventReducer.holdEvents(resumedSessionId)
+      combinedHistory = sessionHistoryReader.open(
+        api,
+        selectedServerId,
+        { ...combinedRequest, openSession: true },
+        {
+          resume: {
+            onOpened: (opened) => {
+              combinedDescription = opened.openingDescription
+              combinedWatch = opened.resumedWatch
+            },
+          },
+        },
+      )
+      combinedHistory.catch(() => {})
+      describing = combinedHistory
+        .then(() => {
+          measureOpenStep('describeSession', descriptionStartedAt, { sessionId: resumedSessionId })
+          return combinedDescription ?? { lineage: null, meta: null }
+        })
+    } else {
+      describing = this.describe(selectedServerId, resumedSessionId).then((description) => {
+        measureOpenStep('describeSession', descriptionStartedAt, { sessionId: resumedSessionId })
+        return description
+      })
+    }
     // A resume that stops early never reads the description.
     describing.catch(() => {})
     // A new tab opens on the facts the caller holds, and the description
@@ -488,9 +584,10 @@ export class SessionOpening {
     const opening = isGuessed ? guessedOpening(meta) : describedOpening(meta, await describing)
     meta = opening.meta
     const { handoff, activeProviderSessionId } = opening
-    if (opts?.stillWanted?.() === false) return ''
-    const background = opts?.background ?? false
-    const intoTabId = opts?.intoTabId
+    if (opts?.stillWanted?.() === false) {
+      if (usesCombinedOpen) this.workspace.eventReducer.releaseEvents(resumedSessionId)
+      return ''
+    }
     const provider = meta.provider ?? this.workspace.settings.activeAgent
     const thread = { provider, model: meta.model, reasoningEffort: meta.reasoningEffort }
     if (!intoTabId) {
@@ -597,11 +694,19 @@ export class SessionOpening {
     }
     this.workspace.adoptSessionId(tabId, resumedSessionId)
     adoptRecordCodebase(this.workspace.sessionFor(tabId), meta)
+    const seeded = !intoTabId
+      ? this.seedCachedTranscript(tabId, selectedServerId, firstPage, workingDirectory, meta)
+      : { page: null }
+    if (seeded.page) measureOpenStep('cachedTranscriptApplied', openedAt, { sessionId: resumedSessionId, tabId })
     if (!background && !intoTabId) this.workspace.revealConversation()
     // A host that is behind gets ready before the person sends (portable-sessions §10).
     sessionListStore.noteSessionMeta(selectedServerId, meta)
     if (meta.execution) this.workspace.sessions.adoptExecution(selectedServerId, resumedSessionId, meta.execution)
     this.workspace.runHosts.opened(tabId)
+    // Start turn snapshots alongside the history read so ConversationArrival does not wait on them after paint.
+    if (this.workspace.settings.showDiffSummaryAfterTurn && activeProviderSessionId) {
+      void this.workspace.lifecycle.refreshTurnSnapshots(resumedSessionId)
+    }
 
     // The watch also attaches to the live runtime, which is what a separate
     // bind used to do after it.
@@ -615,18 +720,19 @@ export class SessionOpening {
     // the join point is several awaits away, so a failure before then would
     // otherwise surface as an unhandled rejection. It is carried and re-thrown
     // at the join instead.
-    this.workspace.eventReducer.holdEvents(resumedSessionId)
+    if (!usesCombinedOpen) this.workspace.eventReducer.holdEvents(resumedSessionId)
     let watchedTurn: number | undefined
-    const runtimeAttach = this.workspace.apiFor(tabId).watchSession({
-      sessionId: resumedSessionId,
-      attachRuntime: true,
-    })
+    const watchPromise = combinedHistory
+      ? combinedHistory.then(() => combinedWatch ?? { runtime: null })
+      : this.workspace.apiFor(tabId).watchSession({ sessionId: resumedSessionId, attachRuntime: true })
+    const runtimeAttach = watchPromise
       .then(
         (watched) => {
           watchedTurn = watched.runningTurnStartedAt
           if (watched.execution) this.workspace.sessions.adoptExecution(selectedServerId, resumedSessionId, watched.execution)
           this.workspace.applyRuntimeAttach(tabId, watched.runtime)
-          this.workspace.applyPendingQuestions(tabId, watched.pendingQuestions)
+          const opened = this.workspace.sessionFor(tabId)
+          if (opened) this.workspace.applyWatchReply(opened, watched)
           return null
         },
         // With no runtime to attach, a failed watch is not worth failing the
@@ -648,16 +754,10 @@ export class SessionOpening {
 
     try {
       const api = this.workspace.apiFor(tabId)
-      // The page travels while the description answers. It takes the click's prefetch.
-      const history = requestSessionHistoryPage(api, firstPage)
+      // The page travels while the description answers. It takes the combined open or the click's prefetch.
+      const history = combinedHistory ?? sessionHistoryReader.consumeOrLoad(api, selectedServerId, firstPage)
       history.catch(() => {})
       void this.workspace.issuesStore.ensureSessionBinding(resumedSessionId, projectHome(this.workspace.runFor(tabId))?.serverId).catch(() => null)
-      // The host sends the folders of a session when the list changes, at a
-      // turn start. A session that is opened between turns reads them.
-      void api.sessionFolders(resumedSessionId).then((folders) => {
-        const opened = currentResumeTarget()
-        if (opened) opened.sessionFolders = folders
-      }).catch(() => null)
       let threadProvider = provider
       if (isGuessed) {
         let described: Opening
@@ -690,7 +790,8 @@ export class SessionOpening {
       // it, and the two paint together: the conversation opens once, at its
       // end, with that turn. A page with no running turn paints at once
       // (docs/plans/running-turn-open.md).
-      const pageTurn = (await history).runningTurnStartedAt
+      const loadedPage = await history
+      const pageTurn = loadedPage.runningTurnStartedAt
       const earlyAttachFailure = pageTurn === undefined ? undefined : await runtimeAttach
 
       const session = currentResumeTarget()
@@ -698,9 +799,14 @@ export class SessionOpening {
         // Paint before registering the environment: the transcript is in hand,
         // and nothing below changes what the conversation renders. Clearing the
         // spinner here rather than in the `finally` keeps a round trip the reader
-        // cannot see off the front of the first frame.
-        session.messages.splice(0, session.messages.length, ...transcript.messages)
-        this.workspace.eventReducer.rebuildAgentConversations(session)
+        // cannot see off the front of the first frame. When the cache already
+        // painted the exact same resting page, skip the redundant splice so the
+        // mounted DOM and scroll position stay untouched.
+        const alreadyPaintedSame = canReusePaintedPage(seeded.page, loadedPage, pageTurn)
+        if (!alreadyPaintedSame) {
+          session.messages.splice(0, session.messages.length, ...transcript.messages)
+          this.workspace.eventReducer.rebuildAgentConversations(session)
+        }
         if (earlyAttachFailure !== undefined && watchedTurn === pageTurn) this.workspace.eventReducer.releaseEvents(resumedSessionId)
         session.progress = transcript.progress
         session.historyTruncated = transcript.truncated

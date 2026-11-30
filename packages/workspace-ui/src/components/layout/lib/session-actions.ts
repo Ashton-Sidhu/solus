@@ -10,7 +10,6 @@ export type SessionAction = {
   /** Formatted default shortcut, or "" when the action has none. */
   shortcut: string;
   count?: number;
-  isDisabled?: boolean;
   run: () => void;
 };
 

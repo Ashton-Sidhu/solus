@@ -302,7 +302,7 @@ describe('every new session passes the turn admission', () => {
     const start = (principal: Principal, organizationId?: string) => handlers.get('createHeadlessSession')!([{ prompt: 'Go.', provider: 'claude-code', modelId: null, reasoningEffort: 'medium', contextWindow: null, cwd: dataDir, organizationId }], { principal })
     const promptFromHost = (principal: Principal, sessionId: string) => handlers.get('promptHeadlessSession')!([{ sessionId, prompt: 'More.', delivery: 'queue', promptId: `p-${sessionId}` }], { principal })
     /** `start_sessions` from a running parent on this machine, as the orchestrator calls it: no actor of its own. */
-    const startChild = (parentSessionId = 'parent-a') => dispatch.createSession({ prompt: 'Help.', provider: 'claude-code', modelId: 'opus', reasoningEffort: 'medium', contextWindow: null, cwd: dataDir, delegation: { parentSessionId, messageId: 'exchange-1', intent: 'delegate', createdAt: 1 } })
+    const startChild = (parentSessionId = 'parent-a') => dispatch.createSession({ prompt: 'Help.', provider: 'claude-code', modelId: 'opus', reasoningEffort: 'medium', contextWindow: null, cwd: dataDir, delegation: { parentSessionId, messageId: 'exchange-1', createdAt: 1 } })
     return { start, promptFromHost, startChild, runs, prompted, authorities, actors, activeSessions }
   }
 

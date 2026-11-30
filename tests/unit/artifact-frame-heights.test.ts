@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, jest, test } from 'bun:test'
 import { Marked } from 'marked'
 import type { WireSessionLoadMessage } from '@solus/contracts/session-history'
-import { recordArtifactFrameHeight, withFrameHeight, withReplyHtmlLayouts } from '@solus/server/data/works/artifact-layout'
+import { withFrameHeight, artifactLayoutStore } from '@solus/server/data/works/artifact-layout'
 import { frameHeightReporter, storedHeightAt } from '../../packages/workspace-ui/src/components/artifact/lib/artifact-view'
 import { replyFrameLayoutOf } from '../../packages/workspace-ui/src/components/conversation/lib/reply-frame-layout'
 
@@ -19,12 +19,12 @@ afterEach(() => jest.useRealTimers())
 
 describe('the host keeps a height a client measured', () => {
   test('a reported height comes back with the reply on the next history read', async () => {
-    const [before] = await withReplyHtmlLayouts([reply(REPLY)])
+    const [before] = await artifactLayoutStore.withReplyHtmlLayouts([reply(REPLY)])
     const frame = before.replyHtmlLayout![0]
     expect(frame.heights).toBeUndefined()
 
-    await recordArtifactFrameHeight(frame.attachmentId, 736, 412)
-    const [after] = await withReplyHtmlLayouts([reply(REPLY)])
+    await artifactLayoutStore.recordFrameHeight(frame.attachmentId, 736, 412)
+    const [after] = await artifactLayoutStore.withReplyHtmlLayouts([reply(REPLY)])
     expect(after.replyHtmlLayout![0].heights).toEqual([[736, 412]])
   })
 
@@ -63,7 +63,7 @@ describe('the client sizes a frame from the stored height for its width', () => 
   })
 
   test('the fence text the transcript renders finds the frame the host identified', async () => {
-    const [read] = await withReplyHtmlLayouts([reply(REPLY)])
+    const [read] = await artifactLayoutStore.withReplyHtmlLayouts([reply(REPLY)])
     const message = { content: read.content, replyHtmlLayout: read.replyHtmlLayout }
     const fence = new Marked({ gfm: true }).lexer(REPLY).find((token) => token.type === 'code')
     if (fence?.type !== 'code') throw new Error('expected the html fence')

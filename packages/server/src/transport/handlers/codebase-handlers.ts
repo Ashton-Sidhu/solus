@@ -48,7 +48,7 @@ export async function receiveSessionCodebase(sent: Codebase | undefined, caller:
  */
 export function registerCodebaseHandlers(
   server: SolusServer,
-  sessionFolders: Pick<SessionFolders, 'read' | 'attach' | 'detach'>,
+  sessionFolders: Pick<SessionFolders, 'attach' | 'detach'>,
   taskFolders: Pick<SessionTaskFolders, 'addRepository' | 'candidates'>,
 ): void {
   server.register('codebaseList', ([options], ctx) => codebasesFor(ctx.actor).list(codebaseListOptionsSchema.parse(options ?? {})))
@@ -65,8 +65,7 @@ export function registerCodebaseHandlers(
     assertPathInScope('codebaseScanFolder', ctx.principal, expandHome(clientPath))
     return scanFolder(clientPath)
   })
-  // The folders of a session (§6). A person attaches with no card: a card is for an agent that asks.
-  server.register('sessionFolders', ([sessionId], ctx) => sessionFolders.read(sessionIdSchema.parse(sessionId), ctx.actor))
+  // The folders of a session (§6) come in the watch reply. A person attaches with no card: a card is for an agent that asks.
   server.register('sessionAttachFolder', ([sessionId, path], ctx) => {
     return sessionFolders.attach(sessionIdSchema.parse(sessionId), folderPathSchema.parse(path), 'attached', ctx.actor, { byName: true })
   })

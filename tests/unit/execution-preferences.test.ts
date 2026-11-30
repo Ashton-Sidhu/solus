@@ -174,7 +174,7 @@ describe('what a session works under survives a host restart', () => {
     await (await first.runtime.runTurn(turn(parent, input('codex', 'full-access', PREFERENCES)))).agentSessionId
     const { sessionId: childId } = await first.runtime.dispatch.createSession({
       provider: 'codex', modelId: 'model-test', reasoningEffort: 'medium', contextWindow: null, cwd: dataDir, prompt: 'restart-child',
-      delegation: { parentSessionId: parent, messageId: 'm2', intent: 'fire_and_forget', createdAt: 1 },
+      delegation: { parentSessionId: parent, messageId: 'm2', createdAt: 1 },
     })
     // The child's record, written Local by its first index row, takes its parent's organization once.
     await until(async () => (await records.getSessionRecord('A', childId))?.organizationId === 'A')

@@ -23,12 +23,22 @@ export function runMetricsRollover(retentionDays: number, now = Date.now()): num
  *  whatever runs during boot. */
 const FIRST_ROLLOVER_DELAY_MS = 60_000
 
+/** A timer callback that throws ends the process. Metrics are not worth the host:
+ *  a `metrics.db` that cannot open is logged, and the host keeps serving. */
+function rolloverOnTimer(getRetentionDays: () => number): void {
+  try {
+    runMetricsRollover(getRetentionDays())
+  } catch (error) {
+    log.error('metrics_rollover_failed', { error: error instanceof Error ? error.message : String(error) })
+  }
+}
+
 export function startMetricsRollover(getRetentionDays: () => number): () => void {
   if (rolloverTimer || firstRolloverTimer) return stopMetricsRollover
   firstRolloverTimer = setTimeout(() => {
     firstRolloverTimer = null
-    runMetricsRollover(getRetentionDays())
-    rolloverTimer = setInterval(() => runMetricsRollover(getRetentionDays()), ROLLOVER_INTERVAL_MS)
+    rolloverOnTimer(getRetentionDays)
+    rolloverTimer = setInterval(() => rolloverOnTimer(getRetentionDays), ROLLOVER_INTERVAL_MS)
     rolloverTimer.unref?.()
   }, FIRST_ROLLOVER_DELAY_MS)
   firstRolloverTimer.unref?.()

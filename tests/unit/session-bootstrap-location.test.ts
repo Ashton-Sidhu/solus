@@ -1,8 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import {
-  reconcileReloadLocation,
-  restoreLocation,
-} from '@solus/workspace-ui/contexts/workspace/session-bootstrap'
+import { SessionBootstrap } from '@solus/workspace-ui/contexts/workspace/session-bootstrap'
 
 describe('restored workspace location', () => {
   test('drops a route for an empty draft that was not restored', () => {
@@ -25,7 +22,7 @@ describe('restored workspace location', () => {
     // WHY: legacy snapshots can name an empty draft even though empty drafts are
     // now intentionally non-durable. Leaving that dead route in the leading pane
     // is what makes a restored real session appear as a blank draft.
-    restoreLocation(workspace as never, '/draft/empty-draft')
+    new SessionBootstrap(workspace as never).restoreLocation('/draft/empty-draft')
 
     expect(closed).toEqual(['leading'])
   })
@@ -47,7 +44,7 @@ describe('restored workspace location', () => {
       tabIdForSession: () => undefined,
     }
 
-    restoreLocation(workspace as never, '/draft/written-draft')
+    new SessionBootstrap(workspace as never).restoreLocation('/draft/written-draft')
 
     expect(closed).toEqual([])
   })
@@ -70,7 +67,7 @@ describe('restored workspace location', () => {
 
     // WHY: on web the address bar is applied after tab materialization. Even a
     // valid saved draft URL must not cover the session selected before reload.
-    reconcileReloadLocation(workspace as never)
+    new SessionBootstrap(workspace as never).reconcileReloadLocation()
 
     expect(closed).toEqual(['leading'])
   })
@@ -99,7 +96,7 @@ describe('restored workspace location', () => {
       tabIdForSession: (sessionId: string) => (sessionId === 'kept' ? 'tab-1' : undefined),
     }
 
-    reconcileReloadLocation(workspace as never)
+    new SessionBootstrap(workspace as never).reconcileReloadLocation()
 
     expect(surfaces.map((ref) => ref.name)).toEqual(['chat', 'task'])
   })

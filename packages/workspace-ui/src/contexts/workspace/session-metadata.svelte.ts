@@ -135,9 +135,10 @@ export class SessionMetadata {
   }
 
   /**
-   * Name a thread from the opening prompt, once its agent session id exists to
-   * persist against. Silent on failure: the prompt-derived title is a valid
-   * fallback.
+   * Save a name typed before the session had an id, once its agent session id
+   * exists. A current host names a new session itself; for an older host, name
+   * the thread here from the opening prompt. Silent on failure: the
+   * prompt-derived title is a valid fallback.
    */
   async generateSessionMetadata(tabId: string): Promise<void> {
     const tab = this.workspace.tabs[tabId]
@@ -155,6 +156,9 @@ export class SessionMetadata {
       await this.workspace.apiFor(tabId).setSessionTitle(session.id, session.title, 'manual').catch(() => {})
     }
     if (session.titleCustom || !this.workspace.settings.autoRenameSessions) return
+    const runServerId = serverConnections.resolveId(runHost(session.run))
+    const capabilities = serverConnections.cachedCapabilitiesFor(runServerId)
+    if (hasHostCapability(capabilities, 'namesNewSessions')) return
 
     // Only the opening turn names a thread — a later init is a resume, and a
     // resumed thread either has a name already or was deliberately left unnamed.
@@ -162,11 +166,10 @@ export class SessionMetadata {
     if (userMessages.length !== 1) return
     this.metadataFinalizedTabs.add(tabId)
 
-    const runServerId = serverConnections.resolveId(runHost(session.run))
     const metadataContext = this.workspace.promptComposer.composeSessionMetadataContext(
       userMessages[0].attachments ?? [],
       runServerId,
-      hasHostCapability(serverConnections.cachedCapabilitiesFor(runServerId), 'promptImageRefs'),
+      hasHostCapability(capabilities, 'promptImageRefs'),
     )
     const metadata = await this.workspace.apiFor(tabId)
       .generateSessionMetadata(userMessages[0].content, checkoutPlace(session.run).path, { ...metadataContext, sessionId: session.id })

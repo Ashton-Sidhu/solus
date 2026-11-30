@@ -6,13 +6,14 @@
    * (`esc`) and the one primary (`↵`), as onboarding does.
    */
   import { tick } from "svelte";
+  import { Dialog } from "bits-ui";
   import { X as XIcon } from "@lucide/svelte";
   import { useScope } from "../../lib/keybindings/use-keybinding.svelte";
   import { requestInputFocus } from "../../lib/inputFocus";
   import { Button } from "../ui/button";
   import AgentsStep from "../onboarding/AgentsStep.svelte";
   import OnboardingFooter from "../onboarding/OnboardingFooter.svelte";
-  import TimelineStep from "../onboarding/TimelineStep.svelte";
+  import { TimelineStep } from "../ui/timeline";
   import { isTypingTarget } from "../onboarding/lib/onboarding-keys";
   import GitHostPanel from "./GitHostPanel.svelte";
   import HostPairingPanel from "./HostPairingPanel.svelte";
@@ -62,6 +63,7 @@
   );
 
   let primaryButton = $state<HTMLButtonElement | null>(null);
+  let content = $state<HTMLDivElement | null>(null);
 
   function close() {
     store.close();
@@ -114,18 +116,26 @@
 </script>
 
 {#if store.isOpen && (store.host || store.pairingTarget)}
-  <!-- Above Settings (z-[10000]), whose open dialog turns pointer events off on the body: the stage turns them on again. -->
-  <div
-    class="modal-backdrop pointer-events-auto fixed inset-0 z-[10001] flex items-center justify-center p-4 text-workspace-chrome"
-    role="presentation"
-    onkeydown={onKeydown}
-  >
-    <div
-      class="@container flex max-h-[calc(100vh-2rem)] w-full max-w-[40rem] flex-col overflow-hidden rounded-[1.125rem] bg-popover text-popover-foreground shadow-[0_1.5rem_4rem_-1.25rem_rgba(0,0,0,0.28)] ring-1 ring-foreground/10"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="host-onboarding-title"
-    >
+  <!-- A bits-ui dialog, so its focus scope stacks over an open Settings, whose trap would otherwise take focus back from every field here.
+       Above Settings (z-[10000]). Escape and outside clicks stay with `onKeydown`: Escape leaves a field first, then skips. -->
+  <Dialog.Root open>
+    <Dialog.Portal>
+      <!-- A dim layer, not modal-backdrop's blur: the stage opens over Settings, which already blurs the workspace,
+         and a second full-window blur over the live host map made every interaction slow. -->
+      <Dialog.Overlay class="pointer-events-auto fixed inset-0 z-[10001] bg-[color-mix(in_srgb,var(--background)_60%,transparent)] dark:bg-[color-mix(in_srgb,var(--background)_64%,transparent)]" />
+      <Dialog.Content
+        bind:ref={content}
+        aria-labelledby="host-onboarding-title"
+        escapeKeydownBehavior="ignore"
+        interactOutsideBehavior="ignore"
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          // The pairing panel focuses its own field; otherwise the card takes focus, so Enter and Escape reach `onKeydown`.
+          if (!content?.contains(document.activeElement)) content?.focus();
+        }}
+        onkeydown={onKeydown}
+        class="@container pointer-events-auto fixed inset-0 z-[10001] m-auto flex h-fit max-h-[calc(100dvh-2rem)] w-[min(40rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-[1.125rem] bg-popover text-workspace-chrome text-popover-foreground shadow-[0_1.5rem_4rem_-1.25rem_rgba(0,0,0,0.28)] ring-1 ring-foreground/10 outline-none"
+      >
       <header class="flex shrink-0 items-start gap-3 pt-7 pr-4 pl-8">
         <div class="flex min-w-0 flex-1 flex-col gap-1.5">
           <h2 id="host-onboarding-title" class="m-0 text-[22px] leading-7 font-semibold tracking-[-0.02em] text-(--solus-text-primary)">
@@ -173,6 +183,7 @@
 
         <OnboardingFooter {footer} isBusy={store.pairingBusy} bind:primaryRef={primaryButton} onprimary={runPrimary} onsecondary={runSecondary} />
       </div>
-    </div>
-  </div>
+      </Dialog.Content>
+    </Dialog.Portal>
+  </Dialog.Root>
 {/if}

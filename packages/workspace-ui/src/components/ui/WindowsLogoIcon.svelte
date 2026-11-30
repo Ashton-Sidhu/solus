@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { operatingSystemLogos } from "@solus/client-core/operating-system-logos";
+
   interface Props {
     size?: number;
     class?: string;
@@ -12,22 +14,22 @@
   }: Props = $props();
 </script>
 
-<!-- Windows mark from Simple Icons. Lucide has no Windows logo, so a generic
+<!-- Windows mark: the Windows 11 panes in their blue (`operatingSystemLogos`,
+     shared with mobile). Lucide has no Windows logo, so a generic
      panel layout stood in for it. The canvas is padded like AppleLogoIcon so
      `size` matches the Lucide icons beside it. -->
 <svg
   xmlns="http://www.w3.org/2000/svg"
   width={size}
   height={size}
-  viewBox="-2.4 -2.4 28.8 28.8"
-  fill="currentColor"
+  viewBox={operatingSystemLogos.windows.viewBox}
   class={className}
   role={ariaLabel ? "img" : undefined}
   aria-label={ariaLabel}
   aria-hidden={ariaLabel ? undefined : "true"}
   focusable="false"
 >
-  <path
-    d="M0 0h11.377v11.372H0Zm12.623 0H24v11.372H12.623ZM0 12.623h11.377V24H0Zm12.623 0H24V24H12.623"
-  />
+  {#each operatingSystemLogos.windows.parts as part (part.d)}
+    <path d={part.d} fill={part.fill} stroke={part.outline ? "currentColor" : undefined} stroke-opacity={part.outline ? 0.45 : undefined} stroke-width={part.outline ? 0.8 : undefined} />
+  {/each}
 </svg>

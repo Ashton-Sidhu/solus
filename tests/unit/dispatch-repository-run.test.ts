@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from './helpers/bun-sqlite'
-import type { DispatchRepository, NormalizedEvent, SessionRunInput, StatusCardState, WireNormalizedEvent } from '@solus/contracts/types'
+import type { DispatchCodebaseMember, DispatchRepository, NormalizedEvent, SessionRunInput, StatusCardState, WireNormalizedEvent } from '@solus/contracts/types'
 import { progressPercent, progressThrottle } from '@solus/server/execution/sessions/dispatch-repository'
 
 /**
@@ -133,11 +133,19 @@ async function hostFor(cloneExitCode?: number, projectsFolder = 'projects') {
     permissionMode: 'supervised', rateLimitBehavior: 'queue', extraInstructions: '',
   }
   // Each case is its own device, so it has its own dispatch checkout.
-  const send = (sessionId: string, deviceId: string, start: Omit<DispatchRepository, 'cloneUrl'> = { newWorktree: true }) => runtime.runTurn({
-    target: { kind: 'new-session' }, sessionId, tools: [], input, options: { prompt: 'go' },
+  const send = (sessionId: string, deviceId: string, start: Omit<DispatchRepository, 'cloneUrl'> = { newWorktree: true }, codebase?: { codebaseId: string; members: DispatchCodebaseMember[] }) => runtime.runTurn({
+    target: { kind: 'new-session' }, sessionId, tools: [], input: codebase ? { ...input, codebaseId: codebase.codebaseId } : input, options: { prompt: 'go' },
     repository: { repository: { cloneUrl: CLONE_URL, ...start }, deviceId },
+    ...(codebase && { codebaseCopy: { members: codebase.members, deviceId } }),
   }).then((lifecycle) => lifecycle.agentSessionId)
-  return { runtime, cards, gitContexts, starts, send }
+  /** A send into a folder that this host has: only the members of the codebase can need a copy. */
+  const sendInto = (sessionId: string, folder: string, deviceId: string, codebase: { codebaseId: string; members: DispatchCodebaseMember[] }) => runtime.runTurn({
+    target: { kind: 'new-session' }, sessionId, tools: [],
+    input: { ...input, workingDirectory: folder, projectPath: folder, codebaseId: codebase.codebaseId },
+    options: { prompt: 'go' },
+    codebaseCopy: { members: codebase.members, deviceId },
+  }).then((lifecycle) => lifecycle.agentSessionId)
+  return { runtime, cards, gitContexts, starts, send, sendInto }
 }
 
 /** The step each card shows as active, once per change. */
@@ -217,6 +225,118 @@ describe('a prompt that carries its repository', () => {
       expect(last.steps.slice(1).every((step) => step.status === 'pending')).toBe(true)
       expect(starts).toHaveLength(0)
       expect(existsSync(join(base, 'projects-failed', 'repo', '.git', 'solus'))).toBe(false)
+    } finally { runtime.shutdown() }
+  })
+})
+
+describe('a prompt that carries its codebase', () => {
+  // WHY: Run on of a codebase's member must bring the codebase with it, with
+  // nothing for the person to configure (docs/plans/run-on-codebases.md). A member
+  // that cannot come must not stop the work in the repository that did.
+  test('copies each member, warns for the ones it cannot copy, and adds the copies to the codebase', async () => {
+    const { HOST_ACTOR } = await import('@solus/server/admission/actor')
+    const { codebasesFor } = await import('@solus/server/data/codebases/codebases')
+    const { getInstallationId } = await import('@solus/server/admission/auth')
+    const { CODEBASE_COPY_STEP_LABEL } = await import('@solus/contracts/setup-card')
+    const { NO_REMOTE_DETAIL } = await import('@solus/server/execution/sessions/dispatch-codebase')
+    const clientHost = 'client-installation'
+    await codebasesFor(HOST_ACTOR).save({
+      id: 'codebase-run-on', name: 'Shop', updatedAt: 1, deletedAt: null,
+      roots: [
+        { installationId: clientHost, path: '/Users/someone/repo', name: 'repo' },
+        { installationId: clientHost, path: '/Users/someone/api', name: 'api' },
+        { installationId: clientHost, path: '/Users/someone/broken', name: 'broken' },
+        { installationId: clientHost, path: '/Users/someone/notes', name: 'notes' },
+      ],
+    })
+    const { runtime, cards, starts, send } = await hostFor()
+    const working = join(base, 'codebase-working')
+    const api = join(base, 'codebase-api')
+    fixtureGit(['clone', '-q', remote, working], base)
+    fixtureGit(['clone', '-q', remote, api], base)
+    const asked: Array<{ cloneUrl: string; mode?: string }> = []
+    runtime.launcher.prepareDispatchCheckout = async (repository, _caller, _progress, mode) => {
+      asked.push({ cloneUrl: repository.cloneUrl, mode })
+      if (repository.cloneUrl.endsWith('/broken.git')) throw new Error('Repository not found.')
+      return repository.cloneUrl.endsWith('/api.git') ? api : working
+    }
+    try {
+      await send('session-codebase', 'device-5', {}, {
+        codebaseId: 'codebase-run-on',
+        members: [
+          { name: 'api', repository: { cloneUrl: 'https://github.com/owner/api.git' } },
+          { name: 'broken', repository: { cloneUrl: 'https://github.com/owner/broken.git' } },
+          { name: 'notes', repository: null },
+        ],
+      }).catch(() => {})
+      // The working repository is copied as the run's own; each member only as a repository.
+      expect(asked).toEqual([
+        { cloneUrl: CLONE_URL, mode: undefined },
+        { cloneUrl: 'https://github.com/owner/api.git', mode: 'repository' },
+        { cloneUrl: 'https://github.com/owner/broken.git', mode: 'repository' },
+      ])
+      const step = cards.at(-1)!.steps[0]
+      expect(step).toMatchObject({ id: 'repository', label: CODEBASE_COPY_STEP_LABEL, status: 'done' })
+      expect(step.substeps?.map((substep) => [substep.label, substep.status])).toEqual([
+        ['repo', 'done'], ['api', 'done'], ['broken', 'warning'], ['notes', 'warning'],
+      ])
+      expect(step.substeps?.[2].detail).toContain('Repository not found.')
+      expect(step.substeps?.[3].detail).toBe(NO_REMOTE_DETAIL)
+      // A member that failed does not stop the session.
+      expect(starts).toHaveLength(1)
+      const codebase = await codebasesFor(HOST_ACTOR).get('codebase-run-on')
+      expect(codebase!.roots.filter((root) => root.installationId === getInstallationId()).map((root) => [root.name, root.path]))
+        .toEqual([['repo', working], ['api', api]])
+    } finally { runtime.shutdown() }
+  })
+
+  // WHY: a host that has the repository the run works in, and not the rest of
+  // its codebase, must still get the rest. Before, Run on used the folder and
+  // copied nothing.
+  test('a send into a folder this host has copies the members it lacks, and only then shows a step', async () => {
+    const { HOST_ACTOR } = await import('@solus/server/admission/actor')
+    const { codebasesFor } = await import('@solus/server/data/codebases/codebases')
+    const { getInstallationId } = await import('@solus/server/admission/auth')
+    const { CODEBASE_COPY_STEP_LABEL } = await import('@solus/contracts/setup-card')
+    const { ON_THIS_HOST_NOTE } = await import('@solus/server/execution/sessions/dispatch-codebase')
+    await codebasesFor(HOST_ACTOR).save({
+      id: 'codebase-in-folder', name: 'Shop two', updatedAt: 1, deletedAt: null,
+      roots: [
+        { installationId: 'client-installation', path: '/Users/someone/repo', name: 'repo' },
+        { installationId: 'client-installation', path: '/Users/someone/web', name: 'web' },
+      ],
+    })
+    const { runtime, cards, starts, sendInto } = await hostFor()
+    const folder = join(base, 'in-folder-repo')
+    const web = join(base, 'in-folder-web')
+    fixtureGit(['clone', '-q', remote, folder], base)
+    fixtureGit(['clone', '-q', remote, web], base)
+    // The copy of `web` has the remote that the send names, so a second send finds it on this host.
+    fixtureGit(['remote', 'set-url', 'origin', 'https://github.com/owner/web.git'], web)
+    const asked: string[] = []
+    runtime.launcher.prepareDispatchCheckout = async (repository, _caller, _progress, mode) => {
+      asked.push(`${repository.cloneUrl} ${mode}`)
+      return web
+    }
+    const members: DispatchCodebaseMember[] = [{ name: 'web', repository: { cloneUrl: 'https://github.com/owner/web.git' } }]
+    try {
+      await sendInto('session-in-folder', folder, 'device-6', { codebaseId: 'codebase-in-folder', members }).catch(() => {})
+      // The folder the run works in is not copied; the member it lacks is.
+      expect(asked).toEqual(['https://github.com/owner/web.git repository'])
+      const step = cards.at(-1)!.steps.find((candidate) => candidate.id === 'repository')
+      expect(step).toMatchObject({ label: CODEBASE_COPY_STEP_LABEL, status: 'done' })
+      expect(step!.substeps?.map((substep) => [substep.label, substep.status])).toEqual([['web', 'done']])
+      expect(starts.at(-1)!.cwd).toBe(folder)
+      const roots = (await codebasesFor(HOST_ACTOR).get('codebase-in-folder'))!.roots.filter((root) => root.installationId === getInstallationId())
+      expect(roots.map((root) => root.path)).toEqual([web, folder])
+
+      // A second send finds every member on this host: no copy, and no setup card.
+      asked.length = 0
+      cards.length = 0
+      await sendInto('session-in-folder-again', folder, 'device-6', { codebaseId: 'codebase-in-folder', members }).catch(() => {})
+      expect(asked).toEqual([])
+      expect(cards).toEqual([])
+      expect(ON_THIS_HOST_NOTE).toBe('on this host')
     } finally { runtime.shutdown() }
   })
 })

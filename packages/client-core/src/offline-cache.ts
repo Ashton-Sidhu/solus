@@ -1,9 +1,11 @@
 // Adapted from T3 Code apps/mobile/src/persistence/mobile-database.ts (MIT, see apps/mobile/UPSTREAM.md).
 
 /**
- * The pull request cache: the device copy of pull request data that was read
- * once, so that it is still readable when the host cannot be reached. The
- * stores write each answer here and show it again when a read fails.
+ * The offline cache: this device's copy of host answers that were
+ * read once (pull request data, the session directory, and session history
+ * pages), so that they are still readable when the host cannot be reached and
+ * paint before the host answers. The stores write each answer here and show
+ * it again when a read fails.
  *
  * Two kinds of record are kept for each host:
  * - `response`: a copy of a host answer. It is bounded (30 days, 256 records,
@@ -12,33 +14,33 @@
  * - `draft`: a review draft the person wrote. It is not bounded: only a
  *   submit or a discard removes it.
  *
- * The database is behind `PullRequestCacheDatabase`, so the native app gives
- * the `expo-sqlite` adapter (`apps/mobile/src/platform/pull-request-cache-sqlite.ts`),
+ * The database is behind `OfflineCacheDatabase`, so the native app gives
+ * the `expo-sqlite` adapter (`apps/mobile/solus-core/platform/offline-cache-sqlite.ts`),
  * desktop and web give the IndexedDB one
- * (`packages/workspace-ui/src/contexts/prs/pr-device-cache.ts`), and the tests
+ * (`packages/workspace-ui/src/lib/offline-cache-indexeddb.ts`), and the tests
  * give the memory one below. Every client keeps the same bounds.
  */
 
-export type PullRequestCacheKind = 'response' | 'draft'
+export type OfflineCacheKind = 'response' | 'draft'
 
 /** One stored record, without its payload: what the bounds read. */
-export interface PullRequestCacheEntry {
+export interface OfflineCacheEntry {
   key: string
   bytes: number
   updatedAt: number
 }
 
-export interface PullRequestCacheDatabase {
-  get(kind: PullRequestCacheKind, hostId: string, key: string): Promise<{ payload: string; updatedAt: number } | null>
-  put(kind: PullRequestCacheKind, hostId: string, entry: PullRequestCacheEntry & { payload: string }): Promise<void>
-  delete(kind: PullRequestCacheKind, hostId: string, keys: readonly string[]): Promise<void>
+export interface OfflineCacheDatabase {
+  get(kind: OfflineCacheKind, hostId: string, key: string): Promise<{ payload: string; updatedAt: number } | null>
+  put(kind: OfflineCacheKind, hostId: string, entry: OfflineCacheEntry & { payload: string }): Promise<void>
+  delete(kind: OfflineCacheKind, hostId: string, keys: readonly string[]): Promise<void>
   /** Every record of one kind for one host, in no fixed order. */
-  entries(kind: PullRequestCacheKind, hostId: string): Promise<PullRequestCacheEntry[]>
+  entries(kind: OfflineCacheKind, hostId: string): Promise<OfflineCacheEntry[]>
   /** Every record of every kind for one host. */
   deleteHost(hostId: string): Promise<void>
 }
 
-export const PULL_REQUEST_CACHE_LIMITS = {
+export const OFFLINE_CACHE_LIMITS = {
   maxAgeMs: 30 * 24 * 60 * 60_000,
   maxRecords: 256,
   maxBytes: 32 * 1024 * 1024,
@@ -66,7 +68,7 @@ export function utf8Length(text: string): number {
  * younger than the age limit, within the record limit, and within the byte
  * limit counted from the newest record.
  */
-export function prunedCacheKeys(entries: readonly PullRequestCacheEntry[], now: number, limits = PULL_REQUEST_CACHE_LIMITS): string[] {
+export function prunedCacheKeys(entries: readonly OfflineCacheEntry[], now: number, limits = OFFLINE_CACHE_LIMITS): string[] {
   const newestFirst = [...entries].sort((a, b) => b.updatedAt - a.updatedAt || a.key.localeCompare(b.key))
   const removed: string[] = []
   let total = 0
@@ -77,14 +79,14 @@ export function prunedCacheKeys(entries: readonly PullRequestCacheEntry[], now: 
   return removed
 }
 
-function keyTimes(entries: readonly PullRequestCacheEntry[]): Map<string, number> {
+function keyTimes(entries: readonly OfflineCacheEntry[]): Map<string, number> {
   return new Map(entries.map(entry => [entry.key, entry.updatedAt]))
 }
 
 /** Changing the stored shape changes this, so an old record is not read as a new one. */
 const FORMAT = 'v1'
 
-export class PullRequestCache {
+export class OfflineCache {
   // Pruning already reads these keys. A caller can start its host request at
   // once on a likely miss, while an independent disk read still verifies it.
   // Each key has the time its record was written.
@@ -116,7 +118,7 @@ export class PullRequestCache {
   }
 
   constructor(
-    private readonly database: PullRequestCacheDatabase,
+    private readonly database: OfflineCacheDatabase,
     private readonly now: () => number = Date.now,
   ) {}
 
@@ -131,7 +133,7 @@ export class PullRequestCache {
     try {
       const payload = JSON.stringify(value)
       const bytes = utf8Length(payload)
-      if (bytes > PULL_REQUEST_CACHE_LIMITS.maxRecordBytes) return
+      if (bytes > OFFLINE_CACHE_LIMITS.maxRecordBytes) return
       await this.database.put('response', hostId, { key: `${FORMAT}:${key}`, payload, bytes, updatedAt: this.now() })
       const entries = await this.database.entries('response', hostId)
       const removed = prunedCacheKeys(entries, this.now())
@@ -166,11 +168,11 @@ export class PullRequestCache {
     await this.database.deleteHost(hostId).catch(() => undefined)
   }
 
-  private async get<T>(kind: PullRequestCacheKind, hostId: string, key: string, bounded: boolean): Promise<T | null> {
+  private async get<T>(kind: OfflineCacheKind, hostId: string, key: string, bounded: boolean): Promise<T | null> {
     try {
       const record = await this.database.get(kind, hostId, `${FORMAT}:${key}`)
       if (!record) return null
-      if (bounded && record.updatedAt < this.now() - PULL_REQUEST_CACHE_LIMITS.maxAgeMs) return null
+      if (bounded && record.updatedAt < this.now() - OFFLINE_CACHE_LIMITS.maxAgeMs) return null
       // SAFETY: this device wrote the payload from a `T` under the same format
       // version and key, so the parsed value has that shape.
       return JSON.parse(record.payload) as T
@@ -181,9 +183,9 @@ export class PullRequestCache {
 }
 
 /** The database in memory: for tests, and for a build with no SQLite adapter. */
-export function memoryPullRequestCacheDatabase(): PullRequestCacheDatabase {
-  const records = new Map<string, PullRequestCacheEntry & { payload: string; kind: PullRequestCacheKind; hostId: string }>()
-  const id = (kind: PullRequestCacheKind, hostId: string, key: string) => `${kind}\u0000${hostId}\u0000${key}`
+export function memoryOfflineCacheDatabase(): OfflineCacheDatabase {
+  const records = new Map<string, OfflineCacheEntry & { payload: string; kind: OfflineCacheKind; hostId: string }>()
+  const id = (kind: OfflineCacheKind, hostId: string, key: string) => `${kind}\u0000${hostId}\u0000${key}`
   return {
     get: async (kind, hostId, key) => {
       const record = records.get(id(kind, hostId, key))

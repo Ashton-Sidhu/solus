@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from "react";
 import { Pressable, View } from "react-native";
-import { Defs, Path, Pattern, Rect, Svg } from "react-native-svg";
+import { Circle, Defs, Path, Pattern, Rect, Svg } from "react-native-svg";
 import { useIsFocused } from "@react-navigation/native";
 import {
   emailInitials,
@@ -24,6 +24,8 @@ import {
 import { AppText as Text } from "../components/ui/AppText";
 import { ProviderIcon } from "../components/ProviderIcon";
 import { useProviderColors } from "../features/usage/usageProviders";
+import { useAppearancePreferences } from "../features/settings/appearance/AppearancePreferencesProvider";
+import { SOLUS_CALLOUT_COLORS } from "../lib/solusThemeColors";
 
 export function t3DriverFor(provider: string): string {
   return provider === "claude-code" ? "claudeAgent" : provider;
@@ -93,40 +95,67 @@ export function MobileCallout({
   readonly actionDisabled?: boolean;
   readonly children: React.ReactNode;
 }) {
-  const topBorder =
-    kind === "warning"
-      ? "border-t-amber-500/50"
-      : "border-t-blue-600/40 dark:border-t-blue-400/40";
-  const labelColor =
-    kind === "warning"
-      ? "text-amber-700 dark:text-amber-400"
-      : "text-blue-700 dark:text-blue-400";
-  const heading = label ?? (kind === "warning" ? "WARNING" : kind === "info" ? "INFO" : "NOTE");
+  // The prose callout card of desktop and web: `info` takes the note's colour and icon.
+  const { themeAppearance } = useAppearancePreferences();
+  const colors = SOLUS_CALLOUT_COLORS[themeAppearance][kind === "warning" ? "warning" : "note"];
+  const heading = label ?? (kind === "warning" ? "Warning" : kind === "info" ? "Info" : "Note");
 
   return (
     <View
       accessible
       accessibilityRole={kind === "warning" ? "alert" : "text"}
       accessibilityLiveRegion={kind === "warning" ? "polite" : "none"}
-      className={`gap-1 border-t border-b border-b-border-subtle py-3 ${topBorder}`}
+      className="flex-row gap-2.5 rounded-xl border py-3 pr-3.5 pl-3"
+      style={{ backgroundColor: colors.background, borderColor: colors.border }}
     >
-      <View className="flex-row items-center justify-between gap-2">
-        <Text className={`font-mono text-[10px] font-t3-medium tracking-widest uppercase ${labelColor}`}>
-          {heading}
-        </Text>
-        {actionLabel && onAction ? (
-          <Pressable
-            accessibilityRole="button"
-            disabled={actionDisabled}
-            onPress={onAction}
-            className="active:opacity-60"
-          >
-            <Text className="text-xs font-t3-medium text-foreground">{actionLabel}</Text>
-          </Pressable>
-        ) : null}
+      <View className="h-5 w-4 shrink-0 justify-center">
+        <CalloutIcon kind={kind === "warning" ? "warning" : "note"} color={colors.color} />
       </View>
-      <View className="gap-0.5">{children}</View>
+      <View className="min-w-0 flex-1 gap-0.5">
+        <View className="flex-row items-center justify-between gap-2">
+          <Text className="min-w-0 flex-1 text-[13px] font-t3-medium" style={{ color: colors.label }} numberOfLines={1}>
+            {heading}
+          </Text>
+          {actionLabel && onAction ? (
+            <Pressable
+              accessibilityRole="button"
+              disabled={actionDisabled}
+              onPress={onAction}
+              className="active:opacity-60"
+            >
+              <Text className="text-xs font-t3-medium text-foreground">{actionLabel}</Text>
+            </Pressable>
+          ) : null}
+        </View>
+        <View className="gap-0.5">{children}</View>
+      </View>
     </View>
+  );
+}
+
+/** The 16px line icons of the prose callout (packages/workspace-ui/src/prose.css). */
+function CalloutIcon({ kind, color }: { readonly kind: "note" | "warning"; readonly color: string }) {
+  return (
+    <Svg width={16} height={16} viewBox="0 0 16 16" fill="none">
+      {kind === "warning" ? (
+        <>
+          <Path
+            d="M7.13 2.75a1 1 0 0 1 1.74 0l5.2 9.2a1 1 0 0 1-.87 1.5H2.8a1 1 0 0 1-.87-1.5l5.2-9.2Z"
+            stroke={color}
+            strokeWidth={1.3}
+            strokeLinejoin="round"
+          />
+          <Path d="M8 6.3v3" stroke={color} strokeWidth={1.3} strokeLinecap="round" />
+          <Circle cx={8} cy={11.2} r={0.75} fill={color} />
+        </>
+      ) : (
+        <>
+          <Circle cx={8} cy={8} r={6.25} stroke={color} strokeWidth={1.3} />
+          <Path d="M8 7.25V11" stroke={color} strokeWidth={1.3} strokeLinecap="round" />
+          <Circle cx={8} cy={5.1} r={0.8} fill={color} />
+        </>
+      )}
+    </Svg>
   );
 }
 
@@ -426,7 +455,7 @@ function PooledUsageWindowRow({
       {selectedMember ? (
         <MobileCallout
           kind="info"
-          label={`INFO · ${selectedMember.account.displayName.toUpperCase()}`}
+          label={`Info · ${selectedMember.account.displayName}`}
           actionLabel="Hide"
           onAction={() => setSelectedKey(null)}
         >
@@ -768,7 +797,7 @@ export function UsageNotices({
   }
 
   return (
-    <View className="pt-4">
+    <View className="gap-2 pt-4">
       {rawOverview.failedHosts.map((failure) => (
         <MobileCallout
           key={failure.serverId}

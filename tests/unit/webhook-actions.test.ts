@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from 'bun:test'
+import { HOST_ADDRESS_SOURCES } from '@solus/contracts/host-addresses'
 import { DatabaseSync } from './helpers/bun-sqlite'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -58,7 +59,7 @@ async function webhookWith(actions: WebhookAction[], overrides: Partial<import('
   const record = {
     id: `wh-${Math.random().toString(36).slice(2)}`, organizationId: 'local', ownerKey: 'user:owner', name: 'Repo', enabled: true, project: null,
     verification: { scheme: 'none' as const, reason: 'Test sender accepts only a URL.' }, replayKey: null, actions,
-    createdBy: { kind: 'system' as const }, copiedUrlHash: null, lostCount: 0, lostAt: null, createdAt: 1, updatedAt: 1, ...overrides,
+    createdBy: { kind: 'system' as const }, addresses: [...HOST_ADDRESS_SOURCES], copiedUrlHash: null, lostCount: 0, lostAt: null, createdAt: 1, updatedAt: 1, ...overrides,
   }
   await store.insertWebhook(record)
   return record

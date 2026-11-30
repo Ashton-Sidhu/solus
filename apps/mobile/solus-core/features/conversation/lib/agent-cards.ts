@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import type { AgentConversationResultProjection } from '@solus/contracts/session-history'
-import { isSessionStartTool, parseOrchestrationItems, promptTitle, type ExchangeOutcome, type SessionReport } from '@solus/contracts/session-exchange'
+import { isSessionStartTool, orchestrationToolOf, parseOrchestrationItems, promptTitle, RELAY_STATE_WORDS, relaySourceOfUpdate, relaySourcesOf, type ExchangeOutcome, type OrchestrationItem, type RelaySource, type SessionReport } from '@solus/contracts/session-exchange'
 import { agentIdSchema, type AgentConversationUpdate, type AgentExchangeStatus, type AgentId, type ExchangeProgress } from '@solus/contracts/types'
 
 /**
@@ -40,8 +40,7 @@ export interface AgentItem {
 /** The acting orchestration tools, for Claude (`mcp__solus__*`) and Codex (bare
  *  names). read/list/search only observe; they open no exchange. */
 export function isAgentConversationTool(name: string | undefined): boolean {
-  if (!name) return false
-  return isSessionStartTool(name) || name.endsWith('send_session') || name.endsWith('stop_session')
+  return orchestrationToolOf(name) !== null
 }
 
 const OPEN_STATUSES: ReadonlySet<AgentExchangeStatus> = new Set([
@@ -164,11 +163,28 @@ export class AgentCards {
     }
   }
 
-  /** One acting orchestration tool row from history, with one result for
-   *  each exchange it opened. */
-  applyToolRow(toolName: string, toolInput: string | undefined, results: readonly AgentConversationResultProjection[], timestamp: number): void {
+  /** One acting orchestration tool row from history, with one result for each
+   *  exchange it opened. A call that waited returns the "From" line of the
+   *  reports and notices it received, to show after it. */
+  applyToolRow(toolName: string, toolInput: string | undefined, results: readonly AgentConversationResultProjection[], timestamp: number): string | null {
+    this.openFromToolRow(toolName, toolInput, results, timestamp)
+    const waited = results.flatMap((result): OrchestrationItem[] => [
+      ...(result.report ? [{ type: 'report' as const, report: result.report }] : []),
+      ...(result.notice ? [{ type: 'notice' as const, notice: result.notice }] : []),
+    ])
+    return waited.length ? this.relayLine(relaySourcesOf(waited)) : null
+  }
+
+  /** The "From" line of an update that ended the sender's waiting tool call:
+   *  the model read it in the call's result, and no prompt carries it. */
+  waitedRelayText(update: AgentConversationUpdate): string | null {
+    const source = relaySourceOfUpdate(update)
+    return source ? this.relayLine([source]) : null
+  }
+
+  private openFromToolRow(toolName: string, toolInput: string | undefined, results: readonly AgentConversationResultProjection[], timestamp: number): void {
     const input = sessionToolInput(toolInput)
-    if (toolName.endsWith('stop_session')) {
+    if (orchestrationToolOf(toolName) === 'stop_session') {
       if (input.session_id) this.stop(input.session_id)
       return
     }
@@ -206,13 +222,32 @@ export class AgentCards {
     if (result?.report) this.settleReport(result.report, timestamp)
   }
 
-  /** True when the user row came from the orchestrator (reports and notices)
-   *  and was consumed: it is not the person's prompt. */
-  applyUserRow(text: string, timestamp: number): boolean {
+  /** For a user row from the orchestrator (reports and notices): the "From"
+   *  line that goes above the reply it woke, after its reports settle their
+   *  cards. Null for the person's own prompt. */
+  applyUserRow(text: string, timestamp: number): string | null {
     const items = parseOrchestrationItems(text)
-    if (!items) return false
+    if (!items) return null
     for (const item of items) if (item.type === 'report') this.settleReport(item.report, timestamp)
-    return true
+    return this.relayLine(relaySourcesOf(items))
+  }
+
+  /** The "From" line of a delivered report or notice, live: its cards settle
+   *  through their own updates. Null for text that carries none. */
+  relayText(text: string): string | null {
+    const items = parseOrchestrationItems(text)
+    return items ? this.relayLine(relaySourcesOf(items)) : null
+  }
+
+  /** Each session the news is from, named as its card names it, with its
+   *  state (docs/plans/meta-thread.md). */
+  private relayLine(sources: readonly RelaySource[]): string {
+    const named = sources.map((source) => {
+      const card = (source.messageId ? this.cardFor(source.messageId) : undefined) ?? this.latestCard(source.sessionId)
+      const pullRequests = (source.pullRequests ?? []).map((number) => ` · PR #${number}`).join('')
+      return `${card?.title ?? source.sessionId.slice(0, 8)} · ${RELAY_STATE_WORDS[source.state]}${pullRequests}`
+    })
+    return `From ${named.join(', ')}`
   }
 
   private settleReport(report: SessionReport, timestamp: number): void {

@@ -26,7 +26,7 @@
   import ProjectsStep from "./ProjectsStep.svelte";
   import ReachStep from "./ReachStep.svelte";
   import SetupStep from "./SetupStep.svelte";
-  import TimelineStep from "./TimelineStep.svelte";
+  import { TimelineStep } from "../ui/timeline";
   import { cloudOnboardingStore as cloud } from "./cloud-onboarding.store.svelte";
   import { onboardingStore as store, type OnboardingEnd } from "./onboarding.store.svelte";
   import { SIGNING_IN_COPY, stepCopy } from "./lib/step-copy";

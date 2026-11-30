@@ -17,7 +17,7 @@ import { BaseAgentBackend } from '../base-backend'
 import { enabledAgentTools, type AgentTool } from '../tools/agent-tool'
 import { bindRunTools, type RunToolAccess } from '../tools/agent-tool-endpoint'
 import { listedToolNamesKey } from '../tools/deferred-tool-proxy'
-import type { AgentBackend, PermissionResponder, RunHandle } from '../agent-backend'
+import type { AgentBackend, PermissionResponder, ProviderPageRequest, RunHandle } from '../agent-backend'
 import type { AgentRunRequest, AgentRunSessionState } from '../agent-runner'
 import { codebaseBlock, integrationInstructionBlock } from '../runtime-instructions'
 import type { SessionFolderGate } from '../session-folder-gate'
@@ -970,8 +970,8 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
     return this.history.firstTurn(threadId)
   }
 
-  async loadSessionPage(threadId: string, _projectPath: string | undefined, turnLimit: number, before?: string): Promise<ProviderHistoryPage> {
-    return this.history.page(threadId, turnLimit, before)
+  async loadSessionPage(request: ProviderPageRequest): Promise<ProviderHistoryPage> {
+    return this.history.page(request.sessionId, request.turnLimit, request.before, request.cachePage ?? false)
   }
 
   async listPlans(): Promise<PlanDescriptor[]> {

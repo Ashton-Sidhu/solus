@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { HostEventSubscriber } from '@solus/client-core/host-event-subscriber'
-import { memoryPullRequestCacheDatabase } from '@solus/client-core/pull-request-cache'
+import { memoryOfflineCacheDatabase } from '@solus/client-core/offline-cache'
 import type { SessionShellChanges, SessionShellCursor, SessionShellOpenRequest, SessionShellOpenResult, SessionShellRow, SessionShellSnapshot } from '@solus/contracts/session-shell'
 import type { SessionRecord } from '@solus/contracts/types'
 import { SolusApp } from '../../apps/mobile/solus-core/app/solus-app'
@@ -50,7 +50,7 @@ function phone(options: { api: FakeApi; store: SessionShellStore; storage?: Retu
   const transports: FakeTransport[] = []
   const app = new SolusApp({
     storage: options.storage ?? memoryKeyValueStore(), secrets: options.secrets ?? memorySecretStore(),
-    pullRequestCache: memoryPullRequestCacheDatabase(), sessionShellStore: options.store,
+    offlineCache: memoryOfflineCacheDatabase(), sessionShellStore: options.store,
     fetch: healthFetch({ 'http://a:1': 'inst-a' }), uuid: () => crypto.randomUUID(),
     createTransport: transportOptions => {
       const transport = new FakeTransport(transportOptions, options.api)

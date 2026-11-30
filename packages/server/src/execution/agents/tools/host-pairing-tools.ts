@@ -25,6 +25,16 @@ function forOwner(): HostPairings {
   return pairings
 }
 
+/** Whether the caller may add a paired host here (`add_host` without an organization). */
+export function mayPairHosts(): boolean {
+  try {
+    forOwner()
+    return true
+  } catch {
+    return false
+  }
+}
+
 /** The origin of an address the agent was given; a pair link's token or a path is dropped. */
 function askedOrigin(url: string): string {
   const parsed = new URL(normalizeServerUrl(url))

@@ -5,11 +5,16 @@ export type OpenInTarget = EditorId | 'terminal'
 
 /**
  * The app of the "Open in" row: the code editor of Settings, which the row's
- * menu also changes. No editor, or one this host does not have, opens Terminal,
- * so a removed app never leaves the row pointing at a stale choice.
+ * menu also changes. No editor, or one this host does not have, falls back to
+ * Terminal when available, else the first available editor, so a removed app
+ * never leaves the row pointing at a stale or uninstalled choice.
  */
-export function openInTarget(defaultEditor: EditorId | null, editors: readonly DetectedEditor[]): OpenInTarget {
-  return editors.find((editor) => editor.id === defaultEditor)?.id ?? 'terminal'
+export function openInTarget(
+  defaultEditor: EditorId | null,
+  editors: readonly DetectedEditor[],
+  canOpenTerminal = true,
+): OpenInTarget {
+  return editors.find((editor) => editor.id === defaultEditor)?.id ?? (canOpenTerminal ? 'terminal' : (editors[0]?.id ?? 'terminal'))
 }
 
 /**

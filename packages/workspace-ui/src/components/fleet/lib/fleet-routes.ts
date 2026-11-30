@@ -64,25 +64,32 @@ export interface RouteWire {
 
 export interface FannedRoutes {
   wires: RouteWire[]
-  /** The routes past `MAX_WIRES`, named on the last mark. */
+  /** The quiet routes and the routes past `MAX_WIRES`, named on the last mark. */
   hidden: WireRoute[]
 }
 
+/** A route that works or waits and that nothing uses now: it has no wire of its own. */
+const isQuiet = (route: WireRoute) => route.state === 'standby' || route.state === 'not-in-use'
+
 /**
  * The wires of one host, in the order it tries its routes, fanned apart: a little
- * where they leave this device, more where they reach the card. `spread` is the
- * distance between two wires at each end, in the map's percent units. The marks
- * stand at different points along the wires, so two marks never cover each other.
+ * where they leave this device, more where they reach the card. Only the route in
+ * use and each route in trouble get a wire; a quiet route is named on the last
+ * mark. When every route is quiet, the first one gets the wire, so a host always
+ * has a line. `spread` is the distance between two wires at each end, in the
+ * map's percent units. The marks stand at different points along the wires, so
+ * two marks never cover each other.
  */
 export function fanRoutes(routes: readonly WireRoute[], from: Point, to: Point, spread: { start: number; end: number }): FannedRoutes {
-  const shown = routes.slice(0, MAX_WIRES)
+  const active = routes.filter((route) => !isQuiet(route))
+  const shown = (active.length ? active : routes.slice(0, 1)).slice(0, MAX_WIRES)
   const wires = shown.map((route, index) => {
     const offset = index - (shown.length - 1) / 2
     const start = { x: from.x, y: from.y + offset * spread.start }
     const end = { x: to.x, y: to.y + offset * spread.end }
     return { route, from: start, to: end, mark: curvePoint(start, end, 0.84 - index * 0.08) }
   })
-  return { wires, hidden: routes.slice(MAX_WIRES) }
+  return { wires, hidden: routes.filter((route) => !shown.includes(route)) }
 }
 
 /** A point `t` of the way along `linkPath(from, to)`: a cubic whose controls sit halfway across. */

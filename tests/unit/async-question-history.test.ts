@@ -24,52 +24,50 @@ afterAll(() => {
 })
 
 const questions = [{ id: '0', question: 'Which branch?', options: [{ label: 'main' }], multiSelect: false }]
-function save(sessionId: string, legacy = false) {
+function save(sessionId: string) {
   const questionId = `codex-async:${sessionId}:ask`
-  store.saveAsyncQuestion(sessionId, sessionId, { type: 'question_request', questionId, questions, responseMode: 'message' })
-  expect(store.claimAsyncQuestion(sessionId, questionId)).not.toBeNull()
+  store.asyncQuestionStore.saveQuestion(sessionId, sessionId, { type: 'question_request', questionId, questions, responseMode: 'message' })
+  expect(store.asyncQuestionStore.claim(sessionId, questionId)).not.toBeNull()
   const answer = { questionId, questions, answers: { '0': 'main' } }
-  if (!legacy) store.saveAsyncAnswer(questionId, answer.answers)
+  store.asyncQuestionStore.saveAnswer(questionId, answer.answers)
   return answer
 }
 
-for (const legacy of [false, true]) {
-  test(`reload restores one Q&A without changing an earlier identical prompt (legacy=${legacy})`, () => {
-    const sessionId = `reload-${legacy}`
-    const answer = save(sessionId, legacy)
-    store.settleAsyncQuestion(answer.questionId, 'answered')
-    db.closeDb()
-    const reply = questionReply(answer)
-    const messages: SessionLoadMessage[] = [
-      { role: 'user', content: reply, timestamp: 1 },
-      { role: 'assistant', messageId: 'ask', content: 'Which branch?\n- main', timestamp: 2 },
-      { role: 'user', content: reply, timestamp: 3 },
-      { role: 'assistant', content: 'Done', timestamp: 4 },
-    ]
-    store.restoreAsyncQuestionAnswers(sessionId, messages)
-    expect(messages).toHaveLength(3)
-    expect(messages[0]).toMatchObject({ role: 'user', content: reply })
-    expect(messages[1]).toMatchObject({ role: 'system', content: '', questionAnswer: answer })
-    store.restoreAsyncQuestionAnswers(sessionId, messages)
-    expect(messages.filter((message) => message.questionAnswer)).toHaveLength(1)
-  })
-}
+test('reload restores one Q&A without changing an earlier identical prompt', () => {
+  const sessionId = 'reload'
+  const answer = save(sessionId)
+  store.asyncQuestionStore.settle(answer.questionId, 'answered')
+  db.closeDb()
+  const reply = questionReply(answer)
+  const messages: SessionLoadMessage[] = [
+    { role: 'user', content: reply, timestamp: 1 },
+    { role: 'assistant', messageId: 'ask', content: 'Which branch?\n- main', timestamp: 2 },
+    { role: 'user', content: reply, timestamp: 3 },
+    { role: 'assistant', content: 'Done', timestamp: 4 },
+  ]
+  store.asyncQuestionStore.restoreAnswers(sessionId, messages)
+  expect(messages).toHaveLength(3)
+  expect(messages[0]).toMatchObject({ role: 'user', content: reply })
+  expect(messages[1]).toMatchObject({ role: 'system', content: '', questionAnswer: answer })
+  store.asyncQuestionStore.restoreAnswers(sessionId, messages)
+  expect(messages.filter((message) => message.questionAnswer)).toHaveLength(1)
+})
 
 test('a reply page restores the answer even when the question is on an older page', () => {
   const answer = save('paged')
-  store.settleAsyncQuestion(answer.questionId, 'answered')
+  store.asyncQuestionStore.settle(answer.questionId, 'answered')
   const messages: SessionLoadMessage[] = [{ role: 'user', content: questionReply(answer), timestamp: 5 }]
-  store.restoreAsyncQuestionAnswers('paged', messages)
+  store.asyncQuestionStore.restoreAnswers('paged', messages)
   expect(messages[0].questionAnswer).toEqual(answer)
 })
 
 test('failed delivery remains pending and cannot turn a user message into a receipt', () => {
   const answer = save('failed')
-  store.settleAsyncQuestion(answer.questionId, 'pending')
+  store.asyncQuestionStore.settle(answer.questionId, 'pending')
   const messages: SessionLoadMessage[] = [{ role: 'user', content: questionReply(answer), timestamp: 1 }]
-  store.restoreAsyncQuestionAnswers('failed', messages)
+  store.asyncQuestionStore.restoreAnswers('failed', messages)
   expect(messages[0].questionAnswer).toBeUndefined()
-  expect(store.pendingAsyncQuestions('failed')).toHaveLength(1)
+  expect(store.asyncQuestionStore.pendingQuestions('failed')).toHaveLength(1)
 })
 
 test('multiple answers and free text survive reload exactly', () => {
@@ -77,20 +75,20 @@ test('multiple answers and free text survive reload exactly', () => {
   const questionId = `codex-async:${sessionId}:ask`
   const many = [...questions, { id: '1', question: 'Why?', options: [], multiSelect: false }]
   const answer = { questionId, questions: many, answers: { '0': 'main', '1': 'First line\nSecond line' } }
-  store.saveAsyncQuestion(sessionId, sessionId, { type: 'question_request', questionId, questions: many })
-  store.claimAsyncQuestion(sessionId, questionId)
-  store.saveAsyncAnswer(questionId, answer.answers)
-  store.settleAsyncQuestion(questionId, 'answered')
+  store.asyncQuestionStore.saveQuestion(sessionId, sessionId, { type: 'question_request', questionId, questions: many })
+  store.asyncQuestionStore.claim(sessionId, questionId)
+  store.asyncQuestionStore.saveAnswer(questionId, answer.answers)
+  store.asyncQuestionStore.settle(questionId, 'answered')
   const messages: SessionLoadMessage[] = [{ role: 'user', content: questionReply(answer), timestamp: 1 }]
-  store.restoreAsyncQuestionAnswers(sessionId, messages)
+  store.asyncQuestionStore.restoreAnswers(sessionId, messages)
   expect(messages[0].questionAnswer).toEqual(answer)
 })
 
 test('an older question-only page does not repeat an already answered question', () => {
   const answer = save('older-page')
-  store.settleAsyncQuestion(answer.questionId, 'answered')
+  store.asyncQuestionStore.settle(answer.questionId, 'answered')
   const messages: SessionLoadMessage[] = [{ role: 'assistant', messageId: 'ask', content: 'Which branch?', timestamp: 1 }]
-  store.restoreAsyncQuestionAnswers('older-page', messages)
+  store.asyncQuestionStore.restoreAnswers('older-page', messages)
   expect(messages).toEqual([])
 })
 
@@ -100,14 +98,14 @@ test('several open questions can be answered in reverse order', () => {
     const questionId = `codex-async:${sessionId}:ask-${index}`
     const items = [{ id: '0', question, options: [], multiSelect: false }]
     const answer = { questionId, questions: items, answers: { '0': 'yes' } }
-    store.saveAsyncQuestion(sessionId, sessionId, { type: 'question_request', questionId, questions: items })
-    store.claimAsyncQuestion(sessionId, questionId)
-    store.saveAsyncAnswer(questionId, answer.answers)
-    store.settleAsyncQuestion(questionId, 'answered')
+    store.asyncQuestionStore.saveQuestion(sessionId, sessionId, { type: 'question_request', questionId, questions: items })
+    store.asyncQuestionStore.claim(sessionId, questionId)
+    store.asyncQuestionStore.saveAnswer(questionId, answer.answers)
+    store.asyncQuestionStore.settle(questionId, 'answered')
     return answer
   })
   const messages: SessionLoadMessage[] = answers.toReversed().map((answer) => ({ role: 'user', content: questionReply(answer), timestamp: 1 }))
-  store.restoreAsyncQuestionAnswers(sessionId, messages)
+  store.asyncQuestionStore.restoreAnswers(sessionId, messages)
   expect(messages.map((message) => message.questionAnswer)).toEqual(answers.toReversed())
 })
 
@@ -122,8 +120,8 @@ test('a settled question is kept thirty days, then pruned with the exchange rece
   const retained = save('retained')
   const reopened = save('reopened')
   const before = Date.now()
-  store.settleAsyncQuestion(retained.questionId, 'answered')
-  store.settleAsyncQuestion(reopened.questionId, 'pending')
+  store.asyncQuestionStore.settle(retained.questionId, 'answered')
+  store.asyncQuestionStore.settle(reopened.questionId, 'pending')
 
   const retainedUntil = (questionId: string) => (db.getDb().prepare('SELECT retained_until FROM async_questions WHERE question_id = ?')
     .get(questionId) as { retained_until: number | null }).retained_until

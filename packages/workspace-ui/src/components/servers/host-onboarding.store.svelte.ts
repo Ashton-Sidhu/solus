@@ -76,6 +76,7 @@ export class HostOnboardingStore {
   }
 
   open(host: OnboardingHost): void {
+    console.warn('[solus:stage] open', host.id, { phase: this.phase, isOpen: this.isOpen }, new Error().stack) // TEMP-DROP-DEBUG
     const isSameHost = this.phase === 'setup' && this.host?.id === host.id
     if (!isSameHost) {
       this.reset()
@@ -99,6 +100,15 @@ export class HostOnboardingStore {
    * working in rather than in a dialog that hands over to it.
    */
   openForDiscovered(server: DiscoveredServer): void {
+    console.warn('[solus:stage] openForDiscovered', server.name, new Error().stack) // TEMP-DROP-DEBUG
+    // A host this device already holds opens on its setup: pairing it again would
+    // take seconds over SSH and replace this device's credential, which drops every
+    // wait on the host (a sign-in among them). Only a host that refuses it pairs again.
+    const known = serversStore.servers.find((item) => item.installationId === server.installationId)
+    if (known && known.readiness !== 'refused' && known.readiness !== 'gone') {
+      this.open({ id: known.id, label: known.label })
+      return
+    }
     this.reset()
     // A pair started elsewhere leaves justPairedServerId set with nothing to
     // consume it; clear it so a run-on hand-off can't fire on the previous one.
@@ -118,12 +128,14 @@ export class HostOnboardingStore {
     const generation = ++this.pairingGeneration
     this.pairingView = 'connecting'
     const server = await pairWithoutCode({ url: discoveredServerUrl(target), installationId: target.installationId, name: target.name, onTailnet: target.source === 'tailnet' })
+    console.warn('[solus:stage] pairWithoutCode done', { paired: !!server, stale: generation !== this.pairingGeneration, isOpen: this.isOpen }) // TEMP-DROP-DEBUG
     if (generation !== this.pairingGeneration || !this.isOpen) return
     if (server) void this.adoptPairedHost(server, target)
     else void this.startSshBootstrap()
   }
 
   close(): void {
+    console.warn('[solus:stage] close', { phase: this.phase }, new Error().stack) // TEMP-DROP-DEBUG
     this.isOpen = false
     // Setup work belongs to the host, not the modal. Keep its subscriptions and
     // promises alive so reopening shows the current install/auth state.
@@ -177,6 +189,7 @@ export class HostOnboardingStore {
       if (options.targetOverride) request.sshTarget = options.targetOverride
       if (options.authSecret) request.authSecret = options.authSecret
       const result = await sshApi.hostsAddOverSsh(request)
+      console.warn('[solus:stage] ssh done', result.status, { stale: generation !== this.pairingGeneration, isOpen: this.isOpen }) // TEMP-DROP-DEBUG
       if (generation !== this.pairingGeneration || !this.isOpen) return
 
       if (result.status === 'session') {
@@ -326,6 +339,7 @@ export class HostOnboardingStore {
   }
 
   private reset(): void {
+    console.warn('[solus:stage] reset') // TEMP-DROP-DEBUG
     // Bumped so a handshake still in flight can't land on the next opening.
     this.pairingGeneration += 1
     this.phase = 'setup'

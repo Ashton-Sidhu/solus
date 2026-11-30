@@ -13,6 +13,13 @@ const state = vi.hoisted(() => ({
   chooseProject: vi.fn(),
   chooseHost: vi.fn(),
   viewportHeight: 640,
+  layout: "expanded",
+  worktreeBase: null as string | null,
+  hasGitRepository: true,
+  hasRepositoryChoices: true,
+  blurDraft: vi.fn(),
+  chooseCodebase: vi.fn(),
+  dismissKeyboard: vi.fn(),
 }));
 vi.mock("@react-navigation/native", () => ({
   useRoute: () => ({ key: "thread-route" }),
@@ -22,6 +29,26 @@ vi.mock("@react-navigation/native", () => ({
   StackActions: {},
 }));
 vi.mock("react-native", () => ({ View: ({ children }: { children: ReactNode }) => children }));
+vi.mock("react-native-keyboard-controller", () => ({
+  KeyboardController: { dismiss: state.dismissKeyboard },
+}));
+vi.mock("../../components/ComposerToolbar", () => ({
+  ComposerInlineControl: ({ label, disabled, onPress }: {
+    label: string;
+    disabled?: boolean;
+    onPress?: () => void;
+  }) => <button disabled={disabled} onClick={onPress}>{label}</button>,
+}));
+vi.mock("../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
+vi.mock("../../components/ui/Menu", () => ({
+  Menu: ({ actions, onPressAction }: {
+    actions: { id: string; title: string }[];
+    onPressAction: (event: { nativeEvent: { event: string } }) => void;
+  }) => actions.map(({ id, title }) => (
+    <button key={id} onClick={() => onPressAction({ nativeEvent: { event: id } })}>{title}</button>
+  )),
+}));
+vi.mock("../../state/use-composer-drafts", () => ({ retargetNewTaskDraft: vi.fn() }));
 vi.mock("@solus-mobile/app/app-context", () => ({
   AppProvider: ({ children }: { children: ReactNode }) => children,
 }));
@@ -48,7 +75,12 @@ vi.mock("../../solus/use-thread-session", () => ({
           kind: "ready",
           hostId: "host",
           id: "session",
-          store: { controller: {} },
+          store: { controller: {
+            hostId: "host",
+            run: { sessionId: "session" },
+            chooseWorktreeBase: (base: string | null) => { state.worktreeBase = base; },
+            chooseCodebase: state.chooseCodebase,
+          } },
         }
       : { kind: state.sessionKind, hostId: "host" },
 }));
@@ -60,14 +92,45 @@ vi.mock("../../solus/use-thread-screen-data", () => ({
   useThreadScreenData: () => ({
     binding: { environmentId: "host" },
     draft: state.draft
-      ? { title: "project", chooseProject: state.chooseProject, chooseEnvironment: state.chooseHost }
+      ? {
+          title: "project",
+          editorRef: { current: { blur: state.blurDraft } },
+          chooseProject: state.chooseProject,
+          chooseEnvironment: state.chooseHost,
+        }
       : null,
     header: { title: "Thread", projectName: "project", cwd: "/repo/worktree", draft: state.draft },
   }),
 }));
-vi.mock("../../solus/DraftWorkspaceControls", () => ({ DraftWorkspaceControls: () => null }));
+vi.mock("../../solus/use-draft-start", () => ({
+  useDraftStart: () => ({
+    meta: {
+      run: {
+        projectDirectory: "/repo",
+        worktreeBaseBranch: state.worktreeBase,
+        checkoutWorktree: null,
+      },
+      runOptions: { canChooseStart: true },
+    },
+    codebase: {
+      options: ["shop", "api", "web", "platform"].map((name) => ({ id: name, name })),
+      codebaseId: "shop",
+      needsChoice: false,
+    },
+    choices: {
+      choices: state.hasRepositoryChoices ? [{ repositoryPath: "/api" }] : [],
+      tracksGitRepositories: state.hasRepositoryChoices,
+    },
+    selection: { label: "1 repository", needsChoice: false },
+  }),
+}));
+vi.mock("../../solus/use-mcp-project-menu", () => ({ useMcpProjectMenu: () => null }));
 vi.mock("../../solus/CheckoutGit", () => ({
   useCheckoutGitControls: () => ({ environmentId: "host", threadId: "session" }),
+  useFolderBranch: () => ({ data: { isRepo: state.hasGitRepository } }),
+}));
+vi.mock("../../solus/checkout-git", () => ({
+  checkoutBranch: () => state.hasGitRepository ? { kind: "branch", name: "main" } : { kind: "no-repository" },
 }));
 vi.mock("./ThreadHeader", () => ({
   ThreadHeader: ({ onOpenFilesInspector, onOpenRunningServers }: { onOpenFilesInspector: () => void; onOpenRunningServers?: () => void }) => (
@@ -79,7 +142,7 @@ vi.mock("./ThreadHeader", () => ({
   ThreadNavigationHeader: () => null,
 }));
 vi.mock("../layout/AdaptiveWorkspaceLayout", () => ({
-  useAdaptiveWorkspaceLayout: () => ({ layout: { variant: "expanded" }, showInspector: vi.fn() }),
+  useAdaptiveWorkspaceLayout: () => ({ layout: { variant: state.layout }, showInspector: vi.fn() }),
   Inspector: ({ content }: { content: { active: string; panes: { key: string; render: () => ReactNode }[] } }) =>
     content.panes.find(pane => pane.key === content.active)?.render(),
 }));
@@ -158,6 +221,48 @@ vi.mock("./DraftEnvironmentControl", () => ({
 }));
 
 import { ThreadRouteScreen } from "./ThreadRouteScreen";
+
+it.each(["compact", "expanded"])("opens the host repository picker from a %s draft", (layout) => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  state.layout = layout;
+  const render = () => act(() => root.render(
+    <ThreadRouteScreen route={{ params: { draft: { environmentId: "host", projectId: "/repo" } } }} />,
+  ));
+  const button = (label: string) =>
+    [...container.querySelectorAll("button")].find((button) => button.textContent === label);
+  try {
+    render();
+    expect(button("1 repository")).toBeUndefined();
+    act(() => button("Current checkout")!.click());
+    render();
+    expect(button("New worktree")).toBeDefined();
+    act(() => button("1 repository")!.click());
+    expect(state.blurDraft).toHaveBeenCalled();
+    expect(state.dismissKeyboard).toHaveBeenCalledWith({ animated: true });
+    expect(state.navigate).toHaveBeenLastCalledWith("NewTaskRepositories", {
+      environmentId: "host",
+      threadId: "session",
+    });
+    act(() => button("platform")!.click());
+    expect(state.chooseCodebase).toHaveBeenLastCalledWith("platform");
+    act(() => button("No codebase")!.click());
+    expect(state.chooseCodebase).toHaveBeenLastCalledWith(null);
+    // A plain folder can lose all worktree candidates when its codebase changes.
+    state.hasGitRepository = false;
+    state.hasRepositoryChoices = false;
+    render();
+    act(() => button("New worktree")!.click());
+    expect(state.worktreeBase).toBeNull();
+  } finally {
+    act(() => root.unmount());
+    state.layout = "expanded";
+    state.worktreeBase = null;
+    state.hasGitRepository = true;
+    state.hasRepositoryChoices = true;
+  }
+});
 
 it("keeps project and host selection in reach when the draft viewport is short", () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;

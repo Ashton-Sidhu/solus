@@ -1,0 +1,111 @@
+import type { Activity } from '@solus/contracts/activity'
+import type { ExchangeProgress } from '@solus/contracts/types'
+import type { ProviderHistoryPage, SessionHistoryPage, SessionHistoryPageRequest, SessionTurnDiffRef, WireSessionLoadMessage } from '@solus/contracts/session-history'
+import { mergePageActivity } from '../activity/activity'
+import { artifactLayoutStore } from '../works/artifact-layout'
+import { HistoryPageManifests, resumeHistoryPage } from './history-blocks'
+import { projectPromptFiles, withExchangeProgress, withTurnItemBodies } from './result-projection'
+import { deferSavedArtifactHtml, deferSessionToolInputs } from './session-tool-inputs'
+
+const HTML_FENCE_REGEX = /(?:`{3,}|~{3,})[ \t]*html\b/i
+
+export type HistoryPagePrepareOptions = Pick<
+  SessionHistoryPageRequest,
+  'sessionId' | 'deferArtifactHtml' | 'replyLayout' | 'promptFiles' | 'turnItems' | 'knownHistoryBlocks'
+>
+
+export interface HistoryPagePrepareTimings {
+  blockCheckMs: number
+  promptImagesMs: number
+  projectionMs: number
+  activityMergeMs: number
+  preparationMs: number
+}
+
+export interface PreparedHistoryPage {
+  result: SessionHistoryPage
+  fromManifest: boolean
+  timings: HistoryPagePrepareTimings
+}
+
+function hasHtmlRenderFence(messages: readonly { role: string; content: string }[]): boolean {
+  return messages.some((row) => row.role === 'assistant'
+    && (row.content.includes('html') || row.content.includes('HTML'))
+    && HTML_FENCE_REGEX.test(row.content))
+}
+
+function manifestNamespace(providerKey: string, request: HistoryPagePrepareOptions): string {
+  return providerKey
+    + (request.replyLayout ? ':layout' : '')
+    + (request.promptFiles ? ':files' : '')
+    + (request.turnItems ? ':items' : '')
+}
+
+/**
+ * Shared server-side preparation for `loadSessionPage` on both execution hosts
+ * and Solus Cloud: checks cached projected manifests, merges activity, defers
+ * heavy tool/artifact bodies, hydrates layouts/turn items, and builds/remembers
+ * block manifests.
+ */
+export async function prepareHistoryPageResponse(input: {
+  manifests: HistoryPageManifests
+  providerKey: string
+  request: HistoryPagePrepareOptions
+  cursorAt: number
+  source: ProviderHistoryPage & { messages: WireSessionLoadMessage[]; turnDiffs?: SessionTurnDiffRef[] }
+  activity: Activity[]
+  projectSource?: (source: ProviderHistoryPage, timings: { promptImagesMs: number; projectionMs: number }) => ProviderHistoryPage & { messages: WireSessionLoadMessage[] }
+  exchangeProgress?: (exchangeId: string) => ExchangeProgress | undefined
+}): Promise<PreparedHistoryPage> {
+  const { manifests, providerKey, request, cursorAt, source, activity, projectSource, exchangeProgress } = input
+  const startedAt = performance.now()
+  const hasRender = !!request.replyLayout && hasHtmlRenderFence(source.messages)
+  const key = !hasRender && request.knownHistoryBlocks
+    ? manifests.sourceKey(manifestNamespace(providerKey, request), request.sessionId, !!request.deferArtifactHtml, cursorAt, source, activity)
+    : null
+  if (key && request.knownHistoryBlocks) {
+    const resumed = manifests.resume(key, request.knownHistoryBlocks)
+    if (resumed) {
+      return {
+        result: resumed,
+        fromManifest: true,
+        timings: {
+          blockCheckMs: performance.now() - startedAt,
+          promptImagesMs: 0,
+          projectionMs: 0,
+          activityMergeMs: 0,
+          preparationMs: 0,
+        },
+      }
+    }
+  }
+  const blocksCheckedAt = performance.now()
+  const projectionTimings = { promptImagesMs: 0, projectionMs: 0 }
+  const projected = projectSource ? projectSource(source, projectionTimings) : source
+  const projectedAt = performance.now()
+  const { messages, before } = mergePageActivity(projected, activity, cursorAt)
+  const activityMergedAt = performance.now()
+  const current = exchangeProgress ? withExchangeProgress(messages, exchangeProgress) : messages
+  const full: SessionHistoryPage = {
+    messages: deferSessionToolInputs(request.deferArtifactHtml ? deferSavedArtifactHtml(current) : current),
+    before,
+    ...(source.turnDiffs !== undefined && { turnDiffs: source.turnDiffs }),
+  }
+  if (request.promptFiles) full.messages = projectPromptFiles(full.messages)
+  if (hasRender) full.messages = await artifactLayoutStore.withReplyHtmlLayouts(full.messages)
+  if (request.replyLayout) full.messages = await artifactLayoutStore.withArtifactLayouts(full.messages)
+  if (request.turnItems) full.messages = withTurnItemBodies(full.messages)
+  const result = request.knownHistoryBlocks ? resumeHistoryPage(full, request.knownHistoryBlocks) : full
+  if (key) manifests.remember(key, result, full.messages)
+  const preparedAt = performance.now()
+  return {
+    result,
+    fromManifest: false,
+    timings: {
+      blockCheckMs: blocksCheckedAt - startedAt,
+      ...projectionTimings,
+      activityMergeMs: activityMergedAt - projectedAt,
+      preparationMs: preparedAt - activityMergedAt,
+    },
+  }
+}

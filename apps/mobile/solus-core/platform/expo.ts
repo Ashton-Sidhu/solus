@@ -16,7 +16,7 @@ import { authSessionAuthorizer } from '../features/account/auth-session-authoriz
 import type { KeyValueStore, SecretStore } from './ports'
 import { scanLocalNetwork } from './lan-scan'
 import { nativeGet } from './native-get'
-import { sqlitePullRequestCache } from './pull-request-cache-sqlite'
+import { sqliteOfflineCacheDatabase } from './offline-cache-sqlite'
 import { readNativeAddress } from './read-native-address'
 import { uploadNativeAttachment } from '../../src/lib/nativeAttachmentTransfer'
 
@@ -108,7 +108,7 @@ export const expoPlatform: PlatformAdapters = {
   settingsSyncEnvironment: settingsSyncEnvironment(),
   appVersion: nativeApplicationVersion ?? '0.0.0',
   scanLocalNetwork,
-  pullRequestCache: sqlitePullRequestCache(),
+  offlineCache: sqliteOfflineCacheDatabase(),
   attachmentIo: {
     manageUpload: async (url, method) => (await fetch(url, { method })).status,
     readBase64: (uri) => readAsStringAsync(uri, { encoding: EncodingType.Base64 }),

@@ -48,7 +48,8 @@ export interface ProviderInstallation {
 }
 
 export interface ProviderUpdateOperation {
-  phase: 'downloading' | 'verifying' | 'succeeded' | 'failed'
+  operationId?: string
+  phase: 'downloading' | 'verifying' | 'waiting' | 'switching' | 'succeeded' | 'failed'
   version: string | null
   message: string | null
   updatedAt: number
@@ -56,6 +57,7 @@ export interface ProviderUpdateOperation {
 
 export function isProviderUpdateActive(operation: ProviderUpdateOperation | undefined): boolean {
   return operation?.phase === 'downloading' || operation?.phase === 'verifying'
+    || operation?.phase === 'waiting' || operation?.phase === 'switching'
 }
 
 export interface HostUpdateStatus {

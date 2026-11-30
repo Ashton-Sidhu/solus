@@ -270,7 +270,7 @@ describe('a personal session with no host online', () => {
     expect(store.stateFor(session, 'studio', true)).toEqual({ view: { kind: 'loading' }, shouldRead: true })
     await store.open('tab-1')
     expect(reads).toEqual([`${API}:newest`])
-    expect(asked).toEqual([{ sessionId: 'session-1', provider: 'codex', before: undefined, turnLimit: 10, deferArtifactHtml: true }])
+    expect(asked).toEqual([{ sessionId: 'session-1', provider: 'codex', before: undefined, turnLimit: 10, deferArtifactHtml: true, knownHistoryBlocks: [] }])
     expect(session.messages.map((message) => message.content)).toEqual(['third', 'three', 'fourth', 'four'])
     expect(store.turnsFor(session.id)).toEqual([{ index: 2, timestamp: 32 }, { index: 3, timestamp: 42 }])
     expect(store.stateFor(session, 'studio', true).view).toEqual({ kind: 'ready' })

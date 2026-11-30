@@ -52,10 +52,13 @@ function personStarter(actor: Actor | undefined): SessionStarter {
   return { kind: 'person', personKey: (actor && ownerKeyOf(actor)) ?? hostUserKey() }
 }
 
-/** The repository a client's prompt asks this host to copy first, with the device that asked. */
-function repositoryRunOf(ctx: IpcContext, deviceId: string | undefined): Pick<SessionRunRequest, 'repository'> {
-  const repository = ctx.session.repository
-  return repository ? { repository: deviceId ? { repository, deviceId } : { repository } } : {}
+/** What a client's prompt asks this host to copy first, with the device that asked: its repository, and the other members of its codebase. */
+function repositoryRunOf(ctx: IpcContext, deviceId: string | undefined): Pick<SessionRunRequest, 'repository' | 'codebaseCopy'> {
+  const { repository, codebaseMembers: members } = ctx.session
+  return {
+    ...(repository && { repository: deviceId ? { repository, deviceId } : { repository } }),
+    ...(members?.length && { codebaseCopy: deviceId ? { members, deviceId } : { members } }),
+  }
 }
 
 function buildCreatedSessionPromptOptions(request: CreateSessionRequest): PromptOptions {
@@ -445,7 +448,6 @@ export class PromptDispatch {
       ? {
           parentSessionId: req.delegation.parentSessionId,
           messageId: req.delegation.messageId,
-          intent: req.delegation.intent,
           createdAt: req.delegation.createdAt,
         }
       : undefined
@@ -456,6 +458,7 @@ export class PromptDispatch {
       actor: runActor,
       exchangeIds: req.exchangeIds,
       delegation,
+      title: req.title,
       // Another host's session, the session that asked here, or the person who asked.
       startedBy: req.startedBy ?? (parentId ? { kind: 'session', sessionId: parentId } : personStarter(runActor)),
       tools: selectAgentTools(
@@ -479,14 +482,6 @@ export class PromptDispatch {
       options: buildCreatedSessionPromptOptions(req),
     })
     const started = await lifecycle.agentSessionId
-    this.rt.emit('background-session-created', {
-      sessionId,
-      title: req.title,
-      prompt: req.prompt,
-      cwd: req.cwd,
-      preferences,
-      actor: runActor,
-    })
     return { sessionId, agentSessionId: started.agentSessionId }
   }
 
@@ -500,7 +495,7 @@ export class PromptDispatch {
     organizationId: string
     /** The automation run or webhook delivery that starts it. */
     startedBy: Extract<SessionStarter, { kind: 'automation' | 'webhook' }>
-    /** The automation's name, for the sender of the first prompt. */
+    /** The automation's name: the sender of the first prompt, and the session's name. */
     automationName?: string
     provider: AgentId
     modelId: string | null
@@ -541,6 +536,9 @@ export class PromptDispatch {
       sessionId,
       actor: req.actor,
       startedBy: req.startedBy,
+      // An automation's session always has the automation's name: a starter's
+      // name, saved even when its person turned generated names off.
+      title: req.automationName,
       tools: selectAgentTools(
         solusToolbox.works,
         solusToolbox.artifact,

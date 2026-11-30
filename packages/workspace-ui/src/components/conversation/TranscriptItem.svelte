@@ -27,6 +27,7 @@
   import TurnImageGallery from "./TurnImageGallery.svelte";
   import BrowserRecordingCard from "../browser/BrowserRecordingCard.svelte";
   import AgentConversationGroup from "./agent-conversation/AgentConversationGroup.svelte";
+  import RelayUpdate from "./agent-conversation/RelayUpdate.svelte";
   import ArtifactView from "../artifact/ArtifactView.svelte";
   import ConversationArtifact from "./ConversationArtifact.svelte";
   import ArtifactGroupCard from "./ArtifactGroupCard.svelte";
@@ -216,7 +217,9 @@
 {:else if item.kind === "subagent-group"}
   <SubagentGroup messages={item.messages} {tabId} {skipMotion} />
 {:else if item.kind === "system"}
-  {#if item.message.activity}
+  {#if item.message.relay}
+    <RelayUpdate sources={item.message.relay} timestamp={item.message.timestamp} {tabId} />
+  {:else if item.message.activity}
     <ActivityDivider
       activity={item.message.activity}
       {tabId}

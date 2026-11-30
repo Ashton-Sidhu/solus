@@ -115,7 +115,9 @@
     signedInText: connection?.status === "connected" ? connectionStatusText(connection).text : "Ready",
   }));
 
-  const description = $derived(tools ? `Your agents get ${tools.length === 1 ? "1 new tool" : `${tools.length} new tools`} once this is connected.` : `Its tools reach every agent on ${hostLabel}.`);
+  // A new server in a project scope is available in that project only (docs/plans/project-mcp-servers.md).
+  const reach = $derived(request.place && !request.integrationId ? `every agent in ${request.place.name} on ${hostLabel}` : `every agent on ${hostLabel}`);
+  const description = $derived(tools ? `Your agents get ${tools.length === 1 ? "1 new tool" : `${tools.length} new tools`} once this is connected.` : `Its tools reach ${reach}.`);
   /** The names a `headers` server takes values for (docs/plans/mcp-add-server.md); empty for the other kinds. */
   const valueNames = $derived(integration ? new IntegrationSignIn(integration).valueNames : []);
   /** The server asks for HTTP Basic: a user name and a password in place of a key. */
@@ -454,7 +456,7 @@
             <StepRail steps={timeline}>
               {#snippet trailing(item)}
                 {#if item.key === "server" && item.state === "done" && connect.canChangeServer}
-                  <button type="button" class="shrink-0 rounded-sm font-medium leading-5.5 text-(--solus-text-tertiary) outline-none hover:text-(--solus-text-primary) focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 pointer-coarse:min-h-11"
+                  <button type="button" class="shrink-0 rounded-sm font-medium leading-5 text-(--solus-text-tertiary) outline-none hover:text-(--solus-text-primary) focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 pointer-coarse:min-h-11"
                     aria-label="Change the server" disabled={isOffline || connect.isStartingCommand} onclick={() => void connect.changeServer()}>Change</button>
                 {/if}
               {/snippet}

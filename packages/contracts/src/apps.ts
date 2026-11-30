@@ -3,7 +3,7 @@ import { APP_DESKTOP_OPERATIONS, type AppDesktopOperation } from './app-desktop'
 import { MCP_APP_MAX_DATA_BYTES } from './mcp-apps'
 import type { AgentId, SessionRecordStatus } from './types'
 import type { Attribution } from './user'
-import { webhookVerificationSchema, type WebhookUrlMode } from './webhooks'
+import { webhookVerificationSchema, type WebhookReach } from './webhooks'
 
 /**
  * Apps (docs/plans/apps.md): a record on a host with a repository, revisions,
@@ -176,6 +176,28 @@ export const appOperationSchema = z.object({
   requiresApproval: z.boolean().optional(),
 })
 export type AppOperation = z.infer<typeof appOperationSchema>
+
+/**
+ * What agents may do with one operation (plans/035-external-mcp-server.md §7.3): `ask`
+ * asks the person before each call, `run` runs it, `off` offers it to no
+ * agent. The person chooses it on the Manage page; with no choice, the app's
+ * `requiresApproval` decides.
+ */
+export const appOperationAgentSettingSchema = z.enum(['ask', 'run', 'off'])
+export type AppOperationAgentSetting = z.infer<typeof appOperationAgentSettingSchema>
+
+/** The person's choice for each operation, by its name. An operation with no entry has the app's default. */
+export type AppOperationAgentSettings = { [operation: string]: AppOperationAgentSetting }
+
+/** What the app declares for agents: an operation that requires approval asks first. */
+export function appOperationAgentDefault(operation: Pick<AppOperation, 'requiresApproval'>): AppOperationAgentSetting {
+  return operation.requiresApproval ? 'ask' : 'run'
+}
+
+/** The setting that applies to an operation: the person's choice, else the app's default. */
+export function appOperationAgentSetting(operation: Pick<AppOperation, 'name' | 'requiresApproval'>, chosen: AppOperationAgentSettings): AppOperationAgentSetting {
+  return chosen[operation.name] ?? appOperationAgentDefault(operation)
+}
 
 /** A workflow (§8.3): a function the host runs to its end, with durable steps. */
 export const appWorkflowDeclarationSchema = z.object({
@@ -471,6 +493,8 @@ export interface AppState {
   app: AppSummary
   /** The active version's descriptor; null when no version is active. */
   descriptor: AppDescriptor | null
+  /** What the person chose for agents, by operation. A deploy keeps it; an operation a new version does not have ignores it. */
+  operationAgentSettings: AppOperationAgentSettings
   roles: AppRoleState[]
   secrets: AppSecretState[]
   config: AppConfigState[]
@@ -683,7 +707,8 @@ export interface AppWebhookView {
   /** Null while the webhook record could not be made; `problem` says why. */
   webhookId: string | null
   enabled: boolean
-  urlMode: WebhookUrlMode
+  reach: WebhookReach
+  /** The widest URL the webhook takes now; Settings → Webhooks lists every one. */
   url: string | null
   /** The signing secret the host made, as text; null for a scheme with no shared secret, or after the owner set another one. */
   secret: string | null
@@ -1092,6 +1117,10 @@ export type AppDeployPreflightRequest = z.infer<typeof appDeployPreflightRequest
 
 export const appAgentAccessRequestSchema = appRequestSchema.extend({ enabled: z.boolean() })
 export type AppAgentAccessRequest = z.infer<typeof appAgentAccessRequestSchema>
+
+/** `setting` null: the operation goes back to the app's default. */
+export const appOperationAgentSettingRequestSchema = appRequestSchema.extend({ operation: declaredNameSchema, setting: appOperationAgentSettingSchema.nullable() })
+export type AppOperationAgentSettingRequest = z.infer<typeof appOperationAgentSettingRequestSchema>
 
 /** What the owner calls the app and the colour of its tile. A field left out stays; null goes back to the manifest's text or the colour from the app's id. */
 export const appUpdateSchema = z.object({

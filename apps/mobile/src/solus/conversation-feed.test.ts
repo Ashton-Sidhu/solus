@@ -824,3 +824,65 @@ it("keeps a host question at its transcript position through sync, expiry and re
   model.apply({ type: "question_answered", timestamp: 1, answer: { questionId: "private", questions: [], answers: {} } });
   expect(model.order).toEqual(original.slice(1));
 });
+
+it("projects a saved artifact from a combined tool history row (Codex) after its tool row", () => {
+  // WHY: Codex stores a tool call and its receipt on one `role: "tool"` row
+  // instead of a separate `tool_result` row. Mobile must render the saved
+  // artifact version as a T3 `html-render` row for both providers.
+  const model = TranscriptModel.fromHistory("session", {
+    before: null,
+    messages: [
+      {
+        role: "tool",
+        messageId: "m-codex",
+        toolId: "exec-1",
+        toolName: "solus.render_artifact",
+        toolInput: JSON.stringify({ title: "Draft image markup" }),
+        content: "",
+        status: "ok",
+        timestamp: 1,
+        artifactWorkRef: {
+          workId: "work-codex",
+          title: "Draft image markup",
+          contentVersion: 1,
+          layout: { height: 432, heights: [[375, 432]] },
+        },
+      },
+      {
+        role: "tool",
+        messageId: "m-failed",
+        toolId: "exec-2",
+        toolName: "solus.render_artifact",
+        content: "",
+        toolStatus: "error",
+        timestamp: 2,
+        artifactWorkRef: {
+          workId: "work-failed",
+          title: "Broken",
+          contentVersion: 1,
+        },
+      },
+    ],
+  });
+  const feed = conversationFeed(
+    { item: (key) => model.items.get(key), subscribeFeedItems: () => () => {} },
+    model.order,
+    "session",
+    () => null,
+  );
+  const rows = feed.get();
+  const renders = rows.filter((row) => row.type === "html-render");
+  expect(renders).toHaveLength(1);
+  expect(renders[0]).toMatchObject({
+    type: "html-render",
+    render: {
+      attachmentId: "artifact:work-codex:1",
+      title: "Draft image markup",
+      height: 432,
+      heights: [[375, 432]],
+    },
+  });
+  const toolIndex = model.order.findIndex((id) => model.items.get(id)?.kind === "tool");
+  const artifactIndex = model.order.findIndex((id) => model.items.get(id)?.kind === "artifact");
+  expect(artifactIndex).toBe(toolIndex + 1);
+});

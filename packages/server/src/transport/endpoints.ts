@@ -192,6 +192,26 @@ export async function discoverTailnetServers(opts: {
   return [...byInstallation.values()]
 }
 
+/**
+ * The Solus hosts that this host's networks show: its tailnet and its LAN. The
+ * first answer for an installation wins, so a tailnet route beats a LAN route.
+ */
+export async function discoverNearbyServers(opts: {
+  discoverLan: () => Promise<DiscoveredServer[]>
+  boundPort: number
+  ownInstallationId: string
+}): Promise<DiscoveredServer[]> {
+  const [lan, tailnet] = await Promise.all([
+    opts.discoverLan(),
+    discoverTailnetServers({ boundPort: opts.boundPort, ownInstallationId: opts.ownInstallationId }),
+  ])
+  const discovered = new Map<string, DiscoveredServer>()
+  for (const candidate of [...tailnet, ...lan]) {
+    if (!discovered.has(candidate.installationId)) discovered.set(candidate.installationId, candidate)
+  }
+  return [...discovered.values()]
+}
+
 export function parseTailscalePeerCandidates<T>(status: T): TailnetPeerCandidate[] {
   const parsed = tailscaleStatusSchema.safeParse(status)
   const peers = parsed.success ? parsed.data.Peer : undefined

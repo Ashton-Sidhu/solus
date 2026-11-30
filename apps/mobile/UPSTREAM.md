@@ -6,14 +6,35 @@ This workspace contains the T3 mobile app, its workspace dependencies, native in
 
 Make Solus mobile changes here. See `AGENTS.md` for the frontend and backend integration rules. Installation and tests use the source in this repository.
 
+Changing the host of a Solus draft uses a checkout of the same repository or
+another container root of the same codebase. For a draft with a codebase, the
+checkout must also belong to that codebase.
+The existing T3 Environment screen keeps the current draft if there is no
+match. It carries the Solus codebase selection when it changes the host.
+
+The default mobile theme uses the Solus workspace palette in light and dark
+mode. `src/lib/solusThemeColors.ts` maps the workspace colors to T3's theme
+roles. The existing generator supplies the native defaults and appearance
+previews use the same palette. Markdown callouts (`> [!NOTE]`) keep the
+native admonition of `react-native-enriched-markdown`, with the Solus callout
+colours of `SOLUS_CALLOUT_COLORS` in place of GitHub's; desktop and web read the
+same colours from the `--solus-callout-*` tokens. The shared phone and tablet session row uses
+the bundled Google Antigravity logo for Gemini sessions, including when the
+Solus session record is available before the host's provider catalog.
+
 Solus adds bulk deletion to **Settings → Worktrees**. The upstream client has
 a command to remove a known Git worktree by path. Solus also lists its managed
 worktrees and task folders for each selected host and applies its managed
 deletion rules to the confirmed selection.
 
+**Settings → Maintenance** shows Codex update toasts from the selected Solus host. It reuses the native toast and the existing host update subscription. The Solus host reports when its shared Codex process can switch versions. Upstream environment settings use the T3 provider update operation, which does not report this Solus process state.
+
 The Solus Usage settings route (`Settings → Agents → Usage`) shows remaining subscription limits across all connected hosts and configured provider instances (Claude Code, Codex, and Google Antigravity model groups) using the shared `@solus/client-core/usage-limits` model with T3-matching pace ticks, blocked-window suppression, pooled multi-account refill bars, Left/Used toggle, masked email reveal, and pull-to-refresh. The upstream T3 Usage screen reads T3 provider snapshots, which do not include Solus host seats or Antigravity quota.
 
 A session that an automation started goes by its automation's current name in the thread header, as its list row does (approved by the maintainer). The upstream header shows the thread title, which for an automation run is the run's prompt. `useAutomationName` in `src/solus/runtime.ts` reads the same automation names that the list projection reads, and `use-thread-screen-data.tsx` puts that name in the header. Desktop and web use the same rule (`sessionName` in `packages/workspace-ui/src/lib/sessionUtils.ts`).
+
+The header of a project thread has a Solus **MCP servers** menu (product decision, 2026-11-29; `docs/plans/project-mcp-servers.md`). The upstream mobile client has no MCP server list of a host, so no upstream screen can show it. The place of the menu is the session's codebase when it has one, else its project folder. The top line gives the count that joins the runs there. Each server shows "All projects", "This project" or "This codebase", the member project that has it, or "Replaced here", and a press turns it on or off in that place only through `integrationUpdate({ id, inPlace })`. `src/solus/use-mcp-project-menu.ts` reads `integrationList` and `integrationPlace` once per host and place, reads them again on `integration.changed`, and uses the shared rules in `@solus/client-core/mcp-scope`. The entry does not show for a chat, for a place with no server, or for a host without the integration methods.
+Codebase scope (2026-11-29): the menu reads its scope from the host's `integrationPlace`, not from `listProjects`, so a codebase session follows the codebase switches only.
 
 For an upstream update, compare the new T3 revision with the previous import over the paths in `SOURCE_PATHS`. Apply the relevant changes in an isolated Solus checkout. Keep the production app identity, the local `solus-core` import, the LAN module, and these workspace instructions. Review changes to the native package manifest, native inputs, patches and workspace dependencies. Install with the frozen lockfile, run the mobile checks and export both native bundles. Record the tested revision with the update.
 
@@ -541,8 +562,8 @@ The home list and tablet sidebar use one `sessionDirectoryOpen` request per conn
 
 Session list and open speed (approved by the maintainer). These changes are below T3's screens; T3's list, row, and thread components are unchanged except for one press handler.
 
-- **First-frame list.** T3 shows its saved shell snapshot when its environment list is read. Solus reads its hosts and its account from the keychain first, so the saved list showed only after `solus.load()`. Each start now saves its account scope and its host ids in device storage (`solus.mobile.lastSessionList`). The next start restores the saved directory of those hosts at once, with that scope (`SolusApp.presumeLastSessionList`, `ThreadDirectory.restore` with a presumed host). When `load` finds another scope, every list read in the old scope is forgotten and its reads end, as at an account switch. A presumed host that the registry knows as another installation, or still does not list after the host list and the directory answered, loses its rows. The start also reads the key index of each host's device cache once (`PullRequestCache.readResponseKeys`), so the open knows if a saved page exists.
-- **Device cache.** T3 keeps its shell and thread copies in `client_cache` of `src/persistence/mobile-database.ts`. Solus keeps the session directory and history pages in its bounded `PullRequestCache` table. A move to `client_cache` is not a small change: that database is an Effect service, it has no read of the keys without their payloads, and only its pull request kind is bounded.
+- **First-frame list.** T3 shows its saved shell snapshot when its environment list is read. Solus reads its hosts and its account from the keychain first, so the saved list showed only after `solus.load()`. Each start now saves its account scope and its host ids in device storage (`solus.mobile.lastSessionList`). The next start restores the saved directory of those hosts at once, with that scope (`SolusApp.presumeLastSessionList`, `ThreadDirectory.restore` with a presumed host). When `load` finds another scope, every list read in the old scope is forgotten and its reads end, as at an account switch. A presumed host that the registry knows as another installation, or still does not list after the host list and the directory answered, loses its rows. The start also reads the key index of each host's device cache once (`OfflineCache.readResponseKeys`), so the open knows if a saved page exists.
+- **Device cache.** T3 keeps its shell and thread copies in `client_cache` of `src/persistence/mobile-database.ts`. Solus keeps the session directory and history pages in its bounded `OfflineCache` table. A move to `client_cache` is not a small change: that database is an Effect service, it has no read of the keys without their payloads, and only its pull request kind is bounded.
 - **Prefetch.** T3 reads a thread when it opens. When a host's list loads on a ready connection, Solus reads the first history page of each row of the list, top down, in batches of eight, and saves it (`HistoryPrefetch`). The next batch starts when every read of the batch has ended. The device cache keeps 256 records and 32 MB for each host and removes the oldest writes first, so a warm stops after 128 rows or 16 MB of pages: later pages never push out the pages at the top. It skips a row whose saved page was written after its last activity, a session of 16 MiB or more, and the background. A new warm, a scope change, or a new connection stops it, and a page read in an old scope or on an old connection is not kept. A press on a row (`onPressIn` of `ThreadListV2Row`, for the phone list and the tablet sidebar) starts the same read for that session. The read uses the request of an open with a saved page (ten turns, the same history options), and an open takes a read that is under way as its saved page.
 - **Open timing.** A build made with `EXPO_PUBLIC_SOLUS_OPEN_TRACE=1` writes one `[session-open]` line for each open: the press to the first painted rows, with the disk read, the prefetch wait, the network wait, the model build, and the render.
 
@@ -633,7 +654,7 @@ The active thread and draft routes share T3's project and host controls for shor
 
 The active composer and the T3 draft attachment flow share the system media picker and native binary transfer. The Solus picker uses T3's MIME detection when the picker supplies generic metadata and uses T3's JPEG renderer for HEIC photos and camera library photos with no type or extension. Local image and video tiles use T3's thumbnail components during upload. The picker can download original media on iOS. The Solus composer uses T3's upload registry with three transfers per host, progress, and cancellation of a removed in-flight transfer. The controller keeps the order of a selection and lets a submitted prompt wait for its files. The Solus host returns a signed URL and a conversation file path. Hosts that accept image references receive uploaded photos by reference. Older hosts still receive inline images. The active composer keeps Solus media limits and prompt admission. Failed uploads stay in the composer and use T3's Retry control. With a host that supports pending streams, the composer verifies a lost upload response, keeps the file before it sends a prompt, and discards staged bytes when the person removes the attachment. The host expires abandoned stages and only a kept file enters the conversation. The inline path for older hosts and files without a streaming path retains the existing host storage behavior.
 
-During image paste, the composer keeps T3’s preparation indicator in place. On iOS the native editor sends the reserved slot count with the prepared files so the row stays mounted until the local preview takes its place. A host upload can continue while the preview is visible.
+During image paste, the composer keeps T3’s preparation indicator in place. On iOS the native editor sends the reserved slot count with the prepared files so the row stays mounted until the local preview takes its place. A host upload can continue while the preview is visible. A draft image tile shows the same spinner until its image loads (`onLoadEnd` in `ComposerAttachmentStrip.tsx`). T3 shows an empty tile for those frames, and after a paste that empty tile replaces the spinner, so the composer flickered.
 
 The mobile file picker and native image paste use T3's JPEG renderer for HEIC
 photos. If the transcript recorded a converted upload as a file, mobile,
@@ -671,6 +692,8 @@ Solus keeps pinned sessions at the top of the phone list and tablet sidebar afte
 
 Hosts advertise support for personal session order and the shared auto-settle setting. The list uses T3’s move planner and writes each rank to its owning host. Guest sharing uses a Solus viewer link with a 24-hour lifetime for newly created links. A linked session reads from its paired host or from the signed-in organization’s transcript mirror. The terminal has no Solus host operation.
 
+The thread header shows the Files action when the session has a working directory and the host permits file access.
+
 The queue sheet and T3 pending feed rows read the same Solus queue snapshot and start edits through T3's queued-edit store. T3 handles attachment-only draft text and recovery when a run leaves the queue. Solus preserves host file references and submits the opened revision with an edit.
 
 Standard tool approvals use T3's approval card and feedback action. Solus maps each decision back to the original host option ID. Provider-specific choices keep their original buttons. Typing during an approval can send denial feedback only when the provider accepts it. Secret and Add machine requests keep their own host operations.
@@ -700,8 +723,8 @@ The repositories section of the project overview (`ProjectRepositoriesSection`) 
 
 The repository screens of a thread also match T3 Code pull request 35925. In T3 Code, a thread reaches the tracked folders of its project. In Solus, a session has one working directory and a list of session folders (`docs/plans/codebases.md` §6): the members of its codebase on its host, the folders that a person or the agent attached, and, in a task folder, the session's own worktree of each repository. The host owns that list. `src/solus/session-repositories.ts` has the rules that translate it, and `ConversationController` has the commands. These are the intended differences:
 
-- **Draft.** The mounted Solus draft is the `Thread` route with a `draft` parameter, not `NewTaskDraftScreen`. `src/solus/DraftWorkspaceControls.tsx` shows T3's workspace controls there (current checkout or new worktree, repositories, branch), and each control writes the start of the run in `ConversationController`. `NewTaskWorkspaceIcon` is exported for it. Before this, a Solus draft had no control for a new worktree.
-- **Codebase of a draft.** The draft heading opens T3's project picker. Solus adds a searchable Codebases section from its scoped codebases store. A row uses the current host when it has a folder, or opens a menu of folders on other hosts. A container row opens the root folder. A saved draft keeps an explicit choice in its project stamp. A folder in one codebase gives the draft that codebase by default. A folder in more than one also shows a Codebase control. "No codebase" goes to the host with each prompt (`noCodebase`, `docs/plans/codebases.md` decision 13).
+- **Draft.** The phone and tablet open drafts on the `Thread` route. `NewTaskWorkspaceControls` shares T3's workspace, repository, and branch controls between that route and `NewTaskDraftScreen`. The controls were checked against public T3 Code at `a6516fb97172614ce9dd53d904795db5ac1ec77f`. The Solus adapter dismisses the draft keyboard before opening the repository or branch picker and writes the choices to `ConversationController`.
+- **Codebase of a draft.** The draft heading opens T3's project picker. The heading and its compact control show the selected codebase's badge from the scoped codebase record. Solus adds a searchable Codebases section from the same store. A row uses the current host when it has a folder, or opens a menu of folders on other hosts. A container row opens the root folder. A saved draft keeps an explicit choice in its project stamp. A folder in one codebase gives the draft that codebase by default. A folder in more than one shows a Codebase menu with one item per codebase and a check on the current choice. "No codebase" goes to the host with each prompt (`noCodebase`, `docs/plans/codebases.md` decision 13).
 - **A codebase that forms by itself.** The host gives a session with no codebase the one codebase that holds its project folder, or makes one when a second project is attached to the session. `ConversationController` gives the run the codebase of the `session_codebase` event, so the next prompt names it. The thread feed of the phone shows no divider for a `codebase_formed` activity: T3's feed has no line for a move into a worktree, so there is no pattern to follow, and `TranscriptModel` does not keep the activity. "Delete" in the menu of the codebase on the project page is the way back.
 - **Repositories of a new worktree.** `useWorktreeRepositoryChoices` reads the members of the draft's codebase (`codebaseFolders.members`), not `project.trackedFolders` and `filesystemEnvironment.listFolders`. A draft with no codebase is in one project: it has one checkout and no repositories control. `resolveWorktreeRepositories` replaces `resolveWorktreeRepositorySelection`: the default limit counts the working repository, as the host's `planTaskFolder` does. The checklist shows a submodule and a repository with no commit as rows that cannot be chosen, with "Submodule" or "No commit" below the name. The `NewTaskRepositories` route takes `environmentId` and `threadId` for a Solus draft, as `NewTaskBranch` does, and both flows share one list component.
 - **Base branch of a plain folder.** T3 Code has no base branch field for a project folder that is not a repository. The run sends the base `HEAD`: no repository has a branch with that name, so each one starts from its default branch. The control shows "Default branches".
@@ -753,9 +776,12 @@ stays with the session.
 
 T3's Linked environments section and batch link sheet are not used. A person's
 machines reach each other with no step (`docs/plans/host-reach.md`): the phone
-introduces the hosts it owns, and it follows each machine a host pairs. The
-linked session sheet uses the Solus Cloud copy when available and the source
-host's read-only transcript pages for paired machines or remote child sessions.
+introduces the hosts it owns and follows their pairings. While signed out, it
+also follows introductions. The phone verifies and pairs directly with the new
+machine before it appears in the Environment picker. A machine forgotten on the
+phone stays out of this automatic pairing. The linked session sheet uses the
+Solus Cloud copy when available and the source host's read-only transcript
+pages for paired machines or remote child sessions.
 Connect uses a separate device pairing through a known machine where possible
 and the existing add-environment form when a code is needed.
 
@@ -800,6 +826,8 @@ Solus uses its state marks in the subagent rows and group header. The group
 shows active work first, then failure or completion. Screen readers still
 read the individual status and the group status counts.
 
+A report or notice that a child session sends its parent is turn input for the parent's model, not a prompt, so T3 has no row for it. Solus shows it as T3's info system notice, "From {session} · {state}", with "· PR #{number}" for each pull request the report names, above the parent's reply (`TranscriptModel`, live from the `session-report` user message and from the history row; `AgentCards.relayText` and `applyUserRow`). An update that a waiting tool call received gets the same notice after the call: live from an update with `endedWait`, and from the history row's waited report or notice (`AgentCards.waitedRelayText` and `applyToolRow`). T3 Code has no parent that relays its children's news, so there is no upstream row to follow; the notice is the smallest existing one. Desktop and web show the same facts with the session's avatar and state mark (`docs/plans/meta-thread.md`).
+
 The conversation adapter passes the recorded sender of each delivered prompt to the T3 feed. Agent follow-ups and scheduled runs use the upstream folded rows. Text-only pull request and resource watch notices use the upstream monitor activity in live and saved conversations. Notices with attachments keep their message row so the attachments can be opened.
 
 Claude follow-up calls use the collapsed T3 work log checked at `c6df984916017c3e0bc4423b23be57f91433f299`. The host uses the provider task ID to associate resumed work with the original agent. A call with an unlinked text report or child transcript keeps that output in its disclosure. Calls with interactive host resources expose the result from the work-log row.
@@ -836,6 +864,14 @@ RPCs and retains any unsent comment and its audience for retry or discard.
 
 The Files menu and chat file links use the existing T3 native share action. For checkout files, the Solus asset adapter requests an attachment URL from the selected host. This applies to source and binary files as well as media. The T3 file tree uses the existing shallow directory query. The Solus host uses the checkout root to check folder links and exclude cycles. See [T3 Code #33827](https://github.com/pingdotgg/t3code/pull/33827) and [#44381](https://github.com/pingdotgg/t3code/pull/44381).
 
+## Composer file search in every folder of the session
+
+Approved Solus difference. The T3 `@` menu in `use-composer-command-menu.ts` keeps its trigger, rows, debounce, and insertion. Upstream `useComposerPathSearch` sends `projects.searchEntries` through the T3 connection for one `cwd`. No Solus host answers that method, and the T3 connection has no entry for a Solus host. `useComposerPathSearch` in `src/state/queries.ts` now uses the Solus adapter `searchFiles` in `src/solus/checkout-files.ts`. The adapter calls the host's `searchFiles(query, roots)`, as desktop and web do. The roots are the working directory first, then the other folders on the conversation's host, without duplicates (`useSearchFolders` in `src/solus/use-session-controller.ts` and `composerOtherFolders` in `src/solus/composer-folders.ts`): for a started session, each session folder where `granted` is true; for a draft, the roots of its codebase on that host. A conversation with no other folders searches one root. The host ranks the matches. A match in another folder inserts its absolute path, and its row shows `<folder>/<path>` from the match `label`. Access comes from `useCheckoutAccess` (host connection and `host.files.read`), and each read is keyed by account and host. Results from an earlier folder set are not shown while the new set is debounced.
+
+## Files search in every folder of the session
+
+Approved Solus difference. The T3 Files tree (`ThreadFilesTreeScreen` and the tablet `ThreadFileNavigatorPane`) keeps its search field, debounce, filtered tree, and its search through `searchEntries` for the tree's root. Upstream searches one `cwd`. `useFileTreeEntries` now takes `otherFolders`, the same folders as the composer `@` search (`useSearchFolders`). The Solus adapter `searchFolderEntries` in `src/solus/checkout-files.ts` runs `searchEntries` for each of those folders: the same host file index, substring filter, and limit of 200. It does not use the ranked host `searchFiles`, because the tree sorts matches by name and so discards the rank, and that search sends only 25 matches and no truncation flag. Matches in another folder show after the tree as flat rows labelled `<folder>/<path in folder>`. A row selects the absolute path, and the Files route opens it with the session's `cwd`, as an `@` mention of another folder opens. Folder matches are files only, because a row in this list cannot expand. A folder at or inside the tree's root is not read again, and a match inside the tree is not shown twice. A failed or truncated folder search shows the existing error and "more results" notice, and the tree's own matches stay. A folder opened from the tree, and a draft, which has no session yet, search only their own root.
+
 ## Session row layout through T3 Code PR #42576
 
 This partial import applies T3 Code PR #42576 (head
@@ -863,3 +899,17 @@ Solus differences, kept small:
 
 The same PR's thread details card block ordering is in T3's web client only,
 so it is not part of this import.
+
+Compared with T3 Code main `a23a8291c6b7251dd02553aaf6428d248bfd0d5c`
+(2026-11-30), the layout model, its tests, and the lanes are unchanged since
+the merge (`3952ee33ec518cf822dbe1b111f9272808692a87`).
+`features/threads/thread-row-layout.ts` takes the later upstream version from
+T3 Code PR #45832: it reads only the saved layout from the preferences and
+keeps the resolved layout while it is the same. The rest of #45832 (swipe
+actions on demand) is not part of this import. The Session rows sample gives
+its provider no `history`, as upstream does.
+
+Product decision (2026-11-30): the mobile editor follows upstream. The Solus
+additions to the desktop and web editor (one to four lines, a hidden status
+that keeps its mark, and the dialog with a sidebar preview) are not added
+here.

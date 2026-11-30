@@ -57,6 +57,11 @@ arrowhead points into each host that is reached, so a two-way line has one at
 each end. A healthy line is neutral. A line that expires soon, fails, or has
 expired has its own dash pattern and color.
 
+While signed out, when you connect as the local owner, Solus can also pair your
+device with the personal machines that host was introduced to.
+The host asks each machine for a one-use code. Your device checks the machine's
+identity, connects to it directly, and saves its own credential.
+
 To introduce two hosts yourself, for example after you forgot an
 introduction:
 
@@ -100,13 +105,13 @@ the **Add host** dialog, and the agent's add-machine card on desktop, web, and
 the phone. Each way comes before the next because it needs less from you, and
 only the last needs anything from the machine itself:
 
-1. **Through a host you already reach.** A host that already paired the machine
-   makes a code there for this device (`hostsPairClient`), or this device makes
-   one on a host it reaches (the agent's card).
+1. **Through a host you already reach.** A host that paired the machine or was
+   introduced to it makes a code there for this device (`hostsPairClient`), or
+   this device makes one on a host it reaches (the agent's card).
 2. **No code.** The machine lets this device, or the session's host, join
    because its network trusts it (**Access** › local network on that machine).
-3. **SSH.** Solus signs in with SSH and pairs (the host stage, and SSH rows on
-   the agent's card).
+3. **SSH.** Solus signs in with SSH and pairs (the host stage, and the agent's
+   card after a refused join, or on an SSH row; [docs/add-machine-card.md](add-machine-card.md)).
 4. **A code.** Run `solus pair` on the machine, or choose **Show pairing code**
    in the command palette of Solus there. Every surface says this
    (`pairCodeSteps` in `packages/client-core/src/pairing.ts`).

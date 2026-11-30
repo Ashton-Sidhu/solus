@@ -57,7 +57,8 @@ describe('Codex backend configuration', () => {
       expect(developer).toContain('## Pull request linking')
       expect(requests.find((request) => request.method === 'turn/start')?.params.collaborationMode?.settings).not.toHaveProperty('developer_instructions')
       // WHY: a thread keeps the config of the request that opened it, so each one points Codex at the run's tools.
-      expect(requests.find((request) => request.method === method)?.params.config?.['mcp_servers.solus']?.url).toBe('http://127.0.0.1:1/mcp')
+      // The address names the run's tools, so Codex does not reuse a list it kept for other tools.
+      expect(requests.find((request) => request.method === method)?.params.config?.['mcp_servers.solus']?.url).toMatch(/^http:\/\/127\.0\.0\.1:1\/mcp\?tools=[0-9a-f]{16}$/)
     })
   }
 

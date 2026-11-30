@@ -17,7 +17,7 @@ describe('Set up another way as a timeline', () => {
     expect(steps.map((step) => [step.title, step.attachment, step.state])).toEqual([
       ['In Claude, open Customize, then Connectors.', null, 'current'],
       ['Choose Add custom connector and paste the address.', 'address', 'next'],
-      ['When Claude asks for a code, enter this one', 'code', 'next'],
+      ['Enter the code in Claude', 'code', 'next'],
       ['Claude signs in', null, 'next'],
     ])
     // The app's note is beside the address it is about.
@@ -42,7 +42,7 @@ describe('Set up another way as a timeline', () => {
     const steps = anotherWaySteps(null, false, { copied: 'address', hasSignedIn: false })
     expect(steps.map((step) => [step.title, step.state])).toEqual([
       ['Add a remote MCP server with OAuth, and paste the address.', 'done'],
-      ['When the app asks for a code, enter this one', 'current'],
+      ['Enter the code in the app', 'current'],
       ['The app signs in', 'next'],
     ])
   })

@@ -22,6 +22,7 @@ import {
   type VisibleFileTreeNode,
 } from "./fileTree";
 import { resolveWorkspaceFilePath } from "./filePath";
+import type { FolderSearchEntry } from "../../solus/checkout-files";
 
 const fileTreeCache = new WeakMap<ReadonlyArray<ProjectEntry>, ReadonlyArray<FileTreeNode>>();
 const OPTIMISTIC_SELECTION_TIMEOUT_MS = 1_000;
@@ -132,6 +133,8 @@ export function FileTreeBrowser(props: {
   readonly isRefreshing: boolean;
   readonly searchQuery: string;
   readonly searchResultPaths: ReadonlySet<string> | null;
+  /** Search matches in the conversation's other folders. A row shows the label and selects the absolute path. */
+  readonly folderEntries?: ReadonlyArray<FolderSearchEntry>;
   readonly searchTruncated: boolean;
   readonly selectedPath: string | null;
   readonly loadingDirectories: ReadonlySet<string>;
@@ -162,11 +165,19 @@ export function FileTreeBrowser(props: {
       ? pendingSelection.path
       : controlledSelectedPath;
   const tree = cachedFileTree(props.entries);
-  const visibleNodes = flattenFileTree({
-    nodes: tree,
-    expanded: expandedPaths,
-    searchResultPaths: props.searchResultPaths,
-  });
+  const visibleNodes = [
+    ...flattenFileTree({
+      nodes: tree,
+      expanded: expandedPaths,
+      searchResultPaths: props.searchResultPaths,
+    }),
+    ...(props.folderEntries ?? []).map(
+      (entry): VisibleFileTreeNode => ({
+        node: { path: entry.path, name: entry.label, kind: "file", children: [] },
+        depth: 0,
+      }),
+    ),
+  ];
 
   const { revealSelection } = props;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- expands the controlled selection's ancestor directories in the file tree state

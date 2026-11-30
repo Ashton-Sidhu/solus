@@ -197,7 +197,7 @@ describe('AcpBackend steering', () => {
 describe('AcpBackend agent cards', () => {
   const dispatched: NormalizedEvent = {
     type: 'agent_conversation_update',
-    update: { phase: 'dispatched', sessionId: 'child-1', messageId: 'exchange-1', origin: 'created', prompt: 'Pin workflow versions', provider: 'antigravity', title: 'Workflow version pinning', cwd: '/repo', fireAndForget: true, dispatchedAt: 1 },
+    update: { phase: 'dispatched', sessionId: 'child-1', messageId: 'exchange-1', origin: 'created', prompt: 'Pin workflow versions', provider: 'antigravity', title: 'Workflow version pinning', cwd: '/repo', dispatchedAt: 1 },
   }
 
   // agy does not send back the text of a Solus tool's result, so its own

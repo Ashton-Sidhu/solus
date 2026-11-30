@@ -10,6 +10,7 @@ import { AsyncResult } from "effect/reactivity";
 import { act, useLayoutEffect, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vite-plus/test";
+import type { FolderSearchEntry } from "../../solus/checkout-files";
 
 type Query = {
   readonly environmentId: EnvironmentId;
@@ -17,7 +18,12 @@ type Query = {
     readonly cwd: string;
     readonly query?: string;
     readonly directoryPath?: string;
+    readonly folders?: string;
   };
+};
+type FolderQueryState = {
+  data: { entries: FolderSearchEntry[]; truncated: boolean };
+  error: string | null;
 };
 type Result =
   | {
@@ -49,6 +55,14 @@ const mocks = vi.hoisted(() => {
     reconnect: () => {},
     rootQuery: null as unknown as QueryState,
     searchQuery: null as unknown as QueryState,
+    folderQuery: null as unknown as FolderQueryState,
+    folderReads: [] as string[],
+    folderResult: null as {
+      source: FolderQueryState;
+      data: FolderQueryState["data"];
+      error: string | null;
+      result: AsyncResult.AsyncResult<FolderQueryState["data"], Error>;
+    } | null,
     results: new WeakMap<
       object,
       {
@@ -72,6 +86,7 @@ vi.mock("../../state/atom-registry", () => ({ appAtomRegistry: { refresh: () => 
 vi.mock("../../solus/checkout-files", () => ({
   listEntries: (query: Query) => query,
   searchEntries: (query: Query) => query,
+  searchFolderEntries: (query: Query) => query,
 }));
 vi.mock("../../state/mobile-host", () => ({
   fileAccountScope: "scope",
@@ -82,6 +97,18 @@ vi.mock("@effect/atom-react", () => ({
   useAtomValue: (atom: Partial<Query> | "scope") => {
     if (atom === "scope") return { key: "account" };
     const state = mocks.state;
+    if (atom.input?.folders !== undefined) {
+      state.folderReads.push(atom.input.folders);
+      const folder = state.folderQuery;
+      const cached = state.folderResult;
+      if (cached?.source === folder && cached.data === folder.data && cached.error === folder.error)
+        return cached.result;
+      const result = folder.error
+        ? AsyncResult.fail(new Error(folder.error))
+        : AsyncResult.success(folder.data);
+      state.folderResult = { source: folder, data: folder.data, error: folder.error, result };
+      return result;
+    }
     const query = atom.input?.query === undefined ? state.rootQuery : state.searchQuery;
     if (query.success) return query.success;
     const cached = state.results.get(query);
@@ -226,6 +253,8 @@ function setup(withBrowser = false) {
   state.rootQuery = rootQuery;
   const searchQuery: QueryState = { ...rootQuery, data: { entries: [], truncated: false } };
   state.searchQuery = searchQuery;
+  const folderQuery: FolderQueryState = { data: { entries: [], truncated: false }, error: null };
+  state.folderQuery = folderQuery;
   const { requests } = state;
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
@@ -259,6 +288,11 @@ function setup(withBrowser = false) {
     requests,
     rootQuery,
     searchQuery,
+    folderQuery,
+    folderReads: state.folderReads,
+    get text() {
+      return container.textContent;
+    },
     get searchSuccess() {
       const result = searchQuery.success ?? state.results.get(searchQuery)?.result;
       if (result?._tag !== "Success") throw new Error("Search has not succeeded");
@@ -322,6 +356,54 @@ function setup(withBrowser = false) {
     [Symbol.dispose]: unmount,
   };
 }
+
+describe("file tree search in the conversation's other folders", () => {
+  it("lists each other folder's matches as <folder>/<path> after the tree's matches", () => {
+    using screen = setup(true);
+    screen.searchQuery.data = { entries: [{ kind: "file", path: "src/file.ts" }], truncated: false };
+    screen.folderQuery.data = {
+      entries: [
+        { path: "/work/api/lib/file.ts", label: "api/lib/file.ts" },
+        // A folder above the tree's root also indexes the tree; the tree already shows that file.
+        { path: "/first/src/file.ts", label: "first/src/file.ts" },
+      ],
+      truncated: false,
+    };
+    screen.render({ searchQuery: "file", otherFolders: "/work/api\0/first\0/first/src\0/work/api\0/" });
+    // The tree's root and a folder inside it are in the tree's own index.
+    expect(new Set(screen.folderReads)).toEqual(new Set(["/work/api\0/"]));
+    expect(screen.rows).toEqual(["src", "src/file.ts", "/work/api/lib/file.ts"]);
+    expect(screen.text).toContain("api/lib/file.ts");
+    expect(screen.text).not.toContain("first/src/file.ts");
+    // A press selects the absolute path, which the Files route opens; the tree settles.
+    screen.press("/work/api/lib/file.ts");
+    expect(screen.rows).toEqual(["src", "src/file.ts", "/work/api/lib/file.ts"]);
+  });
+
+  it("reads no other folder while the search is empty and keeps the tree", () => {
+    using screen = setup(true);
+    screen.folderQuery.data = {
+      entries: [{ path: "/work/api/lib/file.ts", label: "api/lib/file.ts" }],
+      truncated: false,
+    };
+    screen.render({ otherFolders: "/work/api" });
+    expect(screen.folderReads).toEqual([]);
+    expect(screen.current.folderEntries).toEqual([]);
+    expect(screen.rows).toEqual(["src"]);
+  });
+
+  it("reports a failed folder search and a truncated one without hiding the tree's matches", () => {
+    using screen = setup(true);
+    screen.searchQuery.data = { entries: [{ kind: "file", path: "src/file.ts" }], truncated: false };
+    screen.folderQuery.data = { entries: [], truncated: true };
+    screen.render({ searchQuery: "file", otherFolders: "/work/api" });
+    expect(screen.current.searchTruncated).toBe(true);
+    screen.folderQuery.error = "Folder unavailable";
+    screen.render({ searchQuery: "files", otherFolders: "/work/api" });
+    expect(screen.current.error).toBe("Folder unavailable");
+    expect(screen.rows).toEqual(["src", "src/file.ts"]);
+  });
+});
 
 describe("file tree workspace state", () => {
   it("copies full paths for a folder and a file from the selected checkout", () => {

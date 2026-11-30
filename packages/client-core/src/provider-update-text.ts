@@ -1,21 +1,25 @@
-import { isProviderUpdateActive, type ProviderUpdateStatus } from '@solus/contracts/host-update-types'
+import type { ProviderUpdateOperation, ProviderUpdateStatus } from '@solus/contracts/host-update-types'
 
 /**
  * The lines a provider row adds below its version: only what the person must
- * know or do now. How the agent was installed stays out of a working row.
+ * know or do now. How the agent was installed stays out of a working row, and
+ * so does a finished update: the new version and its check already show it.
  */
 export function providerUpdateDetail(status: ProviderUpdateStatus): string {
-  const operation = providerOperationText(status)
+  const operation = providerOperationText(status.update)
   if (operation) return operation
   const remediation = status.installation?.remediation
   return status.check.kind === 'available' && remediation ? remediation : ''
 }
 
-function providerOperationText(status: ProviderUpdateStatus): string | null {
-  const operation = status.update
-  if (isProviderUpdateActive(operation)) return operation?.phase === 'downloading' ? 'Downloading update…' : 'Verifying update…'
-  if (operation?.phase === 'failed') return operation.message ?? 'Update failed'
-  if (operation?.phase === 'succeeded' && status.installation?.managed) return operation.message ?? 'Update complete'
+export function providerOperationText(operation: ProviderUpdateOperation | undefined): string | null {
+  switch (operation?.phase) {
+    case 'downloading': return 'Downloading update…'
+    case 'verifying': return 'Verifying update…'
+    case 'waiting': return 'Update ready. Waiting for Codex work to finish.'
+    case 'switching': return 'Switching to the new Codex version…'
+    case 'failed': return operation.message ?? 'Update failed'
+  }
   return null
 }
 

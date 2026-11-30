@@ -17,6 +17,7 @@ import {
   isAlreadyDone,
   nextOpenStep,
   progressLine,
+  playsIntro,
   skipEffect,
   stepsFor,
   timeline,
@@ -201,7 +202,6 @@ class OnboardingStore {
       machineTarget: this.machineTarget,
       machineOffered: this.machineTargets[this.machineTarget],
       hasCloudHost: !!cloud.choices.cloudHost,
-      hasLinkCommand: !!cloud.linkCode || !!this.ownMachine,
       githubConnected: !!cloud.account?.github,
       repositoryName: cloud.chosenRepositoryKey ? repositoryName(cloud.chosenRepositoryKey) : null,
       isBusy: this.isBusy || !!cloud.repositoryPreparation,
@@ -230,7 +230,10 @@ class OnboardingStore {
       this.open = reopenedAt
       return
     }
-    this.showsIntro = this.flow === 'desktop' && !prefersReducedMotion()
+    this.showsIntro = playsIntro(this.flow, {
+      isReopened: reopenedAt !== null,
+      prefersReducedMotion: prefersReducedMotion(),
+    })
     // The facts that fold a step are read now, so a later step usually finds them answered.
     if (this.flow === 'cloud') cloud.refreshGetStarted()
     else {

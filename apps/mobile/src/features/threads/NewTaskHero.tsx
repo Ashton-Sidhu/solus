@@ -1,4 +1,6 @@
 import { ComposerInlineControl } from "../../components/ComposerToolbar";
+import { CodebaseBadge } from "../../components/ProjectFavicon";
+import type { CodebaseMark } from "@solus/contracts/codebase-badge";
 import { T, useGT } from "gt-react-native";
 import type { ReactNode } from "react";
 import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
@@ -11,6 +13,7 @@ export const SHORT_DRAFT_VIEWPORT_HEIGHT = 380;
 const HEADING_PROJECT_SLOT = "\uE000";
 export function NewTaskProjectHero(props: {
   title: string;
+  codebaseBadge?: CodebaseMark | undefined;
   disabled: boolean;
   chooseProject: () => void;
   children: ReactNode;
@@ -40,10 +43,11 @@ export function NewTaskProjectHero(props: {
             accessibilityRole="button"
             disabled={props.disabled}
             onPress={props.chooseProject}
-            className="min-w-0 max-w-[250px] border-b border-foreground-muted active:opacity-65"
+            className="min-w-0 max-w-[250px] shrink flex-row items-center gap-2 border-b border-foreground-muted active:opacity-65"
           >
+            {props.codebaseBadge ? <CodebaseBadge mark={props.codebaseBadge} size={24} /> : null}
             <Text
-              className="text-2xl font-t3-medium tracking-tight text-foreground"
+              className="shrink text-2xl font-t3-medium tracking-tight text-foreground"
               numberOfLines={1}
             >
               {props.title}
@@ -91,6 +95,7 @@ export function NewTaskScratchHero(props: {
 export function draftHeroContent(props: {
   scratch: boolean;
   title: string;
+  codebaseBadge?: CodebaseMark | undefined;
   disabled: boolean;
   chooseProject: () => void;
   environmentControl: ReactNode;
@@ -116,6 +121,7 @@ export function draftHeroContent(props: {
           disabled={props.disabled}
           chooseProject={props.chooseProject}
           title={props.title}
+          codebaseBadge={props.codebaseBadge}
         >
           {props.environmentControl}
           {props.notice}

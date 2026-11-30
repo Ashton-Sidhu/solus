@@ -87,14 +87,16 @@ const legacySwitchSchema = z.object({
   agentChangedFromModel: z.string().optional(),
 })
 
+function messageOf(sessionId: string, rawJson: string): WireSessionLoadMessage {
+  const stored: unknown = JSON.parse(rawJson)
+  const message = messageSchema.parse(stored)
+  const legacy = message.activity ? null : legacySwitchSchema.safeParse(stored).data
+  if (legacy) message.activity = legacySwitch(sessionId, legacy)
+  return message
+}
+
 function messagesOf(sessionId: string, rows: Array<z.infer<typeof rowSchema>>): WireSessionLoadMessage[] {
-  return rows.map((row) => {
-    const stored: unknown = JSON.parse(row.message)
-    const message = messageSchema.parse(stored)
-    const legacy = message.activity ? null : legacySwitchSchema.safeParse(stored).data
-    if (legacy) message.activity = legacySwitch(sessionId, legacy)
-    return message
-  })
+  return rows.map((row) => messageOf(sessionId, row.message))
 }
 
 function legacySwitch(sessionId: string, legacy: z.infer<typeof legacySwitchSchema>): Activity {
@@ -188,7 +190,7 @@ const PAGE_SCAN_ROWS = 500
  * inside. */
 export async function readTranscriptPage(scope: RecordScope, sessionId: string, turnLimit: number, before?: string): Promise<SessionHistoryPage> {
   const db = getDatabase()
-  const page: Array<z.infer<typeof rowSchema>> = []
+  const messages: WireSessionLoadMessage[] = []
   let bound = before === undefined ? undefined : positionOf(before)
   let turns = 0
   let bytes = 0
@@ -202,21 +204,21 @@ export async function readTranscriptPage(scope: RecordScope, sessionId: string, 
       ORDER BY position DESC LIMIT ${PAGE_SCAN_ROWS}
     `))
     for (const row of rows) {
-      page.push(row)
+      const message = messageOf(sessionId, row.message)
+      messages.push(message)
       bytes += Buffer.byteLength(row.message)
-      const pageEnds = startsHistoryTurn(messageSchema.parse(JSON.parse(row.message)))
-        && (++turns >= turnLimit || historyPageIsFull(page.length, bytes))
-      if (pageEnds || historyPageMustCut(page.length, bytes)) {
-        const first = page.at(-1)!
+      const pageEnds = startsHistoryTurn(message)
+        && (++turns >= turnLimit || historyPageIsFull(messages.length, bytes))
+      if (pageEnds || historyPageMustCut(messages.length, bytes)) {
         const older = await db.all(sql`
           SELECT position FROM ${sessionTranscripts}
-          WHERE ${scopeClause(scope)} AND session_id = ${sessionId} AND position < ${first.position}
+          WHERE ${scopeClause(scope)} AND session_id = ${sessionId} AND position < ${row.position}
           LIMIT 1
         `)
-        return { messages: messagesOf(sessionId, page.reverse()), before: older.length > 0 ? String(first.position) : null }
+        return { messages: messages.reverse(), before: older.length > 0 ? String(row.position) : null }
       }
     }
-    if (rows.length < PAGE_SCAN_ROWS) return { messages: messagesOf(sessionId, page.reverse()), before: null }
+    if (rows.length < PAGE_SCAN_ROWS) return { messages: messages.reverse(), before: null }
     bound = rows[rows.length - 1].position
   }
 }

@@ -220,7 +220,7 @@ const PERMISSION_OF_METHOD = {
   prEnableStackAutoMerge: 'host.git.write',
   prDisableStackAutoMerge: 'host.git.write',
   prApproveWorkflowRuns: 'host.git.write',
-  openWorktreeTerminal: 'host.terminal',
+  openWorkspaceTarget: 'host.terminal',
   usageLimits: 'host.usage.read',
   usageWatch: 'host.usage.read',
   usageUnwatch: 'host.usage.read',
@@ -256,7 +256,7 @@ const PERMISSION_OF_METHOD = {
   updateAgentFiles: 'host.files.write',
   // The ordinary use of the host: everything a person on it may do and a guest may not.
   // Written out, not a default, so a new method names its action before it compiles.
-  saveFileDialog: HOST_USE, openExternal: HOST_USE, openInTerminal: HOST_USE, resolveTerminal: HOST_USE,
+  saveFileDialog: HOST_USE, openExternal: HOST_USE, resolveTerminal: HOST_USE,
   assetUpload: HOST_USE, assetCreateUrl: HOST_USE, assetFindUrl: HOST_USE, transcribeAudio: HOST_USE,
   voiceStreamStart: HOST_USE, voiceStreamFeed: HOST_USE, voiceStreamFinish: HOST_USE, voiceStreamCancel: HOST_USE,
   warmTranscription: HOST_USE, voiceModelStatus: HOST_USE, voiceModelRetry: HOST_USE,
@@ -265,7 +265,7 @@ const PERMISSION_OF_METHOD = {
   workspaceProjectAdd: HOST_USE, generateSessionMetadata: HOST_USE, trackRecentProject: HOST_USE,
   // A codebase is a record of the host (docs/plans/codebases.md decision 6): each person who uses the host reads and changes it.
   sessionDirectoryOpen: HOST_USE, sessionShellOpen: HOST_USE, codebaseList: HOST_USE, codebaseSave: HOST_USE, codebaseMembers: HOST_USE,
-  listPlans: HOST_USE, detectEditors: HOST_USE, openInEditor: HOST_USE, getPluginCommands: HOST_USE,
+  listPlans: HOST_USE, detectEditors: HOST_USE, getPluginCommands: HOST_USE,
   continueInWorktree: HOST_USE, decideWorktreeOffer: HOST_USE, projectConfigLoad: HOST_USE,
   projectConfigSave: HOST_USE, listProjectIdentities: HOST_USE, resolveDispatchHistoryRoots: HOST_USE,
   untrackProject: HOST_USE, skillsSearch: HOST_USE, skillsInstall: HOST_USE, skillsList: HOST_USE,
@@ -276,7 +276,7 @@ const PERMISSION_OF_METHOD = {
   seatConnectCancel: HOST_USE, seatConnectToken: HOST_USE, seatDisconnect: HOST_USE, agentAuthStart: HOST_USE,
   agentAuthSubmit: HOST_USE, agentAuthCancel: HOST_USE, agentAuthSignOut: HOST_USE, integrationCatalogList: HOST_USE,
   integrationProbe: HOST_USE, integrationList: HOST_USE, integrationGet: HOST_USE, integrationCreate: HOST_USE,
-  integrationUpdate: HOST_USE, integrationRemove: HOST_USE, integrationTools: HOST_USE, integrationFacts: HOST_USE,
+  integrationUpdate: HOST_USE, integrationRemove: HOST_USE, integrationPlace: HOST_USE, integrationTools: HOST_USE, integrationFacts: HOST_USE,
   // A stdio integration runs as code on the host: creating or changing its command, and starting it, needs
   // `host.admin`, which the handler checks; the other kinds stay at `host.use` (mcp-first-class.md §7.2).
   integrationProcessStart: HOST_USE, integrationProcessStop: HOST_USE, integrationResourceList: HOST_USE,
@@ -325,7 +325,7 @@ const PERMISSION_OF_METHOD = {
   hostWebhookSettingsRead: HOST_USE,
   // An app is its host owner's (docs/plans/apps.md decision 10): the Apps service refuses every other caller.
   appList: HOST_USE, appRead: HOST_USE, appUi: HOST_USE, appIcon: HOST_USE, appCall: HOST_USE, appStop: HOST_USE, appStart: HOST_USE, appDelete: HOST_USE, appVersions: HOST_USE, appVersionDiff: HOST_USE, appActivate: HOST_USE, appSchedules: HOST_USE, appScheduleSet: HOST_USE, appScheduleRun: HOST_USE, appSecretSet: HOST_USE, appConfigSet: HOST_USE, appWebhooks: HOST_USE, appWebhookRotateSecret: HOST_USE, appCalls: HOST_USE, appSessions: HOST_USE,
-  appRevisions: HOST_USE, appRevisionDiff: HOST_USE, appStepSource: HOST_USE, appDeploy: HOST_USE, appBuildLog: HOST_USE, appDeployPreflight: HOST_USE, appScheduleCalendar: HOST_USE, appPublish: HOST_USE, appUnpublish: HOST_USE, appDeployment: HOST_USE, appDeploymentLogs: HOST_USE, appPublishPlaces: HOST_USE, appTailscaleKeySet: HOST_USE, appContainerRun: HOST_USE, appContainerStatus: HOST_USE, appContainerLogs: HOST_USE, appContainerRemove: HOST_USE, appContainerManage: HOST_USE, appSetAgentAccess: HOST_USE, appUpdate: HOST_USE, appCallRead: HOST_USE, appMetrics: HOST_USE, appCallStats: HOST_USE, appRuns: HOST_USE, appRunRead: HOST_USE, appRunTerminate: HOST_USE, appRunRetry: HOST_USE, appRunDismiss: HOST_USE, appSignals: HOST_USE, appSignalOccurrences: HOST_USE, appSignalActionSave: HOST_USE, appSignalActionDelete: HOST_USE, appFiles: HOST_USE, appFileRemove: HOST_USE, appModelCalls: HOST_USE, appModelCallRead: HOST_USE, appModelCallCancel: HOST_USE,
+  appRevisions: HOST_USE, appRevisionDiff: HOST_USE, appStepSource: HOST_USE, appDeploy: HOST_USE, appBuildLog: HOST_USE, appDeployPreflight: HOST_USE, appScheduleCalendar: HOST_USE, appPublish: HOST_USE, appUnpublish: HOST_USE, appDeployment: HOST_USE, appDeploymentLogs: HOST_USE, appPublishPlaces: HOST_USE, appTailscaleKeySet: HOST_USE, appContainerRun: HOST_USE, appContainerStatus: HOST_USE, appContainerLogs: HOST_USE, appContainerRemove: HOST_USE, appContainerManage: HOST_USE, appSetAgentAccess: HOST_USE, appSetOperationAgentSetting: HOST_USE, appUpdate: HOST_USE, appCallRead: HOST_USE, appMetrics: HOST_USE, appCallStats: HOST_USE, appRuns: HOST_USE, appRunRead: HOST_USE, appRunTerminate: HOST_USE, appRunRetry: HOST_USE, appRunDismiss: HOST_USE, appSignals: HOST_USE, appSignalOccurrences: HOST_USE, appSignalActionSave: HOST_USE, appSignalActionDelete: HOST_USE, appFiles: HOST_USE, appFileRemove: HOST_USE, appModelCalls: HOST_USE, appModelCallRead: HOST_USE, appModelCallCancel: HOST_USE,
   // The admin rule is Solus Cloud's: the webhookAdmin port refuses a person who is not an organization admin.
   webhookAdminList: HOST_USE, webhookAdminPause: HOST_USE, webhookAdminResume: HOST_USE, prChecks: HOST_USE, browserRuntimeStatus: HOST_USE, browserListTargets: HOST_USE,
   browserListPages: HOST_USE, browserOpen: HOST_USE, browserClose: HOST_USE, browserNavigate: HOST_USE,
@@ -479,7 +479,7 @@ export const RESOURCE_ACTION_OF_METHOD = {
   sessionMergeBackPrompt: 'read.transcript',
   stopSessionSubagent: 'drive.prompt',
   // The folders a session works in are host paths that its agent gets: a person who may prompt the session reads and changes them.
-  sessionFolders: 'drive.prompt', sessionAttachFolder: 'drive.prompt', sessionDetachFolder: 'drive.prompt',
+  sessionAttachFolder: 'drive.prompt', sessionDetachFolder: 'drive.prompt',
   // A new worktree in the task folder of a session changes where its agent works.
   sessionAddRepositoryWorktree: 'drive.prompt', sessionWorktreeCandidates: 'drive.prompt',
   setThreadGoal: 'edit', clearThreadGoal: 'edit', savePlanAnnotations: 'edit', toggleBookmarkPlan: 'edit', publishPlan: 'edit',

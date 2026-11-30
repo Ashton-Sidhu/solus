@@ -89,6 +89,15 @@ export interface BackendEvents {
   'thread-handed-off': (sessionId: string, model: string | null) => void
 }
 
+/** Named parameters for a single provider backend's paged history read. */
+export interface ProviderPageRequest {
+  sessionId: string
+  projectPath?: string
+  turnLimit: number
+  before?: string
+  cachePage?: boolean
+}
+
 /**
  * Session-tied runtime contract implemented by each agent provider.
  * SessionRuntime depends only on this surface — backends swap without
@@ -143,7 +152,7 @@ export interface AgentBackend extends EventEmitter {
   getEnrichedError(sessionId: string | null, exitCode: number | null): EnrichedError
   /** When `limit` is set, returns only the most recent `limit` messages (windowed load for fast hydration). */
   loadSession(sessionId: string, projectPath?: string, limit?: number): Promise<SessionLoadMessage[]>
-  loadSessionPage?(sessionId: string, projectPath: string | undefined, turnLimit: number, before?: string, cachePage?: boolean): Promise<ProviderHistoryPage>
+  loadSessionPage?(request: ProviderPageRequest): Promise<ProviderHistoryPage>
   /** The rows from the start of a transcript through its first turn, read from the start. */
   loadSessionFirstTurn?(sessionId: string, projectPath?: string): Promise<SessionLoadMessage[]>
   loadSessionPreview?(sessionId: string, projectPath?: string): Promise<SessionPreviewResult>

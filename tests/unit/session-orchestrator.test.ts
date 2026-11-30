@@ -296,7 +296,7 @@ describe('session orchestration', () => {
       expect(updates[1]).toMatchObject({ state: 'queued' })
       expect(orchestrator.progressOf(sent.exchangeId)).toEqual({ state: 'queued' })
       // The sender stays running while it waits for a reply its model will read.
-      expect(orchestrator.isAwaitingReplies('solus-sender')).toBe(true)
+      expect(orchestrator.isWaitingForAgents('solus-sender')).toBe(true)
 
       backend.complete('thread-1', 'first')
       await backend.started(3)
@@ -306,7 +306,7 @@ describe('session orchestration', () => {
       backend.complete('thread-1', 'second')
       await until(() => updates.some((update) => update.phase === 'settled'))
       expect(updates.at(-1)).toMatchObject({ phase: 'settled', messageId: sent.exchangeId, status: 'completed', replyText: 'second' })
-      expect(orchestrator.isAwaitingReplies('solus-sender')).toBe(false)
+      expect(orchestrator.isWaitingForAgents('solus-sender')).toBe(false)
 
       // The sender's own turn ends; the one report that waited for it runs.
       backend.complete('thread-2', 'coordinated')
@@ -452,7 +452,7 @@ describe('session orchestration', () => {
       })
       const grandchild = await orchestrator.spawn('solus-target', {
         prompt: 'Write the tests', provider: 'codex', modelId: 'gpt-test', reasoningEffort: 'medium', contextWindow: null, cwd: projectDir,
-      }, true)
+      })
       // The card names the session it chose before the provider started, and
       // the started session keeps that one id.
       expect(await attached).toBe(grandchild.sessionId)
@@ -525,7 +525,7 @@ describe('session orchestration', () => {
       await backend.started(3)
       const child = await orchestrator.spawn('solus-target', {
         prompt: 'Review', provider: 'codex', modelId: 'gpt-test', reasoningEffort: 'medium', contextWindow: null, cwd: projectDir,
-      }, true)
+      })
       backend.complete('thread-1', 'waiting on review')
       await until(() => orchestrator.readExchange('solus-sender', parent.exchangeId)?.state === 'waiting_for_children')
       expect(orchestrator.stop('solus-sender', 'solus-target')).toBe(true)
@@ -548,7 +548,7 @@ describe('session orchestration', () => {
       run.plane.on('event', (sessionId: string, event: NormalizedEvent) => {
         if (sessionId === 'solus-sender' && event.type === 'status_change') statuses.push(event.status)
       })
-      const started = await run.orchestrator.spawn('solus-sender', { ...review, cwd: projectDir }, true)
+      const started = await run.orchestrator.spawn('solus-sender', { ...review, cwd: projectDir })
       await run.backend.started(3)
       run.backend.complete('thread-2', 'waiting on the review')
       await until(() => run.plane.activeSessions.get('solus-sender')?.status === 'background')
@@ -671,7 +671,7 @@ describe('session orchestration', () => {
     try {
       const sent = await orchestrator.spawn('solus-sender', {
         prompt: 'child task', provider: 'codex', modelId: 'gpt-test', reasoningEffort: 'medium', contextWindow: null, cwd: projectDir,
-      }, true)
+      })
       await backend.started(2)
       backend.complete('thread-2', 'child result')
       await until(() => claude.steerOffers.length === 1)
@@ -877,7 +877,7 @@ describe('session orchestration', () => {
     }
   })
 
-  test('a restart tells a delegating parent its child was interrupted, and only a delegating one', async () => {
+  test('a restart tells a parent its child was interrupted, and an independent session tells nobody', async () => {
     const backend = new Backend()
     const plane = new sessionRuntimeModule.SessionRuntime(new Map([['codex', backend]]))
     plane.on('error', () => {})
@@ -886,11 +886,10 @@ describe('session orchestration', () => {
       const cwd = projectDir
       indexer.persistIndexedSessionStart('solus-parent', 'codex', cwd, cwd, 'gpt-test', 'medium')
       indexer.persistIndexedSessionStart('solus-child', 'codex', cwd, cwd, 'gpt-test', 'medium', null, null, {
-        parentSessionId: 'solus-parent', messageId: 'm0', intent: 'delegate', createdAt: Date.now(),
+        parentSessionId: 'solus-parent', messageId: 'm0', createdAt: Date.now(),
       })
-      indexer.persistIndexedSessionStart('solus-launched', 'codex', cwd, cwd, 'gpt-test', 'medium', null, null, {
-        parentSessionId: 'solus-parent', messageId: 'm9', intent: 'fire_and_forget', createdAt: Date.now(),
-      })
+      // An independent session has no delegation: it reports to nobody.
+      indexer.persistIndexedSessionStart('solus-launched', 'codex', cwd, cwd, 'gpt-test', 'medium')
 
       orchestrator.reportChildrenInterruptedByRestart(['solus-launched', 'solus-child'])
       await backend.started(1)
@@ -918,7 +917,7 @@ test('an idle parent receives a child report while another child is still workin
     backend.complete('thread-1', 'one done')
     await backend.run(isReportFor('thread-2'))
     expect(reportsIn(reportRuns(backend, 'thread-2')[0]!).map((report) => report.messageId)).toEqual([first.exchangeId])
-    expect(orchestrator.isAwaitingReplies('solus-sender')).toBe(true)
+    expect(orchestrator.isWaitingForAgents('solus-sender')).toBe(true)
 
     await backend.started(6)
     backend.complete('thread-2', 'one result reviewed')
@@ -959,9 +958,9 @@ describe('a person stopping a parent', () => {
     const claude = new Backend('claude-code', 'claude-thread')
     const { backend, plane, orchestrator } = await sessions({ claude })
     try {
-      const started = await orchestrator.spawn('solus-sender', child('claude-code'), true)
+      const started = await orchestrator.spawn('solus-sender', child('claude-code'))
       await claude.started(1)
-      const grandchild = await orchestrator.spawn(started.sessionId, child('codex'), false)
+      const grandchild = await orchestrator.spawn(started.sessionId, child('codex'))
       await backend.started(3)
       expect(plane.statuses.isSessionBusy(started.sessionId)).toBe(true)
       expect(plane.statuses.isSessionBusy(grandchild.sessionId)).toBe(true)
@@ -984,7 +983,7 @@ describe('a person stopping a parent', () => {
   test('a host stop leaves the children running', async () => {
     const { backend, plane, orchestrator } = await sessions()
     try {
-      const started = await orchestrator.spawn('solus-sender', child('codex'), true)
+      const started = await orchestrator.spawn('solus-sender', child('codex'))
       await backend.started(3)
       expect(plane.stopSession('solus-sender', HOST_ACTOR)).toBe(true)
       await until(() => !plane.statuses.isSessionBusy('solus-sender'))
@@ -997,7 +996,7 @@ describe('a person stopping a parent', () => {
   test('a child that finished its work and now runs for another session keeps running', async () => {
     const { backend, plane, orchestrator } = await sessions()
     try {
-      const started = await orchestrator.spawn('solus-sender', child('codex'), true)
+      const started = await orchestrator.spawn('solus-sender', child('codex'))
       await backend.started(3)
       backend.complete('thread-3', 'done')
       await until(() => orchestrator.readExchange('solus-sender', started.exchangeId)?.state === 'settled')

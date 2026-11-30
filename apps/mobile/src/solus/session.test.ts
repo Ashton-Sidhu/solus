@@ -189,6 +189,19 @@ it("uses the host project and provider on a session with an encoded storage fold
   });
 });
 
+it("shows the Antigravity provider for a Gemini session before the host catalog loads", () => {
+  const thread = toThreadShell("remote", {
+    ...session,
+    provider: "antigravity",
+    model: "gemini-3.1-pro-preview",
+  });
+  expect(resolveThreadProviderInstance(undefined, thread)).toEqual({
+    driverKind: "antigravity",
+    displayName: "Google Antigravity",
+    showBadge: false,
+  });
+});
+
 it("marks a session in a codebase with the badge that the codebase record names, and follows a change", () => {
   const record = (badge?: Codebase["badge"]): Codebase => ({ id: "cb-1", name: "Solus platform", roots: [], updatedAt: 1, deletedAt: null, ...(badge ? { badge } : {}) });
   let stored = record();

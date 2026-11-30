@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { PrReferenceToken } from "./reference-tokens";
   import ContentSkeleton from "../ui/ContentSkeleton.svelte";
   import { localApi } from "@solus/client-core/local-api";
   import { untrack } from "svelte";
@@ -77,7 +78,7 @@
     onKeyDown?: (e: KeyboardEvent) => boolean;
     onPlanRefClick?: (planId: string) => void;
     onWorkRefClick?: (workId: string, title?: string) => void;
-    onPrRefClick?: (number: number, title?: string) => void;
+    onPrRefClick?: (pr: PrReferenceToken) => void;
     /** Opens a file chip or a file-path link. Without it, the file opens in
      *  the file pane of the focused session. */
     onFileRefClick?: (path: string, line?: number) => void;
@@ -338,7 +339,13 @@
             }
             if (node.type.name === "prReference") {
               event.preventDefault();
-              onPrRefClick?.(node.attrs.number, node.attrs.title);
+              onPrRefClick?.({
+                kind: "pr",
+                number: node.attrs.number,
+                title: node.attrs.title,
+                ...(node.attrs.repo && { repo: node.attrs.repo }),
+                ...(node.attrs.cwd && { cwd: node.attrs.cwd }),
+              });
               return true;
             }
             if (node.type.name === "fileReference") {

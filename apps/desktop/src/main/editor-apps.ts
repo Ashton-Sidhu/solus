@@ -1,4 +1,5 @@
 import type { EditorId } from '@solus/contracts/types'
+import { TERMINAL_EDITOR_APPS } from '@solus/server/platform/terminal-editors'
 
 /**
  * The editors Solus can open files with. An editor counts as installed when
@@ -44,12 +45,11 @@ export const EDITOR_APPS: EditorApp[] = [
   jetbrains('phpstorm', 'PhpStorm', 'phpstorm'),
   jetbrains('rubymine', 'RubyMine', 'rubymine'),
 
-  { id: 'vim', name: 'Vim', bin: 'vim', isTerminal: true },
-  { id: 'nvim', name: 'Neovim', bin: 'nvim', isTerminal: true },
-  { id: 'helix', name: 'Helix', bin: 'hx', isTerminal: true },
-  // Without -nw a GUI build detaches into its own window and the tmux pane exits
-  // immediately, which reads as "nothing happened".
-  { id: 'emacs', name: 'Emacs', bin: 'emacs', isTerminal: true, args: ['-nw'] },
+  ...TERMINAL_EDITOR_APPS.map((app): EditorApp => {
+    const entry: EditorApp = { id: app.id, name: app.name, bin: app.bin, isTerminal: true }
+    if (app.args) entry.args = [...app.args]
+    return entry
+  }),
 ]
 
 export function editorApp(id: EditorId): EditorApp | undefined {

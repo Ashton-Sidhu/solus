@@ -30,7 +30,7 @@ const source: HostListsSource = {
 export class IntegrationPromptsStore extends HostProjectLists<IntegrationPromptList> {
   constructor() {
     super({
-      read: (api, projectPath) => api.integrationPromptList(projectPath ? { projectPath } : {}),
+      read: (api, place) => api.integrationPromptList(place ?? {}),
       empty: { prompts: [], signIn: [] },
       rereadOn: ['integration.changed', 'integration.connectionChanged'],
       source,
@@ -56,7 +56,7 @@ export class IntegrationResourceListsStore extends HostProjectLists<IntegrationR
   constructor() {
     super({
       // An older host has no `integrationResourceList`, and a failed list shows no section (§11.4).
-      read: (api, projectPath) => api.integrationResourceList(projectPath ? { projectPath } : {}),
+      read: (api, place) => api.integrationResourceList(place ?? {}),
       empty: { resources: [], templates: [] },
       rereadOn: ['integration.changed'],
       source,

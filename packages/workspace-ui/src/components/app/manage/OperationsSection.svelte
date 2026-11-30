@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import type { AppState, AppSummary } from "@solus/contracts/apps";
+  import { appOperationAgentSetting, type AppState, type AppSummary } from "@solus/contracts/apps";
   import { operationCallersText } from "@solus/client-core/app-operations";
   import { appsStore } from "../../../contexts/apps/apps.store.svelte";
   import { toasts } from "../../../lib/toasts";
@@ -133,6 +133,7 @@
               {#each group.operations as operation (operation.name)}
                 <OperationRow
                   {operation}
+                  agentSetting={appOperationAgentSetting(operation, appState?.operationAgentSettings ?? {})}
                   metrics={metricsByOperation.get(operation.name)}
                   isChosen={chosen?.name === operation.name}
                   onChoose={() => (chosenName = operation.name)}
@@ -146,7 +147,7 @@
 
         {#if chosen}
           {#key `${app.activeVersion}:${chosen.name}`}
-            <OperationRunner {serverId} appId={app.id} operation={chosen} {refusal} onOpenActivity={onOpenActivity ? () => openActivity(chosen.name) : undefined} />
+            <OperationRunner {serverId} appId={app.id} operation={chosen} {refusal} agentSettings={appState?.operationAgentSettings ?? {}} agentAccess={app.agentAccess} onOpenActivity={onOpenActivity ? () => openActivity(chosen.name) : undefined} />
           {/key}
         {/if}
       </div>

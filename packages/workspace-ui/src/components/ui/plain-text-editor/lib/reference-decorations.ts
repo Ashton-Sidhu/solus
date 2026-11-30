@@ -16,9 +16,11 @@ import { resolveFileIcon } from "@solus/client-core/file-icons";
 import {
   extractTrackedReferences,
   parseReferenceTokens,
+  prReferencePrefix,
   referenceCopyText,
   referenceHref,
   serializeReferenceToken,
+  type PrReferenceToken,
   type ReferenceParseOptions,
   type ReferenceToken,
   type ReferenceTokenRange,
@@ -35,7 +37,7 @@ import { referenceClipboard, restoreReferences } from "../../../editor/reference
 export interface ReferenceDecorationCallbacks {
   onPlanRefClick?: (planId: string) => void;
   onWorkRefClick?: (workId: string, title?: string) => void;
-  onPrRefClick?: (number: number, title?: string) => void;
+  onPrRefClick?: (pr: PrReferenceToken) => void;
   /** A pasted file link keeps its line (`@src/foo.ts:12`), passed apart. */
   onFileRefClick?: (path: string, line?: number) => void;
   /** A session, task, automation, or host chip: the link it opens, as the
@@ -121,7 +123,7 @@ function tokenLabel(token: ReferenceToken): string {
     case "automation":
       return token.title;
     case "pr":
-      return `#${token.number} ${token.title}`;
+      return `${prReferencePrefix(token)} ${token.title}`;
     case "slash":
       return token.command;
     case "person":
@@ -155,7 +157,7 @@ function tokenClick(
         : null;
     case "pr":
       return callbacks.onPrRefClick
-        ? () => callbacks.onPrRefClick?.(token.number, token.title)
+        ? () => callbacks.onPrRefClick?.(token)
         : null;
     case "session":
     case "task":

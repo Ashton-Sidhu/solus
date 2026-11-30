@@ -18,7 +18,7 @@ import type { PrFilter, PrInterest, PrProjectCursor, PrSyncChange, PullRequest }
 import { projectScopeOf, worktreeProjectRoot, type IpcContext } from '@solus/contracts/types'
 import { SvelteMap } from 'svelte/reactivity'
 import { detached, ProjectPrs, projectPrsKey } from './project-prs.svelte'
-import { afterStartupTranscriptPaint } from '../workspace/startup-transcript'
+import { startupTranscript } from '../workspace/startup-transcript'
 import { linkedPrIdentity, latestPrObservation, repositoryContext, type LinkedPr, type PrLink } from './linked-pr'
 import { readPrListSnapshot, writePrListSnapshot } from '../../components/prs/lib/pr-list-memory'
 
@@ -60,7 +60,7 @@ export class PrsStore {
   private stopListening: (() => void) | undefined
 
   constructor(
-    private readonly deferBackground: () => Promise<void> = afterStartupTranscriptPaint,
+    private readonly deferBackground: () => Promise<void> = () => startupTranscript.afterPaint(),
   ) {}
 
   /**

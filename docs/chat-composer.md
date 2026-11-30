@@ -1,5 +1,16 @@
 # Chat composer
 
+## Run on
+
+When you change **Run on**, the project or codebase stays selected. Solus uses
+the matching checkout on the destination host when it has one. On mobile, if
+the destination has no matching checkout, the draft stays on the current host.
+
+## Model picker
+
+The model picker uses the provider list from the host you choose in **Run on**.
+If a provider is unavailable on that host, you cannot select its models.
+
 ## Rich text
 
 Paste or drop linked text into the chat composer to keep the link label and

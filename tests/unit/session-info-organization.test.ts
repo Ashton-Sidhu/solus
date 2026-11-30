@@ -71,7 +71,7 @@ test('a host names the organization of a session\'s record beside its provider m
   expect(unrecorded?.organizationId).toBeUndefined()
 })
 
-test('a restarted host joins a watch only for a current settled page and the requesting reader', async () => {
+test('on a restarted host only an open joins the watch, for the requesting reader; a page read never does', async () => {
   const ctx = { clientId: 'phone-a', principal: LOCAL_OWNER }
   const request = { sessionId: 'saved', provider: 'codex' as const, turnLimit: 2, knownHistoryBlocks: [] }
   const source = { before: null, messages: [{ role: 'assistant', content: 'saved reply', timestamp: 1 }] }
@@ -94,15 +94,17 @@ test('a restarted host joins a watch only for a current settled page and the req
     return server
   }
   const saved = await start().handle('loadSessionPage', [request], ctx)
-  const resume = { ...request, watchIfHistoryRevision: saved.historyRevision, knownHistoryBlocks: saved.historyBlocks!.map(block => block.hash) }
+  const resume = { ...request, knownHistoryBlocks: saved.historyBlocks!.map(block => block.hash) }
   const restarted = start()
   const cold = { ...request, openSession: true }
   expect(await restarted.handle('loadSessionPage', [cold], ctx)).toMatchObject({
     openingDescription: { meta: null, lineage: null }, messages: source.messages, resumedWatch: { runtime: null },
   })
-  expect(await restarted.handle('loadSessionPage', [resume], ctx)).toMatchObject({ messages: [], resumedWatch: { runtime: null } })
+  // A page read of the same rows sends no rows again and joins no watch.
+  const reread = await restarted.handle('loadSessionPage', [resume], ctx)
+  expect(reread.messages).toEqual([])
+  expect(reread.resumedWatch).toBeUndefined()
   activeSessions.add(request.sessionId)
-  expect((await restarted.handle('loadSessionPage', [resume], ctx)).resumedWatch).toBeUndefined()
   // An open joins a running session's watch too: the page leaves out the turn it replays.
   const running = await restarted.handle('loadSessionPage', [cold], ctx)
   expect(running.openingDescription).toEqual({ meta: null, lineage: null })
@@ -112,5 +114,5 @@ test('a restarted host joins a watch only for a current settled page and the req
   const changed = await restarted.handle('loadSessionPage', [resume], ctx)
   expect(changed.messages[0]?.content).toBe('edited reply')
   expect(changed.resumedWatch).toBeUndefined()
-  expect(watch).toHaveBeenCalledTimes(3)
+  expect(watch).toHaveBeenCalledTimes(2)
 })

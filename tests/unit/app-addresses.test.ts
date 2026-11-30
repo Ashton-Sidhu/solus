@@ -4,7 +4,8 @@ import type { AppAddress, TailscaleServeStatus } from '@solus/contracts/host-api
 
 // Bun has no node:sqlite; the handler reaches the database through the host's installation id.
 mock.module('node:sqlite', () => ({ DatabaseSync }))
-const { appAddressesOf, probeAppAddress } = await import('@solus/server/transport/app-addresses')
+const { appAddressesOf: appAddressesOfHost, probeAppAddress } = await import('@solus/server/transport/app-addresses')
+const { hostAddressesOf } = await import('@solus/server/transport/host-addresses')
 const { protectedResourceMetadata } = await import('@solus/server/transport/mcp-oauth')
 const { SolusServer } = await import('@solus/server/transport/server')
 const { registerConnectionsHandlers } = await import('@solus/server/transport/handlers/connections-handlers')
@@ -15,6 +16,13 @@ const settings = await import('@solus/server/host/settings')
 // too, and the client shows each address with who can reach it.
 
 const off: Pick<TailscaleServeStatus, 'state' | 'url' | 'funnel'> = { state: 'off', url: null, funnel: false }
+/** The host also listens on the local network and on loopback: an outside app never gets those. */
+const ENDPOINTS = [
+  { kind: 'loopback' as const, label: 'Localhost', host: '127.0.0.1', port: 4000 },
+  { kind: 'lan' as const, label: 'Wi-Fi (192.168.1.20)', host: '192.168.1.20', port: 4000 },
+]
+type AppFacts = { tunnel: string | null; serve: Pick<TailscaleServeStatus, 'state' | 'url' | 'funnel'>; publicAddress: string }
+const appAddressesOf = (facts: AppFacts) => appAddressesOfHost(hostAddressesOf({ ...facts, endpoints: ENDPOINTS }))
 const serve = (funnel: boolean): Pick<TailscaleServeStatus, 'state' | 'url' | 'funnel'> => ({ state: 'active', url: 'https://box.tail.ts.net', funnel })
 
 describe('the addresses an outside app reaches', () => {
@@ -42,9 +50,8 @@ function connections(facts: { tunnel?: string | null; serve?: Pick<TailscaleServ
   // SAFETY: the app address methods read only these dependencies.
   registerConnectionsHandlers(server, {
     getServerInfo: () => ({ port: 4000 }),
-    tunnelUrl: () => facts.tunnel ?? null,
     getTailscaleServe: async () => status,
-    publicAddress: () => facts.publicAddress ?? '',
+    hostAddresses: { list: async () => hostAddressesOf({ tunnel: facts.tunnel ?? null, serve: status, publicAddress: facts.publicAddress ?? '', endpoints: ENDPOINTS }) },
   } as never)
   const owner = { kind: 'owner' as const, via: 'local' as const, deviceId: 'd', deviceLabel: 'Mac', expiresAt: null }
   return {

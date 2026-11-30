@@ -9,7 +9,6 @@
   import { mergeProps } from "bits-ui";
   import { LOCAL_SERVER_ID } from "@solus/client-core/known-host";
   import type { RunConfig } from "@solus/contracts/types";
-  import { NEW_CHAT_DIRECTORY } from "@solus/contracts/chat";
   import {
     getClientShellContext,
     getWorkspaceContext,
@@ -31,6 +30,7 @@
     listRunOnHosts,
     runHasProject,
     runOnHostAction,
+    runOnHostLocation,
     hostOrganizationMarks,
     type RunOnHostAction,
   } from "./lib/run-on-hosts";
@@ -40,7 +40,7 @@
     isCloudHost,
   } from "./lib/managed-host";
   import HostOperatingSystemIcon from "./HostOperatingSystemIcon.svelte";
-  import { checkoutGit, checkoutPlace, dispatchTo, openFolder, pendingClone, projectHome, projectRoot, runHost } from "../../contexts/workspace/run-location";
+  import { checkoutGit, checkoutPlace, codebaseOf, pendingClone, projectHome, projectRoot, refusesCodebase, runHost } from "../../contexts/workspace/run-location";
 
   interface Props {
     /** Where the next session will run. A started session and a session draft
@@ -257,28 +257,16 @@
     if (variant === "scope") { open = false; onSelectSettingsHost?.(server.id); return; }
     const action = actionFor(server);
     open = false;
-    switch (action.kind) {
-      case "current":
+    if (action.kind === "choose-folder") {
+      // Pairing can return a host that would be filtered out of the menu.
+      if (hasProject) return;
+      if (onChooseFolder) {
+        onChooseFolder(server.id);
         return;
-      case "checkout":
-        onRun({ ...run, location: openFolder(run.location, { serverId: server.id, path: action.path }) });
-        return;
-      case "clone":
-        // The repository travels as a clone; the project, and every task it
-        // files, stays where it is.
-        if (!sourceRepoKey) return;
-        onRun({ ...run, location: dispatchTo(run.location, server.id, sourceRepoKey) });
-        return;
-      case "chat":
-        onRun({ ...run, location: openFolder(run.location, { serverId: server.id, path: NEW_CHAT_DIRECTORY }) });
-        return;
-      case "choose-folder":
-        // With no folder browser here the run waits on that host with no
-        // folder named; its project chip then lists that host's projects.
-        if (onChooseFolder) onChooseFolder(server.id);
-        else onRun({ ...run, location: openFolder(run.location, { serverId: server.id, path: "~" }) });
-        return;
+      }
     }
+    const location = runOnHostLocation(run.location, server.id, action, sourceRepoKey);
+    if (location !== run.location) onRun({ ...run, location });
   }
 
   function addHost() {
@@ -585,6 +573,7 @@
       bind:open={copiedFilesOpen}
       serverId={copiedFilesHome.serverId}
       cwd={copiedFilesHome.path}
+      codebaseId={refusesCodebase(run) ? null : codebaseOf(run)}
       onClose={() => (onDismiss ? onDismiss() : requestInputFocus())}
     />
   {/await}

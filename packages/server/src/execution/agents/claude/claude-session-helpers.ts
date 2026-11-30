@@ -230,172 +230,243 @@ export function parseJsonlLine(line: string): SessionLoadMessage | null {
   return claudeHistoryRows(line)[0] ?? null
 }
 
-export function claudeHistoryRows(line: string): SessionLoadMessage[] {
-  try {
-    const parsed = claudeTranscriptLineSchema.safeParse(JSON.parse(line))
-    if (!parsed.success) return []
-    const obj = parsed.data
-    if (obj.type === 'assistant' && Array.isArray(obj.message?.content)) {
-      const rows: SessionLoadMessage[] = []
-      let thoughtIndex = 0
-      for (const block of obj.message.content) {
-        const row = claudeHistoryRow({ ...obj, message: { ...obj.message, content: [block] } })
-        if (block.type === 'thinking') {
-          if (row && obj.uuid) row.messageId = 'thought:' + obj.uuid + ':' + thoughtIndex
-          thoughtIndex++
-        }
-        if (row) rows.push(row)
-      }
-      if (obj.uuid && !obj.isSidechain && !obj.parent_tool_use_id && !obj.error && obj.message.model !== '<synthetic>') {
-        const response = rows.findLast((row) => row.role === 'assistant')
-        if (response) response.forkPointId = obj.uuid
-      }
-      return rows
+const claudeUserBlockSchema = z.discriminatedUnion('type', [
+  claudeTextBlockSchema,
+  claudeImageBlockSchema,
+  claudeToolResultBlockSchema,
+])
+const claudeAssistantBlockSchema = z.discriminatedUnion('type', [
+  claudeTextBlockSchema,
+  claudeToolUseBlockSchema,
+  claudeThinkingBlockSchema,
+])
+const claudeTimestampSchema = z.union([z.string(), z.number()]).optional()
+const claudeUserLineSchema = z.object({
+  type: z.literal('user'),
+  timestamp: claudeTimestampSchema,
+  isMeta: z.boolean().optional(),
+  parent_tool_use_id: z.string().optional(),
+  message: z.object({
+    content: z.union([z.string(), z.array(claudeUserBlockSchema)]).optional(),
+  }).optional(),
+  toolUseResult: z.object({
+    agentId: z.string().optional(),
+    isAsync: z.boolean().optional(),
+    status: z.string().optional(),
+  }).optional().catch(undefined),
+})
+const claudeAssistantLineSchema = z.object({
+  type: z.literal('assistant'),
+  uuid: z.string().optional(),
+  timestamp: claudeTimestampSchema,
+  isSidechain: z.boolean().optional(),
+  parent_tool_use_id: z.string().optional(),
+  error: z.string().optional().catch(undefined),
+  message: z.object({
+    content: z.array(claudeAssistantBlockSchema).optional(),
+    model: z.string().optional(),
+  }).optional(),
+})
+const claudeCompactLineSchema = z.object({
+  type: z.literal('system'),
+  subtype: z.literal('compact_boundary'),
+  uuid: z.string().optional(),
+  timestamp: claudeTimestampSchema,
+  compactMetadata: z.object({
+    trigger: z.enum(['manual', 'auto']).optional().catch(undefined),
+    preTokens: z.number().optional().catch(undefined),
+    postTokens: z.number().optional().catch(undefined),
+  }).optional().catch(undefined),
+})
+const claudeQueuedPromptLineSchema = z.object({
+  type: z.literal('attachment'),
+  uuid: z.string().optional(),
+  timestamp: claudeTimestampSchema,
+  attachment: z.object({
+    type: z.literal('queued_command'),
+    commandMode: z.literal('prompt'),
+    prompt: z.union([z.string(), z.array(claudeUserBlockSchema)]),
+  }),
+})
+const claudeHistoryLineSchema = z.discriminatedUnion('type', [
+  claudeUserLineSchema,
+  claudeAssistantLineSchema,
+  claudeCompactLineSchema,
+  claudeQueuedPromptLineSchema,
+])
+
+function hasHistoryLineKind(line: string): boolean {
+  return line.includes('"user"')
+    || line.includes('"assistant"')
+    || line.includes('"compact_boundary"')
+    || line.includes('"queued_command"')
+}
+
+function assistantBlockRow(
+  block: z.infer<typeof claudeAssistantBlockSchema>,
+  parentToolUseId: string | undefined,
+  timestamp: number,
+  error: string | undefined,
+): SessionLoadMessage | null {
+  if (block.type === 'text') {
+    if (!block.text) return null
+    return {
+      role: 'assistant',
+      content: block.text,
+      parentToolUseId,
+      timestamp,
+      ...(error === 'authentication_failed' && { loginRefused: true as const }),
     }
-    const row = claudeHistoryRow(obj)
-    return row ? [row] : []
-  } catch {
-    return []
+  }
+  if (block.type === 'tool_use') {
+    if (block.name === 'ExitPlanMode') {
+      const planContent: string = block.input?.plan || ''
+      if (!planContent) return null
+      return {
+        role: 'plan',
+        content: '',
+        planContent,
+        planFilePath: block.input?.planFilePath || '',
+        planToolUseId: block.id || '',
+        parentToolUseId,
+        timestamp,
+      }
+    }
+    if (!block.name) return null
+    return {
+      role: 'tool',
+      content: '',
+      toolName: block.name,
+      toolId: block.id,
+      toolInput: JSON.stringify(block.input ?? {}),
+      parentToolUseId,
+      timestamp,
+    }
+  }
+  if (block.type === 'thinking' && block.thinking.trim()) {
+    return { role: 'reasoning', content: block.thinking, parentToolUseId, timestamp }
+  }
+  return null
+}
+
+function userTextRow(content: string, parentToolUseId: string | undefined, timestamp: number): SessionLoadMessage | null {
+  if (content.includes('<task-notification>')) {
+    const notification = parseClaudeTaskNotification(content)
+    if (!notification) return null
+    return {
+      role: 'assistant',
+      content: notification.result,
+      parentToolUseId: notification.toolUseId,
+      ...(notification.taskId && { providerTaskId: notification.taskId }),
+      timestamp,
+    }
+  }
+  if (content.includes('This session is being continued from a previous conversation')) return null
+  const text = stripInjectedContext(extractPromptText(content))
+  return text ? { role: 'user', content: text, parentToolUseId, timestamp } : null
+}
+
+function toolResultRow(
+  content: z.infer<typeof claudeUserBlockSchema>[],
+  parentToolUseId: string | undefined,
+  timestamp: number,
+  toolUseResult?: z.infer<typeof claudeUserLineSchema>['toolUseResult'],
+): SessionLoadMessage | null {
+  const result = content.find((block) => block.type === 'tool_result' && block.tool_use_id)
+  if (!result || result.type !== 'tool_result') return null
+  if (toolUseResult?.isAsync === true || toolUseResult?.status === 'async_launched') return null
+  const text = claudeToolResultText(result.content)
+  return {
+    role: 'tool_result',
+    content: text,
+    toolResultForId: result.tool_use_id,
+    ...(toolUseResult?.agentId && { providerTaskId: toolUseResult.agentId }),
+    toolResultIsError: result.is_error,
+    toolImages: storeToolResultImages(result.content),
+    ...toolResultMedia(text),
+    parentToolUseId,
+    timestamp,
   }
 }
 
-function claudeHistoryRow(obj: z.infer<typeof claudeTranscriptLineSchema>): SessionLoadMessage | null {
-  // Sub-agent (Agent/Task) activity is recorded with the spawning tool's id, so
-  // history replay can divert it into that tool's nested transcript.
-  const parentToolUseId: string | undefined = obj.parent_tool_use_id || undefined
-  if (obj.type === 'system' && obj.subtype === 'compact_boundary') {
-    // The live `context_compaction` stop draws the same divider.
-    const compaction: ContextCompaction = {}
-    const metadata = obj.compactMetadata
-    if (metadata?.trigger) compaction.trigger = metadata.trigger
-    if (metadata?.preTokens !== undefined) compaction.preTokens = metadata.preTokens
-    if (metadata?.postTokens !== undefined) compaction.postTokens = metadata.postTokens
-    return { messageId: obj.uuid, role: 'system', content: '', compaction, timestamp: new Date(obj.timestamp ?? 0).getTime() }
+function userHistoryRow(
+  content: string | z.infer<typeof claudeUserBlockSchema>[] | undefined,
+  parentToolUseId: string | undefined,
+  timestamp: number,
+  toolUseResult?: z.infer<typeof claudeUserLineSchema>['toolUseResult'],
+): SessionLoadMessage | null {
+  if (content === undefined) return null
+  if (!Array.isArray(content)) return userTextRow(content, parentToolUseId, timestamp)
+  if (content.length > 0 && content.every((block) => block.type === 'tool_result')) {
+    return toolResultRow(content, parentToolUseId, timestamp, toolUseResult)
   }
-  // A steered prompt is read as the user line it would have been.
-  if (obj.type === 'attachment') {
-    const queued = obj.attachment
-    if (queued?.type !== 'queued_command' || queued.commandMode !== 'prompt' || queued.prompt === undefined) return null
-    return claudeHistoryRow({ type: 'user', uuid: obj.uuid, timestamp: obj.timestamp, message: { content: queued.prompt } })
+  let text = ''
+  let imageAttachments: { mimeType: string; dataUrl: string }[] | undefined
+  for (const block of content) {
+    if (block.type === 'text') text = text ? `${text}\n${block.text}` : block.text
+    else if (block.type === 'image') {
+      if (!imageAttachments) imageAttachments = []
+      imageAttachments.push({
+        mimeType: block.source.media_type,
+        dataUrl: `data:${block.source.media_type};base64,${block.source.data}`,
+      })
+    }
   }
-  if (obj.type === 'user') {
-    if (obj.isMeta) return null
-    const content = obj.message?.content
-    if (Array.isArray(content) && content.every((block) => block.type === 'tool_result')) {
-      const result = content.find((block) => block.type === 'tool_result' && block.tool_use_id)
-      if (!result) return null
-      // A backgrounded sub-agent answers its tool call at *launch* with metadata
-      // the SDK forbids surfacing ("Async agent launched successfully…"); its real
-      // output arrives later as the <task-notification> below. Drop the ack here
-      // exactly as the live reducer does, so reload doesn't rebuild the card with
-      // launch metadata standing in for the agent's report.
-      if (obj.toolUseResult?.isAsync === true || obj.toolUseResult?.status === 'async_launched') return null
-      const text = claudeToolResultText(result.content)
-      return {
-        role: 'tool_result',
-        content: text,
-        toolResultForId: result.tool_use_id,
-        ...(obj.toolUseResult?.agentId && { providerTaskId: obj.toolUseResult.agentId }),
-        toolResultIsError: result.is_error,
-        toolImages: storeToolResultImages(result.content),
-        ...toolResultMedia(text),
-        parentToolUseId,
-        timestamp: new Date(obj.timestamp ?? 0).getTime(),
-      }
-    }
-    // A completed background sub-agent's result is delivered as a
-    // <task-notification> user message carrying the spawning tool's id and the
-    // agent's final output. Route it into that tool's nested transcript so reload
-    // rebuilds the sub-agent card instead of leaking the result as a user bubble.
-    const stringContent = z.string().safeParse(content)
-    if (stringContent.success && stringContent.data.includes('<task-notification>')) {
-      const notification = parseClaudeTaskNotification(stringContent.data)
-      if (notification) {
-        return {
-          role: 'assistant',
-          content: notification.result,
-          parentToolUseId: notification.toolUseId,
-          ...(notification.taskId && { providerTaskId: notification.taskId }),
-          timestamp: new Date(obj.timestamp ?? 0).getTime(),
-        }
-      }
-      // Status-only notifications carry no result — plumbing, not user input.
-      return null
-    }
+  text = stripInjectedContext(text)
+  if (!text && !imageAttachments?.length) return null
+  return { role: 'user', content: text, imageAttachments, parentToolUseId, timestamp }
+}
 
-    let text = ''
-    if (stringContent.success) {
-      // Claude Code injects context continuation summaries as plain-string user messages
-      // when the context window fills up. These are not real user input — skip them.
-      if (stringContent.data.includes('This session is being continued from a previous conversation')) return null
-      // Skill commands are stored as XML. Prefer user args, then fall back to the command.
-      text = extractPromptText(stringContent.data)
-    } else if (Array.isArray(content)) {
-      text = content
-        .filter((block) => block.type === 'text')
-        .map((block) => block.type === 'text' ? block.text : '')
-        .join('\n')
+function assistantHistoryRows(obj: z.infer<typeof claudeAssistantLineSchema>, timestamp: number): SessionLoadMessage[] {
+  const content = obj.message?.content
+  if (!content?.length) return []
+  const parentToolUseId = obj.parent_tool_use_id || undefined
+  const rows: SessionLoadMessage[] = []
+  let thoughtIndex = 0
+  for (const block of content) {
+    const row = assistantBlockRow(block, parentToolUseId, timestamp, obj.error)
+    if (block.type === 'thinking') {
+      if (row && obj.uuid) row.messageId = 'thought:' + obj.uuid + ':' + thoughtIndex
+      thoughtIndex++
     }
-    text = stripInjectedContext(text)
-    const imageAttachments = Array.isArray(content)
-      ? content.flatMap((block) => block.type === 'image'
-        ? [{
-            mimeType: block.source.media_type,
-            dataUrl: `data:${block.source.media_type};base64,${block.source.data}`,
-          }]
-        : [])
-      : undefined
-    if (text || imageAttachments?.length) {
-      return {
-        role: 'user',
-        content: text,
-        imageAttachments: imageAttachments?.length ? imageAttachments : undefined,
-        parentToolUseId,
-        timestamp: new Date(obj.timestamp ?? 0).getTime(),
-      }
-    }
-  } else if (obj.type === 'assistant') {
-    const content = obj.message?.content
-    if (Array.isArray(content)) {
-      for (const block of content) {
-        if (block.type === 'text' && block.text) {
-          return {
-            role: 'assistant',
-            content: block.text,
-            parentToolUseId,
-            timestamp: new Date(obj.timestamp ?? 0).getTime(),
-            ...(obj.error === 'authentication_failed' && { loginRefused: true as const }),
-          }
-        } else if (block.type === 'tool_use' && block.name === 'ExitPlanMode') {
-          const planContent: string = block.input?.plan || ''
-          if (planContent) {
-            return {
-              role: 'plan',
-              content: '',
-              planContent,
-              planFilePath: block.input?.planFilePath || '',
-              planToolUseId: block.id || '',
-              parentToolUseId,
-              timestamp: new Date(obj.timestamp ?? 0).getTime(),
-            }
-          }
-        } else if (block.type === 'tool_use' && block.name) {
-          return {
-            role: 'tool',
-            content: '',
-            toolName: block.name,
-            toolId: block.id,
-            toolInput: JSON.stringify(block.input ?? {}),
-            parentToolUseId,
-            timestamp: new Date(obj.timestamp ?? 0).getTime(),
-          }
-        } else if (block.type === 'thinking' && block.thinking.trim()) {
-          return { role: 'reasoning', content: block.thinking, parentToolUseId, timestamp: new Date(obj.timestamp ?? 0).getTime() }
-        }
-      }
-    }
+    if (row) rows.push(row)
   }
-  return null
+  if (obj.uuid && !obj.isSidechain && !parentToolUseId && !obj.error && obj.message?.model !== '<synthetic>') {
+    const response = rows.findLast((row) => row.role === 'assistant')
+    if (response) response.forkPointId = obj.uuid
+  }
+  return rows
+}
+
+function compactBoundaryRow(obj: z.infer<typeof claudeCompactLineSchema>, timestamp: number): SessionLoadMessage {
+  const compaction: ContextCompaction = {}
+  if (obj.compactMetadata?.trigger) compaction.trigger = obj.compactMetadata.trigger
+  if (obj.compactMetadata?.preTokens !== undefined) compaction.preTokens = obj.compactMetadata.preTokens
+  if (obj.compactMetadata?.postTokens !== undefined) compaction.postTokens = obj.compactMetadata.postTokens
+  return { messageId: obj.uuid, role: 'system', content: '', compaction, timestamp }
+}
+
+export function claudeHistoryRows(line: string): SessionLoadMessage[] {
+  if (!line || !hasHistoryLineKind(line)) return []
+  try {
+    const parsed = claudeHistoryLineSchema.safeParse(JSON.parse(line))
+    if (!parsed.success) return []
+    const obj = parsed.data
+    const timestamp = obj.timestamp !== undefined ? new Date(obj.timestamp).getTime() : 0
+    if (obj.type === 'user') {
+      if (obj.isMeta) return []
+      const row = userHistoryRow(obj.message?.content, obj.parent_tool_use_id || undefined, timestamp, obj.toolUseResult)
+      return row ? [row] : []
+    }
+    if (obj.type === 'assistant') return assistantHistoryRows(obj, timestamp)
+    if (obj.type === 'attachment') {
+      const row = userHistoryRow(obj.attachment.prompt, undefined, timestamp)
+      return row ? [row] : []
+    }
+    return [compactBoundaryRow(obj, timestamp)]
+  } catch {
+    return []
+  }
 }
 
 /** Offer the last visible response in each completed turn. A running turn's

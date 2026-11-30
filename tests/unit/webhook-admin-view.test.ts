@@ -24,7 +24,7 @@ function entry(patch: Partial<WebhookAdminEntry>): WebhookAdminEntry {
     ownerUserId: 'user-1',
     ownerName: 'Ada',
     projectName: 'app',
-    urlMode: 'cloud',
+    reach: 'internet',
     state: 'active',
     actionTypes: ['start_session'],
     adminPause: null,

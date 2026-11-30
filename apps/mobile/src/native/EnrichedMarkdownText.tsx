@@ -43,6 +43,7 @@ import {
   enrichedModelReference,
   enrichedLinkVariantPattern,
 } from "../lib/enrichedLinkPresentation";
+import { SOLUS_CALLOUT_COLORS, type CalloutKind } from "../lib/solusThemeColors";
 
 function enrichedStyle(
   style: SelectableMarkdownTextProps["textStyle"],
@@ -52,6 +53,12 @@ function enrichedStyle(
   const monospace = Platform.OS === "ios" ? "Menlo" : "monospace";
   // Android only bolds fallback glyphs when the bold family is asked for at a bold weight (app.config.ts).
   const boldFontWeight = Platform.OS === "android" ? "bold" : undefined;
+  // A callout (`> [!NOTE]`) takes the Solus palette in place of GitHub's.
+  const callouts = SOLUS_CALLOUT_COLORS[dark ? "dark" : "light"];
+  const admonition = (kind: CalloutKind) => ({
+    color: callouts[kind].label,
+    backgroundColor: callouts[kind].background,
+  });
   // Keep the radius modest: iOS clips square table-cell borders without stroking the corner arcs.
   const block = {
     marginTop: 4,
@@ -151,6 +158,13 @@ function enrichedStyle(
       borderColor: style.quoteMarkerColor,
       borderWidth: 2,
       gapWidth: 12,
+      admonitions: {
+        note: admonition("note"),
+        tip: admonition("tip"),
+        important: admonition("important"),
+        warning: admonition("warning"),
+        caution: admonition("caution"),
+      },
     },
     list: {
       ...body,

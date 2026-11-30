@@ -166,13 +166,6 @@
     selectedHostIds.size > 0 || selectedProviders.size > 0 || stateFilter !== "all",
   );
 
-  const staleOrFailedHostSet = $derived(
-    new Set([
-      ...rawOverview.failedHosts.map((item) => item.label),
-      ...rawOverview.staleHosts,
-    ]),
-  );
-
   const sectionProviders = $derived(
     filteredOverview.providers.filter(hasUsageSectionContent),
   );
@@ -300,12 +293,6 @@
                   onCheckedChange={() => toggleHostFilter(host.serverId)}
                 >
                   <span class="min-w-0 flex-1 truncate">{host.label}</span>
-                  {#if staleOrFailedHostSet.has(host.label)}
-                    <span
-                      class="size-1.5 shrink-0 rounded-full bg-(--solus-art-2)"
-                      aria-label="Stale or failed"
-                    ></span>
-                  {/if}
                 </DropdownMenu.CheckboxItem>
               {/each}
             </DropdownMenu.Content>
@@ -612,9 +599,9 @@
     {/each}
   {/if}
 
-  <!-- Unboxed semantic callout bands for warnings (failed/stale hosts) and notes (signed-out / API accounts). -->
+  <!-- Callout cards for warnings (failed/stale hosts) and notes (signed-out / API accounts). -->
   {#if rawOverview.failedHosts.length > 0 || rawOverview.staleHosts.length > 0 || nonMeteredNotices.length > 0}
-    <div class="flex flex-col">
+    <div class="flex flex-col gap-2">
       {#each rawOverview.failedHosts as failure (failure.serverId)}
         <UsageCallout kind="warning">
           {#snippet children()}
@@ -636,7 +623,7 @@
       {#if rawOverview.staleHosts.length > 0}
         <UsageCallout kind="warning">
           {#snippet children()}
-            {rawOverview.staleHosts.join(", ")} could not refresh limits. Showing last known values{#if latestCheckedLabel} from {latestCheckedLabel}{/if}.
+            {rawOverview.staleHosts.join(", ")} could not refresh limits. Showing last known values{latestCheckedLabel ? ` from ${latestCheckedLabel}` : ""}.
           {/snippet}
           {#snippet action()}
             <button

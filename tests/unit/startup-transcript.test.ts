@@ -21,15 +21,15 @@ function fixture(options: { fork?: boolean; goneHost?: boolean } = {}) {
     ),
     pendingFork: options.fork ? {} : undefined,
   }
-  const create = new Function('prefetchSessionHistoryPage', 'INITIAL_HISTORY_TURNS',
+  const create = new Function('sessionHistoryReader', 'INITIAL_HISTORY_TURNS',
     'serverConnections', 'hostCatalog', 'loadPersistedTabs',
     'window', 'screen', 'performance', 'requestAnimationFrame', 'cancelAnimationFrame', 'document',
     'afterPaint', 'setTimeout', 'clearTimeout', 'checkoutPlace', 'runHost', 'workingPlace',
-    `${executable}\nreturn { prefetchStartupTranscript, markStartupTranscriptApplied, observeStartupTranscriptPaint, afterStartupTranscriptPaint };`)
+    `${executable}\nreturn startupTranscript;`)
   const api = create(
-    (host: string, request: { sessionId: string; projectPath: string; deferToolInputs: boolean }) => {
+    { prefetch: (host: string, _serverId: string, request: { sessionId: string; projectPath: string; deferToolInputs: boolean }) => {
       requests.push({ host, ...request }); return Promise.resolve({ messages: [], before: null })
-    }, 200,
+    } }, 200,
     { apiFor: (host: string) => host, presenceOf: () => options.goneHost ? 'gone' : 'present' },
     { hosts: () => [{ installationId: 'installation', id: 'repaired-host' }] },
     () => ({ activeTabId: 'active', tabs: [tab, { ...tab, tabId: 'inactive', agentSessionId: 'other' }] }),
@@ -51,13 +51,13 @@ function fixture(options: { fork?: boolean; goneHost?: boolean } = {}) {
 
 test('background PR reads wait for the restored transcript paint signal', async () => {
   const { api, paint } = fixture()
-  await api.prefetchStartupTranscript()
+  await api.prefetch()
   let released = false
-  const background = api.afterStartupTranscriptPaint().then(() => { released = true })
+  const background = api.afterPaint().then(() => { released = true })
   await Promise.resolve()
   expect(released).toBe(false)
-  api.markStartupTranscriptApplied('active')
-  api.observeStartupTranscriptPaint('active')
+  api.markApplied('active')
+  api.observePaint('active')
   paint()
   expect(released).toBe(false)
   paint()
@@ -67,8 +67,8 @@ test('background PR reads wait for the restored transcript paint signal', async 
 
 test('an empty or hidden restored transcript cannot block background reads forever', async () => {
   const { api, expire } = fixture()
-  await api.prefetchStartupTranscript()
-  const background = api.afterStartupTranscriptPaint()
+  await api.prefetch()
+  const background = api.afterPaint()
   await Promise.resolve()
   expire()
   await background
@@ -76,7 +76,7 @@ test('an empty or hidden restored transcript cannot block background reads forev
 
 test('startup selects only the active thread and resolves its repaired host and checkout', () => {
   const { api, requests } = fixture()
-  api.prefetchStartupTranscript()
+  api.prefetch()
   expect(requests).toHaveLength(1)
   expect(requests[0]).toMatchObject({ host: 'repaired-host', sessionId: 'stable-session', projectPath: '/checkout' })
 })
@@ -84,23 +84,23 @@ test('startup selects only the active thread and resolves its repaired host and 
 test('forks and tabs on a gone host are not prefetched', () => {
   for (const options of [{ fork: true }, { goneHost: true }]) {
     const skipped = fixture(options)
-    expect(() => skipped.api.prefetchStartupTranscript()).not.toThrow()
+    expect(() => skipped.api.prefetch()).not.toThrow()
     expect(skipped.requests).toHaveLength(0)
   }
 })
 
 test('paint timing requires the restored conversation and cancels when it becomes hidden', () => {
   const { api, marks, paint } = fixture()
-  api.prefetchStartupTranscript()
-  expect(api.observeStartupTranscriptPaint('active')).toBeUndefined()
-  api.markStartupTranscriptApplied('active')
-  expect(api.observeStartupTranscriptPaint('inactive')).toBeUndefined()
-  const cancel = api.observeStartupTranscriptPaint('active')
+  api.prefetch()
+  expect(api.observePaint('active')).toBeUndefined()
+  api.markApplied('active')
+  expect(api.observePaint('inactive')).toBeUndefined()
+  const cancel = api.observePaint('active')
   paint()
   cancel()
   paint()
   expect(marks).not.toContain('solus.boot.transcript.painted')
-  api.observeStartupTranscriptPaint('active')
+  api.observePaint('active')
   paint()
   expect(marks).not.toContain('solus.boot.transcript.painted')
   paint()
@@ -163,18 +163,24 @@ function restoreTab(options: {
       holdEvents() { events.push('hold') }, releaseEvents() { events.push('release') },
     },
     lifecycle: { recomputeChangedFiles() {}, reconcileQueuedPrompts() {} },
-    planStore: { hydrateAnnotations() {} }, cloudTranscripts: { release() {} }, adoptSessionId() {}, refreshThreadGoal() {}, applyPendingQuestions() {},
+    planStore: { hydrateAnnotations() {} }, cloudTranscripts: { release() {} }, adoptSessionId() {}, refreshThreadGoal() {}, applyWatchReply() {},
     environment: { refreshEnvironment: async () => { events.push('git'); return new Promise(() => {}) } },
     issuesStore: { ensureSessionBinding: async () => { events.push('task'); return new Promise(() => {}) } },
   }
-  const execute = new Function('serverConnections', 'afterPaint', 'requestSessionHistoryPage', 'loadRestoredSessionTranscript',
-    'replaceHydratedMessages', 'markStartupTranscriptApplied', 'INITIAL_HISTORY_TURNS', 'isSessionBusyStatus',
+  const execute = new Function('serverConnections', 'afterPaint', 'sessionHistoryReader', 'canReusePaintedPage',
+    'loadRestoredSessionTranscript', 'seedCachedSessionTranscript',
+    'replaceHydratedMessages', 'startupTranscript', 'INITIAL_HISTORY_TURNS', 'isSessionBusyStatus',
     'runHost', 'checkoutPlace', 'checkoutGit', 'projectHome', 'fitTranscriptToWatch',
     `${hydration}\nreturn hydrateTab;`)
-  const hydrate = execute({ presenceOf: () => 'present' }, () => options.paintPending, async () => ({ messages: [], ...options.page }),
+  const hydrate = execute({ presenceOf: () => 'present' }, () => options.paintPending, {
+      hasPrefetched: () => true,
+      open: async () => ({ messages: [], ...options.page }),
+      consumeOrLoad: async () => ({ messages: [], ...options.page }),
+    }, () => false,
     async () => ({ messages: [{ content: 'ready' }], planIds: [] }),
+    () => ({ page: null }),
     (target: { messages: Array<{ content: string }> }, messages: Array<{ content: string }>) => { target.messages.push(...messages); events.push('history') },
-    () => {}, 200, () => false, runHost, checkoutPlace, checkoutGit, projectHome, async () => {})
+    { markApplied() {} }, 200, () => false, runHost, checkoutPlace, checkoutGit, projectHome, async () => {})
   return { session, done: hydrate(context, { tabId: 'tab', agentSessionId: 'thread', provider: 'codex', location }) as Promise<boolean> }
 }
 
@@ -215,15 +221,17 @@ test('a restored page that leaves out a running turn paints only with the replay
 })
 
 function loadMaterializeStartupTranscript(dependencies: {
-  page: unknown; transcript: unknown; marks: string[]
+  page: unknown; cached?: unknown; transcript: unknown; marks: string[]; requested?: unknown[]
 }) {
   const source = readFileSync(new URL('../../packages/workspace-ui/src/contexts/workspace/startup-session.ts', import.meta.url), 'utf8')
   const compiled = transpiler.transformSync(source.replace(/^import .*\n/gm, '')).replaceAll('export ', '')
-  return new Function('readPrefetchedSessionHistoryPage', 'INITIAL_HISTORY_TURNS',
-    'materializeSessionTranscript', 'markStartupTranscriptApplied', 'checkoutGit', 'checkoutPlace',
+  return new Function('sessionHistoryReader', 'sessionHistoryCache', 'INITIAL_HISTORY_TURNS',
+    'materializeSessionTranscript', 'startupTranscript', 'checkoutGit', 'checkoutPlace', 'runHost',
     `${compiled}\nreturn materializeStartupTranscript;`)(
-      () => dependencies.page, 200, () => dependencies.transcript, (tabId: string) => dependencies.marks.push(tabId),
-      checkoutGit, checkoutPlace,
+      { peekPrefetched: (_api: unknown, request: unknown) => { dependencies.requested?.push(request); return dependencies.page } },
+      { getSync: () => dependencies.cached ?? null },
+      200, () => dependencies.transcript, { markApplied: (tabId: string) => dependencies.marks.push(tabId) },
+      checkoutGit, checkoutPlace, runHost,
     )
 }
 
@@ -233,14 +241,19 @@ test.each([false, true])('first render keeps the loading state unless startup hi
   const location = folderLocation({ serverId: 'local', path: '/repo' })
   const session = { run: { location }, messages: [], loadingHistory: true, historyCursor: null }
   const marks: string[] = []
+  const requested: unknown[] = []
   const materialize = loadMaterializeStartupTranscript({
-    page: isReady ? page : undefined, transcript: { messages, before: 'older', truncated: true }, marks,
+    page: isReady ? page : undefined, transcript: { messages, before: 'older', truncated: true }, marks, requested,
   })
   const context = {
     activeTabId: 'active', sessionFor: () => session, apiFor: () => ({}), ctxFor: () => ({}),
     eventReducer: { rebuildAgentConversations() {} }, lifecycle: { recomputeChangedFiles() {}, reconcileQueuedPrompts() {} },
   }
   materialize(context, { tabs: [{ tabId: 'active', agentSessionId: 'thread', provider: 'codex', location }] })
+  expect(requested).toEqual([{
+    sessionId: 'thread', projectPath: '/repo', provider: 'codex',
+    turnLimit: 200, deferArtifactHtml: true, replyLayout: true,
+  }])
   expect(session.messages).toEqual(isReady ? messages : [])
   expect(session.loadingHistory).toBe(!isReady)
   expect(session.historyCursor).toBe(isReady ? 'older' : null)

@@ -12,7 +12,7 @@ import {
   saveCheckPreview,
   type HtmlPreview,
 } from '../../../data/works/artifact-preview'
-import { keepArtifactVersionLayout } from '../../../data/works/artifact-layout'
+import { artifactLayoutStore } from '../../../data/works/artifact-layout'
 import type { ArtifactLayout } from '@solus/contracts/artifact-page'
 import { dataDir } from '../../../platform/paths'
 import { agentToolImageFromDataUrl, type AgentTool, type AgentToolResult } from './agent-tool'
@@ -177,7 +177,7 @@ export async function executeArtifactTool(
     const created = await createAgentWork(title, 'artifact', html, deps.ctx, false)
     // The render shows once the check measured its frame, so a client sizes it before it loads.
     const checked = await saveCheckPreview(html, deps.preview)
-    const layout = await keepArtifactVersionLayout(created.workId, NEW_WORK_CONTENT_VERSION, checked)
+    const layout = await artifactLayoutStore.keepVersionLayout(created.workId, NEW_WORK_CONTENT_VERSION, checked)
     deps.onArtifact?.({ html, workId: created.workId, title: created.title, organizationId: created.organizationId, layout })
     const syncNote = created.foreignTaskId
       ? ` It syncs to the task's host and keeps its originating session.`

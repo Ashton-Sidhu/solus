@@ -201,9 +201,11 @@ function commandRows(input: RowInput): MenuRow[] {
 }
 
 /** A file row shows its name as the title and its folder as the meta. A
- *  Windows host sends `\` separators, so the split accepts both. */
-export function fileMenuItem(path: string, isDir: boolean, directoryPath?: string): MenuItem {
-  const trimmed = path.replace(/[\\/]$/, "");
+ *  Windows host sends `\` separators, so the split accepts both. `label` is
+ *  what the row shows when it differs from the path the mention writes:
+ *  `<folder>/<path in it>` for a file in another folder of the session. */
+export function fileMenuItem(path: string, isDir: boolean, directoryPath?: string, label?: string): MenuItem {
+  const trimmed = (label ?? path).replace(/[\\/]$/, "");
   const cut = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
   const name = trimmed.slice(cut + 1);
   return {

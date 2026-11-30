@@ -85,7 +85,7 @@ export async function sendTestDelivery(receiver: WebhookReceiver, webhook: Pick<
   const secrets = readWebhookSecrets(webhook.id)
   if (!secrets) throw new WebhookTestError('That webhook does not exist.')
   const request = testRequest(webhook, verificationSecretOf(secrets), now)
-  const answer = await receiver.receive({ method: 'POST', webhookId: webhook.id, token: secrets.token, headers: request.headers, query: [], body: request.body })
+  const answer = await receiver.receive({ method: 'POST', via: 'self', webhookId: webhook.id, token: secrets.token, headers: request.headers, query: [], body: request.body })
   const deliveryId = answer.body.deliveryId
   if (!deliveryId) throw new WebhookTestError(answer.body.error ?? 'The receiver did not take the test.')
   const delivery = await readDelivery(deliveryId)

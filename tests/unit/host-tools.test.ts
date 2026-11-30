@@ -568,6 +568,9 @@ describe('the host tools for every host', () => {
       return {
         hostId: row.id, installationId: row.installationId, label: row.name,
         api: {
+          serverGetCapabilities: row.id === BUILD.id
+            ? async () => { remoteCalls.push(`${row.id} serverGetCapabilities`); throw new Error('closed') }
+            : answered('serverGetCapabilities', { platform: 'win32', version: '0.39.0', headless: true, agents: { claude: true, codex: false, agy: true } }),
           hostCheckForUpdates: answered('hostCheckForUpdates', status()),
           hostInstallUpdate: answered('hostInstallUpdate', status()),
           hostSelfTest: answered('hostSelfTest', { problems: [] }),
@@ -598,6 +601,45 @@ describe('the host tools for every host', () => {
     expect(listed.thisHost).toMatchObject({ id: 'host_self', actions: ['check_host', 'share_host', 'unshare_host'] })
     expect(listed.organizations).toEqual([{ id: 'org_acme', name: 'Acme' }])
     expect(listed.sizes[0]).toMatchObject({ id: 'small', isDefault: true })
+  })
+
+  test('list_hosts says the OS and machine facts of each online host, so a person can name a host by its machine', async () => {
+    // WHY: names such as a user name do not tell a Windows computer from a Mac; the OS does.
+    const OFFLINE: ListedRemoteHost = { id: 'inst_old', installationId: 'inst_old', name: 'Old', source: 'paired', status: 'unreachable', routes: [] }
+    sessionTools.setRemoteHosts(reachedHosts([LAPTOP, BUILD, OFFLINE]) as never)
+    const listed = json(await run(solusToolbox.hosts.list, {}, inSession))
+    const machineOf = (id: string) => listed.hosts.find((host: { id: string }) => host.id === id).machine
+    expect(machineOf('inst_laptop')).toEqual({
+      os: 'Windows', platform: 'win32', solusVersion: '0.39.0', headless: true, agentClis: ['claude', 'agy'],
+      cpuCount: 8, totalMemoryBytes: 16, totalDiskBytes: null,
+    })
+    // A host that fails the read is still listed, with no guessed facts.
+    expect(machineOf('host_build')).toBeNull()
+    // A host that is not online gets no call.
+    expect(machineOf('inst_old')).toBeNull()
+    expect(remoteCalls.some((call) => call.startsWith('inst_old'))).toBe(false)
+    // With no person RPCs on this host, its machine is not guessed.
+    expect(listed.thisHost.machine).toBeNull()
+  })
+
+  test('list_hosts reads the machine of this host through the RPCs a client of the person sends', async () => {
+    const { setProjectToolHost } = await import('@solus/server/execution/agents/tools/project-tools')
+    const asked: string[] = []
+    // SAFETY: list_hosts sends only these two person RPCs for this host.
+    setProjectToolHost({ rpc: {
+      serverGetCapabilities: async (_args: unknown, caller: { principal: Principal }) => { asked.push(`serverGetCapabilities ${caller.principal === OWNER}`); return { platform: 'darwin', version: '0.41.0', headless: false, agents: { claude: true, codex: true } } },
+      hostResources: async () => { asked.push('hostResources'); return { sampledAt: 1, cpuUtilization: 0.1, cpuCount: 12, availableMemoryBytes: 8, totalMemoryBytes: 64, disk: { availableBytes: 1, totalBytes: 1000 } } },
+    } } as never)
+    try {
+      const listed = json(await run(solusToolbox.hosts.list, {}, inSession))
+      expect(asked.sort()).toEqual(['hostResources', 'serverGetCapabilities true'])
+      expect(listed.thisHost.machine).toEqual({
+        os: 'macOS', platform: 'darwin', solusVersion: '0.41.0', headless: false, agentClis: ['claude', 'codex'],
+        cpuCount: 12, totalMemoryBytes: 64, totalDiskBytes: 1000,
+      })
+    } finally {
+      setProjectToolHost(null)
+    }
   })
 
   test('signed out, list_hosts has the hosts this host reaches and no cloud facts, and asks Solus Cloud nothing', async () => {

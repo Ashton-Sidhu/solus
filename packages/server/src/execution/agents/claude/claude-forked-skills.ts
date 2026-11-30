@@ -58,15 +58,22 @@ function keptForkDirectory(file: string): string | undefined {
   }
 }
 
-/** Insert each fork as one unit at its launch time. Paging still uses Claude's byte cursor. */
-export function withClaudeForkedSkills(file: string, messages: SessionLoadMessage[], beforeTime?: number): SessionLoadMessage[] {
-  let rows: SessionLoadMessage[]
+function readKeptForkRows(file: string): SessionLoadMessage[] | null {
+  // Fast exit: most sessions have no `solus` fork history directory at all.
+  const forkDir = dirname(claudeForkHistoryPath(file))
+  if (!lstatSync(forkDir, { throwIfNoEntry: false })?.isDirectory()) return null
   try {
     const directory = keptForkDirectory(file)
-    rows = directory ? new KeptHistory(directory).read('forked-skills') : []
+    return directory ? new KeptHistory(directory).read('forked-skills') : null
   } catch {
-    return messages
+    return null
   }
+}
+
+/** Insert each fork as one unit at its launch time. Paging still uses Claude's byte cursor. */
+export function withClaudeForkedSkills(file: string, messages: SessionLoadMessage[], beforeTime?: number): SessionLoadMessage[] {
+  const rows = readKeptForkRows(file)
+  if (!rows?.length) return messages
   const groups: Array<{ at: number; parent: string; rows: SessionLoadMessage[] }> = []
   const start = messages[0]?.timestamp ?? 0
   for (const row of rows) {

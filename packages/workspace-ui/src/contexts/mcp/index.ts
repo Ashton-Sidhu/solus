@@ -1,6 +1,7 @@
 import { IntegrationPromptsStore, IntegrationResourceListsStore } from './host-project-lists.svelte'
 import { IntegrationsStore } from './integrations.store.svelte'
 import { McpTasksStore, ResourceWatchesStore } from './session-host-records.svelte'
+import { McpPlacesStore } from './mcp-places.svelte'
 
 export { McpFound, McpDiscovery, type FoundTest } from './mcp-found.svelte'
 export type { CloudSignInPort, ConnectionsStatus, IntegrationConnectFlow } from './integration-sign-ins.svelte'
@@ -24,6 +25,8 @@ class McpStore {
   readonly prompts = new IntegrationPromptsStore()
   /** The MCP resource lists of each host and project, for the `@` menu. */
   readonly resources = new IntegrationResourceListsStore()
+  /** The projects and codebases of each host as MCP scopes (docs/plans/project-mcp-servers.md decision 11). */
+  readonly places = new McpPlacesStore()
   /** The MCP tasks of each session. */
   readonly tasks = new McpTasksStore()
   /** The resource watches of each session. */

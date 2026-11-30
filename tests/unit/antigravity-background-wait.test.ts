@@ -102,7 +102,7 @@ test('Solus releases only the named command and routes completion to its origina
     agents[0]!.update('thread-1', { sessionUpdate: 'tool_call_update', toolCallId: 'call-command', status: 'completed', rawOutput: { output: 'server exited' } })
     expect(events.filter((event) => event.type === 'tool_call' && event.toolId === 'call-command')).toHaveLength(1)
     expect(events).toContainEqual({ type: 'tool_result', toolUseId: 'call-command', content: 'server exited', isError: false })
-    expect((await backend.loadSessionPage('thread-1', undefined, 1)).messages.filter((row) => row.toolId === 'call-command')).toEqual([
+    expect((await backend.loadSessionPage({ sessionId: 'thread-1', turnLimit: 1 })).messages.filter((row) => row.toolId === 'call-command')).toEqual([
       expect.objectContaining({ toolStatus: 'completed', content: 'server exited' }),
     ])
     expect(wakes).toEqual(['thread-1'])

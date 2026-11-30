@@ -41,7 +41,7 @@ describe('the query of the call log on the host', () => {
     // the Activity query sends; the host must apply them to the whole log, not to a page.
     await store.insertApp({
       id: appId, organizationId: 'local', ownerKey: 'owner', slug: 'match', name: 'Match', description: '', customName: null, customDescription: null, colorHue: null, activeVersion: 14, stopped: false,
-      agentAccess: true, repository: '/nowhere', latestRevision: null, project: null, createdBy: { kind: 'system' }, webhookIds: {}, createdAt: 0, updatedAt: 0,
+      agentAccess: true, operationAgentSettings: {}, repository: '/nowhere', latestRevision: null, project: null, createdBy: { kind: 'system' }, webhookIds: {}, createdAt: 0, updatedAt: 0,
     })
     await record('c1', 'pollRepositories', 1000, { kind: 'schedule', name: 'hourly' }, 13)
     await record('c2', 'summarizeRelease', 2000, workflow, 14, { outcome: 'failed', error: 'TimeoutError: the model call took longer than 30 s' })

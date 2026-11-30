@@ -1,5 +1,6 @@
 import {
   appAgentAccessRequestSchema,
+  appOperationAgentSettingRequestSchema,
   appUpdateRequestSchema,
   appCallReadRequestSchema,
   appCallRequestSchema,
@@ -87,6 +88,10 @@ export function registerAppHandlers(server: SolusServer, { apps, schedules, webh
   server.register('appSetAgentAccess', ([input], ctx) => {
     const request = appAgentAccessRequestSchema.parse(input)
     return apps.setAgentAccess(ctx, request.appId, request.enabled)
+  })
+  server.register('appSetOperationAgentSetting', ([input], ctx) => {
+    const request = appOperationAgentSettingRequestSchema.parse(input)
+    return apps.setOperationAgentSetting(ctx, request.appId, request.operation, request.setting)
   })
   server.register('appUpdate', ([input], ctx) => {
     const request = appUpdateRequestSchema.parse(input)

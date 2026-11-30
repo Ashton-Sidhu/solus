@@ -26,6 +26,8 @@ const FEATURE_WORDING = {
   attachStreamUpload: 'video attachments',
   browserRecording: 'browser recordings',
   promptImageRefs: null,
+  // An older host leaves naming to the client that shows the session.
+  namesNewSessions: null,
   assetUrls: 'artifact previews',
   githubMediaUrls: 'images in private pull requests',
   skillsInstall: 'skills',
@@ -35,6 +37,7 @@ const FEATURE_WORDING = {
   hostLoad: 'machine load warnings',
   voiceStreaming: null,
   automations: 'automations',
+  codeIntel: 'code intelligence',
   githubProvider: 'GitHub',
   atlassianProvider: 'Atlassian',
   hostUpdates: 'update checks',

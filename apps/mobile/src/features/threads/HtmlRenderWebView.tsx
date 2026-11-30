@@ -442,27 +442,30 @@ export function InlinePreviewFrame({ title, heading, children, expandedContent }
           presentationStyle="fullScreen"
           onRequestClose={() => setExpanded(false)}
         >
-          <SafeAreaView className="flex-1 bg-screen">
-            <View className="h-12 flex-row items-center gap-2 px-4">
-              <Text numberOfLines={1} className="flex-1 font-t3-medium text-base text-foreground">
-                {title}
-              </Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={gt("Close {title}", { title })}
-                className="h-11 w-11 items-center justify-center"
-                onPress={() => setExpanded(false)}
-              >
-                <SymbolView
-                  name="xmark"
-                  size={16}
-                  tintColorClassName="accent-icon-muted"
-                  type="monochrome"
-                />
-              </Pressable>
-            </View>
-            {expandedContent()}
-          </SafeAreaView>
+          {/* Uniwind styles React Native's SafeAreaView only; this one takes no className. */}
+          <View className="flex-1 bg-screen">
+            <SafeAreaView style={{ flex: 1 }}>
+              <View className="h-12 flex-row items-center gap-2 px-4">
+                <Text numberOfLines={1} className="flex-1 font-t3-medium text-base text-foreground">
+                  {title}
+                </Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={gt("Close {title}", { title })}
+                  className="h-11 w-11 items-center justify-center"
+                  onPress={() => setExpanded(false)}
+                >
+                  <SymbolView
+                    name="xmark"
+                    size={16}
+                    tintColorClassName="accent-icon-muted"
+                    type="monochrome"
+                  />
+                </Pressable>
+              </View>
+              {expandedContent()}
+            </SafeAreaView>
+          </View>
         </Modal>
       )}
     </View>

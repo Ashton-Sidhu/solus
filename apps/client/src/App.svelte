@@ -1,6 +1,7 @@
 <script lang="ts">
   import { followAccountTheme } from "./lib/account-theme.svelte";
   import LazyDialog from "@solus/workspace-ui/components/pickers/LazyDialog.svelte";
+  import LoadingCover from "@solus/workspace-ui/components/onboarding/LoadingCover.svelte";
   import { hostUpdatesStore } from "@solus/workspace-ui/contexts/updates/host-updates.store.svelte";
   import { onMount, untrack } from "svelte";
   import SessionLinkPrompts from "@solus/workspace-ui/components/session/SessionLinkPrompts.svelte";
@@ -22,10 +23,6 @@
   import { snapshotPersistedTabs } from "@solus/workspace-ui/contexts/workspace/tab-snapshot";
   import { nextPermissionMode } from "@solus/workspace-ui/contexts/workspace/run-config";
   import { setupAgentEvents } from "@solus/workspace-ui/hooks/agentEvents.svelte";
-  import {
-    materializeTabs,
-    reconcileReloadLocation,
-  } from "@solus/workspace-ui/contexts/workspace/session-bootstrap";
   import {
     createReconnectDetector,
     initializeRuntime,
@@ -151,13 +148,13 @@
   });
 
   session.lifecycle.hydrateAgentsFromCache();
-  materializeTabs(session);
+  session.bootstrap.materializeTabs();
   // The web shell has an address bar, so the location is mirrored into it: the
   // destination, the companion strip, and the focused pane are in the URL, which is what makes
   // a workspace shareable and browser-back meaningful here.
   const isAccountOrigin = !!document.querySelector(`meta[name="${ACCOUNT_SHELL.marker}"]`);
   session.router.bindAddressBar(isAccountOrigin);
-  reconcileReloadLocation(session);
+  session.bootstrap.reconcileReloadLocation();
 
   // Persist open-tab snapshot to localStorage so it survives refresh and cold restarts.
   // Reads only the persisted fields, so it won't re-run on message streaming.
@@ -717,23 +714,17 @@
 <!-- First run only. Mounted over everything, and never lazily pre-warmed: a
      client that has already been through it must not pay for the chunk. -->
 {#if !personalSettingsOpen && !skipOnboarding && !webState.openedFromLink && cloudOnboardingStore.isAwaitingAccount}
-  <!-- At a cloud origin, until the account says whether onboarding is due: an
-       opaque cover, not the workspace, so the draft composer never flashes
-       before onboarding. Same composite as the onboarding surface. A share link
-       shows its resource, not the composer, and is not covered. -->
-  <div
-    class="fixed inset-0 z-[10005]"
-    style="background: linear-gradient(var(--background), var(--background)) var(--solus-edge-bg)"
-  ></div>
+  <!-- At a cloud origin, until the account says whether onboarding is due: the
+       loading screen, not the workspace, so the draft composer never flashes
+       before onboarding. A share link shows its resource, not the composer, and
+       is not covered. -->
+  <LoadingCover />
 {:else if showsOnboarding}
   {#await import("@solus/workspace-ui/components/onboarding/OnboardingSurface.svelte")}
-    <!-- Opaque from the first frame: without this the workspace is visible for
-         as long as the lazy chunk takes to arrive. Same composite as the
-         surface itself — --background alone is translucent in dark mode. -->
-    <div
-      class="fixed inset-0 z-[10005]"
-      style="background: linear-gradient(var(--background), var(--background)) var(--solus-edge-bg)"
-    ></div>
+    <!-- The loading screen from the first frame, in the splash's cycle: the
+         workspace is not visible while the lazy chunk arrives, and the intro
+         goes on from the same mark. -->
+    <LoadingCover />
   {:then onboardingModule}
     {@const OnboardingSurface = onboardingModule.default}
     <OnboardingSurface />
@@ -758,9 +749,11 @@
   {/snippet}
 </LazyDialog>
 
+<!-- Warmed after first paint: a drop on the host map opens it at once, with no skeleton first. -->
 <LazyDialog
+  warm
   open={hostOnboardingStore.isOpen}
-  load={() => import("@solus/workspace-ui/components/servers/HostOnboarding.svelte")}
+  load={() => afterPaint().then(() => import("@solus/workspace-ui/components/servers/HostOnboarding.svelte"))}
   title="Set up host"
   centered
   class="min-h-[26rem] w-[58.75rem]"

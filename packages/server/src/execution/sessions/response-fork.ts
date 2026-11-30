@@ -36,7 +36,13 @@ export async function readResponseForkPage(
   let before = cursor?.before
   let throughPointId = input.throughPointId
   for (;;) {
-    const page = await backend.loadSessionPage(input.sourceThreadId, input.cwd ?? undefined, input.turnLimit, before, true)
+    const page = await backend.loadSessionPage({
+      sessionId: input.sourceThreadId,
+      projectPath: input.cwd ?? undefined,
+      turnLimit: input.turnLimit,
+      before,
+      cachePage: true,
+    })
     const boundary = (pointId: string) => page.messages.findLastIndex(
       (message) => message.role === 'assistant' && !message.parentToolUseId && message.forkPointId === pointId,
     )

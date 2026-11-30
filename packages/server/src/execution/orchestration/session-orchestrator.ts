@@ -140,28 +140,27 @@ export class SessionOrchestrator {
   // ─── Commands ───
 
   /** Starts a new session running `order.prompt`. With a sender, the message is
-   *  an exchange and the child is recorded as the sender's delegate; with
-   *  `report`, the sender hears its notices and its result. An outside app's
+   *  an exchange and the child is recorded as the sender's delegate. A sender
+   *  session hears the notices and the result of each child that is not
+   *  independent; the host decides this, not the caller. An outside app's
    *  requester key is a sender with no session: the new session is nobody's
-   *  delegate. With `target`, the session runs on that host instead of this one. */
+   *  delegate, and the app reads the result itself. With `target`, the session
+   *  runs on that host instead of this one. */
   async spawn(
     sender: string | undefined,
     order: SpawnOrder,
-    report: boolean,
     waitMs = 0,
     requestId?: string,
     target?: RemoteTarget,
   ): Promise<SpawnedSession> {
-    // The stored delegation keeps the intent names it has always had.
-    const intent = report ? 'delegate' : 'fire_and_forget'
-    const identity = this.ledger.identify(sender, requestId, JSON.stringify({ kind: 'create', order, report, hostId: target?.host.hostId }))
+    const identity = this.ledger.identify(sender, requestId, JSON.stringify({ kind: 'create', order, hostId: target?.host.hostId }))
     if (identity.existing) return this.repeatedSpawn(identity.existing, waitMs)
     const senderSessionId = sender ? senderSessionOf(sender) : undefined
     const { exchangeId } = identity
     const dispatchedAt = Date.now()
     // The new session's id is chosen now, so the sender's card names it from the start.
     const targetSessionId = order.sessionId ?? randomUUID()
-    const exchange = this.openSpawn(sender, targetSessionId, order, report, identity, dispatchedAt, target?.host)
+    const exchange = this.openSpawn(sender, targetSessionId, order, identity, dispatchedAt, target?.host)
     const waited = exchange && waitMs > 0 ? this.waitOn(exchange, waitMs) : undefined
 
     const starting = target ? this.startRemote(target, order, exchangeId, targetSessionId, exchange, senderSessionId) : (async (): Promise<SpawnedSession> => {
@@ -176,7 +175,7 @@ export class SessionOrchestrator {
           exchangeIds: exchange ? [exchangeId] : undefined,
           sourceSessionId: senderSessionId,
           delegation: senderSessionId && !independent
-            ? { parentSessionId: senderSessionId, messageId: exchangeId, intent, createdAt: dispatchedAt }
+            ? { parentSessionId: senderSessionId, messageId: exchangeId, createdAt: dispatchedAt }
             : undefined,
         })
         if (exchange) this.attach(exchange, this.runtime.sessionMeta(started.sessionId)?.cwd)
@@ -251,10 +250,12 @@ export class SessionOrchestrator {
 
   private openSpawn(
     sender: string | undefined, targetSessionId: string,
-    order: SpawnOrder, report: boolean,
+    order: SpawnOrder,
     identity: ExchangeIdentity, dispatchedAt: number, targetHost?: RemoteHost,
   ): Exchange | null {
     const { exchangeId, fingerprint } = identity
+    // A sender session hears from each child but an independent one.
+    const notify = !!sender && !!senderSessionOf(sender) && !order.independent
     const exchange = sender
       ? this.open({
           exchangeId,
@@ -263,9 +264,9 @@ export class SessionOrchestrator {
           targetSessionId,
           targetHostId: targetHost?.hostId,
           provider: order.provider,
-          notify: report,
+          notify,
           dispatchedAt, fingerprint,
-          parentExchangeIds: this.parentExchangeIdsOf(sender, report && !order.independent),
+          parentExchangeIds: this.parentExchangeIdsOf(sender, notify),
         })
       : null
     if (exchange) {
@@ -280,7 +281,6 @@ export class SessionOrchestrator {
         cwd: order.cwd,
         model: order.modelId,
         reasoningEffort: order.reasoningEffort,
-        fireAndForget: !report,
         dispatchedAt,
       }
       // A client opens the session on the host it runs on.
@@ -308,10 +308,10 @@ export class SessionOrchestrator {
     const identity = this.ledger.identify(senderSessionId, retryId, JSON.stringify({ kind: 'prompt', targetSessionId, hostId: target?.host.hostId, request }))
     if (identity.existing) return this.repeatedSend(identity.existing, message.waitMs ?? 0)
     const { exchangeId, fingerprint } = identity
-    const parentExchangeIds = this.parentExchangeIdsOf(senderSessionId, message.notify)
-    if (this.ledger.isAncestor(parentExchangeIds, targetSessionId)) {
-      throw new Error('A request cannot wait for its own ancestor. Use report=false for an update to the sender.')
-    }
+    // A message up the tree is not part of the request it answers: that request
+    // would wait for a reply from the session that waits for it.
+    const requestIds = this.parentExchangeIdsOf(senderSessionId, message.notify)
+    const parentExchangeIds = this.ledger.isAncestor(requestIds, targetSessionId) ? [] : requestIds
     // Stopped before this message opens: the stop settles the sender's earlier
     // messages to the target, never this one, which runs when the turn exits.
     if (message.restart) this.stop(senderSessionId, targetSessionId)
@@ -607,7 +607,7 @@ export class SessionOrchestrator {
     for (const childSessionId of childSessionIds) {
       const meta = this.runtime.sessionMeta(childSessionId)
       const delegation = meta?.delegation
-      if (!meta || delegation?.intent !== 'delegate' || this.exchanges.has(delegation.messageId)) continue
+      if (!meta || !delegation || this.exchanges.has(delegation.messageId)) continue
       log.info('session_child_interrupted_by_restart', { sessionId: childSessionId, parentSessionId: delegation.parentSessionId })
       this.delivery.deliver(delegation.parentSessionId, {
         exchangeId: delegation.messageId,
@@ -659,6 +659,8 @@ export class SessionOrchestrator {
       if (!this.apply(exchange, { type: 'rate_limited' })) continue
       exchange.rateLimitResetsAt = limit.resetsAt
       const update: AgentConversationUpdate = { phase: 'rate_limited', sessionId: exchange.targetSessionId, messageId: exchange.exchangeId }
+      // The notice below ends a waiting call; the client marks where the sender read it.
+      if (exchange.wait) update.endedWait = true
       if (limit.resetsAt) update.resetsAt = limit.resetsAt
       if (limit.limitType) update.limitType = limit.limitType
       this.publish(exchange, update)
@@ -683,7 +685,7 @@ export class SessionOrchestrator {
     if (!request) return
     for (const exchange of this.exchangesOf(run)) {
       if (this.apply(exchange, { type: 'input_requested', request })) {
-        this.publish(exchange, { phase: 'awaiting_input', sessionId: exchange.targetSessionId, messageId: exchange.exchangeId, request })
+        this.publish(exchange, { phase: 'awaiting_input', sessionId: exchange.targetSessionId, messageId: exchange.exchangeId, request, ...(exchange.wait && { endedWait: true }) })
         this.notify(exchange, requestNotice(exchange, request), `ask:${requestId(request)}`)
       }
     }
@@ -773,11 +775,13 @@ export class SessionOrchestrator {
     }
   }
 
-  /** A sender still waits on a reply its model will be woken for. After its
-   *  turn ends, this holds it in 'background' (docs/background-work.md). */
-  isAwaitingReplies(senderSessionId: string): boolean {
+  /** A sender still waits on a session that reports to it: a child at work or
+   *  a message not yet answered. After its turn ends, this holds it in
+   *  'background' (docs/background-work.md). An independent child reports to
+   *  nobody, so it does not hold it: Stop could not end that wait. */
+  isWaitingForAgents(senderSessionId: string): boolean {
     for (const exchange of this.exchanges.values()) {
-      if (exchange.kind !== 'independent' && exchange.senderSessionId === senderSessionId && exchange.notify && isOpenExchange(exchange)) return true
+      if (exchange.senderSessionId === senderSessionId && exchange.notify && isOpenExchange(exchange)) return true
     }
     return false
   }
@@ -996,6 +1000,8 @@ export class SessionOrchestrator {
     this.remoteFollows.delete(exchange.exchangeId)
     const update = settledUpdate(exchange, outcome, reply, run, taskId)
     update.settledAt = settledAt
+    // The report below ends a waiting call; the client marks where the sender read it.
+    if (exchange.wait) update.endedWait = true
     // Whatever the turn was still waiting on ended with it; the report says how.
     while (exchange.notices.length) this.withdrawNotice(exchange, exchange.notices[0]!)
     this.publish(exchange, update)
@@ -1014,7 +1020,7 @@ export class SessionOrchestrator {
       if (hasReport) this.ledger.markDelivery([exchange.exchangeId], 'disposed')
       return
     }
-    const awaitingOthers = this.isAwaitingReplies(senderSessionId)
+    const awaitingOthers = this.isWaitingForAgents(senderSessionId)
     if (hasReport) {
       this.delivery.deliver(senderSessionId, {
         exchangeId: exchange.exchangeId,

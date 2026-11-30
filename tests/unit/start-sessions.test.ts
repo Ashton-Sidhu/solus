@@ -29,7 +29,7 @@ let projection: typeof import('@solus/server/data/sessions/result-projection')
 let closeDb: () => void
 let directory: string
 const previous = process.env.SOLUS_DATA_DIR
-const starts: Array<{ sender?: string; order: SpawnOrder; report: boolean; wait?: number; key?: string }> = []
+const starts: Array<{ sender?: string; order: SpawnOrder; wait?: number; key?: string }> = []
 /** Spawns that have begun and not yet returned. */
 let inFlight = 0
 let mostInFlight = 0
@@ -56,8 +56,8 @@ beforeAll(async () => {
     loadPlanContent: async () => null, listPlans: async () => [], invalidatePlanCaches: () => {},
   })
   tools.setSessionOrchestration({
-    spawn: async (sender, order, report, wait, key) => {
-      const item = starts.push({ sender, order, report, wait, key }) - 1
+    spawn: async (sender, order, wait, key) => {
+      const item = starts.push({ sender, order, wait, key }) - 1
       mostInFlight = Math.max(mostInFlight, ++inFlight)
       await Promise.resolve()
       inFlight -= 1
@@ -133,7 +133,7 @@ for (const parent of ['claude-code', 'codex'] as const) {
     expect(result.ok).toBe(true)
     expect(result.text).toContain('child-0')
     expect(result.text).toContain('exchange-0')
-    expect(starts).toEqual([expect.objectContaining({ sender: `parent-${parent}`, report: true, wait: 0, key: 'review-1#0', order: expect.objectContaining({ provider: other, modelId: `${other}-default`, permissionMode: 'supervised', independent: false }) })])
+    expect(starts).toEqual([expect.objectContaining({ sender: `parent-${parent}`, wait: 0, key: 'review-1#0', order: expect.objectContaining({ provider: other, modelId: `${other}-default`, permissionMode: 'supervised', independent: false }) })])
   })
   test(`${parent} children on the same provider inherit its model and effort`, async () => {
     expect((await start.execute({ sessions: [{ prompt: 'Review' }] }, context(parent))).ok).toBe(true)
@@ -192,10 +192,20 @@ test('empty workspace values cannot turn an isolated launch into shared work', a
   expect(starts).toEqual([])
 })
 
-test('attachments, waiting, and reports keep their Solus behavior', async () => {
+test('attachments and waiting keep their Solus behavior', async () => {
   writeFileSync(join(directory, 'brief.md'), '# Brief')
-  expect((await start.execute({ sessions: [{ prompt: 'Review the brief', attachments: ['brief.md'], report: false }], wait_seconds: 30 }, context('codex'))).ok).toBe(true)
-  expect(starts[0]).toMatchObject({ wait: 30000, report: false, order: { attachments: [join(directory, 'brief.md')] } })
+  const result = await start.execute({ sessions: [{ prompt: 'Review the brief', attachments: ['brief.md'] }], wait_seconds: 30 }, context('codex'))
+  expect(result.ok).toBe(true)
+  expect(result.text).toContain('Its outcome comes back here.')
+  expect(starts[0]).toMatchObject({ wait: 30000, order: { attachments: [join(directory, 'brief.md')] } })
+})
+
+// WHY: a parent that does not hear from a child cannot tell the person how its
+// work goes. Whether it hears is the host's rule, so an agent cannot turn it off.
+test('a caller cannot turn off the report of a child', async () => {
+  const result = await start.execute({ sessions: [{ prompt: 'Quiet work', report: false }] }, context('codex'))
+  expect(result.ok).toBe(false)
+  expect(starts).toEqual([])
 })
 
 test('isolated sessions bind to the repository and selected commit before startup', async () => {
@@ -223,25 +233,26 @@ test('independent sessions inherit defaults but have no report, child ownership,
   const result = await start.execute({ sessions: [{ prompt: 'Independent work', independent: true }] }, context('codex'))
   expect(result.ok).toBe(true)
   expect(result.text).toContain('Independent, codex/codex-chosen')
-  expect(starts[0]).toMatchObject({ report: false, order: { independent: true, modelId: 'codex-chosen' } })
+  expect(result.text).not.toContain('Its outcome comes back here.')
+  expect(starts[0]).toMatchObject({ order: { independent: true, modelId: 'codex-chosen' } })
 })
 
-test('one call mixes providers, models, permission modes, reports, and kinds of session', async () => {
+test('one call mixes providers, models, permission modes, and kinds of session', async () => {
   // WHY: a lead staffs a plan in one call — a Codex implementer in its own
   // checkout, a Claude reviewer that only plans, and a separate conversation —
   // and each must start with exactly the settings its entry names.
   const result = await start.execute({ sessions: [
     { prompt: 'Implement', isolation: 'worktree' },
-    { prompt: 'Review', agent_provider: 'claude-code', model_id: 'claude-code-chosen', reasoning_effort: 'medium', permission_mode: 'plan', report: false },
+    { prompt: 'Review', agent_provider: 'claude-code', model_id: 'claude-code-chosen', reasoning_effort: 'medium', permission_mode: 'plan' },
     { prompt: 'Draft the announcement', independent: true },
   ] }, context('codex'))
   expect(result.ok).toBe(true)
   expect(mostInFlight).toBe(3)
-  expect(starts.map(({ report, order }) => ({ report, provider: order.provider, modelId: order.modelId, reasoningEffort: order.reasoningEffort, permissionMode: order.permissionMode, independent: order.independent })))
+  expect(starts.map(({ order }) => ({ provider: order.provider, modelId: order.modelId, reasoningEffort: order.reasoningEffort, permissionMode: order.permissionMode, independent: order.independent })))
     .toEqual([
-      { report: true, provider: 'codex', modelId: 'codex-chosen', reasoningEffort: 'high', permissionMode: 'supervised', independent: false },
-      { report: false, provider: 'claude-code', modelId: 'claude-code-chosen', reasoningEffort: 'medium', permissionMode: 'plan', independent: false },
-      { report: false, provider: 'codex', modelId: 'codex-chosen', reasoningEffort: 'high', permissionMode: 'supervised', independent: true },
+      { provider: 'codex', modelId: 'codex-chosen', reasoningEffort: 'high', permissionMode: 'supervised', independent: false },
+      { provider: 'claude-code', modelId: 'claude-code-chosen', reasoningEffort: 'medium', permissionMode: 'plan', independent: false },
+      { provider: 'codex', modelId: 'codex-chosen', reasoningEffort: 'high', permissionMode: 'supervised', independent: true },
     ])
   expect(reloaded(result.text)?.map((entry) => entry.provider)).toEqual(['codex', 'claude-code', 'codex'])
 })
@@ -254,7 +265,7 @@ test('settings of the whole call are only the wait and the retry key', async () 
 
 test('the tool is always loaded and states its default and its independent form', () => {
   expect(start.alwaysLoad).toBe(true)
-  expect(start.description).toContain('By default each is your child')
+  expect(start.description).toContain('Each is your child')
   expect(start.description).toContain('independent=true')
 })
 

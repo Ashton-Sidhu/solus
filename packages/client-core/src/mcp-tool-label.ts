@@ -15,7 +15,7 @@ export function mcpToolLabel(name: string): string | null {
   return `${rest.slice(0, split)} · ${rest.slice(split + 2)}`
 }
 
-const INTEGRATION_AGENT_TOOLS = new Set(['list_integration_resources', 'read_integration_resource', 'watch_integration_resource', 'connect_integration', 'add_mcp_server', 'read_project_mcp_servers', 'update_project_mcp_server'])
+const INTEGRATION_AGENT_TOOLS = new Set(['list_integration_resources', 'read_integration_resource', 'watch_integration_resource', 'connect_integration', 'add_mcp_server', 'read_mcp_servers', 'update_mcp_server'])
 
 const integrationInputSchema = z.object({
   server: z.string().optional(),
@@ -26,25 +26,40 @@ const integrationInputSchema = z.object({
   name: z.string().optional(),
 })
 
-/** `update_project_mcp_server`: its `server` is the change, not a server name. */
-const projectServerInputSchema = z.object({
+const scopeSchema = z.enum(['project', 'all_projects'])
+
+/** `read_mcp_servers` and `update_mcp_server`: `scope` says where; `server` is the change, not a server name. */
+const mcpServerInputSchema = z.object({
   name: z.string().optional(),
-  server: z.object({ enabled: z.boolean().optional(), url: z.string().optional(), command: z.string().optional() }).nullable().optional(),
+  scope: scopeSchema.optional(),
+  server: z.object({ enabled: z.boolean().optional(), move_to: scopeSchema.optional(), url: z.string().optional(), command: z.string().optional() }).nullable().optional(),
 })
 
-/** "Remove docs from the project", "Turn docs off in the project", "Set docs for the project". */
-function projectServerLabel(input: string | null | undefined): string {
-  let parsed: z.infer<typeof projectServerInputSchema> = {}
+function mcpServerInput(input: string | null | undefined): z.infer<typeof mcpServerInputSchema> {
   try {
-    parsed = (input && projectServerInputSchema.safeParse(JSON.parse(input)).data) || {}
+    return (input && mcpServerInputSchema.safeParse(JSON.parse(input)).data) || {}
   } catch {
-    parsed = {}
+    return {}
   }
-  const { name, server } = parsed
-  if (!name) return 'Change an MCP server of the project'
-  if (server === null) return `Remove ${name} from the project`
+}
+
+/** "Read the MCP servers of the project", "Read the MCP servers of all projects". */
+function readServersLabel(input: string | null | undefined): string {
+  return mcpServerInput(input).scope === 'all_projects' ? 'Read the MCP servers of all projects' : 'Read the MCP servers of the project'
+}
+
+/**
+ * "Remove docs from all projects", "Turn docs off in the project", "Make docs
+ * available in all projects", "Limit docs to the project", "Set docs for the project".
+ */
+function updateServerLabel(input: string | null | undefined): string {
+  const { name, scope, server } = mcpServerInput(input)
+  const where = scope === 'all_projects' ? 'all projects' : 'the project'
+  if (!name) return 'Change an MCP server'
+  if (server === null) return `Remove ${name} from ${where}`
+  if (server?.move_to) return server.move_to === 'all_projects' ? `Make ${name} available in all projects` : `Limit ${name} to the project`
   if (server && server.url === undefined && server.command === undefined && server.enabled !== undefined) return `Turn ${name} ${server.enabled ? 'on' : 'off'} in the project`
-  return `Set ${name} for the project`
+  return `Set ${name} for ${where}`
 }
 
 function integrationInput(input: string | null | undefined): z.infer<typeof integrationInputSchema> {
@@ -78,10 +93,10 @@ export function integrationAgentToolLabel(name: string, input?: string | null): 
       return onServer(`${watching === false ? 'stop watching' : 'watch'} ${uri ?? 'resource'}`)
     case 'add_mcp_server':
       return `Add ${serverName ?? 'an MCP server'} for every agent`
-    case 'read_project_mcp_servers':
-      return 'Read the MCP servers of the project'
-    case 'update_project_mcp_server':
-      return projectServerLabel(input)
+    case 'read_mcp_servers':
+      return readServersLabel(input)
+    case 'update_mcp_server':
+      return updateServerLabel(input)
     default:
       return service ? `Connect ${service}` : custom ? 'Connect a server' : 'Connect a service'
   }

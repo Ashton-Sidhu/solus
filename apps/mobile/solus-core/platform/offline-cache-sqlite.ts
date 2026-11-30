@@ -1,13 +1,14 @@
 // Adapted from T3 Code apps/mobile/src/persistence/mobile-database.ts (MIT, see UPSTREAM.md).
 import { openDatabaseAsync, type SQLiteDatabase } from 'expo-sqlite'
-import type { PullRequestCacheDatabase } from '@solus/client-core/pull-request-cache'
+import type { OfflineCacheDatabase } from '@solus/client-core/offline-cache'
 
 /**
- * The pull request cache in the app's own SQLite file. The bounds are not
- * here: `PullRequestCache` reads the entries and names the records to remove,
+ * The offline cache in the app's own SQLite file. The file keeps its
+ * first name, so a copy saved before the rename still reads. The bounds are not
+ * here: `OfflineCache` reads the entries and names the records to remove,
  * so the same rules run under test with the memory database.
  */
-export function sqlitePullRequestCache(name = 'solus-pull-requests.db'): PullRequestCacheDatabase {
+export function sqliteOfflineCacheDatabase(name = 'solus-pull-requests.db'): OfflineCacheDatabase {
   let opened: Promise<SQLiteDatabase> | null = null
   const open = async () => {
     const db = await openDatabaseAsync(name)

@@ -7,9 +7,10 @@ import {
   filterComposerPullRequestMatches,
   withLinkedComposerPullRequestsFirst,
 } from "@t3tools/shared/composerPullRequestMatches";
-import { resolveFilesystemReadAccess } from "@t3tools/client-runtime/state/filesystem";
-import { environmentSession } from "./session";
-import { useEnvironmentPresentation } from "./presentation";
+import { sameHostPath } from "@solus/contracts/host-path";
+import { searchFiles } from "../solus/checkout-files";
+import { useCheckoutAccess } from "../solus/use-checkout-files";
+import { useSearchFolders } from "../solus/use-session-controller";
 import { mergeBranchRefPages, type VcsRefTarget } from "@t3tools/client-runtime/state/vcs";
 import type {
   EnvironmentId,
@@ -40,7 +41,6 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { appAtomRegistry } from "./atom-registry";
 import { orchestrationEnvironment } from "./orchestration";
 import { olderSettledThreads, threadFamilies } from "./threads";
-import { projectEnvironment } from "./projects";
 import { useEnvironmentQuery } from "./query";
 import { msg, useMessages } from "gt-react-native";
 import { useVcsQueryScope, vcsEnvironment } from "./vcs";
@@ -90,6 +90,10 @@ const threadSearch = createThreadSearchResultsAtomFamily({
 export interface ComposerPathSearchTarget {
   readonly environmentId: EnvironmentId | null;
   readonly cwd: string | null;
+  /** The session or draft whose other folders on its host the search includes besides `cwd`. */
+  readonly threadId?: string | null;
+  /** A draft reads the roots of its codebase; a started session reads its granted folders. */
+  readonly isDraft?: boolean;
   readonly query: string | null;
 }
 
@@ -423,49 +427,50 @@ export function usePaginatedBranches(target: VcsRefTarget) {
 export function useComposerPathSearch(target: ComposerPathSearchTarget) {
   const resolve = useMessages();
   const query = normalizeComposerPathSearchQuery(target.query);
-  const normalizedTarget = { environmentId: target.environmentId, cwd: target.cwd, query };
+  // The working directory first, then each other folder on its host, once.
+  // A string key keeps the debounce stable when the folder list is a new array.
+  const otherFolders = useSearchFolders({
+    environmentId: target.environmentId,
+    threadId: target.threadId ?? null,
+    isDraft: target.isDraft === true,
+  });
+  const rootList = target.cwd === null ? null : [target.cwd];
+  for (const folder of otherFolders ? otherFolders.split("\0") : []) {
+    if (rootList && !rootList.some((root) => sameHostPath(root, folder))) rootList.push(folder);
+  }
+  const roots = rootList?.join("\0") ?? null;
+  const normalizedTarget = { environmentId: target.environmentId, roots, query };
   const debouncedTarget = useDebouncedValue(normalizedTarget, COMPOSER_PATH_SEARCH_DEBOUNCE_MS);
-  const fileAccessSession = useEnvironmentQuery(
-    debouncedTarget.environmentId === null
-      ? null
-      : environmentSession.sessionStateAtom(debouncedTarget.environmentId),
-  );
-  const fileEnvironment = useEnvironmentPresentation(debouncedTarget.environmentId);
-  const fileAccess = resolveFilesystemReadAccess(
-    {
-      isCatalogReady: fileEnvironment.isReady,
-      connection: fileEnvironment.presentation?.connection ?? null,
-      session: fileAccessSession.data,
-      sessionError: fileAccessSession.error,
-    },
-    resolve,
-  );
+  const fileAccess = useCheckoutAccess(debouncedTarget.environmentId);
   const { canReadFiles } = fileAccess;
   const scope = useVcsQueryScope(debouncedTarget.environmentId ?? "");
+  const searchRoots = debouncedTarget.roots?.split("\0") ?? null;
   const searchTarget =
     debouncedTarget.environmentId !== null &&
-    debouncedTarget.cwd !== null &&
+    searchRoots !== null &&
     debouncedTarget.query !== null
       ? {
           environmentId: debouncedTarget.environmentId,
+          accountKey: fileAccess.accountKey,
           input: {
-            cwd: debouncedTarget.cwd,
+            cwd: searchRoots[0]!,
+            roots: searchRoots,
             query: debouncedTarget.query.slice(0, 256).replace(/[\uD800-\uDBFF]$/, ""),
             limit: COMPOSER_PATH_SEARCH_LIMIT,
           },
         }
       : null;
   const result = useEnvironmentQuery(
-    canReadFiles && searchTarget !== null ? projectEnvironment.searchEntries(searchTarget) : null,
+    canReadFiles && searchTarget !== null ? searchFiles(searchTarget) : null,
   );
   const hasTarget = searchTarget !== null;
   const isSameCheckout =
     normalizedTarget.environmentId === debouncedTarget.environmentId &&
-    normalizedTarget.cwd === debouncedTarget.cwd;
+    normalizedTarget.roots === debouncedTarget.roots;
 
   const sourceKey =
     canReadFiles && hasTarget && isSameCheckout
-      ? JSON.stringify([scope, debouncedTarget.environmentId, debouncedTarget.cwd])
+      ? JSON.stringify([scope, debouncedTarget.environmentId, debouncedTarget.roots])
       : null;
   const [settled, setSettled] = useState<{
     readonly sourceKey: string;
@@ -482,7 +487,7 @@ export function useComposerPathSearch(target: ComposerPathSearchTarget) {
       : result.data;
 
   return {
-    // Entries from another checkout must not be offered while the new one is debounced.
+    // Entries from another checkout or folder set must not be offered while the new one is debounced.
     entries: sourceKey !== null ? (shownData?.entries ?? []) : [],
     error:
       !hasTarget || fileAccess.isPending

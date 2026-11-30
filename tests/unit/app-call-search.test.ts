@@ -36,7 +36,7 @@ test('a search of the call log finds a call by the text it holds, in any case, a
   // way. The host searches, so a match is found past the page a view read.
   await store.insertApp({
     id: appId, organizationId: 'local', ownerKey: 'owner', slug: 'search', name: 'Search', description: '', customName: null, customDescription: null, colorHue: null, activeVersion: 1, stopped: false,
-    agentAccess: true, repository: '/nowhere', latestRevision: null, project: null, createdBy: { kind: 'system' }, webhookIds: {}, createdAt: 0, updatedAt: 0,
+    agentAccess: true, operationAgentSettings: {}, repository: '/nowhere', latestRevision: null, project: null, createdBy: { kind: 'system' }, webhookIds: {}, createdAt: 0, updatedAt: 0,
   })
   await record('c1', 'save', 1000, { title: 'Invoice-4471' })
   await record('c2', 'save', 2000, { title: 'other' }, { logs: [{ atMs: 3, level: 'warn', text: 'Slow upstream: 4s' }] })

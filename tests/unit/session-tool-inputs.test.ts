@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { deferSessionToolInputs, selectSessionToolInputs } from '@solus/server/data/sessions/session-tool-inputs'
+import { deferSavedArtifactHtml, deferSessionToolInputs, selectSessionToolInputs } from '@solus/server/data/sessions/session-tool-inputs'
 import { projectSessionHistory } from '@solus/server/data/sessions/result-projection'
 import type { SessionLoadMessage } from '@solus/contracts/session-history'
 
@@ -59,4 +59,31 @@ test('a viewed image keeps its path when the history page defers a long tool inp
   const [row] = deferSessionToolInputs([input])
   expect(row?.viewedImagePath).toBe(path)
   expect(row?.toolInput).not.toContain(path)
+})
+
+test('deferSavedArtifactHtml defers older saved artifact HTML on combined Codex tool rows', () => {
+  // WHY: Codex puts `artifactWorkRef` on the `role: "tool"` row itself rather
+  // than on a separate `tool_result` row; older renders still defer their HTML.
+  const messages = projectSessionHistory([
+    {
+      role: 'tool',
+      toolId: 'call-1',
+      toolName: 'solus.render_artifact',
+      toolInput: JSON.stringify({ title: 'First', html: '<h1>First</h1>' }),
+      content: 'Rendered "First" in the conversation and saved it as an artifact (id: work-1).',
+      timestamp: 1,
+    },
+    {
+      role: 'tool',
+      toolId: 'call-2',
+      toolName: 'solus.render_artifact',
+      toolInput: JSON.stringify({ title: 'Second', html: '<h1>Second</h1>' }),
+      content: 'Rendered "Second" in the conversation and saved it as an artifact (id: work-2).',
+      timestamp: 2,
+    },
+  ])
+  const deferred = deferSavedArtifactHtml(messages)
+  expect(JSON.parse(deferred[0].toolInput!)).toEqual({ title: 'First' })
+  expect(deferred[0].toolInputKey).toBeTruthy()
+  expect(JSON.parse(deferred[1].toolInput!)).toEqual({ title: 'Second', html: '<h1>Second</h1>' })
 })

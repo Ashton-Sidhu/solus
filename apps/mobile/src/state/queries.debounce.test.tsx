@@ -1,4 +1,4 @@
-import { AuthFilesystemReadScope, EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts";
 import { RegistryContext } from "@effect/atom-react";
 import type { VcsRefTarget } from "@t3tools/client-runtime/state/vcs";
 import type { VcsListRefsResult } from "@t3tools/contracts";
@@ -8,7 +8,7 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 
 const mocks = vi.hoisted(() => ({
-  sessionAtom: {},
+  otherFolders: "",
   searchEntriesAtom: {},
   searchPending: false,
   searchData: { entries: [{ path: "src/only-in-original.ts", kind: "file" }] },
@@ -18,19 +18,12 @@ const mocks = vi.hoisted(() => ({
   scope: "account:initial-connection",
 }));
 
-vi.mock("./session", () => ({
-  environmentSession: { sessionStateAtom: () => mocks.sessionAtom },
+vi.mock("../solus/use-checkout-files", () => ({
+  useCheckoutAccess: () => ({ accountKey: "account", canReadFiles: true, isPending: false, error: null }),
 }));
-vi.mock("./presentation", () => ({
-  useEnvironmentPresentation: () => ({
-    isReady: true,
-    presentation: { connection: { phase: "connected", error: null } },
-  }),
-}));
+vi.mock("../solus/use-session-controller", () => ({ useSearchFolders: () => mocks.otherFolders }));
+vi.mock("../solus/checkout-files", () => ({ searchFiles: mocks.searchEntries }));
 vi.mock("./pull-requests", () => ({ composerPullRequests: {} }));
-vi.mock("./projects", () => ({
-  projectEnvironment: { searchEntries: mocks.searchEntries },
-}));
 vi.mock("./atom-registry", () => ({ appAtomRegistry: { refresh: mocks.refresh } }));
 vi.mock("./orchestration", () => ({ orchestrationEnvironment: {} }));
 vi.mock("./vcs", () => ({
@@ -41,11 +34,9 @@ vi.mock("./threads", () => ({ olderSettledThreads: {}, threadFamilies: {} }));
 vi.mock("./query", () => ({
   useEnvironmentQuery: (atom: unknown) => ({
     data:
-      atom === mocks.sessionAtom
-        ? { authenticated: true, scopes: [AuthFilesystemReadScope] }
-        : atom === mocks.searchEntriesAtom
-          ? (mocks.searchPending ? null : mocks.searchData)
-          : null,
+      atom === mocks.searchEntriesAtom
+        ? (mocks.searchPending ? null : mocks.searchData)
+        : null,
     error: null,
     isPending: atom === mocks.searchEntriesAtom && mocks.searchPending,
     refresh: () => {},
@@ -110,7 +101,8 @@ it.each([
   act(() => vi.advanceTimersByTime(1));
   expect(mocks.searchEntries).toHaveBeenCalledExactlyOnceWith({
     environmentId: target.environmentId,
-    input: { cwd: target.cwd, query: expected, limit: 20 },
+    accountKey: "account",
+    input: { cwd: target.cwd, roots: [target.cwd], query: expected, limit: 20 },
   });
 });
 
@@ -138,7 +130,8 @@ it.each([
   act(() => vi.advanceTimersByTime(1));
   expect(mocks.searchEntries).toHaveBeenCalledExactlyOnceWith({
     environmentId: changed.environmentId,
-    input: { cwd: changed.cwd, query: changed.query.slice(0, 256), limit: 20 },
+    accountKey: "account",
+    input: { cwd: changed.cwd, roots: [changed.cwd], query: changed.query.slice(0, 256), limit: 20 },
   });
 });
 
@@ -155,6 +148,23 @@ it.each([
   harness.render(changed);
   expect(harness.result?.isPending).toBe(true);
   expect(harness.result?.entries).toEqual([]);
+});
+
+it("does not offer results from the previous folder set while a new one is debounced", () => {
+  using harness = setup();
+  mocks.otherFolders = "";
+  harness.render({ ...target, threadId: "session-1" });
+  act(() => vi.advanceTimersByTime(200));
+  expect(harness.result?.entries).toHaveLength(1);
+
+  mocks.otherFolders = "/api";
+  harness.render({ ...target, threadId: "session-1" });
+  expect(harness.result).toMatchObject({ entries: [], isPending: true });
+  act(() => vi.advanceTimersByTime(200));
+  expect(mocks.searchEntries).toHaveBeenLastCalledWith(
+    expect.objectContaining({ input: expect.objectContaining({ roots: [target.cwd, "/api"] }) }),
+  );
+  mocks.otherFolders = "";
 });
 
 it("keeps compiled branch results stable and resets pagination for a new target or refresh", () => {

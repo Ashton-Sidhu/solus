@@ -13,7 +13,7 @@ import { getDatabase } from '@solus/server/db/database'
 import { TEST_HANDLER_CTX } from './helpers/handler-ctx'
 import { MobileSessionCache } from '../../apps/mobile/solus-core/features/threads/session-cache'
 import { ThreadDirectory } from '../../apps/mobile/solus-core/features/threads/thread-directory'
-import { memoryPullRequestCacheDatabase, PullRequestCache } from '@solus/client-core/pull-request-cache'
+import { memoryOfflineCacheDatabase, OfflineCache } from '@solus/client-core/offline-cache'
 
 test('one opening response supplies the first 32 rows and older pins, and restores their badges offline', async () => {
   const now = Date.now()
@@ -69,7 +69,7 @@ test('one opening response supplies the first 32 rows and older pins, and restor
   expect(opening.pinnedRecords.some(row => row.sessionId === 'startup-44')).toBe(false)
   expect(opening.nextCursor).toBeTruthy()
 
-  const cache = new MobileSessionCache(new PullRequestCache(memoryPullRequestCacheDatabase()), () => 'account')
+  const cache = new MobileSessionCache(new OfflineCache(memoryOfflineCacheDatabase()), () => 'account')
   const host = { id: 'h', label: 'Machine' }
   const registry = { host: () => host, hosts: () => [host] }
   const connection = { state: { sessionGeneration: 1 }, api: { sessionRecordList: async () => ({ records: [], indexing: false }) } }

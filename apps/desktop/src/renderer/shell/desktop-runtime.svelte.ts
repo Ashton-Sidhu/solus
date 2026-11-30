@@ -19,7 +19,6 @@ import { toasts } from "@solus/workspace-ui/lib/toasts";
 
 
 import { setupAgentEvents } from "@solus/workspace-ui/hooks/agentEvents.svelte";
-import { materializeTabs } from "@solus/workspace-ui/contexts/workspace/session-bootstrap";
 
 import { serverConnections } from "@solus/client-core/server-connections";
 import { connectionsNav } from "@solus/workspace-ui/components/connections/connections-nav.svelte";
@@ -90,7 +89,7 @@ export function installDesktopRuntime(core: DesktopAppCore) {
   // known workspace path. The async runtime attach (createTab/bind/transcript)
   // and fresh start() reconciliation run later from the effect below.
   session.lifecycle.hydrateAgentsFromCache();
-  materializeTabs(session);
+  session.bootstrap.materializeTabs();
 
   // Electron-only: analytics is desktop-side. It starts only once the embedded
   // host's policy is read: a policy that turns analytics off wins over the

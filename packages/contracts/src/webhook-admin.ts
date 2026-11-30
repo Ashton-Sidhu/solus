@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { WEBHOOK_REACHES } from './webhooks'
 
 /**
  * The organization admin view of webhooks (docs/plans/webhooks.md §2.7): what a host
@@ -22,7 +23,8 @@ export const webhookAdminRecordSchema = z.object({
   name: label,
   ownerUserId: id,
   projectName: label.nullable(),
-  urlMode: z.enum(['cloud', 'direct', 'none']),
+  /** How far the webhook's URLs reach (`WebhookReach`). */
+  reach: z.enum(WEBHOOK_REACHES),
   /** The owner's switch. An admin pause is apart, in Solus Cloud. */
   state: z.enum(['active', 'paused']),
   /** `start_session`, `send_to_session`, `run_automation`, and later types. */
@@ -80,7 +82,7 @@ export const webhookAdminEntrySchema = z.object({
   ownerUserId: id,
   ownerName: z.string().nullable(),
   projectName: z.string().nullable(),
-  urlMode: z.enum(['cloud', 'direct', 'none']),
+  reach: z.enum(WEBHOOK_REACHES),
   state: z.enum(['active', 'paused']),
   actionTypes: z.array(z.string()),
   /** Set while an admin pause stands. */

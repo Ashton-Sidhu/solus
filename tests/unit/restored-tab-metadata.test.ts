@@ -183,7 +183,7 @@ describe('restored tab metadata', () => {
 
     const localChild = restoredSession()
     applyRestoredSessionMeta(localChild, meta({
-      delegation: { parentSessionId: 'local-parent', rootSessionId: 'local-parent', messageId: 'm1', depth: 1, intent: 'delegate', createdAt: 1 },
+      delegation: { parentSessionId: 'local-parent', rootSessionId: 'local-parent', messageId: 'm1', depth: 1, createdAt: 1 },
     }))
     expect(localChild.parentSessionId).toBe('local-parent')
 

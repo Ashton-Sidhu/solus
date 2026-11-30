@@ -51,6 +51,7 @@ function stateOf(summary: AppSummary): AppState {
   return {
     app: summary,
     descriptor: null,
+    operationAgentSettings: {},
     roles: [],
     secrets: [],
     network: ['api.example.com'],
@@ -279,7 +280,7 @@ describe('the words of the app surface', () => {
   })
 
   test('the call log names each caller in words', () => {
-    const webhooks = [{ name: 'issueOpened', run: 'onIssue', webhookId: 'w1', enabled: true, urlMode: 'cloud' as const, url: null, secret: null, problem: null }]
+    const webhooks = [{ name: 'issueOpened', run: 'onIssue', webhookId: 'w1', enabled: true, reach: 'internet' as const, url: null, secret: null, problem: null }]
     expect(callerText({ kind: 'ui' })).toBe('The UI')
     expect(callerText({ kind: 'agent', sessionId: 's1' })).toBe('An agent')
     expect(callerText({ kind: 'schedule', name: 'digest' })).toBe('Schedule digest')

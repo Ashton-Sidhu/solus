@@ -197,6 +197,28 @@ describe("reference token markdown", () => {
     expect(parseReferenceTokens('@"My Notes')).toEqual([]);
   });
 
+  test("a pull request of another repository of the session names that repository and its folder", () => {
+    // WHY: a codebase session lists pull requests of each member. `#12` alone
+    // opened in the transcript's own project, so a pull request of another
+    // member opened the wrong one, and the agent could not tell them apart.
+    const other: ReferenceToken = {
+      kind: "pr",
+      number: 12,
+      title: "Fix login",
+      repo: { host: "github.com", owner: "acme", repo: "api" },
+      cwd: "/code/api",
+    };
+    const markdown = serializeReferenceToken(other);
+    expect(markdown).toBe("[api#12 Fix login](pr://ref?number=12&repo=github.com%2Facme%2Fapi&cwd=%2Fcode%2Fapi)");
+    expect(parseReferenceTokens(markdown).map((found) => found.token)).toEqual([other]);
+    expect(referenceCopyText(other)).toBe("api#12 Fix login");
+
+    // A pull request of the working directory keeps the short form.
+    const own: ReferenceToken = { kind: "pr", number: 12, title: "Fix login" };
+    expect(serializeReferenceToken(own)).toBe("[#12 Fix login](pr://ref?number=12)");
+    expect(parseReferenceTokens(serializeReferenceToken(own)).map((found) => found.token)).toEqual([own]);
+  });
+
   test("ignores malformed Solus links instead of hiding editable source", () => {
     const malformed =
       "[Broken](plan://ref?planId=missing-required-fields) " +

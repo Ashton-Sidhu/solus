@@ -1,5 +1,5 @@
 import type { StatusCardState, StatusCardStep } from '@solus/contracts/types'
-import { AGENT_SETUP_STEP, WORKTREE_SETUP_STEPS } from '@solus/contracts/setup-card'
+import { AGENT_SETUP_STEP, CODEBASE_COPY_STEP_LABEL, WORKTREE_SETUP_STEPS } from '@solus/contracts/setup-card'
 
 export type RemoteDispatchPhase = 'connecting' | 'repository' | 'ready'
 
@@ -7,6 +7,8 @@ export interface RemoteDispatchCardOptions {
   tabId: string
   hostLabel: string
   phase: RemoteDispatchPhase
+  /** The run's codebase goes with it: the step copies each member (docs/plans/run-on-codebases.md). */
+  copiesCodebase?: boolean
   error?: {
     step: 'connection' | 'repository'
     message: string
@@ -18,7 +20,7 @@ const FUTURE_STEPS: StatusCardStep[] = [...WORKTREE_SETUP_STEPS, AGENT_SETUP_STE
 
 /** One card that begins in the host picker and hands off to backend setup. */
 export function buildRemoteDispatchCard(options: RemoteDispatchCardOptions): StatusCardState {
-  const { tabId, hostLabel, phase, error } = options
+  const { tabId, hostLabel, phase, copiesCodebase, error } = options
   const connectionDone = phase !== 'connecting' || error?.step === 'repository'
   const repositoryDone = phase === 'ready'
   const connectionStep: StatusCardStep = {
@@ -29,7 +31,7 @@ export function buildRemoteDispatchCard(options: RemoteDispatchCardOptions): Sta
   if (error?.step === 'connection') connectionStep.detail = error.message
   const repositoryStep: StatusCardStep = {
       id: 'repository',
-      label: 'Preparing repository',
+      label: copiesCodebase ? CODEBASE_COPY_STEP_LABEL : 'Preparing repository',
       status: error?.step === 'repository'
         ? 'error'
         : repositoryDone

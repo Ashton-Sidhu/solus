@@ -99,7 +99,6 @@ function useSampleContent() {
       },
       iconUrl: null,
       nameLabel: null,
-      history: [],
     },
     subagents: 2,
     timeLabel: relativeTime(new Date(SAMPLE_NOW - 3 * HOUR).toISOString(), SAMPLE_NOW, m),

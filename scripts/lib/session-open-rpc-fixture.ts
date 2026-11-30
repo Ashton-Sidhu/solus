@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import type { SessionMeta, SessionLineageResolution } from '@solus/contracts/types'
-import { INITIAL_HISTORY_TURNS, prefetchSessionHistoryPage, requestSessionHistoryPage } from '@solus/client-core/session-history-page'
+import { INITIAL_HISTORY_TURNS, SessionHistoryReader } from '@solus/client-core/session-history-page'
+import { SessionHistoryCache } from '@solus/client-core/session-history-cache'
 import type { SessionHistoryPageRequest } from '@solus/contracts/session-history'
 import { readSessionMeta, stampSessionMeta } from '@solus/client-core/session-meta'
 import { checkoutGit, checkoutPlace, folderLocation, projectHome, runHost } from '@solus/workspace-ui/contexts/workspace/run-location'
@@ -49,9 +50,17 @@ export function sessionOpenRpcFixture(tabCount = 1, options: { lineage?: Session
     describeSession: (key: string) => rpc('describeSession', [key], { lineage: options.lineage ?? null }),
     loadSessionPage: (request: SessionHistoryPageRequest) => {
       historyRequests.push(request)
-      return rpc('loadSessionPage', [request.sessionId], { messages: [{ id: 'answer', role: 'assistant' as const, content: 'Ready', timestamp: 1 }], before: null })
+      return rpc('loadSessionPage', [request.sessionId], {
+        messages: [{ id: 'answer', role: 'assistant' as const, content: 'Ready', timestamp: 1 }],
+        before: null,
+        ...(request.openSession && {
+          openingDescription: { lineage: options.lineage ?? null, meta: null },
+          resumedWatch: { sessionId: sessions[0].id, runtime: null },
+        }),
+      })
     },
     watchSession: () => rpc('watchSession', [], { sessionId: sessions[0].id, runtime: null }),
+    unwatchSession: () => Promise.resolve(),
   }]))
   const hosts = { presenceOf: () => 'present' as const, resolveId: (id: string) => id, apiFor: (id: string) => apis.get(id)! }
   const workspace = {
@@ -72,10 +81,12 @@ export function sessionOpenRpcFixture(tabCount = 1, options: { lineage?: Session
     issuesStore: { ensureSessionBinding: async () => null },
     planStore: { hydrateAnnotations: async () => {} },
     lifecycle: { recomputeChangedFiles: () => {}, reconcileQueuedPrompts: () => {} },
-    applyPendingQuestions: () => {},
+    applyWatchReply: () => {},
     adoptSessionId: () => {},
     refreshThreadGoal: async () => {},
   }
+  // A fixture reader of its own: its early reads never leak into another fixture.
+  const reader = new SessionHistoryReader(new SessionHistoryCache())
   const dependencies = {
     serverConnections: hosts,
     runHost,
@@ -86,7 +97,6 @@ export function sessionOpenRpcFixture(tabCount = 1, options: { lineage?: Session
     readSessionMeta: (serverId: string, sessionId: string) => readSessionMeta(serverId, sessionId, hosts),
     applyRestoredSessionMeta: () => {},
     isSessionBusyStatus: () => false,
-    prioritizeTabHydration: () => {},
     loadRestoredSessionTranscript: async (_workspace: typeof workspace, args: { sessionId: string; history?: Promise<{ messages: FixtureMessage[] }> }) => {
       transcriptIdentities.push(args.sessionId)
       return {
@@ -97,10 +107,12 @@ export function sessionOpenRpcFixture(tabCount = 1, options: { lineage?: Session
     replaceHydratedMessages: (session: typeof sessions[number], messages: typeof sessions[number]['messages']) => {
       session.messages.splice(0, session.messages.length, ...messages)
     },
-    requestSessionHistoryPage,
+    sessionHistoryReader: reader,
+    canReusePaintedPage: () => false,
+    seedCachedSessionTranscript: () => ({ page: null }),
     fitTranscriptToWatch: async () => {},
     afterPaint: async () => {},
-    markStartupTranscriptApplied: () => {},
+    startupTranscript: { markApplied: () => {} },
     applyRuntimeConfig: () => {},
     followThreadProvider: (session: { threadProvider?: string }, provider: string) => { session.threadProvider = provider },
     nextMsgId: () => 'message',
@@ -115,7 +127,7 @@ export function sessionOpenRpcFixture(tabCount = 1, options: { lineage?: Session
   }
   return {
     reads, historyRequests, transcriptIdentities, environmentReads, eventHolds, session: sessions[0],
-    prefetch: () => prefetchSessionHistoryPage(apis.get(runHost(tabs[0]))!, {
+    prefetch: () => reader.prefetch(apis.get(runHost(tabs[0]))!, runHost(tabs[0]), {
       sessionId: tabs[0].sessionId, projectPath: checkoutPlace(tabs[0]).path,
       provider: tabs[0].provider, turnLimit: INITIAL_HISTORY_TURNS, deferArtifactHtml: true, replyLayout: true,
     }),

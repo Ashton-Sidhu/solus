@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { AppJsonSchema, AppOperation } from '@solus/contracts/apps'
+import type { AppJsonSchema, AppOperation, AppOperationAgentSetting } from '@solus/contracts/apps'
 
 /**
  * How the Operations section of an app's Manage page names an operation, on
@@ -7,6 +7,18 @@ import type { AppJsonSchema, AppOperation } from '@solus/contracts/apps'
  * app's data, what it takes, what it answers, and how long it may take. The
  * schemas become fields a person reads; the raw JSON Schema stays one tap away.
  */
+
+/** The three things agents may do with an operation, in the order a picker lists them, with what each means. */
+export const OPERATION_AGENT_SETTINGS: readonly { setting: AppOperationAgentSetting; label: string; detail: string }[] = [
+  { setting: 'ask', label: 'Ask first', detail: 'An agent asks you before each call. An app outside Solus needs full access.' },
+  { setting: 'run', label: 'Run', detail: 'An agent calls it as a tool.' },
+  { setting: 'off', label: 'Off', detail: 'No agent can call it. Its UI, schedules, and webhooks still can.' },
+]
+
+/** "Ask first", "Run", or "Off". */
+export function operationAgentSettingLabel(setting: AppOperationAgentSetting): string {
+  return OPERATION_AGENT_SETTINGS.find((entry) => entry.setting === setting)?.label ?? setting
+}
 
 /** "Reads" for a query, which gets a read-only database; "Writes" for a mutation. */
 export function operationKindLabel(kind: AppOperation['kind']): string {

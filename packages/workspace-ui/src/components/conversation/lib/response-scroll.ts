@@ -27,15 +27,17 @@ export function settleScroll(
   return new Promise((resolve) => {
     let stableFrames = 0
     let frames = 0
+    let hadWrite = false
     const reconcile = () => {
       const top = target()
       frames += 1
       if (isCancelled() || top === undefined || frames > SETTLE_MAX_FRAMES) return resolve()
       const clamped = Math.max(0, Math.min(top, element.scrollHeight - element.clientHeight))
       if (Math.abs(element.scrollTop - clamped) > 1) {
+        hadWrite = true
         stableFrames = 0
         element.scrollTop = clamped
-      } else if (++stableFrames >= 2) return resolve()
+      } else if (++stableFrames >= (hadWrite ? 2 : 1)) return resolve()
       requestAnimationFrame(reconcile)
     }
     requestAnimationFrame(reconcile)

@@ -16,6 +16,9 @@ import type { PullRequest } from '@solus/contracts/providers'
 import type { Issue, IssueLink } from '@solus/contracts/task-types'
 import type { PlanStore, WorkspaceContext } from '../../../contexts'
 import type { PrsStore } from '../../../contexts/prs/prs.store.svelte'
+import { searchFolders } from '../../../lib/search-folders'
+import { prReferencePrefix, type PrReferenceToken } from '../reference-tokens'
+import { repositoryKeyOf } from '@solus/contracts/repository-key'
 import { matchesOpenProjects } from '../../../lib/sessionUtils'
 import { threadTime } from '../../../lib/relative-time'
 import { triggerSummary } from '../../automations/lib/automation-format'
@@ -105,6 +108,8 @@ export interface ReferenceIndexDeps {
   pullRequests: PrsStore
   planStore: PlanStore
   workingDirectory: () => string | undefined
+  /** Other folders of the composer on the same host: their plans are listed too. */
+  otherFolders?: () => readonly string[]
   /** Tab whose server owns the session listing. Omit where there is no tab —
    *  the sessions category is then simply empty. */
   tabId?: () => string | undefined
@@ -113,8 +118,17 @@ export interface ReferenceIndexDeps {
   hosts?: () => readonly FleetMachine[]
 }
 
+/** An open pull request, and the folder it was read from when that is not the working directory. */
+interface PullRequestCandidate {
+  pr: PullRequest
+  folder?: string
+}
+
+/** How many sessions `#` lists: the newest by last activity. */
+const SESSION_CANDIDATE_LIMIT = 200
+
 export class ReferenceIndex {
-  #prCandidates = $state<PullRequest[]>([])
+  #prCandidates = $state<PullRequestCandidate[]>([])
   #sessionCandidates = $state<SessionMeta[]>([])
   /** The host is still reading its sessions into its index for the first
    *  time, so the sessions category is not complete yet. */
@@ -125,11 +139,11 @@ export class ReferenceIndex {
   constructor(private deps: ReferenceIndexDeps) {}
 
   planItems = $derived.by((): MenuItem[] => {
-    const workingDirectory = this.deps.workingDirectory()
+    const folders = searchFolders(this.deps.workingDirectory(), this.deps.otherFolders?.() ?? [])
     return filterPlanAutocompleteDescriptors(
       [...this.deps.planStore.cachedDescriptors],
       '',
-      workingDirectory ? [workingDirectory] : this.deps.session.openProjectScopeRoots,
+      folders.length > 0 ? folders : this.deps.session.openProjectScopeRoots,
     ).map((descriptor) => ({
       id: `plan:${planKey(descriptor.sessionId, descriptor.planToolUseId)}`,
       title: descriptor.title,
@@ -169,18 +183,28 @@ export class ReferenceIndex {
   )
 
   prItems = $derived.by((): MenuItem[] =>
-    this.#prCandidates.map((pr) => ({
-      id: `pr:${pr.number}`,
-      title: `#${pr.number} ${pr.title}`,
-      meta: pr.draft ? `draft · ${pr.author}` : `${pr.state} · ${pr.author}`,
-      when: freshness(pr.updatedAt),
-      icon: GLYPH.pr,
-      mono: false,
-      monoMeta: false,
-      refKind: 'pr' as const,
-      kindNoun: KIND_NOUN.pr,
-      token: { kind: 'pr', number: pr.number, title: pr.title },
-    })),
+    this.#prCandidates.map(({ pr, folder }) => {
+      // A pull request of another folder names its repository and that folder,
+      // so the chip reads `api#12` and opens there.
+      const token: PrReferenceToken = {
+        kind: 'pr',
+        number: pr.number,
+        title: pr.title,
+        ...(folder && { repo: pr.baseRepo, cwd: folder }),
+      }
+      return {
+        id: `pr:${repositoryKeyOf(pr.baseRepo)}#${pr.number}`,
+        title: `${prReferencePrefix(token)} ${pr.title}`,
+        meta: pr.draft ? `draft · ${pr.author}` : `${pr.state} · ${pr.author}`,
+        when: freshness(pr.updatedAt),
+        icon: GLYPH.pr,
+        mono: false,
+        monoMeta: false,
+        refKind: 'pr' as const,
+        kindNoun: KIND_NOUN.pr,
+        token,
+      }
+    }),
   )
 
   sessionItems = $derived.by((): MenuItem[] => {
@@ -400,8 +424,8 @@ export class ReferenceIndex {
         .ensureLoaded()
         .then(() => this.#loadTaskLinks())
         .catch(() => {})
-      void this.#loadSessions()
     }
+    void this.#loadSessions()
     void this.#loadPullRequests()
   }
 
@@ -418,35 +442,50 @@ export class ReferenceIndex {
     }
   }
 
+  /** The open pull requests of each folder of the composer. The working
+   *  directory is read first, so a repository that two folders hold is listed
+   *  as the working directory's. */
   async #loadPullRequests(): Promise<void> {
     const requestId = ++this.#prLoadId
     const workingDirectory = this.deps.workingDirectory()
-    const context = workingDirectory
-      ? this.deps.session.ctxForDirectory(workingDirectory)
-      : this.deps.session.ctx
-    const api = this.deps.session.apiForContext(context)
-    try {
-      const result = await this.deps.pullRequests
-        .get(api, serverConnections.serverIdForApi(api), context)
-        .query({ state: 'open' })
-      if (requestId !== this.#prLoadId) return
-      this.#prCandidates = [...result.items].sort(
-        (a, b) => timestamp(b.updatedAt) - timestamp(a.updatedAt),
-      )
-    } catch {
-      // A repo with no host connection simply has no pull requests to offer.
-    }
+    const folders: (string | undefined)[] = workingDirectory
+      ? searchFolders(workingDirectory, this.deps.otherFolders?.() ?? [])
+      : [undefined]
+    const lists = await Promise.all(folders.map(async (folder, index): Promise<PullRequestCandidate[]> => {
+      const context = folder ? this.deps.session.ctxForDirectory(folder) : this.deps.session.ctx
+      const api = this.deps.session.apiForContext(context)
+      try {
+        const result = await this.deps.pullRequests
+          .get(api, serverConnections.serverIdForApi(api), context)
+          .query({ state: 'open' })
+        return result.items.map((pr) => (index > 0 && folder ? { pr, folder } : { pr }))
+      } catch {
+        // A folder with no repository or no host connection has no pull requests to offer.
+        return []
+      }
+    }))
+    if (requestId !== this.#prLoadId) return
+    const seen = new Set<string>()
+    this.#prCandidates = lists
+      .flat()
+      .filter(({ pr }) => {
+        const key = `${repositoryKeyOf(pr.baseRepo)}#${pr.number}`
+        return !seen.has(key) && !!seen.add(key)
+      })
+      .sort((a, b) => timestamp(b.pr.updatedAt) - timestamp(a.pr.updatedAt))
   }
 
   async #loadSessions(): Promise<void> {
     const requestId = ++this.#sessionLoadId
-    const workingDirectory = this.deps.workingDirectory()
     const tabId = this.deps.tabId?.()
-    if (!workingDirectory || !tabId) return
+    if (!tabId) return
     try {
+      // The run host's sessions in every project, not only this one's: a
+      // session in another project is often the one to point at. The newest
+      // ones only, so opening `#` does not read every page of a long history.
       const { records, indexing } = await this.deps.session
         .apiFor(tabId)
-        .sessionRecordList({ projectPath: workingDirectory, includeWorktrees: true, scope: 'all' })
+        .sessionRecordList({ scope: 'all', limit: SESSION_CANDIDATE_LIMIT })
       if (requestId !== this.#sessionLoadId) return
       this.sessionsIndexing = indexing
       const sourceServerId = runHost(this.deps.session.runFor(tabId))

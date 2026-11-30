@@ -5,7 +5,6 @@ import { sessionListStore } from '../workspace/session-list.store.svelte'
 import { notificationHubStore } from '../notifications/notification-hub.store.svelte'
 import { TransportDisconnectedError } from '@solus/client-core/ws-transport'
 import type { HostReadiness } from '@solus/client-core/host-readiness'
-import { bootstrapRuntimeTabs, prioritizeTabHydration } from '../workspace/session-bootstrap'
 import type { SessionSidebarStore } from '../workspace/session-sidebar.store.svelte'
 import type { WorkspaceContext } from '../workspace/workspace.context.svelte'
 import { serverConnections } from '@solus/client-core/server-connections'
@@ -24,6 +23,8 @@ import { accountSyncStore } from '../account/account-sync.store.svelte'
 import { startActivityLeaseHeartbeat } from '@solus/client-core/activity-lease'
 import { startHostStallToasts } from '../connections/host-stall-toasts'
 import { pairApprovalsStore } from '../connections/pair-approvals.store.svelte'
+import { sessionHistoryCache } from '@solus/client-core/session-history-cache'
+import { byRecentActivity, createSessionHistoryWarmer } from '../workspace/session-history-warming'
 
 /** Ignore expected connection gaps while still surfacing unrelated read failures. */
 export function logConnectionReadError(operation: string, error: Parameters<typeof String>[0]): void {
@@ -46,7 +47,7 @@ export function refreshRuntime(
   void afterPaint().then(() => session.lifecycle.readRunOnAgents())
     .catch((error) => logConnectionReadError('agent list initialization', error))
 
-  void bootstrapRuntimeTabs(session)
+  void session.bootstrap.bootstrapRuntimeTabs()
     .then(() => {
       // A host whose connection came up during the restore read its pins already.
       void sidebarStore.loadPinnedSessions({ unreadOnly: true })
@@ -94,6 +95,10 @@ export function initializeRuntime(
   session: WorkspaceContext,
   sidebarStore: SessionSidebarStore,
 ): () => void {
+  const historyWarmer = createSessionHistoryWarmer(session)
+  const stopHistoryWarm = sessionListStore.onRecordsRead((serverId, records) => {
+    void historyWarmer.warm(serverId, byRecentActivity(records))
+  })
   refreshRuntime(session, sidebarStore)
   // Restored tabs and drafts may name a machine a previous load saw deleted.
   reconcileGoneMachines(session)
@@ -109,7 +114,7 @@ export function initializeRuntime(
     reconcileGoneMachines(session)
     // A tab on a host that was missing before the list and the directory answered
     // waited; the open one restores now, the rest when they are selected.
-    if (session.activeTabId) prioritizeTabHydration(session, session.activeTabId)
+    if (session.activeTabId) session.bootstrap.prioritizeTabHydration(session.activeTabId)
   })
   // Pins federate across hosts, so a host that connects after boot has to
   // contribute its own rows too — not only the hosts present at bootstrap.
@@ -119,6 +124,8 @@ export function initializeRuntime(
   const stopConnections = serverConnections.onConnectionCreated((connection) => {
     // A forgotten host is released to a gone connection: its tabs and rows leave with it.
     if (connection.presence === 'gone') {
+      historyWarmer.cancel(connection.serverId)
+      sessionHistoryCache.forgetHost(connection.serverId)
       sessionListStore.forgetHost(connection.serverId)
       reconcileGoneMachines(session)
       return
@@ -171,6 +178,8 @@ export function initializeRuntime(
     settingsSyncStore.personalChanged(personalHosts.homeHostId, change)
   })
   const stopPersonalAccount = accountSyncStore.onSettingsCopyChanged(() => {
+    historyWarmer.stop()
+    sessionHistoryCache.clearMemory()
     personalHosts.accountChanged()
     profileHome.forget()
     profileHome.refresh()
@@ -217,6 +226,8 @@ export function initializeRuntime(
   // Hosts skip watch-fired freshness work while no client is foregrounded.
   startActivityLeaseHeartbeat()
   return () => {
+    historyWarmer.stop()
+    stopHistoryWarm()
     stopCatalog()
     stopProviderInstances()
     stopConnections()

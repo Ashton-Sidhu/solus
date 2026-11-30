@@ -493,6 +493,14 @@
   --solus-art-7: #0284c7; /* sky */
   --solus-art-positive: #26894c;
   --solus-art-negative: #c9302d;
+  /* ─── Callout kinds ───
+     The five kinds of a callout (`> [!NOTE]`, prose.css). Muted to sit with
+     the warm theme; the brand terracotta stays for actions. */
+  --solus-callout-note: #3e63a8;
+  --solus-callout-tip: #4f8d62;
+  --solus-callout-important: #8659b5;
+  --solus-callout-warning: #b87a05;
+  --solus-callout-caution: #b5473a;
   /* ─── HTML render palette ───
      What a rendered HTML artifact sees as --primary, --accent, --muted,
      --border, and --chart-1 … --chart-6 (contracts/src/artifact-sandbox.ts);
@@ -750,6 +758,12 @@
   --solus-art-7: #38bdf8; /* sky */
   --solus-art-positive: #2ee07e;
   --solus-art-negative: #f75d59;
+  /* ─── Callout kinds (dark twin) ─── */
+  --solus-callout-note: #93aee8;
+  --solus-callout-tip: #82c796;
+  --solus-callout-important: #bfa0e8;
+  --solus-callout-warning: #e6b157;
+  --solus-callout-caution: #ee9286;
   /* ─── HTML render palette (dark twin) ───
      Dark keeps the brand terracotta as the render accent: on charcoal it
      reads as warm light, not as chrome. Each series is the same hue as in

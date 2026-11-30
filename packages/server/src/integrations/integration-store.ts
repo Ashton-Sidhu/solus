@@ -33,13 +33,16 @@ const integrationRowSchema = z.object({
   project_key: z.string().nullable(),
   project_name: z.string().nullable(),
   off_in_projects: z.string(),
+  codebase_id: z.string().nullable(),
+  codebase_name: z.string().nullable(),
+  off_in_codebases: z.string(),
   created_at: z.string(),
   updated_at: z.string(),
 })
 
 type IntegrationRow = z.infer<typeof integrationRowSchema>
 
-const INTEGRATION_COLUMNS = sql.raw('id, organization_id, created_by, kind, slug, name, url, auth, disabled_tools, launch, project_key, project_name, off_in_projects, created_at, updated_at')
+const INTEGRATION_COLUMNS = sql.raw('id, organization_id, created_by, kind, slug, name, url, auth, disabled_tools, launch, project_key, project_name, off_in_projects, codebase_id, codebase_name, off_in_codebases, created_at, updated_at')
 
 /**
  * `slug` is the wanted slug; the store adds a suffix when the owner already has
@@ -54,8 +57,16 @@ export interface IntegrationCreateInput {
   launch?: IntegrationLaunch
   projectKey?: string
   projectName?: string
+  /** With an integration that joins the runs of one codebase's sessions (docs/plans/project-mcp-servers.md, "Codebases"). */
+  codebaseId?: string
+  codebaseName?: string
   hostReferences?: HostCredentialReference[]
 }
+
+/** Where a record is available: one project, one codebase, or all projects with null. */
+export type IntegrationPlaceColumns =
+  | { projectKey: string; projectName: string }
+  | { codebaseId: string; codebaseName: string }
 
 /** A `stdio` integration's new `launch` comes with its new address. */
 export interface IntegrationPatch {
@@ -114,6 +125,10 @@ function integrationFromRow(row: IntegrationRow): Integration {
   if (row.project_name !== null) integration.projectName = row.project_name
   const offInProjects = z.array(z.string()).parse(JSON.parse(row.off_in_projects))
   if (offInProjects.length) integration.offInProjects = offInProjects
+  if (row.codebase_id !== null) integration.codebaseId = row.codebase_id
+  if (row.codebase_name !== null) integration.codebaseName = row.codebase_name
+  const offInCodebases = z.array(z.string()).parse(JSON.parse(row.off_in_codebases))
+  if (offInCodebases.length) integration.offInCodebases = offInCodebases
   return integration
 }
 
@@ -183,8 +198,8 @@ export class IntegrationStore {
         const taken = firstRow(sql`SELECT ${INTEGRATION_COLUMNS} FROM integration WHERE organization_id = ${organizationId} AND ${ownerClause(ownerKey)} AND slug = ${slug}`, integrationRowSchema)
         if (taken) continue
         runSql(sql`
-          INSERT INTO integration (id, organization_id, created_by, kind, slug, name, url, auth, launch, project_key, project_name, created_at, updated_at)
-          VALUES (${id}, ${organizationId}, ${ownerKey}, ${kind}, ${slug}, ${input.name}, ${input.url}, ${auth}, ${launch}, ${input.projectKey ?? null}, ${input.projectName ?? null}, ${now}, ${now})
+          INSERT INTO integration (id, organization_id, created_by, kind, slug, name, url, auth, launch, project_key, project_name, codebase_id, codebase_name, created_at, updated_at)
+          VALUES (${id}, ${organizationId}, ${ownerKey}, ${kind}, ${slug}, ${input.name}, ${input.url}, ${auth}, ${launch}, ${input.projectKey ?? null}, ${input.projectName ?? null}, ${input.codebaseId ?? null}, ${input.codebaseName ?? null}, ${now}, ${now})
         `)
         return
       }
@@ -217,16 +232,40 @@ export class IntegrationStore {
   }
 
   /**
-   * The record with `projectKey` turned off or on again, or null when it is not
-   * in `scope`. Its other fields and the other projects keep their state.
+   * The record turned off or on again in one place, or null when it is not in
+   * `scope`: a project key in `offInProjects`, or a codebase id in
+   * `offInCodebases`. Its other fields and the other places keep their state.
    */
-  setOffInProject(id: string, projectKey: string, off: boolean, scope: RecordScope): Integration | null {
+  setOffIn(id: string, place: { projectKey: string } | { codebaseId: string }, off: boolean, scope: RecordScope): Integration | null {
     const existing = this.get(id, scope)
     if (!existing) return null
-    const keys = new Set(existing.offInProjects ?? [])
-    if (off) keys.add(projectKey)
-    else keys.delete(projectKey)
-    runSql(sql`UPDATE integration SET off_in_projects = ${JSON.stringify([...keys].sort())}, updated_at = ${new Date().toISOString()} WHERE ${scopeClause(scope)} AND id = ${id}`)
+    const isProject = 'projectKey' in place
+    const keys = new Set(isProject ? existing.offInProjects ?? [] : existing.offInCodebases ?? [])
+    const key = isProject ? place.projectKey : place.codebaseId
+    if (off) keys.add(key)
+    else keys.delete(key)
+    const list = JSON.stringify([...keys].sort())
+    const now = new Date().toISOString()
+    if (isProject) runSql(sql`UPDATE integration SET off_in_projects = ${list}, updated_at = ${now} WHERE ${scopeClause(scope)} AND id = ${id}`)
+    else runSql(sql`UPDATE integration SET off_in_codebases = ${list}, updated_at = ${now} WHERE ${scopeClause(scope)} AND id = ${id}`)
+    return this.get(id, scope)
+  }
+
+  /**
+   * The record available in one project or codebase, or in all projects with
+   * null (docs/plans/project-mcp-servers.md, decisions 7 and 13), or null when
+   * it is not in `scope`. A record of one place is on there, so its switches
+   * go; a record for all projects keeps them.
+   */
+  setPlace(id: string, place: IntegrationPlaceColumns | null, scope: RecordScope): Integration | null {
+    const now = new Date().toISOString()
+    if (place && 'projectKey' in place) {
+      runSql(sql`UPDATE integration SET project_key = ${place.projectKey}, project_name = ${place.projectName}, codebase_id = NULL, codebase_name = NULL, off_in_projects = '[]', off_in_codebases = '[]', updated_at = ${now} WHERE ${scopeClause(scope)} AND id = ${id}`)
+    } else if (place) {
+      runSql(sql`UPDATE integration SET codebase_id = ${place.codebaseId}, codebase_name = ${place.codebaseName}, project_key = NULL, project_name = NULL, off_in_projects = '[]', off_in_codebases = '[]', updated_at = ${now} WHERE ${scopeClause(scope)} AND id = ${id}`)
+    } else {
+      runSql(sql`UPDATE integration SET project_key = NULL, project_name = NULL, codebase_id = NULL, codebase_name = NULL, updated_at = ${now} WHERE ${scopeClause(scope)} AND id = ${id}`)
+    }
     return this.get(id, scope)
   }
 

@@ -1,6 +1,6 @@
 import type { WebhookAdminEntry, WebhookAdminError, WebhookAdminRef } from '@solus/contracts/webhook-admin'
 import type { WebhookActionType, WebhookDeliveryOutcome } from '@solus/contracts/webhooks'
-import { urlModeLabel } from './webhook-reachability'
+import { reachLabel } from './webhook-reachability'
 import { actionTypeLabel, isFailingOutcome, OUTCOME_FILTERS, outcomeLabel } from './webhooks-view'
 
 /**
@@ -64,7 +64,7 @@ export interface WebhookAdminRow {
   hostLabel: string
   owner: string
   project: string
-  urlMode: string
+  reach: string
   state: WebhookAdminState
   stateLabel: string
   actionTypes: string
@@ -85,7 +85,7 @@ export function webhookAdminRow(organizationId: string, entry: WebhookAdminEntry
     hostLabel: entry.hostLabel || entry.hostId,
     owner: entry.ownerName ?? entry.ownerUserId,
     project: entry.projectName ?? 'No project',
-    urlMode: urlModeLabel(entry.urlMode),
+    reach: reachLabel(entry.reach),
     state,
     stateLabel: webhookAdminStateLabel(state),
     actionTypes: entry.actionTypes.length ? [...new Set(entry.actionTypes)].map(actionTypeText).join(', ') : 'No actions',

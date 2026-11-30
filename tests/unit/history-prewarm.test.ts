@@ -105,6 +105,11 @@ test('a page the host read ahead answers the open without a second parse', async
   expect(parses).toBe(2)
   expect(contents(await host.open())).toEqual(['question', 'alice reply'])
   expect(parses).toBe(2)
+  // Desktop and web reads without `knownHistoryBlocks` hit the same provider cache.
+  const desktopPage = await withActingScope(host.scope, () =>
+    host.history.loadSessionPage({ sessionId: SESSION, provider: 'claude-code', projectPath: PROJECT, turnLimit: 10 }))
+  expect(contents(desktopPage)).toEqual(['question', 'alice reply'])
+  expect(parses).toBe(2)
 })
 
 test('an open that comes while the host reads ahead waits for that parse', async () => {

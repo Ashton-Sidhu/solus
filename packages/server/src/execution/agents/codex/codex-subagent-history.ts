@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { SessionLoadMessage } from '@solus/contracts/session-history'
+import { invalidateCachedRowsDigest } from '../../../data/sessions/history-blocks'
 import { isInterruptedTurnStatus } from './codex-utils'
 
 const childInputSchema = z.object({ agent_thread_id: z.string().min(1) })
@@ -68,6 +69,7 @@ export async function reconcileCodexSubagentHistory(
         card.toolStatus = result?.status ?? 'running'
         if (result) card.content = result.text
       }
+      if (cards.length) invalidateCachedRowsDigest(messages)
     }
   }))
 }

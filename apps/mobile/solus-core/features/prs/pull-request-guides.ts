@@ -5,7 +5,7 @@ import { Listeners } from '../../lib/listeners'
 import { projectContext } from '../conversation/lib/ipc-context'
 import type { HostConnection } from '../hosts/host-connections'
 import { hasSavedGuide, isGuideEventFor, prGuideKey, prGuideTarget, type PullRequestGuide } from './lib/pull-request-guide-state'
-import { memoryPullRequestCacheDatabase, PullRequestCache } from '@solus/client-core/pull-request-cache'
+import { memoryOfflineCacheDatabase, OfflineCache } from '@solus/client-core/offline-cache'
 import { detailKey, type PullRequestRef } from './pull-request-directory'
 import { connectedHost, HostReads, IDLE, shownValue, type LoadState } from './pull-request-reads'
 
@@ -32,7 +32,7 @@ export class PullRequestGuides {
   constructor(
     private readonly connectionFor: (hostId: string) => HostConnection | null,
     private readonly organizationId: () => string | null,
-    private readonly cache: PullRequestCache = new PullRequestCache(memoryPullRequestCacheDatabase()),
+    private readonly cache: OfflineCache = new OfflineCache(memoryOfflineCacheDatabase()),
   ) {
     this.reads = new HostReads(this.changes, connectionFor, cache)
   }

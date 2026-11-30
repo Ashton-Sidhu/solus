@@ -6,7 +6,6 @@
   import SettingsRow from "../settings/SettingsRow.svelte";
   import ProviderPanel from "../servers/ProviderPanel.svelte";
   import AgentUpdateSettings from './AgentUpdateSettings.svelte';
-  import AgentInstallations from './AgentInstallations.svelte';
   import type { HostSetupSession } from "../servers/host-setup.store.svelte";
 
   interface Props {
@@ -19,7 +18,6 @@
 
 <ProviderPanel {setup} />
 <AgentUpdateSettings serverId={setup.serverId} />
-<AgentInstallations {setup} />
 {#if setup.logLines.length}
   <details class="text-workspace-chrome">
     <summary class="cursor-pointer text-muted-foreground">Provider setup output</summary>

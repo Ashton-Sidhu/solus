@@ -1,5 +1,6 @@
 import { stat } from 'node:fs/promises'
 import type { ProviderHistoryPage } from '@solus/contracts/session-history'
+import { computeRowsDigest, noteCachedRowsDigest } from '../../data/sessions/history-blocks'
 
 /** File identity and both change clocks. A replacement, rewrite of the same length,
  * or append invalidates all windows, even if the writer restores the modification time. */
@@ -12,11 +13,32 @@ export async function historyFileRevision(path: string): Promise<string | null> 
   }
 }
 
+export interface CachedPageResult {
+  page: ProviderHistoryPage
+  hit: boolean
+}
+
+interface CachedProviderPage {
+  revision: string
+  page: ProviderHistoryPage
+  bytes: number
+  rowsHash: string
+  hasInlineImages: boolean
+}
+
+function clonePage(page: ProviderHistoryPage): ProviderHistoryPage {
+  return {
+    ...page,
+    messages: page.messages.map((row) => ({ ...row })),
+  }
+}
+
 /** Keep provider rows before the host adds senders, child results, and question answers.
- * Each reader gets its own rows because those later steps can change them.
- * A key names the provider file, so a page never answers a reader of another file. */
+ * Each reader gets its own shallow-cloned rows because those later steps can mutate
+ * top-level fields on a row. A key names the provider file, so a page never answers a
+ * reader of another file. */
 export class ProviderHistoryPages {
-  private readonly pages = new Map<string, { revision: string; json: string; bytes: number }>()
+  private readonly pages = new Map<string, CachedProviderPage>()
   private readonly loading = new Map<string, { revision: string; done: Promise<unknown> }>()
   private bytes = 0
 
@@ -42,21 +64,49 @@ export class ProviderHistoryPages {
     return done
   }
 
+  /**
+   * Read a revision-verified page from cache (or join an in-flight read of the
+   * same key and revision), else load it and save when `revision` still holds
+   * and `canSave` allows it.
+   */
+  async readOrLoad(
+    key: string,
+    revision: string | null,
+    readRevision: () => Promise<string | null>,
+    load: () => Promise<ProviderHistoryPage>,
+    canSave?: () => boolean,
+  ): Promise<CachedPageResult> {
+    const cached = await this.readShared(key, revision)
+    if (cached) return { page: cached, hit: true }
+    const page = await this.reading(key, revision, (async () => {
+      const loaded = await load()
+      if (revision && (!canSave || canSave()) && revision === await readRevision()) {
+        this.save(key, revision, loaded)
+      }
+      return loaded
+    })())
+    return { page, hit: false }
+  }
+
   read(key: string, revision: string | null): ProviderHistoryPage | null {
-    const page = this.pages.get(key)
-    if (!page || revision === null || page.revision !== revision) return null
+    const entry = this.pages.get(key)
+    if (!entry || revision === null || entry.revision !== revision) return null
     this.pages.delete(key)
-    this.pages.set(key, page)
-    return JSON.parse(page.json)
+    this.pages.set(key, entry)
+    const cloned = clonePage(entry.page)
+    noteCachedRowsDigest(cloned.messages, entry.rowsHash, entry.hasInlineImages)
+    return cloned
   }
 
   save(key: string, revision: string, page: ProviderHistoryPage): void {
-    const json = JSON.stringify(page)
-    const bytes = Buffer.byteLength(json)
+    const { rowsHash, bytes, hasInlineImages } = computeRowsDigest(page.messages)
     if (bytes > 4 * 1024 * 1024) return
     this.bytes -= this.pages.get(key)?.bytes ?? 0
     this.pages.delete(key)
-    this.pages.set(key, { revision, json, bytes })
+    // Snapshot shallow copies on save so mutations by the saving caller never alter cached rows.
+    const stored = clonePage(page)
+    this.pages.set(key, { revision, page: stored, bytes, rowsHash, hasInlineImages })
+    noteCachedRowsDigest(page.messages, rowsHash, hasInlineImages)
     this.bytes += bytes
     while (this.bytes > 16 * 1024 * 1024 || this.pages.size > 64) {
       const oldest = this.pages.entries().next().value!

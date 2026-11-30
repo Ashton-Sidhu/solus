@@ -1,4 +1,4 @@
-import type { Integration, IntegrationAuthChoice } from '@solus/contracts/integration-types'
+import type { Integration, IntegrationAuthChoice, IntegrationPlace, IntegrationUrlCreateRequest } from '@solus/contracts/integration-types'
 import { IntegrationSignIn } from '@solus/contracts/integrations/integration-sign-in'
 import { requestAuthOf } from '@solus/contracts/integrations/auth-choice'
 import type { IntegrationSetupNeed } from '@solus/contracts/integrations/setup-handoff'
@@ -24,8 +24,9 @@ export class McpInstalls {
    * Checks the server from the host and adds it. Null when it stopped; the
    * reason is in `installs`. An Authentication the person chose
    * (docs/plans/mcp-add-server.md) skips the check here: the host decides.
+   * With `place`, the server is available in that project or codebase only.
    */
-  async install(name: string, url: string, auth?: IntegrationAuthChoice): Promise<Integration | null> {
+  async install(name: string, url: string, auth?: IntegrationAuthChoice, place?: IntegrationPlace): Promise<Integration | null> {
     const running = this.installs.get(url)
     if (running && running.kind !== 'failed') return null
     this.installs.set(url, { kind: 'checking' })
@@ -38,7 +39,10 @@ export class McpInstalls {
     }
     this.installs.set(url, { kind: 'adding' })
     const requestAuth = auth && requestAuthOf(auth)
-    const integration = await mcpStore.integrations.create(this.serverId, requestAuth ? { name: name.trim() || urlHost(url), url, auth: requestAuth } : { name: name.trim() || urlHost(url), url })
+    const request: IntegrationUrlCreateRequest = { name: name.trim() || urlHost(url), url }
+    if (requestAuth) request.auth = requestAuth
+    if (place) Object.assign(request, place)
+    const integration = await mcpStore.integrations.create(this.serverId, request)
     if (!integration) {
       const message = mcpStore.integrations.states.get(this.serverId)?.writeError || 'Another change is saving. Try again.'
       mcpStore.integrations.clearWriteError(this.serverId)

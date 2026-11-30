@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { Attribution } from './user'
+import { HOST_ADDRESS_SOURCES, hostAddressSourceSchema, type HostAddressReach, type HostAddressSource } from './host-addresses'
 
 /**
  * Webhooks (docs/plans/webhooks.md): a record on a host with a secret URL,
@@ -173,16 +174,29 @@ export type WebhookActionType = WebhookAction['type']
 
 // ─── The record ───
 
-export type WebhookUrlMode = 'cloud' | 'direct' | 'none'
+/** How far a webhook's URLs reach: the widest address it takes that the host has now, or `none`. */
+export type WebhookReach = HostAddressReach | 'none'
+export const WEBHOOK_REACHES = ['internet', 'tailnet', 'lan', 'local', 'none'] as const satisfies readonly WebhookReach[]
 
-/** A webhook's URL (plan §5). Only create, rotate, and the owner's read give it, because it holds the token. */
+/**
+ * A webhook's URL at one host address (docs/webhooks.md). Only create, rotate,
+ * and the owner's read give it, because it holds the token. The `solus` URL is
+ * `<Solus Cloud origin>/hooks/<hostId>/<webhookId>?t=<token>`; every other one
+ * is the address's origin and `/hooks/<webhookId>/<token>`.
+ */
 export interface WebhookUrl {
-  mode: WebhookUrlMode
-  /** `/hooks/<webhookId>/<token>`: the receiver path on the host. The Direct URL ends with it; the Cloud URL has the token in its query instead. */
-  path: string
-  /** The full URL, or null when the host has no URL (mode `none`). */
+  source: HostAddressSource
+  reach: HostAddressReach
+  /** Null while the host does not have this address. */
   url: string | null
 }
+
+/** The addresses a new webhook takes when its creator names none: every one. */
+export const WEBHOOK_DEFAULT_ADDRESSES: readonly HostAddressSource[] = HOST_ADDRESS_SOURCES
+
+/** The addresses a webhook takes: each source once, in any order. */
+export const webhookAddressesSchema = z.array(hostAddressSourceSchema).max(HOST_ADDRESS_SOURCES.length)
+  .transform((sources) => HOST_ADDRESS_SOURCES.filter((source) => sources.includes(source)))
 
 /** A summary of the newest delivery, for the list. */
 export interface WebhookLastDelivery {
@@ -204,9 +218,11 @@ export interface Webhook {
   /** A template; a second delivery with the same rendered key is a duplicate. */
   replayKey: string | null
   actions: WebhookAction[]
-  /** The URL mode the host gives now. The URL itself is on `WebhookWithUrl`. */
-  urlMode: WebhookUrlMode
-  /** The URL changed since the owner last copied it (plan §2.2 Link changes). */
+  /** The host addresses where the webhook takes requests, the widest first. A request at another address gets 404. */
+  addresses: HostAddressSource[]
+  /** The widest of `addresses` that the host has now. The URLs themselves are on `WebhookWithUrl`. */
+  reach: WebhookReach
+  /** The URL the owner last copied is not one of the webhook's URLs now (plan §2.2 Link changes). */
   urlChanged: boolean
   /** Requests the forwarder lost while the host was offline, from the drains so far (plan §2.3). */
   lostCount: number
@@ -220,9 +236,10 @@ export interface Webhook {
   updatedAt: number
 }
 
-/** A webhook with its URL, for its owner: create, rotate, and `webhookRead`. */
+/** A webhook with its URLs, for its owner: create, rotate, and `webhookRead`. */
 export interface WebhookWithUrl extends Webhook {
-  url: WebhookUrl
+  /** One URL for each host address, in `HOST_ADDRESS_SOURCES` order, also for the addresses the webhook does not take, so the owner can add them. */
+  urls: WebhookUrl[]
 }
 
 /** What create takes. `organizationId` defaults to the machine's organization. */
@@ -233,6 +250,8 @@ export const webhookCreateInputSchema = z.object({
   verification: webhookVerificationInputSchema,
   replayKey: z.string().min(1).nullable().optional(),
   actions: z.array(webhookActionSchema).min(1).max(WEBHOOK_MAX_ACTIONS),
+  /** Where the webhook takes requests. Default: every host address (`WEBHOOK_DEFAULT_ADDRESSES`). */
+  addresses: webhookAddressesSchema.optional(),
   organizationId: z.string().min(1).optional(),
 })
 export type WebhookCreateInput = z.infer<typeof webhookCreateInputSchema>
@@ -245,6 +264,7 @@ export const webhookUpdateInputSchema = z.object({
   verification: webhookVerificationInputSchema.optional(),
   replayKey: z.string().min(1).nullable().optional(),
   actions: z.array(webhookActionSchema).min(1).max(WEBHOOK_MAX_ACTIONS).optional(),
+  addresses: webhookAddressesSchema.optional(),
   /** The owner copied this URL: the editor stops marking it as changed. */
   copiedUrl: z.string().min(1).optional(),
 })
@@ -361,8 +381,6 @@ export type WebhookDryRunRequest = z.input<typeof webhookDryRunRequestSchema>
 // ─── Host settings (plan §2.3, §4) ───
 
 export interface HostWebhookSettings {
-  /** The address where the user exposes this host; the direct URL starts with it. */
-  publicUrl: string | null
   /** The forwarder holds requests while this host is offline. Null when the host is not linked. */
   holdWhileOffline: boolean | null
   /** The host is linked to Solus Cloud and the forwarder serves it. */
@@ -370,7 +388,6 @@ export interface HostWebhookSettings {
 }
 
 export const hostWebhookSettingsPatchSchema = z.object({
-  publicUrl: z.url().refine((value) => /^https?:\/\//.test(value), 'Use an http or https URL.').nullable().optional(),
   holdWhileOffline: z.boolean().optional(),
 })
 export type HostWebhookSettingsPatch = z.infer<typeof hostWebhookSettingsPatchSchema>

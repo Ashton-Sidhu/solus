@@ -33,7 +33,7 @@
   import { isTaskFolderPath } from "@solus/contracts/codebases";
   import { worktreeProjectRoot } from "@solus/contracts/types";
   import { serverConnections } from "@solus/client-core/server-connections";
-  import { checkoutPlace, codebaseOf, runHost } from "../../contexts/workspace/run-location";
+  import { checkoutPlace, codebaseOf, projectRoot as runProjectRoot, runHost } from "../../contexts/workspace/run-location";
   import { projectRow } from "./lib/project-row";
   import {
     ENVIRONMENT_VIEWS,
@@ -61,6 +61,7 @@
   const projectShown = $derived(isPanelItemShown(hiddenItems, "environment.project"));
   const terminalShown = $derived(isPanelItemShown(hiddenItems, "environment.terminal"));
   const viewShown = $derived(isPanelItemShown(hiddenItems, "environment.view"));
+  const mcpShown = $derived(isPanelItemShown(hiddenItems, "environment.mcp"));
   const usageShown = $derived(isPanelItemShown(hiddenItems, "environment.usage"));
 
   const environmentStore = getSessionEnvironmentStore();
@@ -289,6 +290,12 @@
         <CaretDownIcon size={11} />
       </button>
     </div>
+    {/if}
+    <!-- The servers of the session's codebase, else its project, each with its switch there; the module loads with the row. -->
+    {#if !inChat && mcpShown && active && (codebaseId || runProjectRoot(sectionRun))}
+      {#await import("./EnvironmentMcpRow.svelte") then { default: EnvironmentMcpRow }}
+        <EnvironmentMcpRow serverId={detailServerId} place={codebaseId ? { codebaseId } : { projectPath: runProjectRoot(sectionRun)! }} />
+      {/await}
     {/if}
   </div>
   <DropdownMenu.Root bind:open={viewMenuOpen}>

@@ -42,7 +42,7 @@
         name={row.name}
         state={row.state}
         stateLabel={row.stateLabel}
-        details={[row.project, row.hostLabel, row.urlMode, row.actionTypes, row.owner]}
+        details={[row.project, row.hostLabel, row.reach, row.actionTypes, row.owner]}
         warning={action?.kind === "refused" ? webhookAdminRefusalText(action.error) : action?.kind === "failed" ? WEBHOOK_ADMIN_FAILED_TEXT : null}
         lastDelivery={row.lastDelivery ? { label: row.lastDelivery.outcome, isFailing: row.lastDelivery.isFailing, at: row.lastDelivery.at } : null}
         deliveries24h={row.deliveries24h}

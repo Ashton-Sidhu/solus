@@ -42,7 +42,7 @@ afterAll(() => {
 
 const webhook = {
   id: 'wh-1', organizationId: 'org-1', ownerKey: 'acct_alice', name: 'GitHub', project: '/home/alice/acme-api',
-  urlMode: 'cloud' as const, enabled: true, actions: [{ type: 'start_session' as const }, { type: 'run_automation' as const }], updatedAt: 1_000,
+  reach: 'internet' as const, enabled: true, actions: [{ type: 'start_session' as const }, { type: 'run_automation' as const }], updatedAt: 1_000,
 }
 const destination = { organizationId: 'org-1', actorUserId: 'acct_alice' }
 
@@ -52,7 +52,7 @@ describe('host mirror of organization webhooks', () => {
     const [item] = queue.listDelivery(destination, 10)
     expect(item.kind).toBe('webhooks')
     expect(item.payload).toEqual({ webhooks: [{
-      webhookId: 'wh-1', name: 'GitHub', ownerUserId: 'acct_alice', projectName: 'acme-api', urlMode: 'cloud',
+      webhookId: 'wh-1', name: 'GitHub', ownerUserId: 'acct_alice', projectName: 'acme-api', reach: 'internet',
       state: 'active', actionTypes: ['start_session', 'run_automation'], changedAt: 1_000,
     }] })
   })
@@ -84,7 +84,7 @@ describe('host mirror of organization webhooks', () => {
 
 describe('Solus API intake of webhook records', () => {
   const runner = { kind: 'runner' as const, hostId: 'host-1', organizationId: 'org-1', ownerUserId: 'acct_alice', deviceId: 'host-1', expiresAt: Number.MAX_SAFE_INTEGER, deviceLabel: 'host-1' }
-  const item = (seq: number) => ({ seq, kind: 'webhooks' as const, payload: { webhooks: [{ webhookId: 'wh-1', name: 'GitHub', ownerUserId: 'acct_alice', projectName: null, urlMode: 'cloud', state: 'active', actionTypes: ['start_session'], changedAt: 1, token: 'must-not-pass' }] } })
+  const item = (seq: number) => ({ seq, kind: 'webhooks' as const, payload: { webhooks: [{ webhookId: 'wh-1', name: 'GitHub', ownerUserId: 'acct_alice', projectName: null, reach: 'internet', state: 'active', actionTypes: ['start_session'], changedAt: 1, token: 'must-not-pass' }] } })
 
   function port(answer: Awaited<ReturnType<WebhookAdminPort['intake']>>) {
     const calls: WebhookAdminIntake[] = []

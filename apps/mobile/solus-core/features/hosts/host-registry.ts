@@ -81,6 +81,10 @@ export interface PairedHostInput {
   ownerPairedAt?: number
 }
 
+export function automaticPairingSkipKey(hostId: string): string {
+  return `nearby.skip.${hostId}`
+}
+
 export class HostRegistry {
   private readonly catalog: HostCatalog
   /** Every change of the hosts or of a read's state; the native screens subscribe to it. */
@@ -89,7 +93,7 @@ export class HostRegistry {
   /** The ids `hosts()` answered at the last change. */
   private shownIds = new Set<string>()
 
-  constructor(storage: KeyValueStore, secrets: SecretStore, directory: () => HostDirectoryReader | null) {
+  constructor(private readonly storage: KeyValueStore, secrets: SecretStore, directory: () => HostDirectoryReader | null) {
     // The phone dials from no page: every route is open to it.
     this.catalog = new HostCatalog({ credentials: keychainCredentials(storage, secrets), directory, clientOrigin: () => '' })
     // A host forgotten here, or whose credential went because no list names it (§3 Q1).
@@ -112,6 +116,10 @@ export class HostRegistry {
   }
 
   hosts = (): readonly KnownHost[] => this.catalog.hosts()
+
+  skipsAutomaticPairing(hostId: string): boolean {
+    return Boolean(this.storage.getItem(automaticPairingSkipKey(hostId)))
+  }
 
   host(hostId: string): KnownHost | undefined {
     return this.catalog.find(hostId)

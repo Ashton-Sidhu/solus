@@ -162,60 +162,97 @@
     border-inline-start: 0.125rem solid color-mix(in oklch, currentcolor 35%, transparent);
   }
 
-  /* A callout (`> [!NOTE]` and its kin) is a labelled band: a rule in the
-     kind's colour above, a hairline below, no fill. The label sits above the
-     text in a narrow column and hangs in a gutter in a wide one. */
+  /* A callout (`> [!NOTE]` and its kin) is a tinted card: the kind's icon in
+     its own column, the kind's name above the text. The fill and the border
+     are the kind's colour over the page, so one recipe holds in light and
+     dark. The icon is drawn here, so every renderer (replies, the editor's
+     node view, a document's HTML) keeps the same markup: label, then body.
+     Callouts next to each other keep the one block gap. */
   .prose-callout {
-    --prose-callout-color: var(--solus-art-5);
-    padding: 0.75em 0;
-    border-top: 0.0625rem solid color-mix(in oklch, var(--prose-callout-color) 40%, transparent);
-    border-bottom: 0.0625rem solid var(--hairline);
-    color: color-mix(in oklch, var(--prose-ink-strong, var(--solus-text-primary)) 88%, var(--solus-text-tertiary));
+    --prose-callout-color: var(--solus-callout-note);
+    --prose-callout-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.3' stroke-linecap='round'%3E%3Ccircle cx='8' cy='8' r='6.25'/%3E%3Cpath d='M8 7.25V11'/%3E%3Ccircle cx='8' cy='5.1' r='.8' fill='black' stroke='none'/%3E%3C/svg%3E");
+    display: grid;
+    grid-template-columns: 1.143em minmax(0, 1fr);
+    column-gap: 0.714em;
+    row-gap: 0.143em;
+    padding-block: 0.857em 0.929em;
+    padding-inline: 1em 1.143em;
+    border: 0.0625rem solid color-mix(in oklch, var(--prose-callout-color) 18%, transparent);
+    border-radius: 0.625rem;
+    background-color: color-mix(in oklch, var(--prose-callout-color) 6%, transparent);
+    color: var(--prose-ink-strong, var(--solus-text-primary));
   }
-  .prose-callout[data-kind="tip"] { --prose-callout-color: var(--solus-art-3); }
-  .prose-callout[data-kind="important"] { --prose-callout-color: var(--solus-art-6); }
-  .prose-callout[data-kind="warning"] { --prose-callout-color: var(--solus-art-2); }
+  .prose-callout::before {
+    content: "";
+    grid-row: 1;
+    grid-column: 1;
+    align-self: center;
+    width: 1.143em;
+    height: 1.143em;
+    background-color: var(--prose-callout-color);
+    mask: var(--prose-callout-icon) center / contain no-repeat;
+  }
+  .prose-callout[data-kind="tip"] {
+    --prose-callout-color: var(--solus-callout-tip);
+    --prose-callout-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5.6 10.4C4.6 9.7 4 8.6 4 7.4a4 4 0 1 1 8 0c0 1.2-.6 2.3-1.6 3v1.1H5.6v-1.1Z'/%3E%3Cpath d='M6.3 13.6h3.4'/%3E%3C/svg%3E");
+  }
+  .prose-callout[data-kind="important"] {
+    --prose-callout-color: var(--solus-callout-important);
+    --prose-callout-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 2.75h10a.75.75 0 0 1 .75.75v7a.75.75 0 0 1-.75.75H8.6L5.75 13.4v-2.15H3a.75.75 0 0 1-.75-.75v-7A.75.75 0 0 1 3 2.75Z'/%3E%3Cpath d='M8 5v2.6'/%3E%3Ccircle cx='8' cy='9.25' r='.75' fill='black' stroke='none'/%3E%3C/svg%3E");
+  }
+  .prose-callout[data-kind="warning"] {
+    --prose-callout-color: var(--solus-callout-warning);
+    --prose-callout-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7.13 2.75a1 1 0 0 1 1.74 0l5.2 9.2a1 1 0 0 1-.87 1.5H2.8a1 1 0 0 1-.87-1.5l5.2-9.2Z'/%3E%3Cpath d='M8 6.3v3'/%3E%3Ccircle cx='8' cy='11.2' r='.75' fill='black' stroke='none'/%3E%3C/svg%3E");
+  }
   .prose-callout[data-kind="caution"],
-  .prose-callout[data-kind="error"] { --prose-callout-color: var(--solus-art-negative); }
+  .prose-callout[data-kind="error"] {
+    --prose-callout-color: var(--solus-callout-caution);
+    --prose-callout-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5.6 2.25h4.8l3.35 3.35v4.8l-3.35 3.35H5.6L2.25 10.4V5.6L5.6 2.25Z'/%3E%3Cpath d='M8 5.3v3.2'/%3E%3Ccircle cx='8' cy='10.6' r='.75' fill='black' stroke='none'/%3E%3C/svg%3E");
+  }
   .prose-callout-label {
-    display: block;
-    margin-bottom: 0.35em;
-    font-family: var(--solus-code-font-family);
-    font-size: 0.8em;
+    grid-column: 2;
+    justify-self: start;
+    font-size: 0.929em;
     font-weight: 500;
-    line-height: 1.6;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
+    line-height: 1.692;
     /* Pulled toward the text so amber and green hold contrast in light mode. */
-    color: color-mix(in oklch, var(--prose-callout-color) 78%, var(--solus-text-primary));
+    color: color-mix(in oklch, var(--prose-callout-color) 82%, var(--solus-text-primary));
     user-select: none;
   }
-  /* In the editor the label is the button that changes the kind. */
+  .prose-callout-body { grid-column: 2; min-width: 0; }
+  /* In the editor the label is the button that changes the kind. At rest it
+     reads as the label; on hover it shows that it steps through the kinds. */
   button.prose-callout-label {
-    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2em;
+    margin-inline-start: -0.4em;
+    padding: 0 0.4em;
     border: none;
+    border-radius: 0.375rem;
     background: none;
     text-align: start;
     cursor: pointer;
   }
+  button.prose-callout-label::after {
+    content: "";
+    display: none;
+    width: 0.85em;
+    height: 0.85em;
+    background-color: currentColor;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='black' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 4.75 6 2.75l2 2M4 7.25l2 2 2-2'/%3E%3C/svg%3E") center / contain no-repeat;
+  }
+  button.prose-callout-label:not(:disabled):is(:hover, :focus-visible) {
+    background-color: color-mix(in oklch, var(--prose-callout-color) 12%, transparent);
+  }
+  button.prose-callout-label:not(:disabled):is(:hover, :focus-visible)::after { display: block; }
   button.prose-callout-label:disabled { cursor: default; }
   button.prose-callout-label:focus-visible {
     outline: 0.125rem solid color-mix(in oklch, var(--solus-accent) 55%, transparent);
     outline-offset: 0.125rem;
-    border-radius: 0.25rem;
   }
   .prose-callout-body > :first-child { margin-top: 0; }
   .prose-callout-body > :last-child { margin-bottom: 0; }
-  @container (min-width: 36rem) {
-    .prose-callout {
-      display: grid;
-      grid-template-columns: 6.5em minmax(0, 1fr);
-    }
-    .prose-callout-label {
-      margin: 0;
-      padding-top: 0.15em;
-    }
-  }
 
   /* Tables: a header rule and hairlines between rows. */
   .prose table {

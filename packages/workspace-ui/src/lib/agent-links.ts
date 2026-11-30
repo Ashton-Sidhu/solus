@@ -62,6 +62,17 @@ export function routeForHref(
 
   if (/^(task|automation):\/\//i.test(href)) return recordRoute(href, params, opts.serverId)
 
+  // A pull request of another folder of the session opens from that folder,
+  // on the transcript's host, and must be the repository the link names.
   const pr = parsePullRequestHref(href)
-  return pr ? { name: 'prReview', params: { number: pr.number, title: opts.title } } : null
+  if (!pr) return null
+  return {
+    name: 'prReview',
+    params: {
+      number: pr.number,
+      title: opts.title,
+      ...(pr.cwd && { cwd: pr.cwd, serverId: opts.serverId }),
+      ...(pr.baseRepo && { expectedRepo: pr.baseRepo }),
+    },
+  }
 }

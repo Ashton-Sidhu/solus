@@ -4,7 +4,7 @@ import { splitPromptFiles, stripSessionReferenceContext } from '@solus/contracts
 import { isArtifactRenderTool } from '@solus/contracts/agent-tools'
 import { isQuestionTool } from '@solus/contracts/question-history'
 import { isSecretTool, secretOutcomesFromResult } from '@solus/contracts/secret-request'
-import { isSessionStartTool, parseExchangeTags, parseOrchestrationItems } from '@solus/contracts/session-exchange'
+import { isSessionStartTool, orchestrationToolOf, parseExchangeTags, parseOrchestrationItems } from '@solus/contracts/session-exchange'
 import type { ExchangeProgress, NormalizedEvent, WireNormalizedEvent } from '@solus/contracts/types'
 import type { AgentConversationResultProjection, SessionLoadMessage, WireSessionLoadMessage } from '@solus/contracts/session-history'
 
@@ -204,7 +204,7 @@ function agentConversationProjection(
   content: string,
 ): AgentConversationProjection {
   const starts = isSessionStartTool(toolName)
-  if (!starts && !toolName?.endsWith('send_session')) return {}
+  if (!starts && orchestrationToolOf(toolName) !== 'send_session') return {}
   // A created session's card needs the session the tool started; a prompt names it in its input.
   const tags = parseExchangeTags(content).filter((tag) => !starts || tag.sessionId)
   if (!tags.length) return {}
@@ -219,6 +219,9 @@ function agentConversationProjection(
     // A call that waited may carry the exchange's report: no report turn follows.
     const report = items.find((item) => item.type === 'report' && item.report.messageId === tag.messageId)
     if (report?.type === 'report') result.report = report.report
+    // Or the notice that ended the wait: no notice turn follows either.
+    const notice = items.find((item) => item.type === 'notice' && item.notice.messageId === tag.messageId)
+    if (notice?.type === 'notice') result.notice = notice.notice
     return result
   }) }
 }

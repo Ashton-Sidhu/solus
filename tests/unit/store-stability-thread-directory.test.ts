@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import type { ProjectEntry, SessionRecord, SessionRecordListFilter } from '@solus/contracts/types'
 import { MobileSessionCache } from '../../apps/mobile/solus-core/features/threads/session-cache'
-import { PullRequestCache, memoryPullRequestCacheDatabase } from '@solus/client-core/pull-request-cache'
+import { OfflineCache, memoryOfflineCacheDatabase } from '@solus/client-core/offline-cache'
 import { ThreadDirectory } from '../../apps/mobile/solus-core/features/threads/thread-directory'
 
 // The native project filter, sidebar, and new-task picker read
@@ -83,7 +83,7 @@ describe('native thread directory keeps unchanged projects', () => {
 
   test('restores only the known host in the current account and replaces its cached rows with a confirmed empty list', async () => {
     let scope = 'one'
-    const cache = new MobileSessionCache(new PullRequestCache(memoryPullRequestCacheDatabase()), () => scope)
+    const cache = new MobileSessionCache(new OfflineCache(memoryOfflineCacheDatabase()), () => scope)
     const disk = cache.forHost('h')
     await world({ cache }).directory.load('h')
     const { directory, answer } = world({ cache })
@@ -101,7 +101,7 @@ describe('native thread directory keeps unchanged projects', () => {
   })
 
   test('restores rows when the catalog rebuilds the same host and drops an in-flight restore when forgotten', async () => {
-    const cache = new MobileSessionCache(new PullRequestCache(memoryPullRequestCacheDatabase()), () => 'one')
+    const cache = new MobileSessionCache(new OfflineCache(memoryOfflineCacheDatabase()), () => 'one')
     await world({ cache }).directory.load('h')
     const { directory, registry, host } = world({ cache })
     const pending = directory.restore('h')
@@ -116,7 +116,7 @@ describe('native thread directory keeps unchanged projects', () => {
   })
 
   test('a different host installation cannot receive a pending saved list', async () => {
-    const cache = new MobileSessionCache(new PullRequestCache(memoryPullRequestCacheDatabase()), () => 'one')
+    const cache = new MobileSessionCache(new OfflineCache(memoryOfflineCacheDatabase()), () => 'one')
     await world({ cache }).directory.load('h')
     const { directory, registry, host } = world({ cache })
     registry.host = () => ({ ...host, installationId: 'old' })

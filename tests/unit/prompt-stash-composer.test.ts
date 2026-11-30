@@ -61,7 +61,7 @@ test('the composer keeps its draft and attachments until the stash writes succes
       const stop = $effect.root(() => {
         const stash = usePromptStash({
           target: () => ({ key, prompt, serverId: 'host', ctx: { session: { sessionId: 'session' } } }),
-          tabId: () => 'tab',
+          sourceId: () => 'tab',
           ownsShortcuts: () => true,
           canStash: () => true,
           updateEditor: (text) => editorUpdates.push(text),
@@ -89,6 +89,73 @@ test('the composer keeps its draft and attachments until the stash writes succes
         assert.deepEqual(editorUpdates, [''])
       })
       flushSync()
+      stop()
+    `)
+    const child = Bun.spawn([process.execPath, checks], { stderr: 'pipe' })
+    const [code, stderr] = await Promise.all([child.exited, new Response(child.stderr).text()])
+    expect({ code, stderr }).toEqual({ code: 0, stderr: '' })
+  } finally {
+    runes.dispose()
+  }
+})
+
+test('a request to open the stash reaches the composer of that tab or draft only', async () => {
+  // A draft has no tab and no Session actions row, so its toolbar button
+  // addresses the tray by the draft's id.
+  const runes = new SvelteRunes()
+  try {
+    const dependencies = runes.module('dependencies', `
+      export const toasts = { info() {}, error() {}, success() {} }
+      export const accountStore = { hasAnswered: true, state: { kind: 'signed-out' } }
+      export const attachmentUploads = {
+        isPreparing: () => false, isUploading: () => false, sendBlocker: () => null,
+      }
+      export const serverConnections = {}
+      export const uuid = () => 'new'
+    `)
+    const stashModel = SvelteRunes.file('packages/workspace-ui/src/components/input/lib/prompt-stash.ts')
+    const composer = runes.source('composer', 'packages/workspace-ui/src/components/input/lib/prompt-stash.store.svelte.ts', {
+      'svelte/reactivity': import.meta.resolve('svelte/reactivity'),
+      '@solus/client-core/server-connections': dependencies,
+      '@solus/contracts/uuid': dependencies,
+      '../../../lib/toasts': dependencies,
+      '../../../contexts/account/account.store.svelte': dependencies,
+      './attachment-uploads.svelte': dependencies,
+      './prompt-stash': stashModel,
+    })
+    const checks = runes.module('checks', `
+      import assert from 'node:assert/strict'
+      import { flushSync } from 'svelte'
+      import { openPromptStash, usePromptStash } from ${JSON.stringify(composer)}
+      import { promptStashKey } from ${JSON.stringify(stashModel)}
+
+      globalThis.window = new EventTarget()
+      const values = new Map()
+      globalThis.localStorage = {
+        getItem: (key) => values.get(key) ?? null,
+        setItem: (key, value) => values.set(key, value),
+      }
+      const key = promptStashKey(null, null)
+      const composerFor = (sourceId) => {
+        const prompt = { text: '', attachments: [], planRefs: [], workRefs: [], sessionRefs: [] }
+        return usePromptStash({
+          target: () => ({ key, prompt, serverId: 'host', ctx: { session: {} } }),
+          sourceId: () => sourceId,
+          ownsShortcuts: () => true,
+          canStash: () => true,
+          updateEditor: () => {},
+        })
+      }
+      let tab, draft
+      const stop = $effect.root(() => {
+        tab = composerFor('tab-1')
+        draft = composerFor('draft-1')
+      })
+      flushSync()
+      openPromptStash('draft-1')
+      flushSync()
+      assert.equal(draft.open, true)
+      assert.equal(tab.open, false)
       stop()
     `)
     const child = Bun.spawn([process.execPath, checks], { stderr: 'pipe' })

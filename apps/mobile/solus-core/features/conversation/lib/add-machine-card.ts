@@ -1,9 +1,10 @@
 import type { HostApi } from '@solus/client-core/host-api'
 import type { HostEventSubscriber } from '@solus/client-core/host-event-subscriber'
 import { classifyPairSecret, normalizeServerUrl } from '@solus/client-core/pairing'
-import { otherMachineWay, type AddMachineCandidate, type ReachableMachine } from '@solus/client-core/add-machine-candidates'
+import { otherMachineWay, sshUnreachableReason, sshUserOf, withSshUser, type AddMachineCandidate, type ReachableMachine } from '@solus/client-core/add-machine-candidates'
 import { formatCheckCode, type AddMachineAsk, type AddMachineOutcome, type AddMachineWay } from '@solus/contracts/add-machine'
 import type { HostRoute } from '@solus/contracts/host-routes'
+import type { HostOperatingSystem } from '@solus/contracts/types'
 import type { SshAddProgress, SshAddRequest } from '@solus/contracts/remote-machines'
 import { isMissingIdentityFile } from '../../hosts/lib/ssh-add'
 
@@ -22,6 +23,8 @@ export interface KnownMachine {
   isConnected: boolean
   /** This phone holds `host.local.reach` there, so it may make a pairing code. */
   mayReach: boolean
+  /** The operating system the host reported, for the row's mark. */
+  os?: HostOperatingSystem
 }
 
 // A tunnel has no `/pair`, and only the machine that holds a forward dials it.
@@ -36,20 +39,25 @@ export function pairAddressOf(routes: readonly HostRoute[]): string | undefined 
 export function reachableMachines(known: readonly KnownMachine[], sessionHostId: string): ReachableMachine[] {
   return known
     .filter((machine) => machine.hostId !== sessionHostId)
-    .map((machine) => ({
-      serverId: machine.hostId,
-      label: machine.label,
-      url: pairAddressOf(machine.routes),
-      canMint: machine.isConnected && machine.mayReach,
-    }))
+    .map((machine) => {
+      const reachable: ReachableMachine = {
+        serverId: machine.hostId,
+        label: machine.label,
+        url: pairAddressOf(machine.routes),
+        canMint: machine.isConnected && machine.mayReach,
+      }
+      if (machine.os) reachable.os = machine.os
+      return reachable
+    })
 }
 
 /** The way a row offers, as the row shows it. */
 export function wayLabel(candidate: Pick<AddMachineCandidate, 'way' | 'minted' | 'sshTarget'>): string {
   if (candidate.minted) return 'From this device'
   if (candidate.way === 'ssh') return 'SSH'
-  // The `code` way first joins with no code; the machine asks for one only when its network does not trust the host.
-  return candidate.way === 'approve' ? 'Needs approval' : 'Code if it asks'
+  if (candidate.way === 'approve') return 'Needs approval'
+  // The `code` way first joins with no code, then tries SSH where it can; a code only when neither works.
+  return candidate.sshTarget ? '' : 'Code if it asks'
 }
 
 /** The sheet's row "Other machine…": an SSH target or a Solus address the person types (`otherMachineWay`). */
@@ -62,7 +70,7 @@ export const OTHER_MACHINE = 'other-machine'
  */
 export function initialChoice(ask: AddMachineAsk, candidates: readonly AddMachineCandidate[]): string {
   const target = ask.sshTarget?.trim()
-  if (target) return candidates.find((row) => row.way === 'ssh' && row.sshTarget === target)?.key ?? OTHER_MACHINE
+  if (target) return candidates.find((row) => row.sshTarget === target)?.key ?? OTHER_MACHINE
   return candidates[0]?.key ?? OTHER_MACHINE
 }
 
@@ -78,13 +86,38 @@ export function otherMachineStep(typed: string, options: { useCode: boolean; use
 }
 
 /**
- * The identity file an SSH add sends. An alias row uses the key of
- * `~/.ssh/config` until the person chooses "Use another key…"; a typed target
- * sends the field when it is filled.
+ * The SSH step after a refused join with no code, as a drop on the host map takes
+ * it (docs/host-map.md): the row's SSH target, with the session host's own user
+ * when the target names none. Null when the person typed or chose a code, when the
+ * row has no SSH target, or when the join did not fail.
  */
-export function chosenIdentityFile(selectedKey: string, fields: { identityFile: string; useAnotherKey: boolean }): string | undefined {
-  if (selectedKey !== OTHER_MACHINE && !fields.useAnotherKey) return undefined
-  return fields.identityFile.trim() || undefined
+export function sshAfterJoinStep(
+  step: AddMachineStep,
+  attempt: AddMachineAttempt,
+  candidate: AddMachineCandidate | null,
+  options: { typedCode: boolean; useCode: boolean; hostUser: string },
+): AddMachineStep | null {
+  if (step.kind !== 'code' || attempt.kind !== 'failed' || options.typedCode || options.useCode) return null
+  const target = candidate && !candidate.minted ? candidate.sshTarget : undefined
+  if (!target) return null
+  return { kind: 'ssh', sshTarget: withSshUser(target, sshUserOf(target) || options.hostUser), name: step.name }
+}
+
+/** On a row that joins first, the person chose SSH: the step is SSH to the row's target. */
+export function chosenSshStep(step: AddMachineStep | null, candidate: AddMachineCandidate | null): AddMachineStep | null {
+  if (step?.kind !== 'code' || !candidate?.sshTarget || candidate.minted) return step
+  return { kind: 'ssh', sshTarget: candidate.sshTarget, name: step.name }
+}
+
+/**
+ * Why the card falls back to a code: SSH did not connect at all, and the machine
+ * has a Solus address. Null when SSH connected and failed later, or when there is
+ * no address to fall back to.
+ */
+export function sshFallbackMessage(step: AddMachineStep | null, candidate: AddMachineCandidate | null, message: string): string | null {
+  if (step?.kind !== 'ssh' || !candidate?.url) return null
+  const reason = sshUnreachableReason(message)
+  return reason ? `SSH could not reach ${withSshUser(step.sshTarget, '')}: ${reason}.` : null
 }
 
 /**

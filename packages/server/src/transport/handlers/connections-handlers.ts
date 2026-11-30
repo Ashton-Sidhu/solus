@@ -8,8 +8,9 @@ import { generatePairToken, listPairedDevices, revokeDevice, getInstallationId }
 import { appAccessChecks, appApproverOf, approvedRedirect, createAppPairingCode, type AppApprover } from '../../admission/app-sign-in'
 import { readAppSignInRequest, settleAppSignInRequest } from '../../admission/app-sign-in-requests'
 import { createTokenBucketRateLimiter } from '../rate-limit'
-import { advertisedRoutes, discoverTailnetServers, listReachableEndpoints } from '../endpoints'
+import { advertisedRoutes, listReachableEndpoints } from '../endpoints'
 import { appAddressesOf, probeAppAddress } from '../app-addresses'
+import type { HostAddresses } from '../host-addresses'
 import { hostIdentity } from '../../host/host-identity'
 import { shareRoutesFor } from '../../sharing/share-routes'
 import { shareResourceSchema, type ShareResource } from '@solus/contracts/sharing'
@@ -34,15 +35,16 @@ export interface ConnectionsDeps {
   getServerInfo(): Pick<ConnectionsServerInfo, 'host' | 'port' | 'allowLan' | 'remoteAccess' | 'requireAuth' | 'trustLocalNetwork' | 'hostKind' | 'roles'>
   /** Returns currently-connected WebSocket clients. */
   getActiveSessions(): ActiveConnectionSession[]
-  discoverLanServers(): Promise<DiscoveredServer[]>
+  /** The Solus hosts on this host's LAN and tailnet (`discoverNearbyServers`). */
+  discoverServers(): Promise<DiscoveredServer[]>
   setRemoteAccess(remoteAccess: RemoteAccessMode): Promise<{ remoteAccess: RemoteAccessMode; host: string; port: number; allowLan: boolean; requireAuth: boolean }>
   getTailscaleServe(): Promise<TailscaleServeStatus>
   enableTailscaleServe(port: number): Promise<TailscaleServeStatus>
   disableTailscaleServe(): Promise<TailscaleServeStatus>
   /** Tailscale Funnel on or off for the mapping Serve made to this host (plans/035 §0.8). */
   setTailscaleFunnel(enabled: boolean): Promise<TailscaleServeStatus>
-  /** The host setting `publicAddress`: the https origin of the person's own ingress, or empty. */
-  publicAddress(): string
+  /** Where other machines reach this host; `/mcp` is at the app addresses among them. */
+  hostAddresses: Pick<HostAddresses, 'list'>
   setTrustLocalNetwork(trustLocalNetwork: boolean): { trustLocalNetwork: boolean }
   /** The hosts this host was introduced to (docs/plans/host-reach.md §4). */
   introducedHosts: Pick<IntroducedHosts, 'list' | 'issue' | 'accept' | 'forget' | 'allow'>
@@ -160,18 +162,7 @@ export function registerConnectionsHandlers(server: SolusServer, deps: Connectio
     const { host, port } = deps.getServerInfo()
     return { origin: shareRoutesFor(deps.tunnelUrl(), await listReachableEndpoints(host, port))[0]?.url ?? null }
   })
-  server.register('discoverServers', async () => {
-    const { port } = deps.getServerInfo()
-    const [lan, tailnet] = await Promise.all([
-      deps.discoverLanServers(),
-      discoverTailnetServers({ boundPort: port, ownInstallationId: getInstallationId() }),
-    ])
-    const discovered = new Map<string, DiscoveredServer>()
-    for (const candidate of [...tailnet, ...lan]) {
-      if (!discovered.has(candidate.installationId)) discovered.set(candidate.installationId, candidate)
-    }
-    return [...discovered.values()]
-  })
+  server.register('discoverServers', () => deps.discoverServers())
 
   server.register('connectionsGeneratePairToken', () => {
     enforce(hostPolicies().capabilityDenial('remoteAccess', 'pairing devices'))
@@ -187,7 +178,7 @@ export function registerConnectionsHandlers(server: SolusServer, deps: Connectio
 
   server.register('connectionsListDevices', () => listPairedDevices())
 
-  const appAddresses = async () => appAddressesOf({ tunnel: deps.tunnelUrl(), serve: await deps.getTailscaleServe(), publicAddress: deps.publicAddress() })
+  const appAddresses = async () => appAddressesOf(await deps.hostAddresses.list())
 
   server.register('connectionsAppEndpoint', async () => {
     const addresses = await appAddresses()

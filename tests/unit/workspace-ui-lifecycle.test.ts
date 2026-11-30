@@ -380,7 +380,6 @@ test('opening a tab marked unread reads it on the host, also when it is already 
   const selectTab = workspace.members.find((node) => node.name?.getText(ast) === 'selectTab')!
   const harness = `
     import assert from 'node:assert/strict';
-    const prioritizeTabHydration = () => {};
     const track = () => {};
     class Workspace {
       tabs = { open: { sessionId: 'open-session', hasUnread: true }, other: { sessionId: 'other-session', hasUnread: true }, read: { sessionId: 'read-session', hasUnread: false } };
@@ -393,6 +392,7 @@ test('opening a tab marked unread reads it on the host, also when it is already 
       sessionFor() { return undefined; }
       setActiveTab(tabId) { this.activeTabId = tabId; this.tabs[tabId].hasUnread = false; }
       revealConversation() {}
+      bootstrap = { prioritizeTabHydration() {} };
       ${selectTab.getText(ast)}
     }
     const workspace = new Workspace();

@@ -22,7 +22,7 @@
   const activeAction = $derived(matches[activeIndex] ?? null);
 
   function run(action: SessionAction | null) {
-    if (!action || action.isDisabled) return;
+    if (!action) return;
     onClose();
     action.run();
   }
@@ -89,10 +89,9 @@
         id="{listId}-{action.id}"
         role="option"
         aria-selected={i === activeIndex}
-        aria-disabled={action.isDisabled}
         class="flex cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-1.5 {i === activeIndex
           ? 'bg-(--solus-surface-active) text-(--solus-text-primary)'
-          : 'text-(--solus-text-secondary)'} aria-disabled:cursor-default aria-disabled:opacity-50"
+          : 'text-(--solus-text-secondary)'}"
         onpointermove={() => (activeIndex = i)}
         onpointerdown={(event) => event.preventDefault()}
         onclick={() => run(action)}

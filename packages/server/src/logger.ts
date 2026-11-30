@@ -432,6 +432,34 @@ export function createLogger(tag: string, file: string): Logger {
   return makeLogger(tag, file, undefined)
 }
 
+/** The two process events that end a Node process with a JavaScript error. */
+export interface CrashingProcess {
+  on(event: 'uncaughtException' | 'unhandledRejection', listener: (error: unknown) => void): unknown
+  exit(code: number): void
+}
+
+/**
+ * Writes an error that ends the process to the log file, then ends it as Node
+ * would. Without this the stack goes only to stderr, and a background service
+ * may not keep stderr: a Windows logon task did not, so a server that crashed
+ * every minute left no trace in its log.
+ */
+export function logProcessCrashes(target: CrashingProcess = process): void {
+  const crashLog = createLogger('main', 'logger.ts')
+  const crash = (kind: 'uncaught_exception' | 'unhandled_rejection') => (error: unknown) => {
+    crashLog.error('process_crashed', {
+      kind,
+      error: error instanceof Error ? error.message : String(error),
+      stack: error instanceof Error ? error.stack : undefined,
+    })
+    flushLogs()
+    console.error(error)
+    target.exit(1)
+  }
+  target.on('uncaughtException', crash('uncaught_exception'))
+  target.on('unhandledRejection', crash('unhandled_rejection'))
+}
+
 export function flushLogs(): void {
   if (timer) { clearTimeout(timer); timer = null }
   // `activeWrite` was already submitted to appendFile; appending it again here

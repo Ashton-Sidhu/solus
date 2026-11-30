@@ -532,6 +532,19 @@ describe('SessionEventReducer card stream boundaries', () => {
     expect(session.outboundPrompts).toHaveLength(0)
   })
 
+  test('a delivered report shows as one "From" row, never a bubble, and a replay adds no second row', async () => {
+    const { reducer, session } = await createReducer([])
+    const { formatParentPrompt } = await import('@solus/contracts/session-exchange')
+    // WHY: the parent's reply to a report is its own words; the row above it
+    // names the session the news is from (docs/plans/meta-thread.md).
+    const text = formatParentPrompt([{ type: 'report', report: { messageId: 'm1', sessionId: 'child-1', provider: 'codex', status: 'failed', outputs: [], reply: 'two tests fail' } }])
+    const delivered = { type: 'user_message' as const, text, via: 'session-report' as const, clientPromptId: 'report-1' }
+    reducer.apply('session-1', delivered)
+    reducer.apply('session-1', delivered)
+    expect(session.messages).toHaveLength(1)
+    expect(session.messages[0]).toMatchObject({ id: 'report-1', role: 'system', relay: [{ sessionId: 'child-1', messageId: 'm1', provider: 'codex', state: 'failed' }] })
+  })
+
   test('a held prompt keeps the author the host stamped, so the queue names who is waiting', async () => {
     const { reducer, session } = await createReducer([])
     const author = { id: { kind: 'account' as const, accountId: 'cara' }, displayName: 'Cara' }

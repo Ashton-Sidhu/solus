@@ -205,7 +205,7 @@ export function WorkspaceNativeTabs(props: {
           ios={{
             tabBarControllerMode: "tabBar",
             tabBarMinimizeBehavior: "never",
-            tabBarTintColor: colors["--color-primary"],
+            tabBarTintColor: colors["--color-primary-text"],
           }}
           onTabSelectionRejected={({
             nativeEvent,

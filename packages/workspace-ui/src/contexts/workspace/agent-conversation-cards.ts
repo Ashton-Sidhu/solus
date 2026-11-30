@@ -1,6 +1,6 @@
 import type { AgentConversationRef, AgentConversationUpdate, AgentExchange, AgentExchangeStatus, AgentId, ExchangeProgress, Message, Session } from '@solus/contracts/types'
 import type { AgentConversationResultProjection } from '@solus/contracts/session-history'
-import { isSessionStartTool, parseOrchestrationItems, promptTitle, type ExchangeOutcome, type SessionOutput, type SessionReport } from '@solus/contracts/session-exchange'
+import { isSessionStartTool, orchestrationToolOf, parseOrchestrationItems, promptTitle, relaySourceOfUpdate, relaySourcesOf, type ExchangeOutcome, type OrchestrationItem, type RelaySource, type SessionOutput, type SessionReport } from '@solus/contracts/session-exchange'
 import { z } from 'zod'
 import { isAgentNotice, nextMsgId } from './session.utils'
 import { agentIdSchema } from '@solus/contracts/types'
@@ -20,8 +20,7 @@ import { agentIdSchema } from '@solus/contracts/types'
 /** The acting orchestration tools, for both Claude (`mcp__solus__*`) and Codex
  *  (bare names). read/list/search observe; they open no exchange. */
 export function isAgentConversationTool(name: string | undefined): boolean {
-  if (!name) return false
-  return isSessionStartTool(name) || name.endsWith('send_session') || name.endsWith('stop_session')
+  return orchestrationToolOf(name) !== null
 }
 
 const SETTLED_STATUS = {
@@ -39,7 +38,6 @@ interface ExchangeOpening {
   origin: AgentConversationRef['origin']
   provider?: AgentId
   title?: string
-  fireAndForget?: boolean
   /** A created session whose provider has not started. */
   starting?: boolean
   delivery?: 'queue' | 'steer'
@@ -100,10 +98,8 @@ class CardIndex {
     if (current?.agentConversationRef) {
       const ref = current.agentConversationRef
       ref.exchanges.push(exchange)
-      // A fresh message reopens an agent that was stopped earlier this turn,
-      // and means this side is talking to it after all.
+      // A fresh message reopens an agent that was stopped earlier this turn.
       ref.closedByAgent = undefined
-      ref.fireAndForget = undefined
       if (opening.title) ref.title = opening.title
       if (opening.model) ref.model = opening.model
       if (opening.reasoningEffort) ref.reasoningEffort = opening.reasoningEffort
@@ -129,7 +125,6 @@ class CardIndex {
         model: opening.model,
         reasoningEffort: opening.reasoningEffort,
         origin: opening.origin,
-        fireAndForget: opening.fireAndForget,
         starting: opening.starting,
         exchanges: [exchange],
       },
@@ -163,6 +158,28 @@ class CardIndex {
     }
     return undefined
   }
+
+  /** Each source as its card knows it: its name, its host, and when this
+   *  conversation sent the message the update answers. */
+  named(sources: readonly RelaySource[]): RelaySource[] {
+    return sources.map((source) => {
+      const ref = ((source.messageId && this.card(source.messageId)) || this.latestCard(source.sessionId))?.agentConversationRef
+      if (!ref) return source
+      const exchange = ref.exchanges.find((candidate) => candidate.messageId === source.messageId)
+      return {
+        ...source, title: ref.title, provider: source.provider ?? ref.provider,
+        ...(ref.serverId && { serverId: ref.serverId }),
+        ...(exchange && { since: exchange.dispatchedAt }),
+        ...(exchange?.settledAt !== undefined && { until: exchange.settledAt }),
+      }
+    })
+  }
+}
+
+/** The system row above a parent's reply: the "From" line of the sessions
+ *  whose report or notice the host delivered. */
+function relayRow(relay: RelaySource[], id: string, timestamp: number): Message {
+  return { id, role: 'system', content: '', relay, timestamp }
 }
 
 /** What a person answered, one line each, as the report's outputs say it. */
@@ -236,6 +253,21 @@ export class AgentConversationCards {
     this.indexes.get(session.messages)?.closeTurn()
   }
 
+  /** The host delivered reports or notices to this session's model: the row
+   *  that names them goes above the reply they wake. The card itself settles
+   *  through its own update. Null for text that carries none. */
+  relayRow(session: Session, text: string, id: string, timestamp: number): Message | null {
+    const items = parseOrchestrationItems(text)
+    return items ? relayRow(this.index(session).named(relaySourcesOf(items)), id, timestamp) : null
+  }
+
+  /** An update that ended the sender's waiting tool call: the sender's model
+   *  read it in the call's result, so the row goes where that result landed. */
+  waitedRelayRow(session: Session, update: AgentConversationUpdate, timestamp: number): Message | null {
+    const source = relaySourceOfUpdate(update)
+    return source ? relayRow(this.index(session).named([source]), nextMsgId(), timestamp) : null
+  }
+
   apply(session: Session, update: AgentConversationUpdate): CardUpdateResult {
     const index = this.index(session)
     switch (update.phase) {
@@ -246,7 +278,6 @@ export class AgentConversationCards {
           origin: update.origin,
           provider: update.provider,
           title: update.title,
-          fireAndForget: update.fireAndForget,
           starting: update.origin === 'created' || undefined,
           delivery: update.delivery,
           model: update.model,
@@ -331,8 +362,6 @@ export class AgentConversationCards {
 const startedSessionInputSchema = z.object({
   prompt: z.string().optional(),
   title: z.string().trim().optional().catch(undefined),
-  independent: z.boolean().optional().catch(undefined),
-  report: z.boolean().optional().catch(undefined),
   model_id: z.string().optional(),
   reasoning_effort: z.string().optional(),
   cwd: z.string().optional(),
@@ -361,8 +390,23 @@ export class TranscriptAgentConversations {
   }
 
   /** One acting orchestration tool row. The host extracted its correlation
-   *  facts: one for each exchange the row opened. */
+   *  facts: one for each exchange the row opened. A call that waited returns
+   *  the "From" row of the reports and notices it received, to show after it. */
   applyToolRow(
+    toolName: string,
+    toolInput: string | undefined,
+    results: readonly AgentConversationResultProjection[],
+    timestamp: number,
+  ): Message | null {
+    this.openFromToolRow(toolName, toolInput, results, timestamp)
+    const waited = results.flatMap((result): OrchestrationItem[] => [
+      ...(result.report ? [{ type: 'report' as const, report: result.report }] : []),
+      ...(result.notice ? [{ type: 'notice' as const, notice: result.notice }] : []),
+    ])
+    return waited.length ? relayRow(this.index.named(relaySourcesOf(waited)), nextMsgId(), timestamp) : null
+  }
+
+  private openFromToolRow(
     toolName: string,
     toolInput: string | undefined,
     results: readonly AgentConversationResultProjection[],
@@ -370,7 +414,7 @@ export class TranscriptAgentConversations {
   ): void {
     const input = parseSessionToolInput(toolInput)
 
-    if (toolName.endsWith('stop_session')) {
+    if (orchestrationToolOf(toolName) === 'stop_session') {
       const ref = input.session_id ? this.index.latestCard(input.session_id)?.agentConversationRef : undefined
       if (ref) ref.closedByAgent = true
       return
@@ -380,7 +424,7 @@ export class TranscriptAgentConversations {
       return
     }
     const result = results[0]
-    if (toolName.endsWith('send_session') && input.session_id) {
+    if (orchestrationToolOf(toolName) === 'send_session' && input.session_id) {
       const { exchange } = this.index.open(input.session_id, {
         messageId: result?.messageId,
         prompt: input.message ?? '',
@@ -407,7 +451,6 @@ export class TranscriptAgentConversations {
         title: session.title,
         origin: 'created',
         provider: result.provider ?? session.agent_provider,
-        fireAndForget: !(session.report ?? !session.independent),
         model: session.model_id,
         reasoningEffort: session.reasoning_effort,
         cwd: session.cwd ?? '',
@@ -426,17 +469,17 @@ export class TranscriptAgentConversations {
     exchange.settledAt = timestamp
   }
 
-  /** True when the user turn came from the orchestrator — reports and notices —
-   *  and was consumed: the caller must not render it as a user bubble. */
-  applyUserRow(text: string, timestamp: number): boolean {
+  /** For a user turn from the orchestrator — reports and notices — the row that
+   *  names them, to show in place of a user bubble. Null for any other turn. */
+  applyUserRow(text: string, timestamp: number): Message | null {
     const items = parseOrchestrationItems(text)
-    if (!items) return false
+    if (!items) return null
     for (const item of items) {
       // A notice's request lives on the host while it waits, and a report ends
       // it; the notice itself changes no card.
       if (item.type === 'report') this.applyReport(item.report, timestamp)
     }
-    return true
+    return relayRow(this.index.named(relaySourcesOf(items)), nextMsgId(), timestamp)
   }
 
   private applyReport(report: SessionReport, timestamp: number): void {

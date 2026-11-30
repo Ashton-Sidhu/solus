@@ -161,3 +161,36 @@ export async function searchProjectContents(
   if (regexError !== undefined) result.regexError = regexError
   return result
 }
+
+/**
+ * Search the content index of each root and list the matches root by root,
+ * the working directory (`roots[0]`) first: content matches have no score to
+ * merge by. All roots share one match limit. A match in another root names it,
+ * so a client opens the file there. A root that cannot be searched adds no
+ * matches; only the working directory's failure fails the search.
+ */
+export async function searchProjectContentRoots(
+  roots: readonly { requested: string; real: string }[],
+  request: ProjectContentSearchRequest,
+): Promise<ProjectContentSearchResult> {
+  const results = await Promise.all(roots.map((root) => searchProjectContents(root.real, request)))
+  const first = results[0]
+  if (!first) return { ok: false, error: 'No project directory is available.' }
+  if (!first.ok) return first
+  const matches: ProjectContentMatch[] = []
+  let truncated = false
+  let regexError: string | undefined
+  for (const [index, result] of results.entries()) {
+    if (!result.ok) continue
+    truncated ||= result.truncated
+    regexError ??= result.regexError
+    const root = roots[index]!.requested
+    matches.push(...(index === 0 ? result.matches : result.matches.map((match) => ({ ...match, root }))))
+  }
+  return {
+    ok: true,
+    matches: matches.slice(0, CONTENT_SEARCH_MAX_MATCHES),
+    truncated: truncated || matches.length > CONTENT_SEARCH_MAX_MATCHES,
+    ...(regexError && { regexError }),
+  }
+}

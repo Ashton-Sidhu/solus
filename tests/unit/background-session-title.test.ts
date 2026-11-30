@@ -36,7 +36,7 @@ function worker(provider: 'claude-code' | 'codex', sessionId: string): SessionMe
     cwd: '/repo',
     firstMessage: 'A long opening prompt',
     customTitle: null,
-    delegation: { parentSessionId: 'parent', rootSessionId: 'parent', messageId: 'exchange', depth: 1, intent: 'delegate', createdAt: 1 },
+    delegation: { parentSessionId: 'parent', rootSessionId: 'parent', messageId: 'exchange', depth: 1, createdAt: 1 },
   } as SessionMeta
 }
 
@@ -103,6 +103,18 @@ describe('background worker naming', () => {
     expect(generated).toEqual([])
     expect(writes).toEqual([{ sessionId: 'named', title: 'Server fixes' }])
     expect((events as { broadcast: typeof mock }).broadcast).toHaveBeenCalledTimes(1)
+  })
+
+  // A person's own session has no delegation and no starter name. Its first
+  // init on the host names it, so the name never waits for a client to watch.
+  test('names any new session from its opening prompt', async () => {
+    records.set('lead', { ...worker('codex', 'lead'), delegation: undefined } as SessionMeta)
+    expect(await ensureBackgroundSessionTitle(runtime, events, { sessionId: 'lead', isNewSession: true, prompt: 'Fix the login bug', preferences: { autoRenameSessions: true } }, ports)).toBe('Short Worker Title')
+    expect(generated).toEqual(['Fix the login bug'])
+    expect(writes).toEqual([{ sessionId: 'lead', title: 'Short Worker Title' }])
+    expect((events as { broadcast: typeof mock }).broadcast).toHaveBeenCalledWith('session.titleChanged', {
+      sessionId: 'lead', title: 'Short Worker Title', source: 'generated', generatedDescription: 'The requested change.',
+    })
   })
 
   test('names a session started from another host only when its starter named it', async () => {

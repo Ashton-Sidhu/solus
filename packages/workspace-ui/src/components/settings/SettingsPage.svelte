@@ -73,7 +73,7 @@
   import RunOnPicker from "../servers/RunOnPicker.svelte";
   import { openFolder } from "../../contexts/workspace/run-location";
   import SettingsProjectScope from "./SettingsProjectScope.svelte";
-  import { supportsProjectScope } from "./lib/settings-scope";
+  import { settingsHostPage, supportsProjectScope } from "./lib/settings-scope";
   import { agentProfileSearchWords } from "./agent-profile/lib/agent-profile-entries";
   import { settingsHost } from "./lib/settings-host.svelte";
   import { chosenSettingsHostId, settingsHostOrder } from "./lib/settings-hosts";
@@ -388,7 +388,9 @@
       session.settingsTab === "devices" ||
       session.settingsTab === "sharing" ||
       session.settingsTab === "cloud" ||
-      session.settingsTab === "voice",
+      session.settingsTab === "voice" ||
+      session.settingsTab === "telemetry" ||
+      session.settingsTab === "webhooks",
   );
   // Machines only: the workspace service is a connection this client holds,
   // not a host with settings of its own (docs/plans/cloud-service-model.md §15).
@@ -410,9 +412,15 @@
   // Sharing & access and Solus Cloud name their host in their link (`settings/sharing/<host>`).
   const linkedHostId = $derived(session.settingsTab === "sharing" || session.settingsTab === "cloud" ? session.router.params("settings")?.host : undefined);
   const selectedSettingsHost = $derived.by(() => {
-    const serverId = chosenSettingsHostId(settingsHosts.map((host) => host.serverId), [linkedHostId, settingsHost.serverId]);
+    const serverId = chosenSettingsHostId(settingsHosts.map((host) => host.serverId), [linkedHostId, settingsHost.isAllServers ? undefined : settingsHost.serverId]);
     return settingsHosts.find((host) => host.serverId === serverId) ?? null;
   });
+  // The host scope (docs/plans/settings-scope.md): a page of host settings shows
+  // every server until the person picks one. A page that needs one server shows
+  // the picked one, else the first of the order: the primary server.
+  const allowsAllServers = $derived(settingsHostPage(session.settingsTab) !== "one-server");
+  const showsAllServers = $derived(allowsAllServers && settingsHost.isAllServers && !linkedHostId && settingsHosts.length > 1);
+  const scopedSettingsHosts = $derived(showsAllServers ? settingsHosts : selectedSettingsHost ? [selectedSettingsHost] : []);
   // Signed out, while Settings is open, the personal settings on screen are the settings host's.
   $effect(() => {
     const serverId = settings.personal.isSignedIn ? null : (selectedSettingsHost?.serverId ?? null);
@@ -501,10 +509,20 @@
     session.router.navigate({ name: "settings", params: { tab: session.settingsTab, projectCwd: projectCwd ?? undefined } }, { replace: true });
   }
 
-  function selectHost(serverId: string) {
+  /** A codebase as the scope of the MCP page (docs/plans/project-mcp-servers.md); null goes back to all projects. */
+  function selectCodebaseScope(codebaseId: string | null) {
+    session.router.navigate({ name: "settings", params: { tab: session.settingsTab, codebase: codebaseId ?? undefined } }, { replace: true });
+  }
+
+  /** One server, or all servers (null). */
+  function selectHost(serverId: string | null) {
+    if (serverId === null) {
+      settingsHost.pick(null);
+      return;
+    }
     if (session.settingsTab === "sharing" || session.settingsTab === "cloud") session.router.navigate({ name: "settings", params: { tab: session.settingsTab, host: serverId } }, { replace: true });
     else if (selectedSettingsHost?.serverId !== serverId) selectProjectScope(null);
-    settingsHost.serverId = serverId;
+    settingsHost.pick(serverId);
   }
 
   function selectTab(tab: SettingsTab) {
@@ -556,7 +574,9 @@
 {#snippet scopeControl()}
   {#if supportsProjectScope(session.settingsTab) && selectedSettingsHost && selectedSettingsApi}
     <div class="flex w-full min-w-0 flex-wrap items-center gap-x-1.5 gap-y-2 text-base font-medium text-foreground">
-      <SettingsProjectScope serverId={selectedSettingsHost.serverId} api={selectedSettingsApi} projectCwd={session.settingsProjectCwd} onSelect={selectProjectScope} onHostSelect={selectHost} />
+      <!-- Only MCP servers can be scoped to a codebase; the other pages hold the settings of one project. -->
+      <SettingsProjectScope serverId={selectedSettingsHost.serverId} api={selectedSettingsApi} projectCwd={session.settingsProjectCwd} onSelect={selectProjectScope} onHostSelect={selectHost}
+        codebaseId={session.settingsScopeCodebaseId} onSelectCodebase={session.settingsTab === "mcp" ? selectCodebaseScope : undefined} />
       <span>on</span>
       <RunOnPicker
         run={{ ...session.defaultRunConfig, location: openFolder(session.defaultRunConfig.location, { serverId: selectedSettingsHost.serverId, path: session.settingsProjectCwd ?? "~" }) }}
@@ -584,8 +604,12 @@
             class="h-6.5 shrink-0 gap-1.5 rounded-full bg-background px-2.5 text-workspace-chrome font-normal text-foreground shadow-[0_0_0_0.5px_color-mix(in_oklch,var(--foreground)_5%,transparent),0_1px_6px_color-mix(in_oklch,var(--foreground)_6%,transparent)] transition-colors hover:bg-[var(--wash-1)] dark:hover:bg-[var(--wash-1)] aria-expanded:bg-[var(--wash-1)] dark:aria-expanded:bg-[var(--wash-1)]"
             aria-label="Settings host"
           >
-            On {selectedSettingsHost.label}
-            {#if selectedSettingsHost.address}
+            {#if showsAllServers}
+              On all servers
+            {:else}
+              On {selectedSettingsHost.label}
+            {/if}
+            {#if selectedSettingsHost.address && !showsAllServers}
               <span class="max-w-40 truncate text-muted-foreground">{selectedSettingsHost.address}</span>
             {/if}
             {#if settingsHosts.length > 1}
@@ -595,7 +619,11 @@
         {/snippet}
       </DropdownMenu.Trigger>
       <DropdownMenu.Content side="bottom" align="end" sideOffset={6} class="w-[190px]">
-        <DropdownMenu.RadioGroup value={selectedSettingsHost.serverId}>
+        <DropdownMenu.RadioGroup value={showsAllServers ? "" : selectedSettingsHost.serverId}>
+          {#if allowsAllServers && settingsHosts.length > 1}
+            <DropdownMenu.RadioItem value="" onSelect={() => selectHost(null)}>All servers</DropdownMenu.RadioItem>
+            <DropdownMenu.Separator />
+          {/if}
           {#each settingsHosts as host (host.serverId)}
             <DropdownMenu.RadioItem
               value={host.serverId}
@@ -795,7 +823,7 @@
           </header>
         {/if}
         <div class="flex flex-col gap-10">
-          <SettingsSections {pageQuery} {selectedSettingsHost} {selectedSettingsApi} {scopeControl} />
+          <SettingsSections {pageQuery} {selectedSettingsHost} {scopedSettingsHosts} {selectedSettingsApi} {scopeControl} />
         </div>
       </div>
     </div>

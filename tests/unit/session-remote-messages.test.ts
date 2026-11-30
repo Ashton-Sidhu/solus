@@ -146,7 +146,7 @@ describe('messages to a session on another host', () => {
     const attachments = [join(source, 'shot.png'), join(source, 'log.txt')]
 
     const orchestration = orchestrator()
-    await orchestration.spawn('parent', { ...ORDER, prompt: 'Read these.', attachments }, true, 0, undefined, target)
+    await orchestration.spawn('parent', { ...ORDER, prompt: 'Read these.', attachments }, 0, undefined, target)
     await orchestration.settled()
 
     const request = b.started[0]!
@@ -166,8 +166,8 @@ describe('messages to a session on another host', () => {
     const target: RemoteTarget = { host: b.host, origin: { kind: 'session', hostLabel: 'Host A', sessionId: 'parent' } }
     const orchestration = orchestrator()
 
-    await orchestration.spawn('parent', { ...ORDER, prompt: 'Change the infrastructure.', codebaseId: SHOP.id }, true, 0, undefined, target)
-    await orchestration.spawn('parent', { ...ORDER, prompt: 'No codebase.' }, true, 0, undefined, target)
+    await orchestration.spawn('parent', { ...ORDER, prompt: 'Change the infrastructure.', codebaseId: SHOP.id }, 0, undefined, target)
+    await orchestration.spawn('parent', { ...ORDER, prompt: 'No codebase.' }, 0, undefined, target)
     await orchestration.settled()
 
     expect(b.started.map((request) => request.codebase)).toEqual([SHOP, undefined])
@@ -178,8 +178,8 @@ describe('messages to a session on another host', () => {
     // organization is refused, and a Local parent's child must not become organization work.
     const b = hostB()
     const orchestration = orchestrator()
-    await orchestration.spawn('org-parent', { ...ORDER, prompt: 'Org work.' }, true, 0, undefined, { host: b.host, origin: { kind: 'session', hostLabel: 'Host A', sessionId: 'org-parent' } })
-    await orchestration.spawn('parent', { ...ORDER, prompt: 'Local work.' }, true, 0, undefined, { host: b.host, origin: { kind: 'session', hostLabel: 'Host A', sessionId: 'parent' } })
+    await orchestration.spawn('org-parent', { ...ORDER, prompt: 'Org work.' }, 0, undefined, { host: b.host, origin: { kind: 'session', hostLabel: 'Host A', sessionId: 'org-parent' } })
+    await orchestration.spawn('parent', { ...ORDER, prompt: 'Local work.' }, 0, undefined, { host: b.host, origin: { kind: 'session', hostLabel: 'Host A', sessionId: 'parent' } })
     await orchestration.settled()
     expect(b.started.map((request) => [request.prompt, request.organizationId])).toEqual([['Org work.', 'org-a'], ['Local work.', undefined]])
   })
@@ -188,7 +188,7 @@ describe('messages to a session on another host', () => {
     const b = hostB()
     const target: RemoteTarget = { host: b.host, origin: { kind: 'session', hostLabel: 'Host A', sessionId: 'parent' } }
     const orchestration = orchestrator()
-    const child = await orchestration.spawn('parent', { ...ORDER, prompt: 'Start.' }, true, 0, undefined, target)
+    const child = await orchestration.spawn('parent', { ...ORDER, prompt: 'Start.' }, 0, undefined, target)
     await orchestration.settled()
     b.emit(child.sessionId, { type: 'turn_settled', turnId: 't0', outcome: 'completed', settledAt: 1 })
 
@@ -229,8 +229,8 @@ describe('the tree of a session started on another host', () => {
     const b = hostB()
     const target: RemoteTarget = { host: b.host, origin: { kind: 'session', hostLabel: 'Host A', sessionId: 'parent' } }
     const orchestration = orchestrator()
-    const delegated = await orchestration.spawn('parent', { ...ORDER, prompt: 'Delegated part.' }, true, 0, undefined, target)
-    const independent = await orchestration.spawn('parent', { ...ORDER, prompt: 'Independent part.', independent: true }, false, 0, undefined, target)
+    const delegated = await orchestration.spawn('parent', { ...ORDER, prompt: 'Delegated part.' }, 0, undefined, target)
+    const independent = await orchestration.spawn('parent', { ...ORDER, prompt: 'Independent part.', independent: true }, 0, undefined, target)
     await orchestration.settled()
     expect(b.treeReads).toContain(delegated.sessionId)
     expect(b.treeReads).toContain(independent.sessionId)
@@ -245,7 +245,7 @@ describe('work an outside app starts on another host (plans/035 §0.6)', () => {
     const APP_A = 'client:grant-a'
     const b = hostB()
     const orchestration = orchestrator()
-    const child = await orchestration.spawn(APP_A, { ...ORDER, prompt: 'Run the suite.' }, false, 0, undefined, { host: b.host })
+    const child = await orchestration.spawn(APP_A, { ...ORDER, prompt: 'Run the suite.' }, 0, undefined, { host: b.host })
     await orchestration.settled()
     expect(b.started[0]?.startedBy).toBeUndefined()
     expect(b.started[0]?.organizationId).toBeUndefined()

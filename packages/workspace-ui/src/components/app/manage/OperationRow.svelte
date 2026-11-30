@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { AppOperation, AppOperationMetrics } from "@solus/contracts/apps";
+  import type { AppOperation, AppOperationAgentSetting, AppOperationMetrics } from "@solus/contracts/apps";
   import { appTime } from "../lib/app-view";
 
   /**
@@ -10,12 +10,14 @@
    */
   interface Props {
     operation: AppOperation;
+    /** What agents may do with it; the row names it when it is not "run". */
+    agentSetting: AppOperationAgentSetting;
     metrics: AppOperationMetrics | undefined;
     isChosen: boolean;
     onChoose: () => void;
     onKeydown: (event: KeyboardEvent & { currentTarget: HTMLButtonElement }) => void;
   }
-  let { operation, metrics, isChosen, onChoose, onKeydown }: Props = $props();
+  let { operation, agentSetting, metrics, isChosen, onChoose, onKeydown }: Props = $props();
 
   const calls = $derived(metrics?.calls ?? 0);
   const failed = $derived(metrics?.failed ?? 0);
@@ -32,7 +34,12 @@
   onkeydown={onKeydown}
 >
   <span class="flex min-w-0 flex-1 flex-col">
-    <span class="truncate text-sm leading-5 text-foreground {isChosen ? 'font-medium' : ''}">{operation.name}</span>
+    <span class="flex min-w-0 items-baseline gap-1.5">
+      <span class="truncate text-sm leading-5 text-foreground {isChosen ? 'font-medium' : ''}">{operation.name}</span>
+      {#if agentSetting !== "run"}
+        <span class="shrink-0 text-xs text-(--solus-text-tertiary)" data-testid="app-operation-agent-badge">{agentSetting === "ask" ? "Asks first" : "Off for agents"}</span>
+      {/if}
+    </span>
     {#if operation.description}
       <span class="truncate text-[12.5px] leading-5 text-(--solus-text-tertiary)" title={operation.description}>{operation.description}</span>
     {/if}

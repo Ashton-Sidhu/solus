@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { buildHomeProjectScopes, type HomeProjectScope } from "../home/homeThreadList";
 import {
+  findDraftHostCheckout,
   getProjectScopeSelectionTarget,
   isSameRepository,
   newTaskDestination,
@@ -210,6 +211,24 @@ describe("resolveEnvironmentProjectMatch", () => {
     expect(resolveEnvironmentProjectMatch([fork, unindexed], selected)).toBe(unindexed);
     expect(resolveEnvironmentProjectMatch([fork], selected)).toBe(fork);
     expect(isSameRepository(fork, selected)).toBe(false);
+  });
+});
+
+describe("findDraftHostCheckout", () => {
+  const hostId = "server";
+  const repositoryKey = "github.com/t3tools/t3code";
+  const source = { hostId: "mac", path: "/work/t3code" };
+  const original = { hostId: source.hostId, project: { path: source.path, repositoryKey } };
+  const unrelated = { hostId, project: { path: source.path, repositoryKey: "github.com/other/t3code" } };
+  const checkout = { hostId, project: { path: "/srv/copy", repositoryKey } };
+
+  it("uses the matching checkout and never falls back to another project", () => {
+    expect(findDraftHostCheckout([original, unrelated, checkout], source, hostId, () => true)).toBe(checkout.project.path);
+    expect(findDraftHostCheckout([original, unrelated], source, hostId, () => true)).toBeUndefined();
+  });
+
+  it("does not switch to a checkout outside the draft's codebase", () => {
+    expect(findDraftHostCheckout([original, checkout], source, hostId, () => false)).toBeUndefined();
   });
 });
 

@@ -116,7 +116,11 @@ export class SessionHistory {
    * that the caller's watch replays, null for none; without it, the page leaves
    * out the turn running now. A `profile` adds the time of each step to its fields.
    */
-  async loadSessionPage(request: SessionHistoryPageRequest, profile?: HistoryReadProfile, runningTurnStartedAt: number | null | undefined = this.rt.runningTurnStartedAt(request.sessionId)): Promise<ProviderHistoryPage> {
+  async loadSessionPage(
+    request: SessionHistoryPageRequest,
+    profile?: HistoryReadProfile,
+    runningTurnStartedAt: number | null | Promise<number | null | undefined> | undefined = this.rt.runningTurnStartedAt(request.sessionId),
+  ): Promise<ProviderHistoryPage> {
     const { provider, sessionId, projectPath } = request
     const readAt = Date.now()
     const startedAt = performance.now()
@@ -127,7 +131,7 @@ export class SessionHistory {
       JSON.stringify(lineage ? [lineage.sessionId] : [provider, sessionId]), segments,
       request.turnLimit, request.before,
       async (segment, turnLimit, before) => {
-        const page = await this.readProviderPage(segment, turnLimit, before, request.knownHistoryBlocks !== undefined)
+        const page = await this.readProviderPage(segment, turnLimit, before, true)
         if (!lineage || !segment.sessionId) return page
         // Fork controls address the provider that answered this response,
         // including the earlier member of a session that changed providers.
@@ -139,9 +143,10 @@ export class SessionHistory {
         }
       },
     )
-    if (!request.before && runningTurnStartedAt != null) {
-      page.messages = settledHistory(page.messages, runningTurnStartedAt, readAt)
-      page.runningTurnStartedAt = runningTurnStartedAt
+    const leftOutTurn = await runningTurnStartedAt
+    if (!request.before && leftOutTurn != null) {
+      page.messages = settledHistory(page.messages, leftOutTurn, readAt)
+      page.runningTurnStartedAt = leftOutTurn
     }
     const providerAt = performance.now()
     // The session's id, not a lineage member's, names its records.
@@ -213,7 +218,7 @@ export class SessionHistory {
   private async readProviderPage(segment: HistorySegment, turnLimit: number, before?: string, cachePage?: boolean): Promise<ProviderHistoryPage> {
     const backend = this.rt.backendFor(segment.provider)
     if (!backend.loadSessionPage) throw new Error('This provider does not support history pages.')
-    return backend.loadSessionPage(segment.sessionId!, segment.projectPath, turnLimit, before, cachePage)
+    return backend.loadSessionPage({ sessionId: segment.sessionId!, projectPath: segment.projectPath, turnLimit, before, cachePage })
   }
 
   /** A session's history, newest `limit` rows when given, with the senders the host recorded on its prompts. */

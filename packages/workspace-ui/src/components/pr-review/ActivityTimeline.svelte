@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { TimelineStep } from "../ui/timeline";
   import {
     ChevronDown as CaretDownIcon,
     CircleAlert as CircleAlertIcon,
@@ -221,12 +222,10 @@
     )}
     <!-- Commit runs keep the spine's node size and type; the muted colour
          alone demotes them. Long runs collapse behind a quiet expander. -->
-    <li class="relative flex gap-2 [contain-intrinsic-size:auto_8rem] [content-visibility:auto]">
-      <span
-        class="relative z-10 mt-0.5 grid size-[22px] shrink-0 place-items-center rounded-full bg-[color-mix(in_oklch,var(--foreground)_6%,var(--background))] text-muted-foreground"
-      >
+    <TimelineStep layout="activity" class="[contain-intrinsic-size:auto_8rem] [content-visibility:auto]">
+      {#snippet glyph()}
         <GitCommitIcon size={12} weight="bold" />
-      </span>
+      {/snippet}
       <div class="min-w-0 flex-1 pt-1">
         <p class="text-muted-foreground">
           <span class="font-medium text-foreground"
@@ -283,15 +282,12 @@
           </Button>
         {/if}
       </div>
-    </li>
+    </TimelineStep>
   {:else if event.kind === "label"}
-    <li class="relative flex gap-2">
-      <span
-        class="relative z-10 mt-0.5 grid size-[22px] shrink-0 place-items-center rounded-full bg-[color-mix(in_oklch,var(--foreground)_6%,var(--background))] text-muted-foreground"
-        aria-hidden="true"
-      >
+    <TimelineStep layout="activity">
+      {#snippet glyph()}
         <TagIcon size={12} />
-      </span>
+      {/snippet}
       <p class="min-w-0 flex-1 pt-1 text-muted-foreground">
         {prLabelActivityText(event.item, viewerLogin)}
         <TooltipUI.Root>
@@ -303,18 +299,15 @@
           <TooltipUI.Content value={formatAbsoluteTimestamp(event.ts)} />
         </TooltipUI.Root>
       </p>
-    </li>
+    </TimelineStep>
   {:else if event.kind === "artifact"}
     <!-- A render linked to a task on this pull request, collapsed at the
          moment it was linked. The node is the artifact glyph; the card
          below it opens the live frame in place. -->
-    <li class="relative flex gap-2">
-      <span
-        class="relative z-10 mt-0.5 grid size-[22px] shrink-0 place-items-center rounded-full bg-[color-mix(in_oklch,var(--foreground)_6%,var(--background))] text-primary"
-        aria-hidden="true"
-      >
+    <TimelineStep layout="activity" tone="accent">
+      {#snippet glyph()}
         <ArtifactIcon size={12} />
-      </span>
+      {/snippet}
       <div class="min-w-0 flex-1 pt-0.5">
         <p class="text-muted-foreground">
           An artifact was linked
@@ -338,33 +331,22 @@
           />
         </div>
       </div>
-    </li>
+    </TimelineStep>
   {:else if event.kind === "thread"}
     <!-- A thread stays on the spine beside its node, open or folded: the
          card is the only box on the timeline, so it sits in the content
          column like any other event. One row for both shapes, so the card
          never remounts and keeps its reply draft and diff state. -->
-    <li class="relative flex gap-2 [contain-intrinsic-size:auto_8rem] [content-visibility:auto]">
-      {#if event.thread.isResolved}
-        <span
-          class="relative z-10 mt-0.5 grid size-[22px] shrink-0 place-items-center rounded-full bg-[color-mix(in_oklch,var(--foreground)_6%,var(--background))] text-(--solus-art-positive)"
-        >
+    <TimelineStep layout="activity" tone={event.thread.isResolved ? "positive" : undefined} class="[contain-intrinsic-size:auto_8rem] [content-visibility:auto]">
+      {#snippet glyph()}
+        {#if event.thread.isResolved}
           <CheckCircleIcon size={13} weight="fill" />
-        </span>
-      {:else if event.thread.isOutdated}
-        <!-- Outdated but open: still a question, on code that has moved. -->
-        <span
-          class="relative z-10 mt-0.5 grid size-[22px] shrink-0 place-items-center rounded-full bg-[color-mix(in_oklch,var(--foreground)_6%,var(--background))] text-muted-foreground"
-        >
+        {:else if event.thread.isOutdated}
           <CircleDashedIcon size={13} />
-        </span>
-      {:else}
-        <span
-          class="relative z-10 mt-0.5 grid size-[22px] shrink-0 place-items-center rounded-full bg-[color-mix(in_oklch,var(--foreground)_6%,var(--background))] text-muted-foreground"
-        >
+        {:else}
           <MessageCircleIcon size={13} />
-        </span>
-      {/if}
+        {/if}
+      {/snippet}
       <div class="min-w-0 flex-1">
         <PrThreadCard
           thread={event.thread}
@@ -378,7 +360,7 @@
           {onResolve}
         />
       </div>
-    </li>
+    </TimelineStep>
   {:else}
     {@const ts = commentTs(event.comment.createdAt)}
     {@const eventKey = activityEventKey(event)}
@@ -389,16 +371,14 @@
          author's avatar is its node, the name line reads like a commit
          row's, and the body runs in the content column. Only its review
          threads are boxed. -->
-    <li class="relative flex gap-2 [contain-intrinsic-size:auto_8rem] [content-visibility:auto]">
-      <!-- An opaque disc behind the avatar stops the rail at its edge, as
-           every node does, even when a bot's image is transparent. -->
-      <span class="relative z-10 mt-0.5 grid size-[22px] shrink-0 place-items-center rounded-full bg-background">
+    <TimelineStep layout="activity" tone="avatar" class="[contain-intrinsic-size:auto_8rem] [content-visibility:auto]">
+      {#snippet glyph()}
         <PrAvatar
           name={event.comment.author}
           url={event.comment.authorAvatarUrl}
           size="size-[22px] text-[10px]"
         />
-      </span>
+      {/snippet}
       <article class="group/comment min-w-0 flex-1">
         <div class="flex min-h-6 items-center gap-2">
           <h3 class="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-1">
@@ -486,7 +466,7 @@
           </div>
         {/if}
       </article>
-    </li>
+    </TimelineStep>
   {/if}
 {/snippet}
 <!-- The spine: a 1px rail under 22px nodes, so every row's content column
@@ -506,12 +486,10 @@
   <!-- Opened event: fixed first row, never filtered out. Nodes are neutral
        discs throughout — the glyph's tint carries the state, so the spine
        reads as one material instead of a column of coloured badges. -->
-  <li class="relative flex gap-2 [contain-intrinsic-size:auto_8rem] [content-visibility:auto]">
-    <span
-      class="relative z-10 mt-0.5 grid size-[22px] shrink-0 place-items-center rounded-full bg-[color-mix(in_oklch,var(--foreground)_6%,var(--background))] text-primary"
-    >
+  <TimelineStep layout="activity" tone="accent" class="[contain-intrinsic-size:auto_8rem] [content-visibility:auto]">
+    {#snippet glyph()}
       <GitPullRequestIcon size={13} />
-    </span>
+    {/snippet}
     <div class="min-w-0 flex-1 pt-1">
       <p class="text-muted-foreground">
         <span class="font-medium text-foreground">{authorName}</span>
@@ -529,18 +507,15 @@
         </TooltipUI.Root>{/if}
       </p>
     </div>
-  </li>
+  </TimelineStep>
 
   {#if loadFailed}
     <!-- The failure sits on the spine in the row the events would have
          filled, rather than as a banner over the page. -->
-    <li class="relative flex gap-2">
-      <span
-        class="relative z-10 mt-0.5 grid size-[22px] shrink-0 place-items-center rounded-full bg-[color-mix(in_oklch,var(--foreground)_6%,var(--background))] text-muted-foreground"
-        aria-hidden="true"
-      >
+    <TimelineStep layout="activity">
+      {#snippet glyph()}
         <CircleAlertIcon size={13} />
-      </span>
+      {/snippet}
       <p class="flex min-w-0 flex-1 items-center gap-2 pt-1 text-muted-foreground" role="alert">
         <span class="min-w-0">Couldn’t load the activity.</span>
         {#if onRetry}
@@ -553,21 +528,21 @@
           </button>
         {/if}
       </p>
-    </li>
+    </TimelineStep>
   {:else if loading}
     <!-- Ghost rows share the spine so loading reads as the timeline filling in. -->
     {#each [0, 1, 2] as ghost (ghost)}
-      <li class="relative flex gap-2" aria-hidden="true">
-        <Skeleton
-          class="relative z-10 mt-0.5 size-[22px] shrink-0 rounded-full bg-[color-mix(in_oklch,var(--foreground)_6%,var(--background))]"
-        />
+      <TimelineStep layout="activity" ariaHidden>
+        {#snippet glyph()}
+          <Skeleton class="size-full rounded-full bg-[color-mix(in_oklch,var(--foreground)_6%,var(--background))]" />
+        {/snippet}
         <div class="flex min-w-0 flex-1 flex-col gap-2 pt-1.5">
           <Skeleton class="h-3 w-52 rounded bg-muted" />
           {#if ghost !== 2}
             <Skeleton class="h-3 w-80 max-w-full rounded bg-muted" />
           {/if}
         </div>
-      </li>
+      </TimelineStep>
     {/each}
   {:else}
     {#each timelineWindow.before as event (activityEventKey(event))}
@@ -577,13 +552,10 @@
       <!-- The folded middle of a long timeline: one row on the spine that
            reveals it a page at a time. Focus stays on it, because it is the
            control the reader presses again. -->
-      <li class="relative flex gap-2">
-        <span
-          class="relative z-10 mt-0.5 grid size-[22px] shrink-0 place-items-center rounded-full bg-[color-mix(in_oklch,var(--foreground)_6%,var(--background))] text-muted-foreground"
-          aria-hidden="true"
-        >
+      <TimelineStep layout="activity">
+        {#snippet glyph()}
           <EllipsisIcon size={13} />
-        </span>
+        {/snippet}
         <Button
           type="button"
           variant="ghost"
@@ -593,18 +565,17 @@
           Show {Math.min(timelineWindow.hiddenCount, TIMELINE_WINDOW_PAGE)} of {timelineWindow.hiddenCount} hidden
           {timelineWindow.hiddenCount === 1 ? "event" : "events"}
         </Button>
-      </li>
+      </TimelineStep>
     {/if}
     {#each timelineWindow.after as event (activityEventKey(event))}
       {@render eventRow(event)}
     {/each}
     {#if filtered && events.length === 0}
-      <li class="relative flex gap-2 [contain-intrinsic-size:auto_8rem] [content-visibility:auto]">
-        <span class="size-[22px] shrink-0" aria-hidden="true"></span>
+      <TimelineStep layout="activity" class="[contain-intrinsic-size:auto_8rem] [content-visibility:auto]">
         <p class="min-w-0 flex-1 pt-1  text-muted-foreground">
           Nothing matches this filter.
         </p>
-      </li>
+      </TimelineStep>
     {/if}
   {/if}
 </ol>

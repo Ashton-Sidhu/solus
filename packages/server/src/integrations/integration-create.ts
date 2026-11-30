@@ -1,4 +1,4 @@
-import { integrationSlug, solusServerIdOf, type Integration, type IntegrationAuth, type IntegrationAuthChoice, type IntegrationCommandCreateRequest, type IntegrationOAuthClientInput, type IntegrationLaunch, type IntegrationProbeResult, type IntegrationProbeUndeterminedReason, type IntegrationUpdateRequest, type IntegrationUrlCreateRequest } from '@solus/contracts/integration-types'
+import { integrationSlug, solusServerIdOf, type Integration, type IntegrationAuth, type IntegrationAuthChoice, type IntegrationCommandCreateRequest, type IntegrationOAuthClientInput, type IntegrationLaunch, type IntegrationProbeResult, type IntegrationProbeUndeterminedReason, type IntegrationPlaceKeys, type IntegrationUpdateRequest, type IntegrationUrlCreateRequest } from '@solus/contracts/integration-types'
 import { basename } from 'node:path'
 import { splitCommandLine } from '@solus/contracts/integrations/command-line'
 import { OAuthSignInError } from '@solus/contracts/integrations/oauth-protocol'
@@ -11,7 +11,7 @@ import { cliSkipLog } from './cli-skips'
 import { COMMAND_CHANGE_REFUSAL, HOST_REFERENCE_REFUSAL, mayRunCommands } from './command-admission'
 import type { IntegrationConnections } from './connections'
 import type { IntegrationGateway } from './gateway'
-import type { IntegrationCreateInput, IntegrationPatch, IntegrationStore } from './integration-store'
+import type { IntegrationCreateInput, IntegrationPatch, IntegrationPlaceColumns, IntegrationStore } from './integration-store'
 import type { IntegrationOAuth } from './oauth'
 import { probeMcpServer } from './probe'
 import { probeSolusServer } from './solus-servers'
@@ -167,14 +167,14 @@ export class IntegrationWrites {
     void this.deps.events.broadcast('integration.changed', { integrationId: integration.id, change: 'updated' })
   }
 
-  async addServer(principal: Principal, owner: string, request: IntegrationUrlCreateRequest, projectRoot?: string, hostReferences?: HostCredentialReference[]): Promise<Integration> {
+  async addServer(principal: Principal, owner: string, request: IntegrationUrlCreateRequest, place?: NewRecordPlace, hostReferences?: HostCredentialReference[]): Promise<Integration> {
     if (hostReferences?.length && !mayRunCommands(principal)) throw new Error(HOST_REFERENCE_REFUSAL)
     const choice = request.auth ?? { kind: 'automatic' }
     const auth = await chosenAuth(request.url, choice, this.deps.oauth)
     const oauthChoice = choice.kind === 'automatic' || choice.kind === 'oauth' ? choice : null
     if (auth.kind === 'oauth' && oauthChoice?.scopes) auth.scopes = oauthChoice.scopes
     const input: IntegrationCreateInput = { name: request.name, url: request.url, slug: integrationSlug(request.slug ?? request.name), auth, hostReferences }
-    if (projectRoot) Object.assign(input, projectOf(projectRoot))
+    if (place) Object.assign(input, placeColumns(place))
     let integration = this.deps.store.create(input, organizationForNew(principal), owner)
     const client = auth.kind === 'oauth' ? oauthChoice?.client : undefined
     if (client) integration = await this.withClient(integration, client)
@@ -213,7 +213,8 @@ export class IntegrationWrites {
    * joins only that project's runs, and runs in the project's root when it
    * names no folder (§8.4).
    */
-  addCommand(principal: Principal, owner: string, request: IntegrationCommandCreateRequest, hostReferences?: HostCredentialReference[]): Integration {
+  addCommand(principal: Principal, owner: string, request: IntegrationCommandCreateRequest, options: { hostReferences?: HostCredentialReference[]; codebase?: { codebaseId: string; codebaseName: string } } = {}): Integration {
+    const { hostReferences, codebase } = options
     if (hostReferences?.length && !mayRunCommands(principal)) throw new Error(HOST_REFERENCE_REFUSAL)
     const launch: IntegrationLaunch = { ...launchOfRequest(request) }
     const projectRoot = request.projectPath ? resolveProjectRoot(resolveHomePath(request.projectPath)) : null
@@ -221,6 +222,7 @@ export class IntegrationWrites {
     if (launch.cwd === undefined) delete launch.cwd
     const input: IntegrationCreateInput = { name: request.name, url: stdioServerAddress(launch), slug: integrationSlug(request.slug ?? request.name), auth: commandAuth(request.envNames), launch, hostReferences }
     if (projectRoot) Object.assign(input, projectOf(projectRoot))
+    else if (codebase) Object.assign(input, codebase)
     const integration = this.deps.store.create(input, organizationForNew(principal), owner)
     // Neither the command nor its arguments are logged: an argument can hold a secret.
     log.info('integration_command_added', { integrationId: integration.id, envNames: request.envNames.length, project: projectRoot !== null })
@@ -265,14 +267,59 @@ export class IntegrationWrites {
   }
 
   /**
-   * Turn the owner's record off in one project, or on again
-   * (docs/plans/project-mcp-servers.md). It stays on in every other project.
+   * Turn the owner's record off in one project or codebase, or on again
+   * (docs/plans/project-mcp-servers.md). It stays on in every other place.
    * The switch is this host's: the agent profile does not carry it.
    */
-  switchInProject(existing: Integration, projectKey: string, enabled: boolean, principal: Principal): Integration {
-    const integration = this.deps.store.setOffInProject(existing.id, projectKey, !enabled, recordScopeOf(principal))
+  switchIn(existing: Integration, place: { projectKey: string } | { codebaseId: string }, enabled: boolean, principal: Principal): Integration {
+    const integration = this.deps.store.setOffIn(existing.id, place, !enabled, recordScopeOf(principal))
     if (!integration) throw new Error('That integration is no longer on this host.')
     this.changed(existing)
+    return integration
+  }
+
+  /**
+   * A new project server replaces the owner's all-projects server of its name
+   * in its project, so each tool shows once (docs/plans/project-mcp-servers.md,
+   * decision 6). Answers the server it turned off, or null. A codebase run
+   * leaves the other out by itself (decision 10), so a codebase server writes no switch.
+   */
+  replaceSameName(projectServer: Integration, principal: Principal): Integration | null {
+    const projectKey = projectServer.projectKey
+    if (projectKey === undefined) return null
+    const same = this.deps.store.list(recordScopeOf(principal), projectServer.ownerKey)
+      .find((integration) => integration.projectKey === undefined && integration.name.toLowerCase() === projectServer.name.toLowerCase())
+    if (!same || (same.offInProjects ?? []).includes(projectKey)) return null
+    return this.switchIn(same, { projectKey }, false, principal)
+  }
+
+  /**
+   * Make the record available in one project or codebase, or in all projects
+   * with null (docs/plans/project-mcp-servers.md, decisions 7 and 13). The
+   * record keeps its id, slug, sign-ins, and tool switches, so its tool names
+   * stay. Only an all-projects record is an agent profile entry, so a move to
+   * one place leaves the profile first, and a move to all projects joins it.
+   */
+  async move(existing: Integration, to: NewRecordPlace | null, principal: Principal): Promise<Integration> {
+    const scope = recordScopeOf(principal)
+    const isForAll = existing.projectKey === undefined && existing.codebaseId === undefined
+    const columns = to ? placeColumns(to) : null
+    if (columns === null ? isForAll : 'projectKey' in columns ? columns.projectKey === existing.projectKey : columns.codebaseId === existing.codebaseId) return existing
+    // A command runs where its record joins runs: only `host.admin` moves it, except to a narrower place than all projects.
+    if (existing.kind === 'stdio' && !(isForAll && columns) && !mayRunCommands(principal)) throw new Error(COMMAND_CHANGE_REFUSAL)
+    if (columns === null) {
+      const same = this.deps.store.list(scope, existing.ownerKey)
+        .find((integration) => integration.id !== existing.id && integration.projectKey === undefined && integration.codebaseId === undefined && integration.name.toLowerCase() === existing.name.toLowerCase())
+      if (same) throw new Error(`${same.name} is already available in all projects. Remove one of the two servers first.`)
+    }
+    // A command is never a profile entry (mcp-first-class.md §7.8).
+    const inProfile = existing.kind !== 'stdio'
+    if (inProfile && columns && isForAll) await this.deps.profile?.removing(principal, existing)
+    const integration = this.deps.store.setPlace(existing.id, columns, scope)
+    if (!integration) throw new Error('That integration is no longer on this host.')
+    log.info('integration_moved', { integrationId: existing.id, to: columns === null ? 'all_projects' : 'projectKey' in columns ? 'project' : 'codebase' })
+    this.changed(existing)
+    if (inProfile) this.toProfile(principal, integration)
     return integration
   }
 
@@ -317,7 +364,7 @@ export class IntegrationWrites {
 
   /** A project's file is in the repository, so each host finds it again: a project record is no profile entry (§8.4). */
   private toProfile(principal: Principal, integration: Integration): void {
-    if (integration.projectKey === undefined) void this.deps.profile?.saved(principal, integration)
+    if (integration.projectKey === undefined && integration.codebaseId === undefined) void this.deps.profile?.saved(principal, integration)
   }
 }
 
@@ -326,8 +373,23 @@ function headerNamesOf(integration: Integration): string | null {
   return integration.auth.kind === 'headers' ? integration.auth.names.join('\u0000') : null
 }
 
+/**
+ * Where a new or moved record is available (docs/plans/project-mcp-servers.md):
+ * the root of one project on this host, or one codebase. Absent: all projects.
+ */
+export type NewRecordPlace = { projectRoot: string } | { codebaseId: string; codebaseName: string }
+
+/** A place as the place keys a client read name it. */
+export function newRecordPlaceOf(keys: IntegrationPlaceKeys): NewRecordPlace {
+  return keys.kind === 'project' ? { projectRoot: keys.path } : { codebaseId: keys.codebaseId, codebaseName: keys.name }
+}
+
+function placeColumns(place: NewRecordPlace): IntegrationPlaceColumns {
+  return 'projectRoot' in place ? projectOf(place.projectRoot) : { codebaseId: place.codebaseId, codebaseName: place.codebaseName }
+}
+
 /** The project an integration from a project's file joins (§8.4): its key, and its folder name for the row. */
-function projectOf(projectRoot: string): Pick<IntegrationCreateInput, 'projectKey' | 'projectName'> {
+function projectOf(projectRoot: string): Required<Pick<IntegrationCreateInput, 'projectKey' | 'projectName'>> {
   return { projectKey: resolveProjectKey(projectRoot), projectName: basename(projectRoot) || projectRoot }
 }
 

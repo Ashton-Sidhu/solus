@@ -12,6 +12,7 @@ import { ownerKeyOf, type Actor } from '../admission/actor'
 import { createLogger } from '../logger'
 import type { IntegrationGateway, UpstreamPrompt } from './gateway'
 import { integrationsForRun } from './integration-tools'
+import { runPlaceOf } from './integration-places'
 import { promptContentOf } from './prompt-content'
 import { ConnectionRequiredError, errorText } from './upstream-session'
 
@@ -60,9 +61,9 @@ function needsOf(integration: Integration): IntegrationPromptSignIn['needs'] {
  * connected to is named in `signIn`. Two prompts with one command: the first
  * wins.
  */
-export async function integrationPromptList(gateway: IntegrationGateway, actor: Actor, projectPath?: string): Promise<IntegrationPromptList> {
+export async function integrationPromptList(gateway: IntegrationGateway, actor: Actor, projectPath?: string, codebaseId?: string): Promise<IntegrationPromptList> {
   const personKey = ownerKeyOf(actor)
-  const integrations = integrationsForRun(gateway, actor, projectPath)
+  const integrations = await integrationsForRun(gateway, actor, await runPlaceOf(actor.principal, projectPath, codebaseId))
   const listed = await Promise.all(integrations.map((integration) => listedFor(gateway, integration, personKey)))
   const prompts: IntegrationPrompt[] = []
   const signIn: IntegrationPromptSignIn[] = []

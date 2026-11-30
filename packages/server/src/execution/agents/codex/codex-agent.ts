@@ -52,6 +52,8 @@ export class CodexAppServerClient extends EventEmitter {
   private startPromise: Promise<void> | null = null
   private didRestart = false
   private stopped = false
+  private requests = 0
+  private updateBarrier: Promise<void> | null = null
 
   /**
    * One app-server is one login: it reads `auth.json` from its home at start. A
@@ -76,11 +78,29 @@ export class CodexAppServerClient extends EventEmitter {
     return !!this.proc || !!this.startPromise
   }
 
+  get usesHostBinary(): boolean {
+    return !this.options.launch?.user && (!this.options.binaryPath || this.options.binaryPath === 'codex')
+  }
+
+  get canStopForUpdate(): boolean {
+    return !this.startPromise && this.requests === 0
+  }
+
+  pauseRequestsForUpdate(barrier: Promise<void> | null): void {
+    this.updateBarrier = barrier
+  }
+
   async request<M extends CodexTypedMethod>(method: M, params?: CodexClientParams<M>, timeoutMs?: number): Promise<CodexResponseFor<M>>
   async request<T = any, Params = never>(method: string, params?: Params, timeoutMs?: number): Promise<T>
   async request<T = any, Params = never>(method: string, params?: Params, timeoutMs = REQUEST_TIMEOUT_MS): Promise<T> {
-    await this.ensureStarted()
-    return this._send<T, Params>(method, params, timeoutMs)
+    while (this.updateBarrier) await this.updateBarrier
+    this.requests++
+    try {
+      await this.ensureStarted()
+      return await this._send<T, Params>(method, params, timeoutMs)
+    } finally {
+      this.requests--
+    }
   }
 
   /**
@@ -136,8 +156,38 @@ export class CodexAppServerClient extends EventEmitter {
     this.proc = null
   }
 
-  private async start(): Promise<void> {
+  async restartForUpdate(expectedVersion: string | null, signal: AbortSignal): Promise<void> {
+    signal.throwIfAborted()
+    await this.stopForUpdate()
+    this.didRestart = false
+    try {
+      await this.start(expectedVersion, signal)
+    } catch (error) {
+      await this.stopForUpdate()
+      throw error
+    }
+  }
+
+  private async stopForUpdate(): Promise<void> {
+    const proc = this.proc
+    if (!proc) return
+    this.stopped = true
+    await new Promise<void>((resolve, reject) => {
+      // Closing stdin also reaches Codex behind the Bun/npm shims on Windows.
+      const stop = setTimeout(() => stopProcess(proc), KILL_GRACE_MS)
+      const deadline = setTimeout(() => {
+        proc.off('close', closed)
+        reject(new Error('The Codex process did not stop.'))
+      }, 2 * KILL_GRACE_MS + 1000)
+      const closed = () => { clearTimeout(stop); clearTimeout(deadline); resolve() }
+      proc.once('close', closed)
+      proc.stdin.end()
+    })
+  }
+
+  private async start(expectedVersion?: string | null, signal?: AbortSignal): Promise<void> {
     this.stopped = false
+    const isUpdateStart = expectedVersion !== undefined
     const codexHome = this.options.codexHome
     // A member's app-server never borrows the host's environment.
     if (codexHome && !this.options.launch) throw new Error('A Codex seat started without its member environment.')
@@ -147,6 +197,7 @@ export class CodexAppServerClient extends EventEmitter {
     if (!this.options.binaryPath && !findOnPath('codex', await warmCliPath())) {
       throw new Error('Codex was not found on this host. Install it through Solus setup, then try again.')
     }
+    signal?.throwIfAborted()
     // A member's app-server runs from their launch options: where they are their own Linux user, as
     // them, with Codex's own `~/.codex`; elsewhere with their seat's directory as `CODEX_HOME`.
     const memberLaunch = codexHome ? this.options.launch : undefined
@@ -155,6 +206,10 @@ export class CodexAppServerClient extends EventEmitter {
       : { env: hostCliEnv() }
     const run = launchedProcess(this.options.launch ?? launch, this.options.binaryPath ?? 'codex', [
       'app-server',
+      // A thread that Solus unloads closes at once, so a resume after it loads the thread again
+      // with new tools (docs/plans/project-mcp-servers.md); Codex's default waits 60 seconds.
+      '-c',
+      'thread_unload_delay_secs=0',
       '--listen',
       'stdio://',
       '--enable',
@@ -186,7 +241,7 @@ export class CodexAppServerClient extends EventEmitter {
         this.proc = null
         this.rejectAll(new Error('Codex app-server output ended'))
         stopProcess(proc)
-        this.emit('exit', null, null)
+        if (!this.updateBarrier) this.emit('exit', null, null)
       }, EXIT_STATUS_GRACE_MS)
       proc.once('exit', () => clearTimeout(timer))
     })
@@ -201,17 +256,17 @@ export class CodexAppServerClient extends EventEmitter {
       // client started forever, so the next request could not try again.
       if (this.proc === proc) this.proc = null
       this.rejectAll(err)
-      if (this.listenerCount('error') > 0) this.emit('error', err)
+      if (!this.updateBarrier && this.listenerCount('error') > 0) this.emit('error', err)
     })
     proc.on('exit', (code, signal) => {
       // An output end already failed this process; a newer one may be running.
-      if (outputEnded) return
+      if (outputEnded || this.proc !== proc) return
       log.warn('app_server_exited', { code, signal })
       this.proc = null
       const err = new Error(`Codex app-server exited code=${code} signal=${signal}`)
       this.rejectAll(err)
-      this.emit('exit', code, signal)
-      if (!this.stopped && !this.didRestart) {
+      if (!this.updateBarrier) this.emit('exit', code, signal)
+      if (!this.updateBarrier && !this.stopped && !this.didRestart) {
         this.didRestart = true
         this.ensureStarted().catch((restartErr) => {
           log.warn('app_server_restart_failed', { error: restartErr instanceof Error ? restartErr.message : String(restartErr) })
@@ -241,16 +296,21 @@ export class CodexAppServerClient extends EventEmitter {
         capabilities: { experimentalApi: true, optOutNotificationMethods: null },
       }, 15_000)
       incompatibility = codexVersionProblem(result?.userAgent)
+      if (expectedVersion && codexAppServerVersion(result?.userAgent) !== expectedVersion) {
+        incompatibility = `Codex did not start as version ${expectedVersion}.`
+      }
     } catch (err) {
       log.warn('app_server_initialize_failed', { error: err instanceof Error ? err.message : String(err) })
       // Codex answered, and refused: its protocol is not the one Solus speaks.
       // A process that died or hung fails the next request on its own.
+      if (isUpdateStart) throw err
       if (err instanceof CodexRpcError) {
         incompatibility = `Codex refused the Solus handshake (${err.message}). Update Codex to ${MIN_CODEX_VERSION} or later, then try again.`
       }
     }
     if (incompatibility) {
       log.warn('app_server_incompatible', { reason: incompatibility })
+      if (isUpdateStart) throw new Error(incompatibility)
       // Stopped, so it does not restart; the next request spawns the binary
       // again, and an updated Codex works without restarting Solus.
       this.stopped = true
@@ -268,6 +328,8 @@ export class CodexAppServerClient extends EventEmitter {
     } catch (err) {
       log.warn('skills_extra_roots_set_failed', { error: err instanceof Error ? err.message : String(err) })
     }
+    signal?.throwIfAborted()
+    if (isUpdateStart && this.proc !== proc) throw new Error('Codex exited during startup.')
   }
 
   private onStdout(chunk: string): void {
@@ -366,4 +428,8 @@ export function codexVersionProblem(userAgent: string | undefined): string | nul
   const index = found.findIndex((part, i) => part !== minimum[i])
   if (index === -1 || found[index]! > minimum[index]!) return null
   return `Codex ${found.join('.')} does not work with this Solus. Update Codex to ${MIN_CODEX_VERSION} or later, then try again.`
+}
+
+function codexAppServerVersion(userAgent: string | undefined): string | undefined {
+  return userAgent?.match(/\/(\d+\.\d+\.\d+(?:-[\w.\-]+)?)(?=\s|$)/)?.[1]
 }

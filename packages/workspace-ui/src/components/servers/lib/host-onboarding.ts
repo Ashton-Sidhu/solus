@@ -88,7 +88,15 @@ export interface ProviderRow {
   /** A quieter action a settled row still offers, drawn beside its check mark. */
   secondary?: { label: string; run: () => void }
   /** A newer release of an installed provider, offered beside its sign-in action. */
-  update?: { label: string; run: () => void; disabled?: boolean }
+  update?: { label: string; run: () => void; disabled?: boolean; /** What the update changes, when that is more than the version. */ hint?: string }
+  /** Where an installed provider comes from, and the switch to its other
+   *  installation. A row with it draws its quieter actions in a menu. */
+  installation?: {
+    summary: string
+    path: string | null
+    /** `description` says what the switch keeps, so the person knows they can come back. */
+    change: { label: string; description: string; run: () => void; disabled?: boolean } | null
+  }
 }
 
 export interface GitHostRowsInput {

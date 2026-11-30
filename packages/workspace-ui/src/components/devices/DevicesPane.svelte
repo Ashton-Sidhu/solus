@@ -104,7 +104,7 @@
 
   // Setup is its own page: Settings → Devices, on the host of this pane.
   function openDeviceSettings() {
-    settingsHost.serverId = serverId;
+    settingsHost.pick(serverId);
     session.showSettings("devices");
   }
 

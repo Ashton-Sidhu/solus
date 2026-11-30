@@ -65,6 +65,9 @@ type ZodFieldMap = Parameters<typeof z.object>[0]
 export interface AgentTool<TFields extends ZodFieldMap = ZodFieldMap> {
   name: string
   description: string
+  /** What an outside app reads in place of `description`, for a tool that does
+   *  something else with no calling session (plans/035 §7). */
+  outsideAppDescription?: string
   inputFields: TFields
   requiresApproval: boolean
   /** Keep this tool's description in every prompt. Both provider adapters defer

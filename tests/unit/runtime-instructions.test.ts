@@ -171,7 +171,8 @@ describe('runtime instructions', () => {
       expect(prompt).toContain('This catalog does not establish native subagent support')
       expect(prompt).toContain('Use a native subagent for foreground work')
       expect(prompt).toContain('if the requested provider, model, or reasoning level is unavailable')
-      expect(prompt).toContain('let reports wake you as they arrive')
+      // WHY: the host wakes the parent for each child; the agent only ends its turn.
+      expect(prompt).toContain('Each child wakes you when it finishes, fails, or needs the user')
       expect(prompt).toContain('Review all required results before reporting completion')
       expect(prompt).toContain('Use send_session to continue an existing session')
       expect(prompt).toContain('Reuse request_id only to retry the same request')
@@ -212,7 +213,8 @@ describe('runtime instructions', () => {
       expect(prompt).toContain('Set independent=true on a session only for a child that continues without you')
       // WHY: a separate checkout or silent background run still belongs in its parent's session tree.
       expect(prompt).toContain('Use isolation=worktree for separate checkouts. For related work, keep independent=false so the sessions appear under yours.')
-      expect(prompt).toContain('Use report=false to let the parent turn finish without waiting for those children.')
+      // WHY: whether a parent hears from a child is the host's rule, not a choice the agent makes.
+      expect(prompt).not.toContain('report=')
       // WHY: Claude's own Agent tool runs in the background by default, and that
       // agent has no exchange, no report, and no stop_session.
       expect(prompt).toContain('For background agent work, use start_sessions, never a background native subagent')

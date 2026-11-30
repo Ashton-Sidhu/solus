@@ -43,8 +43,8 @@ export function anotherWaySteps(guide: OutsideAppGuide | null, hasMessage: boole
       if (index === handOffIndex && guide?.note) step.hint = guide.note
       return step
     }),
-    { title: `When ${appName} asks for a code, enter this one`, attachment: 'code' as const },
-    { title: `${capitalized(appName)} signs in`, hint: progress.hasSignedIn ? undefined : `Solus waits for ${appName} here.`, attachment: null },
+    { title: `Enter the code in ${appName}`, attachment: 'code' as const },
+    { title: `${capitalized(appName)} signs in`, attachment: null },
   ]
   const doneThrough = progress.hasSignedIn ? steps.length - 1 : progress.copied === handOff ? handOffIndex : -1
   return steps.map((step, index) => ({

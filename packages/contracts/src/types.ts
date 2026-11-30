@@ -105,6 +105,9 @@ export interface HostCapabilities {
   /** The host reads `PromptOptions.imageAttachmentRefs` from its own attachment
    *  store. Without it a client sends image bytes inline on every turn. */
   promptImageRefs?: boolean
+  /** The host names each new session at its first init, whether or not a
+   *  client watches it. Without it a client that shows the session names it. */
+  namesNewSessions?: boolean
   assetUrls?: boolean
   /** `prMediaUrl` signs GitHub media: the host fetches it with its own
    *  credential, so images in a private pull request show. */
@@ -118,7 +121,7 @@ export interface HostCapabilities {
   /** This host accepts incremental 16 kHz PCM and returns partial text. */
   voiceStreaming?: boolean
   automations?: boolean
-  editors?: EditorId[]
+  codeIntel?: boolean
   githubProvider?: boolean
   /** This host runs the browser domain: it can discover dev-server targets and
    *  hold browser pages. Whether a page can actually be *rendered* is a client
@@ -183,6 +186,7 @@ export interface SetupStepResult {
   step: SetupStreamStep
   status: Exclude<SetupStepStatus, 'running'>
   error?: string
+  providerUpdate?: import('./host-update-types').ProviderUpdateOperation
 }
 
 export interface SetupAgentAuthCheckResult {
@@ -246,6 +250,18 @@ export interface DispatchRepository {
   /** Files git ignores that the project's `.worktreeinclude` names, read from
    *  the project's home checkout. The host writes each one the copy lacks. */
   files?: CopiedProjectFile[]
+}
+
+/**
+ * A member of the run's codebase that a Run on send copies besides its working
+ * repository (docs/plans/run-on-codebases.md).
+ */
+export interface DispatchCodebaseMember {
+  /** The member's name in the codebase, for its row on the setup card. */
+  name: string
+  /** What the host copies. Null: the member has no remote to copy from (a
+   *  folder with no Git, or a repository with no remote), so it stays on its host. */
+  repository: DispatchRepository | null
 }
 
 /** A larger file stays behind: the send carries every copied file in its prompt. */
@@ -1510,6 +1526,10 @@ export interface Message {
   /** A system row that marks a context compaction. Live from the
    *  `context_compaction` stop event, and read back with the history. */
   compaction?: ContextCompaction
+  /** A system row above a parent's reply to updates from sessions it started:
+   *  the "From" line that names each session and its state. Built by the client
+   *  from the report or notice turn the host delivered (docs/plans/meta-thread.md). */
+  relay?: import('./session-exchange').RelaySource[]
   /** A system row that is one activity the host recorded (plans/012 §5): a stop,
    *  a decision, a rename. Live from the `activity` event, and read back with the
    *  history, so it survives a reload. */
@@ -2053,10 +2073,6 @@ export interface AgentConversationRef {
   model?: string
   reasoningEffort?: string
   origin: AgentConversationOrigin
-  /** Started with start_sessions' `report` off: no reply is owed to
-   *  this conversation, so the card rests collapsed to its header. Cleared the
-   *  moment this side prompts or watches the session — that is a conversation. */
-  fireAndForget?: boolean
   /** The other agent was stopped, or its side ended the conversation. */
   closedByAgent?: boolean
   exchanges: AgentExchange[]
@@ -2082,19 +2098,22 @@ export interface ExchangeProgress {
  *  tabs by the host's session orchestrator — the only thing that emits them.
  *  The model-facing [session report] text is separate and never rendered. */
 export type AgentConversationUpdate =
-  | { phase: 'dispatched'; sessionId: string; messageId: string; origin: AgentConversationOrigin; prompt: string; delivery?: PromptDelivery; provider: AgentId; title: string; cwd: string; serverId?: string; model?: string; reasoningEffort?: string; fireAndForget?: boolean; dispatchedAt: number }
+  | { phase: 'dispatched'; sessionId: string; messageId: string; origin: AgentConversationOrigin; prompt: string; delivery?: PromptDelivery; provider: AgentId; title: string; cwd: string; serverId?: string; model?: string; reasoningEffort?: string; dispatchedAt: number }
   /** A started session's checkout is known: the card shows where it runs. */
   | { phase: 'attached'; messageId: string; sessionId: string; cwd?: string }
   /** The target accepted the message: its turn started, it waits behind the
    *  target's current turn, or it joined that turn as a steer. */
   | { phase: 'accepted'; sessionId: string; messageId: string; state: 'queued' | 'running' | 'waiting_for_children' }
-  | { phase: 'awaiting_input'; sessionId: string; messageId: string; request: ExchangeRequest }
+  /** `endedWait` on the three phases below: this update ended the sender's tool
+   *  call that waited for it, so the sender's model read it in that call's result
+   *  and no prompt carries it (docs/plans/meta-thread.md). */
+  | { phase: 'awaiting_input'; sessionId: string; messageId: string; request: ExchangeRequest; endedWait?: boolean }
   /** A person answered what the message's turn was waiting on, from any surface. */
   | { phase: 'answered'; sessionId: string; messageId: string; answerText: string }
   /** The target's turn is parked on a provider limit and resumes on its own at
    *  `resetsAt`; `accepted` with `running` follows when it does. */
-  | { phase: 'rate_limited'; sessionId: string; messageId: string; resetsAt?: number; limitType?: string }
-  | { phase: 'settled'; sessionId: string; messageId: string; status: ExchangeOutcome; replyText: string; outputs?: SessionOutput[]; issueId?: string; durationMs?: number; toolCallCount?: number; settledAt: number }
+  | { phase: 'rate_limited'; sessionId: string; messageId: string; resetsAt?: number; limitType?: string; endedWait?: boolean }
+  | { phase: 'settled'; sessionId: string; messageId: string; status: ExchangeOutcome; replyText: string; outputs?: SessionOutput[]; issueId?: string; durationMs?: number; toolCallCount?: number; settledAt: number; endedWait?: boolean }
   | { phase: 'stopped'; sessionId: string }
 
 // ─── Canonical Events (normalized from raw stream) ───
@@ -2379,6 +2398,10 @@ export interface SessionCtx {
   /** The repository the host copies before this run starts, while the run's
    *  checkout is a clone that Send has not made yet. */
   repository?: DispatchRepository
+  /** On the first send of a Run on session: the other members of the run's
+   *  codebase. The host copies each one that it does not have, after
+   *  `repository`, or beside the folder that the run works in. */
+  codebaseMembers?: DispatchCodebaseMember[]
   readOnlyReason: string | null
   title?: string | null
   forked?: boolean
@@ -2589,6 +2612,12 @@ export interface WatchSessionResult {
   runtime?: RuntimeSessionInfo | null
   /** Questions that remain open after their Codex turn has ended. */
   pendingQuestions?: QuestionRequest[]
+  /** The folders the session works in besides its working directory, now.
+   *  State goes in the reply, not as replayed events: a client can drop the
+   *  events of a watch it opens. A change later comes as `session_folders`. */
+  sessionFolders?: SessionFolder[]
+  /** The codebase of the session, now. Absent for none, a deleted one, or a failed read. A change later comes as `session_codebase`. */
+  codebase?: { codebaseId: string; name: string }
   /** The running turn the watch replayed from its prompt, by the time that prompt was recorded.
    *  A history page that leaves out the same turn fits it (docs/plans/running-turn-open.md). */
   runningTurnStartedAt?: number
@@ -2851,7 +2880,6 @@ export interface SessionDelegation {
   rootSessionId: string
   messageId: string
   depth: number
-  intent: 'delegate' | 'fire_and_forget'
   createdAt: number
 }
 
@@ -3326,11 +3354,25 @@ export interface TerminalLaunchRequest {
   cwd?: string
 }
 
-export interface OpenInEditorRequest {
-  filePaths: string[]
-  editorId: EditorId
-  fallbackTerminalId?: TerminalAppId
-  cwd?: string
+export interface RemoteSshFallback {
+  host: string
+  user?: string
+  port?: number
+}
+
+export type WorkspaceTargetLocation =
+  | { kind: 'local' }
+  | { kind: 'remote'; installationId: string; os?: HostOperatingSystem; fallbackSshTarget?: RemoteSshFallback }
+
+export type WorkspaceTargetAction =
+  | { kind: 'terminal'; cwd: string; sessionId?: string }
+  | { kind: 'agent-session'; cwd: string; agentId: AgentId; agentSessionId: string | null; sessionId?: string }
+  | { kind: 'editor'; editorId: EditorId; filePaths: string[]; cwd?: string }
+
+export interface OpenWorkspaceTargetRequest {
+  location: WorkspaceTargetLocation
+  action: WorkspaceTargetAction
+  fallbackTerminalId?: TerminalAppId | null
 }
 
 export interface FilePreviewRequest {
@@ -3377,9 +3419,10 @@ export type ProjectFilesResult =
 export interface ProjectContentSearchRequest {
   /** Whitespace is significant in a content query, so it is never trimmed. */
   query: string
-  /** Search root. Callers pass the session's environment cwd, which already
-   *  resolves to the worktree path when the session runs in one. */
-  cwd?: string
+  /** The folders to search on the host, the working directory first: the
+   *  session's environment cwd (its worktree path when it runs in one), then
+   *  its other folders there. Absent: the session's working directory. */
+  roots?: string[]
   caseSensitive: boolean
   wholeWord: boolean
   useRegex: boolean
@@ -3392,8 +3435,10 @@ export interface ProjectContentMatchRange {
 }
 
 export interface ProjectContentMatch {
-  /** Path relative to the search root. */
+  /** Path relative to `root`, else to the first search root. */
   path: string
+  /** Set for a match in a folder other than the first root: that folder, as the request named it. */
+  root?: string
   /** 1-based. */
   lineNumber: number
   lineContent: string
@@ -3501,8 +3546,10 @@ export interface SetAppGlobalShortcutsResult {
 export interface FileMatch {
   /** Absolute path, no trailing slash. */
   path: string
-  /** What the menu renders: cwd-relative inside the project, absolute outside. */
+  /** What a mention writes: cwd-relative inside the working directory, absolute outside. */
   display: string
+  /** What the menu shows for a match in another folder of the session: `<folder>/<path in it>`. */
+  label?: string
   isDir: boolean
 }
 

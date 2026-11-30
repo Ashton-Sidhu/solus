@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { PrReferenceToken } from "./reference-tokens";
   import type { AnyExtension, Editor } from "@tiptap/core";
   import { getPullRequestsContext, getWorkspaceContext, getPlanStore } from "../../contexts";
   import type {
@@ -29,7 +30,7 @@
     onKeyDown?: (e: KeyboardEvent) => void;
     onPlanRefClick?: (planId: string) => void;
     onWorkRefClick?: (workId: string, title?: string) => void;
-    onPrRefClick?: (number: number, title?: string) => void;
+    onPrRefClick?: (pr: PrReferenceToken) => void;
     onFileRefClick?: (path: string) => void;
     onFocus?: () => void;
     onBlur?: () => void;

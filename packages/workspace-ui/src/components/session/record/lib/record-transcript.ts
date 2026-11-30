@@ -40,10 +40,10 @@ export function recordRows(messages: Message[]): RecordRow[] {
 }
 
 /** An activity row (a fork, a handoff) needs a tab to act on; with no text it
- *  shows nothing. A compaction divider needs no tab. */
+ *  shows nothing. A compaction divider and a "From" line need no tab. */
 function drawsItem(item: GroupedItem): boolean {
   if (!RECORD_ITEM_KINDS.has(item.kind)) return false
-  return item.kind !== 'system' || !!item.message.content.trim() || !!item.message.compaction
+  return item.kind !== 'system' || !!item.message.content.trim() || !!item.message.compaction || !!item.message.relay
 }
 
 /** An artifact's HTML travels in the transcript. An image is a file on the

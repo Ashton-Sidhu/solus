@@ -16,6 +16,9 @@ import {
   type Integration,
   type IntegrationUpdateRequest,
   type IntegrationAuth,
+  type IntegrationPlace,
+  type IntegrationPlaceKeys,
+  integrationPlaceSchema,
   integrationFoundAddRequestSchema,
   integrationFoundChangeRequestSchema,
   integrationDiscoverRequestSchema,
@@ -36,7 +39,7 @@ import type { IntegrationConnections } from '../../integrations/connections'
 import type { IntegrationGateway } from '../../integrations/gateway'
 import type { IntegrationStore } from '../../integrations/integration-store'
 import type { IntegrationOAuth } from '../../integrations/oauth'
-import { authAtNewAddress, probeAddress, type IntegrationWrites, type IntegrationWritesDeps } from '../../integrations/integration-create'
+import { authAtNewAddress, newRecordPlaceOf, probeAddress, type IntegrationWrites, type IntegrationWritesDeps, type NewRecordPlace } from '../../integrations/integration-create'
 import { integrationPromptList, integrationPromptText } from '../../integrations/integration-prompts'
 import { COMMAND_CHANGE_REFUSAL, mayRunCommands } from '../../integrations/command-admission'
 import type { FoundServers } from '../../integrations/found-servers'
@@ -51,6 +54,7 @@ import { resourceListsOf } from '../../integrations/resource-lists'
 import { RUN_LIST_TIMEOUT_MS, integrationsForRun } from '../../integrations/integration-tools'
 import { uploadBucketId } from './attachment-handlers'
 import { createLogger } from '../../logger'
+import { projectRootOf, resolveIntegrationPlace, runPlaceOf } from '../../integrations/integration-places'
 import { currentPersonKey, requirePersonKey } from '../../vault/acting-scope'
 import type { HostEventPublisher } from '../events/host-event-publisher'
 import type { SolusServer } from '../server'
@@ -99,6 +103,12 @@ async function serverAuthAfter(existing: Integration, request: Pick<IntegrationU
     auth = { kind: 'headers', names: headerNames }
   }
   return auth
+}
+
+/** A place a client named, as this host resolves it. A guest's folder must be in the guest's scope. */
+async function placeFor(place: IntegrationPlace, ctx: { principal: Principal }): Promise<IntegrationPlaceKeys> {
+  if ('projectPath' in place) assertPathInScope('integrationUpdate', ctx.principal, place.projectPath)
+  return resolveIntegrationPlace(ctx.principal, place)
 }
 
 function requireStdio(integration: Integration): void {
@@ -168,15 +178,35 @@ export function registerIntegrationHandlers(server: SolusServer, deps: {
     // A server is its creator's own, on every host (D3); the host's own work adds none.
     const owner = ownerKeyOf(ctx.actor)
     if (owner === null) throw new Error('An integration belongs to a person, and this connection acts for none.')
-    if ('url' in request) return forReader(ctx.actor, await writes.addServer(ctx.principal, owner, request))
-    requireHostAdmin(ctx.principal)
-    return forReader(ctx.actor, writes.addCommand(ctx.principal, owner, request))
+    if (request.projectPath && request.codebaseId) throw new Error('A new server is available in one project or one codebase, not both.')
+    if (request.projectPath) assertPathInScope('integrationCreate', ctx.principal, request.projectPath)
+    const place = request.codebaseId ? await resolveIntegrationPlace(ctx.principal, { codebaseId: request.codebaseId }) : null
+    let integration: Integration
+    if ('url' in request) {
+      const urlPlace: NewRecordPlace | undefined = place ? newRecordPlaceOf(place) : request.projectPath ? { projectRoot: projectRootOf(request.projectPath) } : undefined
+      integration = await writes.addServer(ctx.principal, owner, request, urlPlace)
+    } else {
+      requireHostAdmin(ctx.principal)
+      integration = writes.addCommand(ctx.principal, owner, request, place?.kind === 'codebase' ? { codebase: { codebaseId: place.codebaseId, codebaseName: place.name } } : {})
+    }
+    writes.replaceSameName(integration, ctx.principal)
+    return forReader(ctx.actor, integration)
   })
 
   server.register('integrationUpdate', async (args, ctx) => {
     const request = integrationUpdateRequestSchema.parse(args[0])
     const { id, name, url, oauthClient, disabledTools } = request
     const existing = requireIntegration(id, ctx.actor)
+    // The switch of a place and the move go alone (docs/plans/project-mcp-servers.md).
+    if (request.inPlace) {
+      const place = await placeFor(request.inPlace.place, ctx)
+      const key = place.kind === 'project' ? { projectKey: place.projectKey } : { codebaseId: place.codebaseId }
+      return forReader(ctx.actor, writes.switchIn(existing, key, request.inPlace.enabled, ctx.principal))
+    }
+    if (request.availableIn) {
+      const to = request.availableIn === 'all_projects' ? null : newRecordPlaceOf(await placeFor(request.availableIn, ctx))
+      return forReader(ctx.actor, await writes.move(existing, to, ctx.principal))
+    }
     const commandChanged = request.launch !== undefined || request.envNames !== undefined
     const serverChanged = url !== undefined || oauthClient !== undefined || request.scopes !== undefined || request.headerNames !== undefined
     if (existing.kind === 'stdio' ? serverChanged : commandChanged) throw new Error(`${existing.name} cannot take that change: a command has a launch and names, a server an address.`)
@@ -193,6 +223,9 @@ export function registerIntegrationHandlers(server: SolusServer, deps: {
     if (!integration) return { removed: false }
     return { removed: await writes.remove(integration, ctx.principal) }
   })
+
+  // The keys of a project or a codebase on this host (docs/plans/project-mcp-servers.md decision 11).
+  server.register('integrationPlace', (args, ctx) => placeFor(integrationPlaceSchema.parse(args[0]), ctx))
 
   server.register('integrationTools', (args, ctx) => {
     const { id } = integrationIdRequestSchema.parse(args[0])
@@ -289,8 +322,8 @@ export function registerIntegrationHandlers(server: SolusServer, deps: {
 
   // MCP prompts as slash commands (mcp-first-class.md §10): the caller's own servers, with the caller's connection.
   server.register('integrationPromptList', (args, ctx) => {
-    const { projectPath } = integrationPromptListRequestSchema.parse(args[0] ?? {})
-    return integrationPromptList(gateway, ctx.actor, projectPath)
+    const { projectPath, codebaseId } = integrationPromptListRequestSchema.parse(args[0] ?? {})
+    return integrationPromptList(gateway, ctx.actor, projectPath, codebaseId)
   })
 
   server.register('integrationPromptGet', (args, ctx) => {
@@ -305,7 +338,7 @@ export function registerIntegrationHandlers(server: SolusServer, deps: {
    */
   server.register('integrationResourceList', async (args, ctx): Promise<IntegrationResourceLists> => {
     const request = integrationResourceListRequestSchema.parse(args[0] ?? {})
-    const integrations = request.integrationId ? [requireIntegration(request.integrationId, ctx.actor)] : integrationsForRun(deps, ctx.actor, request.projectPath)
+    const integrations = request.integrationId ? [requireIntegration(request.integrationId, ctx.actor)] : await integrationsForRun(deps, ctx.actor, await runPlaceOf(ctx.principal, request.projectPath, request.codebaseId))
     const personKey = currentPersonKey()
     const answers = await Promise.all(integrations.map(async (integration) => {
       let timer: ReturnType<typeof setTimeout> | undefined

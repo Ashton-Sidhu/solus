@@ -30,11 +30,11 @@ export function remoteEditorFileUrl(href: string): string | null {
   if (url.username || url.password || url.port || url.hash) return null
   const scheme = url.protocol.slice(0, -1).toLowerCase()
   if (scheme === 'zed') {
-    return url.host === 'ssh' && !url.search && /^\/(?:(?:[A-Za-z0-9._-]|%2b)+@)?[A-Za-z0-9][A-Za-z0-9._-]*\//i.test(url.pathname)
+    return url.host === 'ssh' && !url.search && /^\/(?:(?:[A-Za-z0-9._-]|%2b)+@)?[A-Za-z0-9][A-Za-z0-9._-]*(?::\d{1,5})?\//i.test(url.pathname)
       ? href.trim() : null
   }
   if (scheme !== 'vscode' && scheme !== 'cursor') return null
   return url.host === 'vscode-remote' && (!url.search || url.search === '?windowId=_blank')
-    && /^\/ssh-remote\+(?:(?:[A-Za-z0-9._-]|%2b)+%40)?[A-Za-z0-9][A-Za-z0-9._-]*\//i.test(url.pathname)
+    && /^\/ssh-remote\+(?:(?:[A-Za-z0-9._-]|%2b)+%40)?[A-Za-z0-9][A-Za-z0-9._-]*(?:(?:%3a|:)\d{1,5})?\//i.test(url.pathname)
     ? href.trim() : null
 }

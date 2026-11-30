@@ -7,22 +7,27 @@ import type { KnownHost } from './known-host'
 import { answersAsSavedHost } from './host-link'
 import { pairServer, withPairingTimeout } from './pairing'
 
+type PairingCandidate = HostPairing | NonNullable<HostPairingsSnapshot['introductions']>[number]
+
+function pairingVersion(candidate: PairingCandidate): string {
+  return 'pairedAt' in candidate ? `paired:${candidate.pairedAt}` : `introduced:${candidate.introducedAt}`
+}
+
 /**
- * Owner clients keep their own credentials for hosts added from chat or the CLI.
+ * Owner clients keep their own credentials for hosts added from chat or the CLI
+ * and hosts a connected machine was introduced to.
  * A client pairs a host its owner host paired when it holds no token for it, or when
  * the host refuses its token and the owner paired that host again after this token
  * came (`HostPairing.pairedAt`). So it pairs at most once for each owner pairing, and
- * a refusal or a failed pairing cannot start a loop: a failed owner pairing is tried
- * again only when the owner pairs that host again, or when the person chooses Pair
- * again (`pairAgain`).
+ * a refusal or a failed pairing cannot start a loop. Introductions only pair a new
+ * device and can retry on resume. A new owner pairing or Pair again can retry a failure.
  * Reads coalesce, failed reads remove nothing, and a disposed connection saves nothing.
  */
 export class HostPairingFollower {
   private dirty = false
   private running: Promise<void> | null = null
   private disposed = false
-  /** installationId → the `pairedAt` of the owner pairing that this device failed to follow. */
-  private readonly failedPairings = new Map<string, number>()
+  private readonly failedPairings = new Map<string, string>()
   private readonly unsubscribe: () => void
   private current: HostPairingsSnapshot | null = null
   private generation = 0
@@ -38,6 +43,9 @@ export class HostPairingFollower {
     forget(hostId: string): Promise<void>
     /** The host refuses this device's token. */
     isRefused(hostId: string): boolean
+    /** Shared by this client's connections, so two sources do not pair the same host at once. */
+    pairingInProgress?: Set<string>
+    allowsAutomaticIntroduction?(hostId: string): boolean
     /** What this device calls itself, read when it pairs. */
     deviceLabel(): string
     onError?(message: string): void
@@ -62,8 +70,13 @@ export class HostPairingFollower {
     for (const listener of this.listeners) listener()
   }
 
-  refresh(): Promise<void> {
+  refresh(retryIntroductions = false): Promise<void> {
     if (this.disposed) return Promise.resolve()
+    if (retryIntroductions) {
+      for (const [id, version] of this.failedPairings) {
+        if (version.startsWith('introduced:')) this.failedPairings.delete(id)
+      }
+    }
     this.dirty = true
     if (this.running) return this.running
     this.running = this.read().catch(() => {
@@ -75,7 +88,7 @@ export class HostPairingFollower {
     return this.running
   }
 
-  /** Pairs this device with a host that this host paired, now. False when this host is not its owner here or holds no pairing for it. */
+  /** Pairs this device through a host that holds an owner pairing or introduction. */
   async pairAgain(installationId: string): Promise<boolean> {
     await this.running
     if (this.disposed) return false
@@ -84,6 +97,7 @@ export class HostPairingFollower {
     if (!self || self === installationId) return false
     const snapshot = await this.options.api.hostsListPaired().catch(() => null)
     const pairing = snapshot?.hosts.find(({ listing }) => listing.installationId === installationId)
+      ?? snapshot?.introductions?.find(({ listing }) => listing.installationId === installationId)
     return !!pairing && !this.disposed && generation === this.generation && this.pair(pairing)
   }
 
@@ -106,10 +120,10 @@ export class HostPairingFollower {
       }
       if (this.disposed || generation !== this.generation) return
     }
-    for (const pairing of snapshot.hosts) {
+    for (const pairing of [...snapshot.hosts, ...(snapshot.introductions ?? [])]) {
       if (this.disposed || generation !== this.generation) return
-      if (pairing.listing.installationId === self || this.failedPairings.get(pairing.listing.installationId) === pairing.pairedAt) continue
-      if (this.needsPairing(pairing)) await this.pair(pairing)
+      const id = pairing.listing.installationId
+      if (id !== self && this.canPairAutomatically(pairing)) await this.pair(pairing, true)
     }
   }
 
@@ -123,37 +137,65 @@ export class HostPairingFollower {
     return this.options.hosts().find((host) => host.id === installationId)
   }
 
-  private needsPairing({ listing, pairedAt }: HostPairing): boolean {
-    const saved = this.savedHost(listing.installationId)
-    if (!saved?.sessionToken) return true
-    return this.options.isRefused(saved.id) && (saved.ownerPairedAt ?? 0) < pairedAt
+  private canPairAutomatically(pairing: PairingCandidate): boolean {
+    const id = pairing.listing.installationId
+    if (this.failedPairings.get(id) === pairingVersion(pairing)) return false
+    if ('introducedAt' in pairing && this.options.allowsAutomaticIntroduction?.(id) === false) return false
+    return this.needsPairing(pairing)
   }
 
-  private async pair({ listing, pairedAt }: HostPairing): Promise<boolean> {
+  private needsPairing(pairing: PairingCandidate): boolean {
+    const saved = this.savedHost(pairing.listing.installationId)
+    if (!saved?.sessionToken) return true
+    // New introductions can come from a reconnect. Only an explicit owner pairing
+    // can replace a device token the target refused without an action on this device.
+    return 'pairedAt' in pairing && this.options.isRefused(saved.id) && (saved.ownerPairedAt ?? 0) < pairing.pairedAt
+  }
+
+  private async pair(pairing: PairingCandidate, automatic = false): Promise<boolean> {
+    const { listing } = pairing
+    const id = listing.installationId
+    const inProgress = this.options.pairingInProgress
+    if (inProgress?.has(id)) return false
+    inProgress?.add(id)
     const generation = this.generation
+    const isCurrent = () => !this.disposed && generation === this.generation
+    const canRedeem = automatic && 'introducedAt' in pairing
+      ? () => isCurrent() && this.canPairAutomatically(pairing)
+      : isCurrent
     try {
-      const credential = await this.options.api.hostsPairClient(listing.installationId)
-      if (this.disposed || generation !== this.generation) return false
-      const fetchImpl: typeof fetch = (input, init) => withPairingTimeout((signal) => (this.options.fetchImpl ?? fetch)(input, { ...init, redirect: 'error', signal }))
-      const verified = await withPairingTimeout((signal) => answersAsSavedHost(fetchImpl, { url: credential.url }, listing, signal, this.options.healthNonce))
-      if (!verified) throw new Error('The remote host did not prove its identity.')
-      if (this.disposed || generation !== this.generation) return false
-      const replaced = this.savedHost(listing.installationId)?.sessionToken || undefined
-      const paired = await pairServer({ url: credential.url, pairToken: credential.code, deviceLabel: this.options.deviceLabel(), serverLabel: listing.hasUserLabel ? listing.label : undefined, reportedName: listing.label, replacesSessionToken: replaced, fetchImpl })
-      if (paired.installationId !== listing.installationId || paired.server.identityKey !== listing.identityKey) throw new Error('A different host answered the client pairing request.')
-      if (this.disposed) return false
+      const paired = await this.redeemCode(listing, canRedeem)
+      if (!paired || !isCurrent()) return false
       // A remove while the HTTP request was in flight must not restore access.
       const current = await this.options.api.hostsListPaired()
-      if (this.disposed || generation !== this.generation || !current.hosts.some((host) => host.listing.installationId === listing.installationId && host.pairedAt === pairedAt)) return false
-      const { listError } = await this.options.save({ ...paired.server, ownerPairedAt: pairedAt })
-      this.failedPairings.delete(listing.installationId)
+      const candidates = 'pairedAt' in pairing ? current.hosts : current.introductions ?? []
+      if (!canRedeem() || !candidates.some((host) => host.listing.installationId === id && pairingVersion(host) === pairingVersion(pairing))) return false
+      if ('pairedAt' in pairing) paired.ownerPairedAt = pairing.pairedAt
+      const { listError } = await this.options.save(paired)
+      this.failedPairings.delete(id)
       if (listError) this.report(`${listing.label} is paired on this device, but its host list could not be saved. Solus will try again.`)
       return true
     } catch {
-      this.failedPairings.set(listing.installationId, pairedAt)
+      if (!isCurrent()) return false
+      this.failedPairings.set(id, pairingVersion(pairing))
       this.report(`Could not pair this device with ${listing.label}. Connect to its network and choose Pair again.`)
       return false
+    } finally {
+      inProgress?.delete(id)
     }
+  }
+
+  private async redeemCode(listing: PairingCandidate['listing'], isCurrent: () => boolean): Promise<KnownHost | null> {
+    const credential = await this.options.api.hostsPairClient(listing.installationId)
+    if (!isCurrent()) return null
+    const fetchImpl: typeof fetch = (input, init) => withPairingTimeout((signal) => (this.options.fetchImpl ?? fetch)(input, { ...init, redirect: 'error', signal }))
+    const verified = await withPairingTimeout((signal) => answersAsSavedHost(fetchImpl, { url: credential.url }, listing, signal, this.options.healthNonce))
+    if (!verified) throw new Error('The remote host did not prove its identity.')
+    if (!isCurrent()) return null
+    const replaced = this.savedHost(listing.installationId)?.sessionToken || undefined
+    const paired = await pairServer({ url: credential.url, pairToken: credential.code, deviceLabel: this.options.deviceLabel(), serverLabel: listing.hasUserLabel ? listing.label : undefined, reportedName: listing.label, replacesSessionToken: replaced, fetchImpl })
+    if (paired.installationId !== listing.installationId || paired.server.identityKey !== listing.identityKey) throw new Error('A different host answered the client pairing request.')
+    return paired.server
   }
 
   private report(message: string): void {

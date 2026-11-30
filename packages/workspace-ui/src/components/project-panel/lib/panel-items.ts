@@ -20,6 +20,7 @@ export const PROJECT_PANEL_SECTIONS = [
       { id: "environment.project", label: "Project" },
       { id: "environment.terminal", label: "Open in" },
       { id: "environment.view", label: "Browser, builds, and threads" },
+      { id: "environment.mcp", label: "MCP servers" },
       { id: "environment.usage", label: "Usage" },
     ],
   },

@@ -13,7 +13,7 @@ function deferred() {
   return { promise, resolve }
 }
 const PAIRED_AT = 1_000
-function harness(options: { owner?: boolean; gate?: Promise<void>; impostor?: boolean; forgetFails?: boolean; refused?: boolean; listError?: Error; readError?: Error; pairError?: Error } = {}) {
+function harness(options: { owner?: boolean; gate?: Promise<void>; impostor?: boolean; forgetFails?: boolean; refused?: boolean; listError?: Error; readError?: Error; pairError?: Error; skipsIntroduction?: boolean } = {}) {
   let snapshot: HostPairingsSnapshot = { hosts: [{ listing, pairedAt: PAIRED_AT }], forgotten: [] }
   const hosts: KnownHost[] = []
   let claims = 0
@@ -48,6 +48,7 @@ function harness(options: { owner?: boolean; gate?: Promise<void>; impostor?: bo
       if (index !== -1) hosts.splice(index, 1)
     },
     isRefused: () => refused,
+    allowsAutomaticIntroduction: () => options.skipsIntroduction !== true,
     deviceLabel: () => 'My phone', onError: (message) => errors.push(message),
     fetchImpl: async (input, init) => {
       if (new URL(String(input)).pathname === '/health') return Response.json(signedHealth(input, options.impostor ? 'impostor' : 'windows'))
@@ -66,6 +67,42 @@ function harness(options: { owner?: boolean; gate?: Promise<void>; impostor?: bo
 }
 
 describe('client pairing after a chat or CLI add', () => {
+  test('an owner introduction pairs this device once, without replacing a revoked device token', async () => {
+    const h = harness()
+    h.change({ hosts: [], forgotten: [], introductions: [{ listing, introducedAt: PAIRED_AT }] })
+    try {
+      await h.follower.refresh()
+      expect(h.hosts[0]?.sessionToken).toBe('phone-token-1')
+      h.refuse(true)
+      h.change({ hosts: [], forgotten: [], introductions: [{ listing, introducedAt: PAIRED_AT + 1 }] })
+      await h.follower.refresh()
+      expect(h.claims()).toBe(1)
+    } finally { h.follower.dispose() }
+  })
+
+  test('automatic introductions respect a device that forgot Windows', async () => {
+    const h = harness({ skipsIntroduction: true })
+    h.change({ hosts: [], forgotten: [], introductions: [{ listing, introducedAt: PAIRED_AT }] })
+    try {
+      await h.follower.refresh()
+      expect(h.claims()).toBe(0)
+      expect(await h.follower.pairAgain('windows')).toBe(true)
+    } finally { h.follower.dispose() }
+  })
+
+  test('a failed introduction retries on resume without retrying on every list change', async () => {
+    const h = harness({ pairError: new Error('Windows is unreachable') })
+    h.change({ hosts: [], forgotten: [], introductions: [{ listing, introducedAt: PAIRED_AT }] })
+    try {
+      await h.follower.refresh()
+      await h.follower.refresh()
+      expect(h.claims()).toBe(1)
+      h.pairSucceeds()
+      await h.follower.refresh(true)
+      expect(h.hosts[0]?.sessionToken).toBe('phone-token-1')
+    } finally { h.follower.dispose() }
+  })
+
   test('reports a failed snapshot read without removing saved hosts', async () => {
     const h = harness({ readError: new Error('disconnected') })
     h.hosts.push({ ...listing, sessionToken: 'saved-token' })

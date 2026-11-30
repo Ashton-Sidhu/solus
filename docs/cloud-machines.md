@@ -121,7 +121,7 @@ actions that apply to it.
 
 | Tool | Applies to |
 | --- | --- |
-| `list_hosts` | Every host: your computers and the cloud machines of your organizations |
+| `list_hosts` | Every host: your computers and the cloud machines of your organizations. For the local owner, also `nearby`: the Solus hosts that this host finds on its LAN or tailnet and that are not added yet, each with the address that `add_host` takes. This is the same scan that the Add host dialog shows |
 | `add_host` | Pair a computer. With `organization`, join a machine that you run as a cloud machine of that organization |
 | `create_host` | A new cloud machine that Solus makes |
 | `start_host`, `stop_host`, `restart_host` | A cloud machine that Solus makes |

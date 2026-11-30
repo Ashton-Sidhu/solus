@@ -21,7 +21,7 @@
   import { serverConnections } from "@solus/client-core/server-connections";
   import CodebaseRootRow from "./CodebaseRootRow.svelte";
   import CodebaseBadgeEditor from "./CodebaseBadgeEditor.svelte";
-  import { countLabel, hostMembersNote, UNKNOWN_HOST_LABEL } from "./lib/codebase-view";
+  import { copiedFilesAnchor, countLabel, hostMembersNote, UNKNOWN_HOST_LABEL } from "./lib/codebase-view";
   import { RootPickerState } from "./lib/root-picker.svelte";
 
   let { codebaseId, onClose }: { codebaseId: string; onClose: () => void } = $props();
@@ -44,6 +44,9 @@
   let pageEl = $state<HTMLElement | null>(null);
   let addButtonEl = $state<HTMLElement | null>(null);
   let deleteButtonEl = $state<HTMLElement | null>(null);
+  // The copied files of the repositories on one host (docs/plans/run-on-codebases.md).
+  let copiedFiles = $state<{ serverId: string; cwd: string; trigger: HTMLElement | null } | null>(null);
+  let isCopiedFilesOpen = $state(false);
   // The row that opened this page is gone: keep focus in the page, not on the body.
   onMount(() => pageEl?.focus({ preventScroll: true }));
 
@@ -260,12 +263,27 @@
 
       {#each groups as group (group.installationId)}
         {@const note = hostMembersNote(group)}
+        {@const anchor = copiedFilesAnchor(group)}
         <div class="flex flex-col gap-2">
           <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
             <h3 class="text-sm font-medium text-foreground">{group.label ?? UNKNOWN_HOST_LABEL}</h3>
             <span class="text-xs text-muted-foreground">{countLabel(group.roots.length, "folder", "folders")}</span>
             {#if group.isStale}
               <span class="rounded-full border border-(--warning) px-2 text-xs text-(--warning)">Not current</span>
+            {/if}
+            {#if anchor && group.serverId}
+              {@const serverId = group.serverId}
+              <Button
+                size="sm"
+                variant="ghost"
+                class="ml-auto text-muted-foreground pointer-coarse:min-h-11"
+                onclick={(event) => {
+                  copiedFiles = { serverId, cwd: anchor, trigger: event.currentTarget };
+                  isCopiedFilesOpen = true;
+                }}
+              >
+                Copied files…
+              </Button>
             {/if}
           </div>
           {#if note}
@@ -293,6 +311,19 @@
     </SettingsSection>
   {/if}
 </div>
+
+{#if copiedFiles}
+  {@const target = copiedFiles}
+  {#await import("../servers/CopiedFilesDialog.svelte") then { default: CopiedFilesDialog }}
+    <CopiedFilesDialog
+      bind:open={isCopiedFilesOpen}
+      serverId={target.serverId}
+      cwd={target.cwd}
+      {codebaseId}
+      onClose={() => target.trigger?.focus()}
+    />
+  {/await}
+{/if}
 
 {#if picker.host}
   {@const host = picker.host}

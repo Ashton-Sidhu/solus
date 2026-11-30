@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { AppOperation } from "@solus/contracts/apps";
+  import type { AppOperation, AppOperationAgentSettings } from "@solus/contracts/apps";
   import { operationFields, operationInputTemplate, operationKindLabel, operationSchemaNode, operationTimeLimitText, type OperationField } from "@solus/client-core/app-operations";
   import { appsStore } from "../../../contexts/apps/apps.store.svelte";
   import { isMac } from "../../../lib/keybindings/match";
@@ -8,6 +8,7 @@
   import { jsonSchemaCompletionSource, jsonSchemaProblems } from "../../code-editor/lib/json-schema";
   import { Button } from "../../ui/button";
   import MarkdownAlert from "../../ui/MarkdownAlert.svelte";
+  import OperationAgentSetting from "./OperationAgentSetting.svelte";
   import StateIcon from "./StateIcon.svelte";
   import { hasSchema, jsonText, operationInput, runOperation, spanSummary } from "./lib/operations";
 
@@ -29,8 +30,11 @@
     refusal: string | null;
     /** Opens the calls of this operation in Activity; absent where no section can open. */
     onOpenActivity?: () => void;
+    /** What the person chose for agents, by operation. */
+    agentSettings: AppOperationAgentSettings;
+    agentAccess: boolean;
   }
-  let { serverId, appId, operation, refusal, onOpenActivity }: Props = $props();
+  let { serverId, appId, operation, refusal, onOpenActivity, agentSettings, agentAccess }: Props = $props();
 
   type Response = ({ ok: true; value: string } | { ok: false; error: string }) & { durationMs: number | null; summary: string | null };
 
@@ -157,6 +161,7 @@
         </Button>
       {/if}
     </div>
+    <OperationAgentSetting {serverId} {appId} {operation} chosen={agentSettings} {agentAccess} />
     {#if showsSchemas}
       {#each [["Input", operation.input], ["Output", operation.output]] as const as [label, schema] (label)}
         {#if hasSchema(schema)}

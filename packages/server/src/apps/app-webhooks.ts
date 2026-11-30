@@ -90,12 +90,14 @@ export class AppWebhooks implements AppLifecyclePart {
       const webhookId = app.webhookIds[declared.name] ?? null
       const webhook = webhookId ? await this.webhooks.readWithUrl(webhookId) : null
       if (!webhookId || !webhook) {
-        return { name: declared.name, run: declared.run, webhookId: null, enabled: false, urlMode: 'none', url: null, secret: null, problem: 'This webhook could not be made. Deploy the app again, or make it in Settings → Webhooks.' }
+        return { name: declared.name, run: declared.run, webhookId: null, enabled: false, reach: 'none', url: null, secret: null, problem: 'This webhook could not be made. Deploy the app again, or make it in Settings → Webhooks.' }
       }
+      // The widest URL the webhook takes now: `urls` is in reach order.
+      const url = webhook.urls.find((candidate) => candidate.url !== null && webhook.addresses.includes(candidate.source))?.url ?? null
       return {
-        name: declared.name, run: declared.run, webhookId, enabled: webhook.enabled, urlMode: webhook.url.mode, url: webhook.url.url,
+        name: declared.name, run: declared.run, webhookId, enabled: webhook.enabled, reach: webhook.reach, url,
         secret: SECRET_SCHEMES.includes(declared.verify.scheme) ? secretText(webhookId, declared.verify.scheme) : null,
-        problem: webhook.url.url ? null : 'This host has no URL for webhooks. Link it to Solus Cloud, or set its public URL in host settings.',
+        problem: url ? null : 'This webhook has no URL now. Add an address the host has in Settings → Webhooks, or give the host one: link it to Solus Cloud, or set its address in Settings → Sharing & access.',
       }
     }))
   }

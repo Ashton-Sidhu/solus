@@ -1,8 +1,18 @@
 import { expect, test } from 'bun:test'
-import { agentInstallationRows, checkStatusLine, hostUpdateLine, providerSummary, providerUpdateRows } from '@solus/workspace-ui/components/connections/lib/host-update-rows'
+import { checkStatusLine, hostUpdateLine, providerSummary, providerUpdateRows, type ProviderRowActions } from '@solus/workspace-ui/components/connections/lib/host-update-rows'
 import type { HostUpdateStatus, ProviderInstallation, ProviderUpdateStatus } from '@solus/contracts/host-update-types'
 import { codingProviderRows } from '@solus/workspace-ui/components/servers/lib/host-onboarding'
 import type { HostReadiness, SetupAgent } from '@solus/contracts/types'
+
+function actions(overrides: Partial<ProviderRowActions> = {}): ProviderRowActions {
+  return {
+    update: () => { throw new Error('unexpected update') },
+    selectInstallation: () => { throw new Error('unexpected installation change') },
+    mayUpdate: true,
+    maySelectInstallation: true,
+    ...overrides,
+  }
+}
 
 test('an older host without a status is unknown, not up to date', () => {
   expect(hostUpdateLine(undefined)).toBe('Update status not reported by this host')
@@ -29,7 +39,7 @@ test('finishing a provider update preserves visible sign-in status and optional 
         add: (agent, opts) => signIns.push({ agent, force: opts?.force }),
       })
       let updated: SetupAgent | undefined
-      const before = providerUpdateRows(rows(), [{ agent, installedVersion: '1.0.0', check: { kind: 'available', latestVersion: '2.0.0', checkedAt: 0 } }], (agent) => { updated = agent })
+      const before = providerUpdateRows(rows(), [{ agent, installedVersion: '1.0.0', check: { kind: 'available', latestVersion: '2.0.0', checkedAt: 0 } }], actions({ update: (agent) => { updated = agent } }))
       const pending = before.find((row) => row.id === agent)!
       // An available update must not take the place of the account action.
       expect(pending.secondary?.label).toBe(signedIn ? 'Switch account' : undefined)
@@ -37,10 +47,10 @@ test('finishing a provider update preserves visible sign-in status and optional 
       expect(updated).toBe(agent)
       expect(signIns).toEqual([])
 
-      const after = providerUpdateRows(rows(), [{ agent, installedVersion: '2.0.0', check: { kind: 'up-to-date', checkedAt: Date.now() } }], () => {})
+      const after = providerUpdateRows(rows(), [{ agent, installedVersion: '2.0.0', check: { kind: 'up-to-date', checkedAt: Date.now() } }], actions())
       const row = after.find((row) => row.id === agent)!
-      expect(row.detail).toContain(signedIn ? 'Installed and signed in' : 'Installed · not signed in')
-      expect(row.detail).toContain('2.0.0 · Up to date')
+      // The check mark beside the name (state 'done') says signed in; the line says only what is wrong.
+      expect(row.detail).toBe(signedIn ? '2.0.0 · Up to date' : '2.0.0 · Not signed in')
       expect(row.state).toBe(signedIn ? 'done' : 'available')
       if (signedIn) {
         expect(row.secondary?.label).toBe('Switch account')
@@ -57,13 +67,13 @@ test('finishing a provider update preserves visible sign-in status and optional 
 test('a provider update uses the selected host action and leaves busy rows disabled', () => {
   let updated = false
   const status = { agent: 'claude' as const, installedVersion: '1.0.0', check: { kind: 'available' as const, latestVersion: '2.0.0', checkedAt: 0 } }
-  const rows = providerUpdateRows([{ id: 'claude', label: 'Claude Code', state: 'done', detail: 'Installed' }], [status], () => { updated = true })
-  expect(rows[0]?.detail).toContain('Installed · 1.0.0')
-  expect(rows[0]?.detail).toBe('Installed · 1.0.0')
+  const rows = providerUpdateRows([{ id: 'claude', label: 'Claude Code', state: 'done', detail: 'Installed' }], [status], actions({ update: () => { updated = true } }))
+  // The Update button names the new release; the line does not repeat it.
+  expect(rows[0]?.detail).toBe('1.0.0')
   expect(rows[0]?.update?.label).toBe('Update to 2.0.0')
   rows[0]?.update?.run()
   expect(updated).toBe(true)
-  const busy = providerUpdateRows([{ id: 'claude', label: 'Claude Code', state: 'busy', detail: 'Installing…' }], [status], () => {})
+  const busy = providerUpdateRows([{ id: 'claude', label: 'Claude Code', state: 'busy', detail: 'Installing…' }], [status], actions())
   expect(busy[0]?.detail).toBe('Updating…')
   expect(busy[0]?.update).toBeUndefined()
 })
@@ -77,21 +87,28 @@ function installed(agent: SetupAgent, installation: Partial<ProviderInstallation
   }
 }
 
-test('every installed agent has an installation row, and a switch only when there is somewhere to go', () => {
-  // WHY: the section showed only agents with two installations, so an agent
-  // that Solus alone installed (Antigravity, often) was missing from the host
-  // page, and the one that showed was called "Codex".
-  const rows = agentInstallationRows([
-    installed('claude', { method: 'homebrew', managed: false }),
+test('every installed agent shows where it comes from in its menu, with a switch only when there is somewhere to go', () => {
+  // WHY: the installations were a second card that repeated each agent, and its
+  // switch was the only way to update an agent that Solus did not install.
+  const row = (agent: SetupAgent) => ({ id: agent, label: agent, state: 'done' as const, detail: 'Installed and signed in' })
+  const selected: Array<[SetupAgent, string]> = []
+  const rows = providerUpdateRows([row('claude'), row('codex'), row('agy')], [
+    installed('claude', { method: 'homebrew', managed: false, canUpdate: false }),
     installed('codex', { existingPath: '/opt/homebrew/bin/codex' }),
     installed('agy', { existingPath: null }),
-    { ...installed('claude', {}), installation: { method: 'absent', managed: false, path: null, canUpdate: true, remediation: null, source: 'vendor', automatic: false } },
+  ], actions({ selectInstallation: (agent, to) => { selected.push([agent, to]) } }))
+  expect(rows.map(({ installation }) => [installation?.summary, installation?.change?.label ?? null, installation?.change?.description ?? null])).toEqual([
+    ['Installed with Homebrew', 'Use a copy managed by Solus', 'Keeps /bin/claude'],
+    ['Managed by Solus', 'Go back to the PATH installation', 'Uses /opt/homebrew/bin/codex'],
+    ['Managed by Solus', null, null],
   ])
-  expect(rows.map(({ label, switchTo }) => [label, switchTo])).toEqual([
-    ['Claude Code', 'native'],
-    ['Codex', 'existing'],
-    ['Google Antigravity', null],
-  ])
+  rows[0]!.installation!.change!.run()
+  rows[1]!.installation!.change!.run()
+  expect(selected).toEqual([['claude', 'native'], ['codex', 'existing']])
+
+  // A cloud host names its installation but offers no switch.
+  const cloud = providerUpdateRows([row('claude')], [installed('claude', { method: 'homebrew', managed: false, canUpdate: false })], actions({ maySelectInstallation: false }))
+  expect(cloud[0]?.installation?.change).toBeNull()
 })
 
 test('the provider summary names every agent that is up to date', () => {

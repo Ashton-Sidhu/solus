@@ -18,7 +18,7 @@
   import WebhookListRow from "./WebhookListRow.svelte";
   import { chosenAdminOrganization } from "./lib/webhook-admin-view";
   import { hostLabelFor, organizationLabel, rowReachabilityText } from "./lib/webhook-host";
-  import { urlModeLabel } from "./lib/webhook-reachability";
+  import { reachLabel } from "./lib/webhook-reachability";
   import { UNVERIFIED_WARNING } from "./lib/webhook-draft";
   import {
     actionsSummary,
@@ -40,7 +40,10 @@
     type WebhookState,
     type WebhooksScope,
   } from "./lib/webhooks-view";
-  import type { WebhookUrlMode } from "@solus/contracts/webhooks";
+  import { WEBHOOK_REACHES, type WebhookReach } from "@solus/contracts/webhooks";
+
+  /** The server of the Settings host scope; null for all servers (docs/plans/settings-scope.md). */
+  let { scopedServerId }: { scopedServerId: string | null } = $props();
 
   const session = getWorkspaceContext();
   const view = $derived(parseWebhooksView(session.settingsWebhooksView));
@@ -76,9 +79,9 @@
   );
 
   const allRows = $derived(webhooksStore.rows);
-  const rows = $derived(filterWebhookRows(allRows, view));
+  const rows = $derived(filterWebhookRows(allRows, view, scopedServerId));
   // A host that is not ready, or that did not answer, gets one row that says so.
-  const missingHosts = $derived(webhooksStore.hosts.filter((host) => !host.connected || host.status === "unavailable"));
+  const missingHosts = $derived(webhooksStore.hosts.filter((host) => (!scopedServerId || host.serverId === scopedServerId) && (!host.connected || host.status === "unavailable")));
   // Each one shows once while the page is open, as a toast rather than a part of the list.
   const toastedHosts = new Set<string>();
   $effect(() => {
@@ -100,7 +103,6 @@
   const isLoading = $derived(webhooksStore.hosts.some((host) => host.connected && host.status === "loading"));
 
   const ALL = { value: "", label: "All" };
-  const hostChoices = $derived([ALL, ...webhooksStore.hosts.map((host) => ({ value: host.serverId, label: host.label }))]);
   const projectChoices = $derived([ALL, ...distinctChoices(allRows, ({ webhook }) => (webhook.project ? { value: webhook.project, label: projectLabel(webhook.project) } : null))]);
   const ownerChoices = $derived([ALL, ...distinctChoices(allRows, ({ webhook }) => ({ value: webhook.ownerKey, label: webhookOwnerLabel(webhook) }))]);
   const organizationChoices = $derived([
@@ -118,13 +120,13 @@
     { value: "", label: "All" },
     ...OUTCOME_FILTERS.map((outcome) => ({ value: outcome, label: outcomeLabel(outcome) })),
   ];
-  const modeChoices: { value: "" | WebhookUrlMode; label: string }[] = [
+  const reachChoices: { value: "" | WebhookReach; label: string }[] = [
     { value: "", label: "All" },
-    ...(["cloud", "direct", "none"] as const).map((mode) => ({ value: mode, label: urlModeLabel(mode) })),
+    ...WEBHOOK_REACHES.map((reach) => ({ value: reach, label: reachLabel(reach) })),
   ];
 
   const activeFilterCount = $derived(
-    [view.host, view.project, view.state, view.outcome, view.urlMode, view.owner, view.organization].filter(Boolean).length,
+    [view.project, view.state, view.outcome, view.reach, view.owner, view.organization].filter(Boolean).length,
   );
   const hasFilters = $derived(!!view.query || activeFilterCount > 0);
 
@@ -137,7 +139,7 @@
   {#key view.open.kind === "webhook" ? `${view.open.serverId}\n${view.open.webhookId}` : "new"}
     <WebhookDetail
       target={view.open}
-      defaultServerId={view.host}
+      defaultServerId={scopedServerId}
       onClose={() => open(null)}
       onOpen={(target) => open(target)}
     />
@@ -173,16 +175,15 @@
           onClearFilters={clearFilters}
         >
           {#snippet filterContent()}
-            <ListFilterGroup label="Host" options={hostChoices} selected={[view.host ?? ""]} onChange={([host]) => setView({ host: host || null })} />
             <ListFilterGroup label="Project" options={projectChoices} selected={[view.project ?? ""]} onChange={([project]) => setView({ project: project || null })} />
             <ListFilterGroup label="State" options={stateChoices} selected={[view.state ?? ""]} onChange={([state]) => setView({ state: state || null })} />
             <ListFilterGroup label="Last outcome" options={outcomeChoices} selected={[view.outcome ?? ""]} onChange={([outcome]) => setView({ outcome: outcome || null })} />
-            <ListFilterGroup label="URL" options={modeChoices} selected={[view.urlMode ?? ""]} onChange={([urlMode]) => setView({ urlMode: urlMode || null })} />
+            <ListFilterGroup label="Reach" options={reachChoices} selected={[view.reach ?? ""]} onChange={([reach]) => setView({ reach: reach || null })} />
             <ListFilterGroup label="Owner" options={ownerChoices} selected={[view.owner ?? ""]} onChange={([owner]) => setView({ owner: owner || null })} />
             <ListFilterGroup label="Organization" options={organizationChoices} selected={[view.organization ?? ""]} onChange={([organization]) => setView({ organization: organization || null })} />
           {/snippet}
         </ListFilterBar>
-        <Button size="sm" variant="outline" class="shrink-0 pointer-coarse:min-h-11" onclick={() => open({ kind: "new", serverId: view.host })}>
+        <Button size="sm" variant="outline" class="shrink-0 pointer-coarse:min-h-11" onclick={() => open({ kind: "new", serverId: scopedServerId })}>
           <PlusIcon size={14} /> New webhook
         </Button>
       {/if}
@@ -217,7 +218,7 @@
               name={webhook.name}
               {state}
               stateLabel={webhookStateLabel(state)}
-              details={[projectLabel(webhook.project), hostLabelFor(row.serverId), urlModeLabel(webhook.urlMode), actionsSummary(webhook, (appId) => appsStore.get(row.serverId, appId)?.app.name), webhookOwnerLabel(webhook)]}
+              details={[projectLabel(webhook.project), hostLabelFor(row.serverId), reachLabel(webhook.reach), actionsSummary(webhook, (appId) => appsStore.get(row.serverId, appId)?.app.name), webhookOwnerLabel(webhook)]}
               note={rowReachabilityText(row)}
               warning={webhook.verification.scheme === "none" ? `${UNVERIFIED_WARNING} Reason: ${webhook.verification.reason}` : null}
               lastDelivery={webhook.lastDelivery
@@ -241,7 +242,7 @@
         <ListEmpty title="No webhooks yet.">
           Make one to let another service start agent work.
           {#snippet actions()}
-            <Button size="sm" variant="outline" class="pointer-coarse:min-h-11" onclick={() => open({ kind: "new", serverId: view.host })}>
+            <Button size="sm" variant="outline" class="pointer-coarse:min-h-11" onclick={() => open({ kind: "new", serverId: scopedServerId })}>
               <PlusIcon size={14} /> New webhook
             </Button>
           {/snippet}

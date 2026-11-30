@@ -6,6 +6,9 @@ import type { HostApi } from '@solus/client-core/host-api'
 import { serverConnections } from '@solus/client-core/server-connections'
 import { repositoryOfContext } from '../../prs/project-prs.svelte'
 
+/** The prefix of a codebase scope in an MCP settings link: `settings/mcp/codebase:<id>`. */
+const MCP_CODEBASE_SCOPE = 'codebase:'
+
 /**
  * Every destination Solus can navigate to, declared once.
  *
@@ -133,7 +136,8 @@ export interface RouteParams {
   /** `webhooks` is the Webhooks page's view (its filters and the open webhook),
    *  as query text, so a link opens the same view (docs/plans/webhooks.md §4).
    *  `codebase` is the codebase that the Codebases page shows: its id, or
-   *  `new` for the form of a new one (docs/plans/codebases.md §9). */
+   *  `new` for the form of a new one (docs/plans/codebases.md §9). On the MCP
+   *  page it is the codebase of the page's scope, in place of `projectCwd`. */
   settings: { tab?: SettingsTab; projectCwd?: string; webhooks?: string; codebase?: string; host?: string }
   /** `tab` names the group the page opens on; absent, the page keeps its own choice. */
   folio: { tab?: 'apps' }
@@ -400,6 +404,8 @@ export const ROUTES: RouteTable = {
       const rest = optional(cwd.join('/'))
       if (settingsTab === 'webhooks') return rest ? { tab: settingsTab, webhooks: rest } : { tab: settingsTab }
       if (settingsTab === 'codebases') return rest ? { tab: settingsTab, codebase: rest } : { tab: settingsTab }
+      // The MCP page's scope can be a codebase (docs/plans/project-mcp-servers.md): `mcp/codebase:<id>`. A folder path starts with `/` or `~`.
+      if (settingsTab === 'mcp' && rest?.startsWith(MCP_CODEBASE_SCOPE)) return { tab: settingsTab, codebase: rest.slice(MCP_CODEBASE_SCOPE.length) }
       // Sharing & access and Solus Cloud name their host, as T3 Code's `/settings/access?machine=` does.
       if (settingsTab === 'sharing' || settingsTab === 'cloud') return rest ? { tab: settingsTab, host: rest } : { tab: settingsTab }
       return {
@@ -410,6 +416,7 @@ export const ROUTES: RouteTable = {
     serialize: (p) => {
       if (p.tab === 'webhooks') return p.webhooks ? `webhooks/${p.webhooks}` : 'webhooks'
       if (p.tab === 'codebases') return p.codebase ? `codebases/${p.codebase}` : 'codebases'
+      if (p.tab === 'mcp' && p.codebase) return `mcp/${MCP_CODEBASE_SCOPE}${p.codebase}`
       if (p.tab === 'sharing' || p.tab === 'cloud') return p.host ? `${p.tab}/${p.host}` : p.tab
       return p.projectCwd ? `${p.tab === 'projects' ? 'providers' : p.tab ?? 'providers'}/${p.projectCwd}` : p.tab === 'projects' ? 'providers' : p.tab ?? ''
     },

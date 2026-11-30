@@ -1,0 +1,1 @@
+ALTER TABLE "webhooks" ADD COLUMN "addresses" text DEFAULT '["solus","tailscale-funnel","custom","tailscale-serve","tailnet","lan","localhost"]' NOT NULL;

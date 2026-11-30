@@ -44,12 +44,13 @@ import { HOST_ACTOR, ownerKeyOf, type Actor } from '../../admission/actor'
 import { integrationToolbox } from '../../integrations/integration-tools'
 import { appOperationAgentTools } from '../agents/tools/app-tools'
 import { withActorScope } from '../seats/acting-identity'
-import { AGENT_SETUP_STEP, WORKTREE_SETUP_STEPS, worktreeSetupCardId } from '@solus/contracts/setup-card'
+import { AGENT_SETUP_STEP, CODEBASE_COPY_STEP_LABEL, WORKTREE_SETUP_STEPS, worktreeSetupCardId } from '@solus/contracts/setup-card'
 import { GithubConnectionRequiredError } from '../../providers/github/connection-required'
 import { getDefaultBranch, recreateMissingWorktree } from '../../git/worktree-manager'
 import { accountConnectionsUrl } from '../../vault/account-reads'
 import { writeMissingCopiedFiles } from '../../git/worktree-include'
 import { progressPercent, progressThrottle, type DispatchCheckoutPathOf, type PrepareDispatchCheckout } from './dispatch-repository'
+import { DispatchCodebaseCopy } from './dispatch-codebase'
 import { SPAN_SERVICES } from '../../data/insights/registries'
 import { isPullRequestMergeWake } from './session-wake'
 import type { SessionRuntime, SessionRunRequest, SessionRunLifecycle } from '../session-runtime'
@@ -327,6 +328,43 @@ export class RunLauncher {
   }
 
   /**
+   * Copy the members of a Run on send's codebase that this host lacks, when
+   * the run works in a folder that this host had (docs/plans/run-on-codebases.md).
+   * Stop ends the copy, and the prompts queued behind it, as it does a clone.
+   */
+  private async copyCodebaseMembers(
+    sessionId: string,
+    turn: Turn,
+    copy: DispatchCodebaseCopy,
+    options: Omit<Parameters<DispatchCodebaseCopy['copyMembers']>[0], 'prepare' | 'signal' | 'onChange'> & { onStep: (update: SetupStepUpdate) => void },
+  ): Promise<void> {
+    const prepare = this.prepareDispatchCheckout
+    if (!prepare) throw new Error('This host cannot copy a repository.')
+    const setupController = new AbortController()
+    this.pendingSetupControllers.get(sessionId)?.abort(new Error('Interrupted'))
+    this.pendingSetupControllers.set(sessionId, setupController)
+    const releaseSetup = turn.onStop(() => {
+      this.rt.scheduler.drainQueue(sessionId)
+      setupController.abort(new Error('Interrupted'))
+      if (this.pendingSetupControllers.get(sessionId) === setupController) this.pendingSetupControllers.delete(sessionId)
+      return true
+    })
+    try {
+      options.onStep({ status: 'active', substeps: copy.snapshot() })
+      await copy.copyMembers({
+        ...options,
+        prepare,
+        signal: setupController.signal,
+        onChange: () => options.onStep({ status: 'active', substeps: copy.snapshot() }),
+      })
+      options.onStep({ status: 'done', substeps: copy.snapshot() })
+    } finally {
+      releaseSetup()
+      if (this.pendingSetupControllers.get(sessionId) === setupController) this.pendingSetupControllers.delete(sessionId)
+    }
+  }
+
+  /**
    * Make the task folder of a new worktree session (docs/plans/codebases.md
    * §7), as one step of the dispatch. `note` gets a line of the setup card
    * for each repository whose files are checked out. Stop rolls the creation
@@ -552,8 +590,16 @@ export class RunLauncher {
     let worktreeBaseBranch = input.worktreeBaseBranch
     // A clone in an existing worktree, or in its checkout, makes no worktree.
     const makesWorktree = !(repositoryRun && (repositoryRun.repository.worktreePath || (!worktreeBaseBranch && !repositoryRun.repository.newWorktree)))
+    // A send of a codebase's member copies the other members on the same step
+    // (docs/plans/run-on-codebases.md): after its own copy, or beside a folder
+    // that this host had. Then the step shows only when a member needs a copy.
+    const codebaseCopyRun = request.codebaseCopy
+    const codebaseCopy = codebaseCopyRun
+      ? new DispatchCodebaseCopy(repositoryRun?.repository.cloneUrl ?? null, codebaseCopyRun.members)
+      : null
+    const copiesMembersOnly = !repositoryRun && !!codebaseCopy && await codebaseCopy.needsCopy(input.codebaseId ?? null, request.actor ?? HOST_ACTOR)
     const setupSteps: StatusCardStep[] = [
-      ...(repositoryRun ? [{ id: 'repository', label: 'Preparing repository' }] : []),
+      ...(repositoryRun || copiesMembersOnly ? [{ id: 'repository', label: codebaseCopy ? CODEBASE_COPY_STEP_LABEL : 'Preparing repository' }] : []),
       ...(makesWorktree ? WORKTREE_SETUP_STEPS : []),
       AGENT_SETUP_STEP,
     ].map((step): StatusCardStep => ({ ...step, status: 'pending' }))
@@ -600,7 +646,7 @@ export class RunLauncher {
         id: worktreeSetupCardId(sessionId),
         title: failedStep
           ? (failedStep.id === 'repository' ? 'Repository setup failed' : 'Worktree setup failed')
-          : stepFor('repository')?.status === 'active' ? 'Preparing repository…' : isWorktree ? 'Preparing worktree…' : 'Starting session…',
+          : stepFor('repository')?.status === 'active' ? (codebaseCopy ? `${CODEBASE_COPY_STEP_LABEL}…` : 'Preparing repository…') : isWorktree ? 'Preparing worktree…' : 'Starting session…',
         icon: isWorktree ? 'git-branch' : 'server',
         status: failedStep ? 'error' : 'active',
         // Bounded: at most 100 lines of at most 2,048 characters each.
@@ -629,7 +675,8 @@ export class RunLauncher {
       })
       setupCardActive = true
       setupOutput.push(`Preparing ${repositoryRun.repository.cloneUrl}`)
-      setStep('repository', { status: 'active' })
+      codebaseCopy?.startWorking()
+      setStep('repository', codebaseCopy ? { status: 'active', substeps: codebaseCopy.snapshot() } : { status: 'active' })
       publishSetupCard()
       // Git rewrites its transfer line many times a second; a reader needs a few.
       const mayPublish = progressThrottle(250)
@@ -670,7 +717,25 @@ export class RunLauncher {
         if (checkout) this.rt.publish(sessionId, { type: 'git_context', cwd: path, gitContext: checkout })
         setupOutput.push(`Repository ready at ${path}`)
         log.info('repository_prepared', { sessionId, path })
-        setStep('repository', { status: 'done' })
+        if (codebaseCopy && codebaseCopyRun) {
+          codebaseCopy.finishWorking(checkout?.repoRoot ?? path, 'done')
+          await codebaseCopy.copyMembers({
+            sessionId,
+            codebaseId: input.codebaseId ?? null,
+            prepare: prepareCheckout,
+            run: codebaseCopyRun,
+            actor: request.actor ?? HOST_ACTOR,
+            signal: setupController.signal,
+            onOutput: (line) => setupOutput.push(line),
+            onChange: () => {
+              setStep('repository', { status: 'active', substeps: codebaseCopy.snapshot() })
+              publishSetupCard()
+            },
+          })
+          // The task folder and the folders of the session read the codebase's roots on this host.
+          await codebaseCopy.addRoots(sessionId, input.codebaseId ?? null, request.actor ?? HOST_ACTOR)
+        }
+        setStep('repository', codebaseCopy ? { status: 'done', substeps: codebaseCopy.snapshot() } : { status: 'done' })
         announceStep(setupSteps[1].id)
         publishSetupCard()
       } catch (e) {
@@ -683,7 +748,9 @@ export class RunLauncher {
         log.error('repository_prepare_failed', { sessionId, error: String(e) })
         const message = e instanceof Error ? e.message : String(e)
         setupOutput.push(message)
-        setStep('repository', { status: 'error', detail: message })
+        codebaseCopy?.finishWorking('', 'error', message)
+        // The working repository's row names the error, so the step does not repeat it.
+        setStep('repository', codebaseCopy ? { status: 'error', substeps: codebaseCopy.snapshot() } : { status: 'error', detail: message })
         const card = buildSetupCard()
         const connectionsUrl = e instanceof GithubConnectionRequiredError ? accountConnectionsUrl() : null
         if (connectionsUrl) {
@@ -731,6 +798,26 @@ export class RunLauncher {
     }
 
     const turnActor = request.actor ?? HOST_ACTOR
+    // A Run on send into a folder that this host had copies the members of its codebase that it lacks.
+    if (codebaseCopy && codebaseCopyRun && !repositoryRun) {
+      if (copiesMembersOnly) await this.copyCodebaseMembers(sessionId, turn, codebaseCopy, {
+        sessionId,
+        codebaseId: input.codebaseId ?? null,
+        run: codebaseCopyRun,
+        actor: turnActor,
+        onOutput: (line) => setupOutput.push(line),
+        onStep: (update) => {
+          setupCardActive = true
+          setStep('repository', update)
+          if (update.status === 'done') announceStep(setupSteps[1].id)
+          publishSetupCard()
+        },
+      })
+      const workingRoot = effectiveGitCtx?.repoRoot ?? resolvedProjectPath
+      if (workingRoot && workingRoot !== '~') codebaseCopy.keepWorking(workingRoot)
+      // The task folder and the folders of the session read the codebase's roots on this host.
+      await codebaseCopy.addRoots(sessionId, input.codebaseId ?? null, turnActor)
+    }
     // A session that works in a task folder continues there: no later turn makes a second one.
     let taskFolder: TaskFolder | null = this.rt.taskFolders.ofTurn(sessionId, effectiveGitCtx?.worktreePath ?? resolvedProjectPath, resolvedProjectPath)
     let madeTaskFolder = false
@@ -1176,7 +1263,9 @@ export class RunLauncher {
       const providerPrompt = await inlineSessionGuidePrompt(options.prompt, sessionId, effectiveCwd)
       // The MCP servers' tools are listed here, for the run's person, so every run —
       // typed, queued, restored, or started by an agent — gets that person's own.
-      const { tools: integrationTools, instructions: integrationInstructions, cliSkip } = await integrationToolbox(request.actor ?? HOST_ACTOR, effectiveCwd)
+      // A session in a codebase gets the codebase's servers (docs/plans/project-mcp-servers.md decision 9).
+      const runCodebaseId = await this.rt.sessionFolders.codebaseIdOf(sessionId)
+      const { tools: integrationTools, instructions: integrationInstructions, cliSkip } = await integrationToolbox(request.actor ?? HOST_ACTOR, effectiveCwd, runCodebaseId)
       // The operations of the host's apps are tools too (docs/plans/apps.md §7.1); a name already in the run stays with its tool.
       const appTools = await appOperationAgentTools(request.actor ?? HOST_ACTOR, new Set([...request.tools, ...integrationTools].map((tool) => tool.name)))
       if (this.rt.isShuttingDown) throw new Error('Interrupted')

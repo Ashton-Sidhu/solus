@@ -49,7 +49,7 @@
       </div>
     {:else if canAdd}
       <div>
-        <Button variant="ghost" size="sm" class="text-muted-foreground pointer-coarse:min-h-11" disabled={isOffline || (adding !== null && !adding.error)}
+        <Button variant="ghost" size="sm" class="-ml-2.5 text-muted-foreground pointer-coarse:min-h-11" disabled={isOffline || (adding !== null && !adding.error)}
           onclick={() => mcpStore.integrations.accounts.add(serverId, integration.id, (url) => mcpStore.integrations.openInBrowser(url))}>
           <Plus size={14} />Add another account
         </Button>

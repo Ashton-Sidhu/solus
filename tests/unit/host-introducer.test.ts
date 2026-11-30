@@ -71,6 +71,68 @@ describe('introducing a person\'s hosts', () => {
   })
 })
 
+// WHY: a host that cannot reach the other revokes the device it issued, and a token
+// of a revoked device is refused. If the host that already reaches the other accepted
+// first, it replaced a working introduction with that token on every connection a
+// client made: a Mac lost its link to a Windows host that could not reach it, once a
+// minute. The host that does not know the other must try first, so the other keeps
+// what works.
+describe('a host that cannot reach the other', () => {
+  function revokingHost(installationId: string, revoked: Set<string>, known: IntroducedHostsSummary, options: { cannotReach?: boolean } = {}) {
+    let issued = 0
+    const accepted: FakeHost['accepted'] = []
+    const host: FakeHost & ChosenIntroducerHost = {
+      installationId,
+      label: installationId,
+      accepted,
+      api: {
+        hostIntroductionsList: async () => known,
+        hostIntroductionAllow: async () => ({ allowed: true }),
+        hostIntroductionIssue: async () => {
+          const deviceId = `device-on-${installationId}-${++issued}`
+          return { installationId, label: installationId, urls: [], sessionToken: deviceId, deviceId, identityKey: `key-${installationId}` }
+        },
+        hostIntroductionAccept: async (args) => {
+          // As `IntroducedHosts.accept`: a failure revokes the device this host issued, before it changes anything.
+          if (options.cannotReach || revoked.has(args.introduction.sessionToken)) {
+            revoked.add(args.grantedDeviceId)
+            throw new Error('cannot reach')
+          }
+          accepted.push(args)
+          return { ok: true as const }
+        },
+      },
+    }
+    return host
+  }
+
+  test('the host that already reaches it keeps its introduction, whatever the order of the two', async () => {
+    for (const order of ['mac first', 'windows first'] as const) {
+      const revoked = new Set<string>()
+      const mac = revokingHost('mac', revoked, knows('windows'))
+      const windows = revokingHost('windows', revoked, knows(), { cannotReach: true })
+      await introduceHosts(order === 'mac first' ? [mac, windows] : [windows, mac])
+      expect({ order, macAccepted: mac.accepted.length }).toEqual({ order, macAccepted: 0 })
+    }
+  })
+
+  test('a pair the person chose keeps the working side too, and the failure is the answer', async () => {
+    const revoked = new Set<string>()
+    const mac = revokingHost('mac', revoked, knows('windows'))
+    const windows = revokingHost('windows', revoked, knows(), { cannotReach: true })
+    await expect(introducePair(mac, windows)).rejects.toThrow('cannot reach')
+    expect(mac.accepted).toEqual([])
+  })
+
+  test('when it can reach the other, both sides take the new tokens', async () => {
+    const revoked = new Set<string>()
+    const mac = revokingHost('mac', revoked, knows('windows'))
+    const windows = revokingHost('windows', revoked, knows())
+    await introduceHosts([mac, windows])
+    expect([mac.accepted.length, windows.accepted.length]).toEqual([1, 1])
+  })
+})
+
 // WHY: on the host map the person drags one of their hosts onto another to
 // introduce them. That is the person's own choice, so it also undoes an earlier
 // Forget on either side, which the automatic run must never do. And because the

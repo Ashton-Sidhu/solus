@@ -23,6 +23,7 @@ import {
   type AppMetrics,
   type AppRevisionDiff,
   type AppRevisionView,
+  type AppOperationAgentSetting,
   type AppState,
   type AppStepSource,
   type AppStorageOperation,
@@ -642,6 +643,25 @@ export class Apps {
   }
 
   /**
+   * What agents may do with one operation: ask first, run, or off. Null goes
+   * back to the app's default. The choice is kept by name, so a deploy keeps
+   * it, and an operation that the active version does not have can still be
+   * reset. A run that started before keeps the tools it has.
+   */
+  async setOperationAgentSetting(authority: AppAuthority, idOrSlug: string, operation: string, setting: AppOperationAgentSetting | null): Promise<AppState> {
+    const app = await this.app(authority, idOrSlug)
+    const operationAgentSettings = { ...app.operationAgentSettings }
+    if (setting === null) delete operationAgentSettings[operation]
+    else {
+      const version = await this.activeVersion(app)
+      if (!version?.descriptor.operations.some((declared) => declared.name === operation)) throw new Error(`The active version of this app has no operation ${operation}.`)
+      operationAgentSettings[operation] = setting
+    }
+    await saveApp({ ...app, operationAgentSettings, updatedAt: Date.now() })
+    return this.changed(app.id, authority)
+  }
+
+  /**
    * What the owner calls the app and the colour of its tile. A field left out
    * stays; null clears it, so the app shows its manifest's name or description
    * again, or a colour from its id. A deploy never changes these.
@@ -887,7 +907,7 @@ export class Apps {
     const record: AppRecord = {
       id, organizationId, ownerKey,
       slug: await this.freeSlug(appSlugOf(name), recordScopeOf(authority.principal), ownerKey),
-      name: name.slice(0, 80), description: '', customName: null, customDescription: null, colorHue: null, activeVersion: null, stopped: false, agentAccess: true,
+      name: name.slice(0, 80), description: '', customName: null, customDescription: null, colorHue: null, activeVersion: null, stopped: false, agentAccess: true, operationAgentSettings: {},
       repository: this.deps.repositories.nameFor(organizationId, id), latestRevision: null, project: input.project, createdBy: input.createdBy,
       webhookIds: {}, createdAt: now, updatedAt: now,
     }
@@ -1083,6 +1103,7 @@ export class Apps {
     return {
       app: await appSummaryOf(app),
       descriptor: version?.descriptor ?? null,
+      operationAgentSettings: app.operationAgentSettings,
       roles: version ? await this.integrationCalls.roles(app, version.descriptor, authority) : [],
       secrets: (version?.descriptor.secrets ?? []).map((secret) => ({ ...secret, isSet: Boolean(secrets[secret.name]) })),
       config: (version?.descriptor.config ?? []).map((field) => ({ ...field, value: config[field.name] ?? field.default, isDefault: config[field.name] === field.default })),

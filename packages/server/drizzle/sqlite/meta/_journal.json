@@ -129,10 +129,38 @@
       "breakpoints": true
     },
     {
+      "idx": 18,
+      "version": "6",
+      "when": 1795906132011,
+      "tag": "0018_webhook_addresses",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1795927516542,
+      "tag": "0019_app_operation_agent_settings",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1795931739801,
+      "tag": "0020_drop_delegation_intent",
+      "breakpoints": true
+    },
+    {
       "idx": 21,
       "version": "6",
       "when": 1795970810773,
       "tag": "0021_integration_off_in_projects",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "6",
+      "when": 1796011773027,
+      "tag": "0022_integration_codebases",
       "breakpoints": true
     }
   ]

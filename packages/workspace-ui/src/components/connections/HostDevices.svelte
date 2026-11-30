@@ -26,7 +26,7 @@
   const unavailable = $derived(devicesStore.unavailable.get(serverId));
 
   function openDeviceSettings() {
-    settingsHost.serverId = serverId;
+    settingsHost.pick(serverId);
     session.selectSettingsTab("devices");
     connectionsNav.back();
   }

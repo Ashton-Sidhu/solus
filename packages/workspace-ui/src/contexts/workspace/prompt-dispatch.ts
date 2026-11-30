@@ -32,7 +32,7 @@ import { clearSettledCards } from './settled-cards'
 import { showPendingWorktreeSetup } from './pending-setup-card'
 import { hasSessionStarted } from '../../lib/sessionUtils'
 import { hasHostCapability } from '@solus/client-core/host-capabilities'
-import { copiedProjectFiles, delegatedGithubCredential, dispatchRepository } from '../../components/servers/run-on'
+import { copiedProjectFiles, copiesCodebase as runCopiesCodebase, delegatedGithubCredential, dispatchCodebase, dispatchRepository } from '../../components/servers/run-on'
 import { buildRemoteDispatchCard } from '../../lib/remote-dispatch-card'
 import { reviewGuideStore } from '../../components/review/review-guide.store.svelte'
 import { directReviewRequest } from '../../components/review/lib/direct-review-command'
@@ -298,8 +298,9 @@ export class PromptDispatch {
 
   /**
    * The context of one prompt send to a tab's host. A Run on send also carries
-   * the client machine's GitHub credential for the clone, and the files the
-   * project's `.worktreeinclude` names. Every send reads it
+   * the client machine's GitHub credential for the clone, the files the
+   * project's `.worktreeinclude` names, and the other members of the run's
+   * codebase with their files (docs/plans/run-on-codebases.md). Every send reads it
    * again from this device's own host — the first send, a retry, and an outbox
    * redelivery — because it is never stored: not in the outbox, not in the
    * session. When the read fails, the send goes without it and the run host
@@ -308,16 +309,39 @@ export class PromptDispatch {
   private async sendContext(tabId: string): Promise<IpcContext> {
     const ctx = this.workspace.ctxFor(tabId)
     const session = this.workspace.sessionFor(tabId)
+    if (!session) return ctx
+    // A first send into a folder that the run host has: the host copies the
+    // members of the codebase that it lacks (docs/plans/run-on-codebases.md).
+    // The session has no agent thread until the host starts it, so a retry of
+    // that send carries them again; a later turn does not read them.
+    if (!ctx.session.repository) {
+      if (isDispatch(session.run) && session.agentSessionId === null) await this.addCodebaseMembers(ctx, session.run)
+      return ctx
+    }
     // `ctxFor` builds a new repository object for each call, so the credential
     // stays on this one context.
-    if (!ctx.session.repository || !session) return ctx
     const [credential, files] = await Promise.all([
       delegatedGithubCredential(runHost(session.run)),
       copiedProjectFiles(session.run),
     ])
+    const codebase = await dispatchCodebase(session.run, ctx.session.codebaseId, files)
     if (credential) ctx.session.repository.credential = credential
-    if (files.length > 0) ctx.session.repository.files = files
+    if (codebase.workingFiles.length > 0) ctx.session.repository.files = codebase.workingFiles
+    if (codebase.members.length > 0) {
+      // One credential clones every repository of the send.
+      if (credential) for (const member of codebase.members) if (member.repository) member.repository.credential = credential
+      ctx.session.codebaseMembers = codebase.members
+    }
     return ctx
+  }
+
+  /** Add the other members of the run's codebase to a send, with the credential that clones them. */
+  private async addCodebaseMembers(ctx: IpcContext, run: Session['run']): Promise<void> {
+    const codebase = await dispatchCodebase(run, ctx.session.codebaseId, [])
+    if (codebase.members.length === 0) return
+    const credential = await delegatedGithubCredential(runHost(run))
+    if (credential) for (const member of codebase.members) if (member.repository) member.repository.credential = credential
+    ctx.session.codebaseMembers = codebase.members
   }
 
   /**
@@ -742,6 +766,8 @@ export class PromptDispatch {
     if (!tab || !session) return
     const location = session.run.location
     const clone = pendingClone(session.run)
+    // A clone of a codebase's member copies the other members too (docs/plans/run-on-codebases.md).
+    const copiesCodebase = runCopiesCodebase(session.run)
     const serverId = runHost(session.run)
     const attempt = (this.hostDispatchAttempts.get(tabId) ?? 0) + 1
     this.hostDispatchAttempts.set(tabId, attempt)
@@ -774,7 +800,7 @@ export class PromptDispatch {
       // (docs/plans/project-model.md §6): the client dials only one the directory
       // says is ready. A cloud host that its operator runs is dialed as it is.
       if (hostHasManagedCompute(serversStore.hostFor(serverId)) && serversStore.readinessFor(serverId).readiness !== 'ready') {
-        session.statusCard = buildRemoteDispatchCard({ tabId, hostLabel: serversStore.hostFor(serverId)?.label ?? hostLabel, phase: 'connecting' })
+        session.statusCard = buildRemoteDispatchCard({ tabId, copiesCodebase, hostLabel: serversStore.hostFor(serverId)?.label ?? hostLabel, phase: 'connecting' })
         const started = await serversStore.startManagedHost(serverId)
         if (bailIfStale()) return
         if (!started) throw new Error('The Cloud host did not start. Try again, or choose another host.')
@@ -783,14 +809,14 @@ export class PromptDispatch {
       // awaiting — and it is what knows this host's name.
       const connection = serverConnections.ensure(serverId)
       hostLabel = connection.target.label
-      session.statusCard = buildRemoteDispatchCard({ tabId, hostLabel, phase: 'connecting' })
+      session.statusCard = buildRemoteDispatchCard({ tabId, copiesCodebase, hostLabel, phase: 'connecting' })
       // Every connection reads the host's capabilities first, so this waits for
       // the connection without a request of its own.
       await serverConnections.capabilitiesFor(serverId)
       if (bailIfStale()) return
       // A clone is made by the host when the prompt arrives; its card takes over
       // from this step. A folder is already on disk over there.
-      session.statusCard = buildRemoteDispatchCard({ tabId, hostLabel, phase: clone ? 'repository' : 'ready' })
+      session.statusCard = buildRemoteDispatchCard({ tabId, copiesCodebase, hostLabel, phase: clone ? 'repository' : 'ready' })
       session.status = 'idle'
       this.dispatchPrompt(tabId, session, prompt, resolvedPath, delivery)
     } catch (error) {
@@ -800,6 +826,7 @@ export class PromptDispatch {
       session.currentTurnStartedAt = null
       session.statusCard = buildRemoteDispatchCard({
         tabId,
+        copiesCodebase,
         hostLabel,
         phase: activeStep === 'connection' ? 'connecting' : 'repository',
         error: { step: activeStep, message },

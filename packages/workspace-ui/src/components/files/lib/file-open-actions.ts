@@ -2,14 +2,12 @@ import type { EditorId, IpcContext, TerminalAppId } from '@solus/contracts/types
 import { hostPathBaseName, isAbsoluteHostPath, trimTrailingSeparators } from '@solus/contracts/host-path'
 import type { HostApi } from '@solus/client-core/host-api'
 import type { LocalFileCopyAction } from '@solus/contracts/local-file-copy'
-import { hostPolicy } from '@solus/client-core/host-policy'
 import { localApi } from '@solus/client-core/local-api'
 import { serverConnections } from '@solus/client-core/server-connections'
 import { hosts } from '../../../contexts/hosts/hosts.svelte'
 import { toAbsoluteFilePaths } from '../../../lib/changedFiles'
-import { remoteEditorFileUrl } from '@solus/contracts/local-editor-links'
-import { REMOTE_EDITOR_IDS, remoteEditorLink, type SshTarget } from '../../../lib/remote-editor-link'
-import { remoteEditorTarget } from '../../../lib/remote-editor-target'
+import { remoteEditorLink, type SshTarget } from '../../../lib/remote-editor-link'
+import { canLaunchRemoteGuiEditor, openWorkspaceEditor, workspaceOpenState } from '../../../lib/workspace-open'
 import { toasts } from '../../../lib/toasts'
 import { downloadSignedFile } from '../../../lib/signed-file-download'
 
@@ -26,45 +24,30 @@ interface FileOpenTarget {
   cwd: string
   path: string
   isFolder?: boolean
-  api: Pick<HostApi, 'openDesktopFile' | 'openInEditor' | 'assetCreateUrl'>
+  api: Pick<HostApi, 'openDesktopFile' | 'assetCreateUrl'>
   ctx: IpcContext
   fallbackTerminalId?: TerminalAppId
 }
 
-const DEFAULT_REMOTE_EDITOR: EditorOption = { id: 'vscode', name: 'VS Code' }
 const COPY_TIMEOUT_MS = 30_000
 const MAX_CONCURRENT_DOWNLOADS = 4
 let downloading = 0
-
-function canLaunchRemoteEditor(): boolean {
-  if (localApi.getPlatform() !== 'web') return true
-  const { userAgent, maxTouchPoints } = navigator
-  const isTabletWithDesktopUserAgent = maxTouchPoints > 1 && /Macintosh/.test(userAgent)
-  return !isTabletWithDesktopUserAgent && !/Android|iPad|iPhone|iPod/i.test(userAgent)
-}
 
 export function fileOpenRoute(serverId: string): FileOpenRoute | null {
   const host = hosts.get(serverId)
   const info = host.serverInfo
   if (info.state !== 'ready' || !host.me.may('host.use') || !host.me.may('host.files.read')) return null
-  if (hostPolicy.isClientMachine(serverId)) {
+  const state = workspaceOpenState(serverId)
+  if (state.isLocal) {
     if (!host.hasDesktopHandlers || !host.me.may('host.local.window')) return null
-    const tools = host.tools
-    const editors = tools.state === 'ready'
-      ? tools.value.editors.filter((editor) => !editor.isTerminal || host.me.may('host.terminal'))
-      : []
-    return { kind: 'local', editors }
+    return { kind: 'local', editors: state.editors }
   }
-  if (!canLaunchRemoteEditor()) return null
-
-  const target = remoteEditorTarget(info.value)
-  if (!target) return null
-  const tools = hosts.device?.tools
-  const installed = tools?.state === 'ready'
-    ? tools.value.editors.filter((editor) => REMOTE_EDITOR_IDS.some((id) => id === editor.id))
-    : []
+  if (!state.sshTarget) return null
+  if (!canLaunchRemoteGuiEditor() && !state.canOpenTerminal) return null
   return {
-    kind: 'ssh', target, editors: installed.length ? installed : [DEFAULT_REMOTE_EDITOR],
+    kind: 'ssh',
+    target: state.sshTarget,
+    editors: state.editors,
     canCopyFile: !!localApi.showLocalFileCopy,
   }
 }
@@ -126,18 +109,14 @@ export async function openFileAction(action: FileOpenAction, target: FileOpenTar
       opened = await target.api.openDesktopFile(path, action)
     } else {
       if (!route.editors.some((editor) => editor.id === action.editorId)) return
-      if (route.kind === 'ssh') {
-        const link = remoteEditorLink(action.editorId, route.target, path, target.isFolder ? 'folder' : 'file')
-        const safeLink = link && remoteEditorFileUrl(link)
-        opened = !!safeLink && await localApi.openExternal(safeLink)
-      } else {
-        opened = await target.api.openInEditor(target.ctx, {
-          filePaths: [path],
-          editorId: action.editorId,
-          cwd: target.cwd,
-          fallbackTerminalId: target.fallbackTerminalId,
-        })
-      }
+      opened = await openWorkspaceEditor({
+        serverId: target.serverId,
+        editorId: action.editorId,
+        filePaths: [path],
+        cwd: target.cwd,
+        isFolder: !!target.isFolder,
+        fallbackTerminalId: target.fallbackTerminalId,
+      })
     }
     if (opened) return
   } catch {

@@ -1,7 +1,7 @@
-import type { RunConfig } from '@solus/contracts/types'
+import type { RunConfig, RunLocation } from '@solus/contracts/types'
 import type { ProjectRef } from '../../../contexts/projects/project-catalog'
-import { isChat } from '@solus/contracts/chat'
-import { checkoutPlace, projectHome } from '../../../contexts/workspace/run-location'
+import { isChat, NEW_CHAT_DIRECTORY } from '@solus/contracts/chat'
+import { checkoutPlace, dispatchTo, openFolder, projectHome } from '../../../contexts/workspace/run-location'
 
 /**
  * What choosing a host in the Run on picker does for the run's project. The
@@ -38,6 +38,22 @@ export function runOnHostAction(input: RunOnHostInput): RunOnHostAction {
   const path = checkoutPathOn(input.run, input.hostId, input.checkouts)
   if (path) return { kind: 'checkout', path }
   return input.cloneRepoKey ? { kind: 'clone' } : { kind: 'choose-folder' }
+}
+
+/** A host choice changes the checkout. The selected project and codebase stay home. */
+export function runOnHostLocation(
+  location: RunLocation,
+  serverId: string,
+  action: RunOnHostAction,
+  cloneRepoKey: string | null,
+): RunLocation {
+  switch (action.kind) {
+    case 'current': return location
+    case 'checkout': return openFolder(location, { serverId, path: action.path }, { keepProject: true })
+    case 'clone': return cloneRepoKey ? dispatchTo(location, serverId, cloneRepoKey) : location
+    case 'chat': return openFolder(location, { serverId, path: NEW_CHAT_DIRECTORY })
+    case 'choose-folder': return openFolder(location, { serverId, path: '~' })
+  }
 }
 
 /** The folder on `hostId` that holds the run's project. The project's home

@@ -40,10 +40,26 @@ export class McpFound {
     private readonly projectPath: string | null,
     /** Reads every host again: after an action, the lists of the hosts can differ. Each list comes when its host answers, so an action does not wait for it. */
     private readonly rediscover: () => Promise<void>,
+    /**
+     * Another member project of a codebase on the page's host
+     * (docs/plans/project-mcp-servers.md decision 12): the group keeps only what
+     * that project's files hold, because the host's own files show in the first group.
+     */
+    readonly isMemberProject = false,
   ) {}
 
   get hostId(): string | null {
     return this.host.hostId
+  }
+
+  /** The project whose files this group reads, on the page's host. */
+  get projectFolder(): string | null {
+    return this.projectPath
+  }
+
+  /** One key for each group: a host, or a member project on the page's host. */
+  get key(): string {
+    return this.host.hostId ?? `project:${this.projectPath ?? ''}`
   }
 
   /** The servers a group lists: the ones Solus does not have there. An added one is on that host's Installed list. */
@@ -66,8 +82,8 @@ export class McpFound {
     this.isUnsupported = result.kind === 'unsupported'
     this.error = result.kind === 'failed' ? result.message : ''
     if (result.kind !== 'loaded') return
-    this.servers = result.list.servers
-    this.files = result.list.files
+    this.servers = this.isMemberProject ? result.list.servers.filter((server) => server.projectOnly) : result.list.servers
+    this.files = this.isMemberProject ? result.list.files.filter((file) => file.scope === 'project') : result.list.files
     this.portScan = result.list.portScan
     this.mayChange = result.list.mayChange === true
   }
@@ -160,9 +176,17 @@ export class McpDiscovery {
   private discoveryId = ''
   private readonly stops: Array<() => void>
 
-  constructor(private readonly serverId: string, private readonly projectPath: string | null) {
+  /** The other member projects of a codebase in the page's scope, each read on the page's host. */
+  private readonly members: McpFound[]
+
+  /**
+   * `projectPath`: the project whose files the page's host reads with its own.
+   * `memberProjects`: in a codebase scope, its other member projects on the page's host (decision 12).
+   */
+  constructor(private readonly serverId: string, private readonly projectPath: string | null, memberProjects: readonly { path: string; name: string }[] = []) {
     this.self = new McpFound(serverId, { hostId: null, label: '' }, projectPath, () => this.discover(true))
-    this.hosts = [this.self]
+    this.members = memberProjects.map((member) => new McpFound(serverId, { hostId: null, label: member.name }, member.path, () => this.discover(true), true))
+    this.hosts = [this.self, ...this.members]
     const events = serverConnections.eventsFor(serverId)
     this.stops = [
       // An answer can come before the discovery's own: it names its host.
@@ -184,16 +208,29 @@ export class McpDiscovery {
     this.refreshing = true
     const api = serverConnections.apiFor(this.serverId)
     try {
+      void this.readMembers(api, refresh, discoveryId)
       const { hosts } = await api.integrationDiscover({ discoveryId, projectPath: this.projectPath ?? undefined, refresh: refresh || undefined })
       if (discoveryId !== this.discoveryId) return
-      // A host the page's host no longer reaches leaves the view.
-      this.hosts = hosts.map((host) => this.groupFor(host))
+      // A host the page's host no longer reaches leaves the view. The member projects follow the page's host.
+      const others = hosts.map((host) => this.groupFor(host)).filter((group) => group !== this.self)
+      this.hosts = [this.self, ...this.members, ...others]
     } catch (cause) {
       if (discoveryId !== this.discoveryId) return
       if (isUnsupportedHostError(cause)) await this.discoverSelfOnly(api, refresh, discoveryId)
       else this.self.apply({ kind: 'failed', message: messageOf(cause) })
     }
     if (discoveryId === this.discoveryId) this.refreshing = false
+  }
+
+  /** Each other member project of the codebase, read on the page's host as an older host reads its own files. */
+  private async readMembers(api: ReturnType<typeof serverConnections.apiFor>, refresh: boolean, discoveryId: string): Promise<void> {
+    await Promise.all(this.members.map(async (member) => {
+      const result = await api.integrationFoundList({ projectPath: member.projectFolder ?? undefined, refresh: refresh || undefined }).then(
+        (list): DiscoveredHostResult => ({ kind: 'loaded', list }),
+        (cause: unknown): DiscoveredHostResult => (isUnsupportedHostError(cause) ? { kind: 'unsupported' } : { kind: 'failed', message: messageOf(cause) }),
+      )
+      if (discoveryId === this.discoveryId) member.apply(result)
+    }))
   }
 
   /** A host older than discovery reads only its own files. */

@@ -55,6 +55,12 @@ export const DIFFS_THEME_CSS = `
        below instead. */
     --diffs-editor-line-highlight-border: transparent !important;
 
+    /* Same unlayered style tag as above. github-*-default ship a hardcoded
+       GitHub blue editorCursor.foreground (#0969da / #2f81f7). Use the host
+       OS accent colour for both the overlay caret and narrow-viewport caret. */
+    --diffs-bg-caret-override: AccentColor !important;
+    --diffs-bg-caret: AccentColor !important;
+
     --diffs-gap-inline: 1px;
     --diffs-gap-block: 8px;
     --diffs-gap-style: none;
@@ -101,6 +107,11 @@ export const DIFFS_THEME_CSS = `
   [data-line][data-editor-active-line]:not([data-selected-line]):not([data-hovered])::after,
   [data-column-number][data-editor-active-line]:not([data-selected-line]):not([data-hovered]) {
     background-color: var(--solus-diff-active-line-bg) !important;
+  }
+  /* Pierre colours the active line number with its default modified blue. Keep
+     it neutral primary ink unless the line is explicitly selected. */
+  [data-column-number][data-editor-active-line]:not([data-selected-line]) {
+    color: var(--solus-text-primary);
   }
   /* Annotation rows are layout space for comment cards, not diff lines. Pierre
      carries the anchor line's add/remove tint into these wrappers; blank it so

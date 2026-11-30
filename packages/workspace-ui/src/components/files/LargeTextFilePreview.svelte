@@ -82,7 +82,7 @@
   {/if}
   {#key index}
     <div use:trackPage={index} class="min-h-0 flex-1 overflow-auto" tabindex="0" role="region" aria-label="File contents">
-      <pre class="whitespace-pre-wrap break-all p-3 font-mono text-xs">{#if hasLine && current === null && initial.targetLine}{#each text.split("\n") as row, lineIndex}<span data-preview-line={lineIndex + 1}>{row}</span>{"\n"}{/each}{:else}{text}{/if}</pre>
+      <pre class="select-text cursor-text whitespace-pre-wrap break-all p-3 font-mono text-xs">{#if hasLine && current === null && initial.targetLine}{#each text.split("\n") as row, lineIndex}<span data-preview-line={lineIndex + 1}>{row}</span>{"\n"}{/each}{:else}{text}{/if}</pre>
     </div>
   {/key}
 </div>

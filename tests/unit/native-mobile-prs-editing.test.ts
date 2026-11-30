@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import type { PrCommentActivityItem } from '@solus/contracts/providers'
 import { isOwnConversationComment } from '../../packages/client-core/src/pull-request-comments'
 import { PullRequestActions } from '../../apps/mobile/solus-core/features/prs/pull-request-actions'
-import { memoryPullRequestCacheDatabase, PullRequestCache } from '@solus/client-core/pull-request-cache'
+import { memoryOfflineCacheDatabase, OfflineCache } from '@solus/client-core/offline-cache'
 import { PullRequestDirectory } from '../../apps/mobile/solus-core/features/prs/pull-request-directory'
 import { PullRequestReviewDrafts } from '../../apps/mobile/solus-core/features/prs/pull-request-review-drafts'
 import { canDeleteComment, pullRequestPermissions } from '../../apps/mobile/solus-core/features/prs/lib/pull-request-permissions'
@@ -17,7 +17,7 @@ import { detailApi, hostWorld, PR, PR_REF, project, pullRequest } from './helper
 async function setup(api: FakeApi, options: { connected?: boolean } = { connected: true }) {
   const world = await hostWorld(api, options)
   const connectionFor = (hostId: string) => world.connections.connection(hostId)
-  const cache = new PullRequestCache(memoryPullRequestCacheDatabase())
+  const cache = new OfflineCache(memoryOfflineCacheDatabase())
   const directory = new PullRequestDirectory(connectionFor, () => null, cache)
   const actions = new PullRequestActions({
     connectionFor,

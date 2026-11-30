@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { Check as CheckIcon, LoaderCircle as CircleNotchIcon } from "@lucide/svelte";
+  import { ArrowLeftRight, Check as CheckIcon, Ellipsis, LoaderCircle as CircleNotchIcon, UserRound } from "@lucide/svelte";
+  import * as DropdownMenu from "../ui/dropdown-menu";
   import ProviderConnectedCheck from "../settings/ProviderConnectedCheck.svelte";
   import { Button } from "../ui/button";
   import { RowCard } from "../ui/row-card";
@@ -24,13 +25,14 @@
       size="sm"
       class="shrink-0"
       aria-label="{row.update.label} for {row.label}"
+      title={row.update.hint}
       disabled={row.disabled || row.update.disabled}
       onclick={row.update.run}
     >
       {row.update.label}
     </Button>
   {/if}
-  {#if row.state !== "busy" && row.secondary}
+  {#if row.state !== "busy" && row.secondary && !row.installation}
     <Button
       variant="ghost"
       size="sm"
@@ -46,6 +48,33 @@
     <Button size="sm" class="shrink-0" disabled={row.disabled} onclick={row.run}>
       {row.actionLabel}
     </Button>
+  {/if}
+  {#if row.installation && (row.secondary || row.installation.change)}
+    {@const installation = row.installation}
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger>
+        {#snippet child({ props })}
+          <Button {...props} variant="ghost" size="icon-sm" class="shrink-0 text-muted-foreground pointer-coarse:tap-area" disabled={row.state === "busy"} aria-label="More actions for {row.label}">
+            <Ellipsis size={16} />
+          </Button>
+        {/snippet}
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Content side="bottom" align="end" sideOffset={6} class="w-[min(20rem,calc(100vw-2rem))]">
+        <!-- Only actions. What an action keeps or changes is its own quiet second line. -->
+        {#if row.secondary}
+          <DropdownMenu.Item disabled={row.disabled} onSelect={row.secondary.run}><UserRound size={14} />{row.secondary.label}</DropdownMenu.Item>
+        {/if}
+        {#if installation.change}
+          <DropdownMenu.Item class="items-start" disabled={row.disabled || installation.change.disabled} onSelect={installation.change.run}>
+            <ArrowLeftRight size={14} class="mt-0.5" />
+            <span class="min-w-0">
+              <span class="block">{installation.change.label}</span>
+              <span class="block break-all text-xs text-muted-foreground">{installation.change.description}</span>
+            </span>
+          </DropdownMenu.Item>
+        {/if}
+      </DropdownMenu.Content>
+    </DropdownMenu.Root>
   {/if}
 {/snippet}
 
@@ -85,7 +114,7 @@
                 {row.label}
                 <ProviderConnectedCheck connected={row.state === "done"} provider={row.label} />
               </h3>
-              <p class="whitespace-pre-line break-words text-pretty text-[13px] leading-[1.45] text-(--solus-text-secondary)">
+              <p class="whitespace-pre-line break-words text-pretty text-[13px] leading-[1.45] text-(--solus-text-secondary)" title={row.installation ? [row.installation.summary, row.installation.path].filter(Boolean).join(" · ") : undefined}>
                 {row.detail}
               </p>
             </div>

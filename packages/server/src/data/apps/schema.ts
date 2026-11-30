@@ -26,6 +26,8 @@ export const apps = defineTable('apps', {
   stopped: boolean({ notNull: true, default: false }),
   /** The app's operations are tools for agents. */
   agent_access: boolean({ notNull: true, default: true }),
+  /** What the person chose for agents, by operation: `{ [operation]: 'ask' | 'run' | 'off' }`. */
+  operation_agent_settings: json({ notNull: true, default: '{}' }),
   /** The name of the app's git repository in the host's repository folder. */
   repository: text({ notNull: true }),
   /** The newest revision: the commit `main` of the repository is at. */

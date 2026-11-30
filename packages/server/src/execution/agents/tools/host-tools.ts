@@ -29,7 +29,10 @@ import {
   specProblem,
   thisHostId,
 } from './cloud-machine-tools'
-import { asPerson } from './person-rpc'
+import type { DiscoveredServer, HostCapabilities } from '@solus/contracts/types'
+import type { HostResources } from '@solus/contracts/host-resources'
+import { asPerson, personCall } from './person-rpc'
+import { mayPairHosts } from './host-pairing-tools'
 import { connectRemoteHost, listedRemoteHosts, reachCallerOf, type ReachCaller } from './session-tools'
 import type { AgentTool, AgentToolContext, AgentToolResult } from './agent-tool'
 
@@ -41,6 +44,27 @@ import type { AgentTool, AgentToolContext, AgentToolResult } from './agent-tool'
  */
 
 type HostKind = DirectoryHost['kind'] | 'unknown'
+
+/** The scan of this host's LAN and tailnet for Solus hosts (`discoverNearbyServers`); null before boot sets it. */
+let discoverNearby: (() => Promise<DiscoveredServer[]>) | null = null
+export function setHostDiscovery(next: (() => Promise<DiscoveredServer[]>) | null): void { discoverNearby = next }
+
+/**
+ * The Solus hosts this host finds near it that are not on the list yet, for the
+ * person who can add them with add_host. Null for a caller who cannot add a host,
+ * so a scan runs only when its answer is of use.
+ */
+async function nearbyHosts(): Promise<{ name: string; installationId: string; url: string; os: string | null; network: DiscoveredServer['source'] }[] | null> {
+  if (!discoverNearby || !mayPairHosts()) return null
+  const found = await discoverNearby().catch(() => [])
+  return found.map((server) => ({
+    name: server.name,
+    installationId: server.installationId,
+    url: `http://${server.host}:${server.port}`,
+    os: server.os ?? null,
+    network: server.source,
+  }))
+}
 
 /** The actions that apply to a host, as the agent names them. */
 function actionsFor(row: { kind: HostKind; hasManagedCompute: boolean; source: ListedRemoteHost['source'] | null; isThisHost: boolean }, isSignedIn: boolean): string[] {
@@ -54,6 +78,74 @@ function actionsFor(row: { kind: HostKind; hasManagedCompute: boolean; source: L
   return actions
 }
 
+/** The name a person knows a Node platform by; another platform as it is. */
+function osName(platform: string): string {
+  if (platform === 'darwin') return 'macOS'
+  if (platform === 'win32') return 'Windows'
+  if (platform === 'linux') return 'Linux'
+  return platform
+}
+
+const MACHINE_READ_MS = 5_000
+
+/** The two reads a host answers about its machine: the ones a client sends. */
+interface MachineReads {
+  capabilities: () => Promise<HostCapabilities>
+  resources: () => Promise<HostResources>
+}
+
+/** What a host says about its machine, so the agent can tell hosts apart. Null when the host does not answer in time. */
+async function machineOf(reads: MachineReads): Promise<HostMachine | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('late')), MACHINE_READ_MS) })
+  try {
+    const [capabilities, resources] = await Promise.race([Promise.all([reads.capabilities(), reads.resources()]), late])
+    const platform = capabilities.platform ?? null
+    return {
+      os: platform ? osName(platform) : null,
+      platform,
+      solusVersion: capabilities.version ?? null,
+      headless: capabilities.headless ?? null,
+      agentClis: capabilities.agents ? Object.entries(capabilities.agents).filter(([, found]) => found).map(([agent]) => agent) : null,
+      cpuCount: resources.cpuCount,
+      totalMemoryBytes: resources.totalMemoryBytes,
+      totalDiskBytes: resources.disk?.totalBytes ?? null,
+    }
+  } catch {
+    return null
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/** The machine of another host, read over its socket; null when it is not online. */
+async function remoteMachine(row: ListedRemoteHost, caller: ReachCaller): Promise<HostMachine | null> {
+  if (row.status !== 'online') return null
+  const remote = await connectRemoteHost(row.id, caller)
+  if ('error' in remote) return null
+  return machineOf({ capabilities: () => remote.api.serverGetCapabilities(), resources: () => remote.api.hostResources() })
+}
+
+/** The machine of this host, read as the person of the turn reads it from a client. */
+async function thisMachine(context: AgentToolContext): Promise<HostMachine | null> {
+  const person = personCall('list_hosts', context)
+  if ('error' in person) return null
+  return machineOf({ capabilities: () => person.call('serverGetCapabilities'), resources: () => person.call('hostResources') })
+}
+
+interface HostMachine {
+  /** `macOS`, `Windows`, `Linux`, or the raw platform of another system. */
+  os: string | null
+  platform: string | null
+  solusVersion: string | null
+  headless: boolean | null
+  /** The agent CLIs the host found on its PATH. */
+  agentClis: string[] | null
+  cpuCount: number
+  totalMemoryBytes: number
+  totalDiskBytes: number | null
+}
+
 /** Who reaches other hosts for this call: its session, or an outside app's person (plans/035 §0.6). */
 function toolReachCaller(context: AgentToolContext): ReachCaller | null {
   return reachCallerOf({ sessionId: context.sessionId(), requesterKey: context.requesterKey?.() })
@@ -61,7 +153,7 @@ function toolReachCaller(context: AgentToolContext): ReachCaller | null {
 
 export const listHostsAgentTool: AgentTool<Record<string, never>> = {
   name: 'list_hosts',
-  description: 'List every host you reach: your own computers and the cloud machines of your organizations, with id, name, kind, organizations, state, connection status, and the actions that apply to each (not-paired: use add_host). Also this host, your organizations, and the sizes of a new cloud machine. Use an id or name as host in the other host tools, list_agent_targets, or start_sessions. No credentials are returned.',
+  description: 'List every host you reach: your own computers and the cloud machines of your organizations, with id, name, kind, organizations, state, connection status, machine (for an online host: OS, Solus version, headless, agent CLIs, CPU count, memory, and disk; null when it does not answer), and the actions that apply to each (not-paired: use add_host). Also this host with its machine, your organizations, the sizes of a new cloud machine, and, for the local owner, nearby: Solus hosts on the LAN or tailnet here that are not added (use add_host url). Use an id or name as host in the other host tools, list_agent_targets, or start_sessions. No credentials are returned.',
   inputFields: {},
   requiresApproval: false,
   async execute(_input, context) {
@@ -74,7 +166,12 @@ export const listHostsAgentTool: AgentTool<Record<string, never>> = {
     const directory = read?.ok ? read.value : null
     const isSignedIn = directory !== null
     const inDirectory = (row: ListedRemoteHost) => directory?.hosts.find((host) => host.hostId === row.id || host.installationId === row.installationId)
-    const hosts = reached.map((row) => {
+    const [machines, ownMachine, found] = await Promise.all([
+      caller ? Promise.all(reached.map((row) => remoteMachine(row, caller))) : [],
+      thisMachine(context),
+      nearbyHosts(),
+    ])
+    const hosts = reached.map((row, index) => {
       const listed = inDirectory(row)
       const kind: HostKind = listed?.kind ?? 'unknown'
       const facts = { kind, hasManagedCompute: listed?.hasManagedCompute === true, source: row.source, isThisHost: false }
@@ -87,6 +184,7 @@ export const listHostsAgentTool: AgentTool<Record<string, never>> = {
         madeBySolus: facts.hasManagedCompute,
         state: row.managedState ?? listed?.managedState ?? null,
         status: row.status,
+        machine: machines[index] ?? null,
         actions: actionsFor(facts, isSignedIn),
       }
     })
@@ -94,13 +192,17 @@ export const listHostsAgentTool: AgentTool<Record<string, never>> = {
     for (const host of directory?.hosts ?? []) {
       if (host.kind !== 'cloud' || isThisHost(host) || hosts.some((row) => row.id === host.hostId || row.installationId === host.installationId)) continue
       const facts = machineFacts(host)
-      hosts.push({ ...facts, kind: host.kind, status: 'unreachable', actions: actionsFor({ kind: host.kind, hasManagedCompute: facts.madeBySolus, source: null, isThisHost: false }, true) })
+      hosts.push({ ...facts, kind: host.kind, status: 'unreachable', machine: null, actions: actionsFor({ kind: host.kind, hasManagedCompute: facts.madeBySolus, source: null, isThisHost: false }, true) })
     }
     const self = thisHostId()
     const catalog = directory?.managedHostCatalog
+    // A host already on the list, by any record of it, is not nearby: it is there.
+    const known = new Set(hosts.map((row) => row.installationId))
+    const nearby = found?.filter((server) => !known.has(server.installationId)).map((server) => ({ ...server, actions: ['add_host url'] }))
     return answered({
-      thisHost: { id: self, actions: ['check_host', ...(isSignedIn ? ['share_host', 'unshare_host'] : [])], note: 'This host never stops, restarts, updates, or deletes itself.' },
+      thisHost: { id: self, machine: ownMachine, actions: ['check_host', ...(isSignedIn ? ['share_host', 'unshare_host'] : [])], note: 'This host never stops, restarts, updates, or deletes itself.' },
       hosts,
+      ...(nearby ? { nearby } : {}),
       ...(directory ? {
         organizations: organizationsOf(directory),
         sizes: catalog?.sizes.map(({ id, label, detail }) => ({ id, label, detail, isDefault: id === catalog.defaultSize })) ?? [],

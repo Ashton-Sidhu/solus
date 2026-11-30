@@ -3,7 +3,7 @@ import type { PrDiffChangeType, PrDiffFileContents, PullRequest } from '@solus/c
 import { Listeners } from '../../lib/listeners'
 import type { HostConnection } from '../hosts/host-connections'
 import { nextDiffCursor, retainPullRequestDiffPage, type PullRequestDiffPage } from './lib/pull-request-diff-pages'
-import { memoryPullRequestCacheDatabase, PullRequestCache } from '@solus/client-core/pull-request-cache'
+import { memoryOfflineCacheDatabase, OfflineCache } from '@solus/client-core/offline-cache'
 import { detailKey, type PullRequestDirectory, type PullRequestRef } from './pull-request-directory'
 import { HostReads, IDLE, UNREACHABLE, type LoadState } from './pull-request-reads'
 
@@ -49,7 +49,7 @@ export class PullRequestDiffs {
     private readonly connectionFor: (hostId: string) => HostConnection | null,
     /** Names the pull request with its project's repository. */
     private readonly directory: Pick<PullRequestDirectory, 'prRef'>,
-    private readonly cache: PullRequestCache = new PullRequestCache(memoryPullRequestCacheDatabase()),
+    private readonly cache: OfflineCache = new OfflineCache(memoryOfflineCacheDatabase()),
   ) {
     this.reads = new HostReads(this.changes, connectionFor, cache)
   }

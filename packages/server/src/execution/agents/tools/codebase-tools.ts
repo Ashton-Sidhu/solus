@@ -74,7 +74,7 @@ const readFields = {
 }
 
 /** The codebase of the calling session, as its record holds it. */
-async function codebaseOfSession(sessionId: string | undefined): Promise<string | null> {
+export async function codebaseOfSession(sessionId: string | undefined): Promise<string | null> {
   const principal = workspaceToolAuthority()
   if (!sessionId || !principal) return null
   return (await getSessionRecord(recordScopeOf(principal), sessionId))?.codebaseId ?? null

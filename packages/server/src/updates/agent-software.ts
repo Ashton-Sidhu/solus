@@ -27,6 +27,12 @@ export interface AgentSoftwareOptions {
   download?: (url: string, destination: string) => Promise<void>
   verify?: (binary: string, version: string) => Promise<void>
   now?: () => number
+  activate?: (update: {
+    version: string
+    select(): Promise<void>
+    restore(): Promise<void>
+    progress(phase: 'waiting' | 'switching'): void
+  }) => Promise<void>
 }
 
 /** One agent's software on one host. Emits `changed` after its status changes. */
@@ -36,7 +42,9 @@ export class AgentSoftware extends EventEmitter {
   readonly agent: SetupAgent
   private checking: Promise<void> | null = null
   private installing: Promise<void> | null = null
+  private installReply: Promise<void> | null = null
   private revision = 0
+  private operationId: string | undefined
   private lastAutomaticAttempt = -Infinity
 
   constructor(private readonly adapter: AgentSoftwareAdapter, private readonly options: AgentSoftwareOptions = {}) {
@@ -68,10 +76,16 @@ export class AgentSoftware extends EventEmitter {
   install(selection?: 'native' | 'existing'): Promise<void> {
     if (this.installing) {
       if (selection === 'existing') return Promise.reject(new Error('Wait for the current agent update to finish, then change installations.'))
-      return this.installing
+      return this.installReply ?? this.installing
     }
-    this.installing = this.installOnce(selection).finally(() => { this.installing = null })
-    return this.installing
+    const staged = Promise.withResolvers<void>()
+    if (this.options.activate) this.operationId = randomUUID()
+    this.installing = this.installOnce(selection, staged.resolve).finally(() => {
+      this.installing = null
+      this.installReply = null
+    })
+    this.installReply = Promise.race([this.installing, staged.promise])
+    return this.installReply
   }
 
   private changed(): void {
@@ -128,20 +142,20 @@ export class AgentSoftware extends EventEmitter {
     void this.install().catch((error) => { log.warn('provider_auto_update_failed', { agent: this.agent, error: error instanceof Error ? error.message : String(error) }) })
   }
 
-  private async installOnce(selection?: 'native' | 'existing'): Promise<void> {
+  private async installOnce(selection: 'native' | 'existing' | undefined, staged: () => void): Promise<void> {
     this.options.assertInstallAllowed?.()
     if (this.options.canInstall?.() === false) throw new Error('Agent updates are not allowed on this host now.')
     const installation = this.discoverInstallation()
     if (!selection && !installation.canUpdate) throw new Error(installation.remediation ?? 'Update this agent with its existing installer on the host.')
     if (selection === 'existing' && !this.existingBinary) throw new Error('There is no other installation on this host’s PATH.')
     if (selection === 'existing') await this.selectExisting()
-    else await this.installNative()
+    else await this.installNative(staged)
     await this.checking
     await this.check()
   }
 
   private setOperation(phase: ProviderUpdateOperation['phase'], version: string | null, message: string | null = null): void {
-    this.status.update = { phase, version, message, updatedAt: this.now }
+    this.status.update = { phase, version, message, updatedAt: this.now, ...(this.operationId && { operationId: this.operationId }) }
     if (phase === 'succeeded' && version) {
       this.status.installedVersion = version
       const latest = 'latestVersion' in this.status.check ? this.status.check.latestVersion : null
@@ -171,16 +185,18 @@ export class AgentSoftware extends EventEmitter {
     } finally { await rm(next, { force: true }) }
   }
 
-  private async installNative(): Promise<void> {
+  private async installNative(staged: () => void): Promise<void> {
     const root = this.executable.root
     await mkdir(root, { recursive: true })
     let unlock: (() => Promise<void>) | null = null
     let staging: string | null = null
     let version: string | null = null
-    const previous = this.executable.selection
-    const unchanged = previous && previous.enabled !== false ? `The previous agent version ${previous.version} remains selected.` : 'No installed agent was replaced.'
+    const previousVersion = this.status.installedVersion
+    let previous: AgentSelection | null = null
+    let releaseName: string | null = null
     try {
       unlock = await lockInstaller(root)
+      previous = this.executable.selection
       this.adapter.assertCompatible?.()
       this.setOperation('downloading', version)
       const release = await this.adapter.release()
@@ -201,16 +217,42 @@ export class AgentSoftware extends EventEmitter {
       const binary = join(packagePath, release.binary)
       if (this.options.verify) await this.options.verify(binary, version)
       else await this.verifyPackage(binary, version)
-      const releaseName = `${version}-${randomUUID()}`
+      releaseName = `${version}-${randomUUID()}`
       await mkdir(join(root, 'releases'), { recursive: true })
       await rename(packagePath, join(root, 'releases', releaseName))
-      await this.selectPackage({ release: releaseName, binary: release.binary, version })
+      const selection = { release: releaseName, binary: release.binary, version }
+      if (this.options.activate) {
+        await this.options.activate({
+          version,
+          select: () => this.selectPackage(selection),
+          restore: async () => {
+            if (previous) await this.selectPackage(previous)
+            else {
+              await rm(join(root, 'current.json'), { force: true })
+              this.revision++
+            }
+          },
+          progress: (phase) => {
+            this.setOperation(phase, selection.version)
+            if (phase === 'waiting') staged()
+          },
+        })
+      } else await this.selectPackage(selection)
       await this.removeReleasesExcept([releaseName, previous?.release])
-      this.setOperation('succeeded', version, `${this.adapter.label} ${version} is ready for new processes. Active turns continue with their current version.`)
+      this.setOperation('succeeded', version, this.options.activate
+        ? `${this.adapter.label} ${version} is ready.`
+        : `${this.adapter.label} ${version} is ready for new processes. Active turns continue with their current version.`)
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error)
-      this.setOperation('failed', version, `${reason} ${unchanged}`)
-      throw new Error(`${reason} ${unchanged}`)
+      const unchanged = previous && previous.enabled !== false ? `The previous agent version ${previous.version} remains selected.` : 'No installed agent was replaced.'
+      const restored = this.executable.selection?.release !== releaseName || releaseName === null
+      if (releaseName && restored) {
+        await rm(join(root, 'releases', releaseName), { recursive: true, force: true }).catch(() => {})
+      }
+      const message = restored ? `${reason} ${unchanged}` : reason
+      if (restored) this.status.installedVersion = previousVersion
+      this.setOperation('failed', version, message)
+      throw new Error(message)
     } finally {
       if (staging) await rm(staging, { recursive: true, force: true }).catch(() => { log.warn('provider_update_cleanup_failed', { agent: this.agent }) })
       await unlock?.().catch(() => { log.warn('provider_update_unlock_failed', { agent: this.agent }) })

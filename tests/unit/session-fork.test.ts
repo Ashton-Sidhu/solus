@@ -172,7 +172,8 @@ describe('pending forks across connection changes', () => {
     context.lifecycle = { turnSnapshots: {} }
     context.tabIdsForSession = () => [tabId]
     context.apiFor = () => { throw new Error('A pending fork must not watch its source') }
-    await bootstrapFunction('resyncRuntime')(context)
+    const { SessionBootstrap } = await import('@solus/workspace-ui/contexts/workspace/session-bootstrap')
+    await new SessionBootstrap(context as never).resyncRuntime()
     expect(fork.forked).toBe(true)
     expect(fork.id).not.toBe('source')
   })

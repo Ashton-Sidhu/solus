@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, mock, test } from 'bun:test'
 import type { ServerUpdateOperation } from '@solus/contracts/server-update'
+import type { ProviderUpdateOperation } from '@solus/contracts/host-update-types'
 import { updateNoticeText, updateSummaryText } from '@solus/workspace-ui/contexts/updates/host-update-text'
 
 // The updater takes its installers from the fixture; the real ones load the whole host setup.
@@ -15,13 +16,14 @@ async function fixture() {
   const calls: string[] = []
   const providerFailures = new Map<string, string>()
   const operations = new Map<string, ServerUpdateOperation>()
+  const providerOperations = new Map<string, ProviderUpdateOperation>()
   const held: Array<() => void> = []
   let holdProviders = false
   const updater = new HostUpdater({
     installProvider: async (serverId, agent) => {
       calls.push(`${serverId}:${agent}`)
       if (holdProviders) await new Promise<void>((done) => { held.push(done) })
-      return providerFailures.get(`${serverId}:${agent}`) ?? null
+      return providerFailures.get(`${serverId}:${agent}`) ?? providerOperations.get(`${serverId}:${agent}`) ?? null
     },
     installSolus: async (serverId) => {
       calls.push(`${serverId}:solus`)
@@ -30,9 +32,10 @@ async function fixture() {
     },
     cancelSolus: async () => null,
     operationFor: (serverId) => operations.get(serverId),
+    providerOperationFor: (serverId, agent) => providerOperations.get(`${serverId}:${agent}`),
   })
   return {
-    updater, calls, providerFailures, operations,
+    updater, calls, providerFailures, operations, providerOperations,
     hold: () => { holdProviders = true },
     releaseNext: async () => { held.shift()?.(); await settle() },
   }
@@ -53,6 +56,19 @@ test('a host updates its providers before Solus, because the Solus update restar
   await f.releaseNext()
   await running
   expect(f.calls).toEqual(['mac:claude', 'mac:solus'])
+})
+
+test('the update toast stays in progress after the host stages an update during a turn', async () => {
+  const f = await fixture()
+  const operation = { operationId: 'codex-1', phase: 'waiting', version: '0.172.0', message: null, updatedAt: 1 } as const
+  f.providerOperations.set('box:codex', operation)
+  await f.updater.update([{ serverId: 'box', target: 'codex', version: '0.172.0' }])
+  expect(f.updater.isSettled).toBe(false)
+  f.providerOperations.set('box:codex', { ...operation, phase: 'switching' })
+  expect(f.updater.isSettled).toBe(false)
+  f.providerOperations.set('box:codex', { ...operation, phase: 'succeeded' })
+  expect(f.updater.isSettled).toBe(true)
+  expect(f.updater.outcomeOf(f.updater.items[0]).phase).toBe('succeeded')
 })
 
 test('asking again for an update that is queued or running does not start it twice', async () => {

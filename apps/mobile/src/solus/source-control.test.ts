@@ -50,13 +50,13 @@ const host = vi.hoisted(() => ({
   issuesList: vi.fn(),
 }));
 vi.mock("./runtime", async () => {
-  const { PullRequestCache, memoryPullRequestCacheDatabase } =
-    await import("@solus/client-core/pull-request-cache");
+  const { OfflineCache, memoryOfflineCacheDatabase } =
+    await import("@solus/client-core/offline-cache");
   return {
     solus: {
       account: { changes: { subscribe: () => () => {} } },
       sessionCache: { scope: () => host.accountScope },
-      pullRequestCache: new PullRequestCache(memoryPullRequestCacheDatabase()),
+      offlineCache: new OfflineCache(memoryOfflineCacheDatabase()),
       connections: {
         changes: {
           subscribe(listener: () => void) {

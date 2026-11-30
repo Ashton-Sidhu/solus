@@ -1,3 +1,4 @@
+import type { TimelineStepState } from '../../ui/timeline'
 import type { AgentHistoryProject } from '@solus/contracts/agent-history'
 
 /**
@@ -98,6 +99,16 @@ export function isOptional(step: OnboardingStep): boolean {
   return step === 'phone' || step === 'reach'
 }
 
+/**
+ * Whether the Draw intro plays when onboarding opens (decision 8): on the
+ * desktop and at a Solus Cloud origin, not on a web client paired to a host,
+ * not for a step reopened from "Get started", and never with reduced motion.
+ */
+export function playsIntro(flow: OnboardingFlow, facts: { isReopened: boolean; prefersReducedMotion: boolean }): boolean {
+  if (facts.isReopened || facts.prefersReducedMotion) return false
+  return flow === 'desktop' || flow === 'cloud'
+}
+
 /** What Skip does on a step: on step 1 it keeps everything on this machine (decision 3). */
 export function skipEffect(step: OnboardingStep): 'choose-local' | 'next' {
   return step === 'setup' ? 'choose-local' : 'next'
@@ -114,25 +125,9 @@ export function nextOpenStep(steps: readonly OnboardingStep[], done: ReadonlySet
 
 // ── The timeline ──────────────────────────────────────────────────────────────
 
-/**
- * - `open`: the one step with its body shown.
- * - `done`: folded to one line, with Edit or Change.
- * - `next`: dimmed, its title and one line.
- * - `waiting`: dimmed and blocked: the browser sign-in must end first.
- */
-export type StepStatus = 'open' | 'done' | 'next' | 'waiting'
-
-/**
- * The marker in the 22 px column: a number, a check, a spinner for work that
- * goes on, or a failure mark for background work that ended without a result.
- */
-export type StepMarker = 'number' | 'check' | 'spinner' | 'failed'
-
-export interface TimelineEntry {
+/** One onboarding step on the timeline. A waiting step waits for the browser sign-in to end. */
+export interface TimelineEntry extends TimelineStepState {
   step: OnboardingStep
-  number: number
-  status: StepStatus
-  marker: StepMarker
 }
 
 export interface TimelineInput {
@@ -186,7 +181,6 @@ export interface FooterFacts {
   /** The organization offers the chosen target (its host rules, and who may create a cloud host). */
   machineOffered: boolean
   hasCloudHost: boolean
-  hasLinkCommand: boolean
   githubConnected: boolean
   /** The repository chosen in the code step, by its short name. */
   repositoryName: string | null
@@ -217,7 +211,7 @@ function setupFooter(facts: FooterFacts, ready: boolean): Footer {
 function machineFooter(facts: FooterFacts, ready: boolean): Footer {
   if (!facts.machineOffered) return { hint: 'An owner of your organization chooses where agents run.', primaryLabel: 'Continue', primaryEnabled: false, secondary: 'skip' }
   if (facts.machineTarget === 'own') {
-    return { hint: 'It links while you finish.', primaryLabel: facts.hasLinkCommand ? 'Continue' : 'Get the command', primaryEnabled: ready, secondary: 'skip' }
+    return { hint: 'It links while you finish.', primaryLabel: 'Continue', primaryEnabled: ready, secondary: 'skip' }
   }
   return { hint: 'It starts while you finish.', primaryLabel: facts.hasCloudHost ? 'Continue' : 'Create cloud host', primaryEnabled: ready, secondary: 'skip' }
 }

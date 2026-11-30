@@ -530,41 +530,37 @@ describe('rule 2: a second project that is attached in a session with no codebas
     }
   })
 
-  test('a client that starts to watch the session gets the codebase, and no second divider', async () => {
-    // WHY: the divider is written one time, when the codebase forms. A client that connects later reads it in the history.
+  test('a watch reply carries the folders and the codebase, and writes no second divider', async () => {
+    // WHY: folders and codebase are state. A replay of them as events was lost when a client
+    // opened a running turn: it drops the events of that watch and watches again. A reply is not dropped.
+    // The divider is written one time, when the codebase forms. A client that connects later reads it in the history.
     const runtime = new runtimeModule.SessionRuntime(new Map(), { temporaryPlaces: [] })
-    const { sent, until } = publishesOf(runtime)
+    const { sent } = publishesOf(runtime)
     try {
-      const { formed } = await sessionWithSecondProject(runtime, 'replayed', ['replayed-app', 'replayed-lib'])
+      const { second, formed } = await sessionWithSecondProject(runtime, 'replied', ['replied-app', 'replied-lib'])
       sent.length = 0
-      runtime.sessionFolders.replayTo('replayed', 'client-2')
-      // The folders go at once: a `git_context` that names one of them can come next.
-      expect(sent.map(({ event }) => event.type)).toEqual(['session_folders'])
-      // The codebase goes after a read of its record.
-      await until(() => sent.length === 2)
-      expect(sent[1]).toEqual({ event: { type: 'session_codebase', codebaseId: formed.id, name: formed.name }, only: 'client-2' })
-      expect(await activityRecord.activityFor(ANY_ORGANIZATION, { kind: 'session', id: 'replayed' })).toHaveLength(1)
+      const reply = await runtime.sessionFolders.watchReply('replied', HOST_ACTOR)
+      expect(reply.sessionFolders?.map((folder) => folder.path)).toEqual([second])
+      expect(reply.codebase).toEqual({ codebaseId: formed.id, name: formed.name })
+      // State goes in the reply only: no event is replayed to the watcher.
+      expect(sent).toEqual([])
+      expect(await activityRecord.activityFor(ANY_ORGANIZATION, { kind: 'session', id: 'replied' })).toHaveLength(1)
     } finally {
       runtime.shutdown()
     }
   })
 
-  test('a client that starts to watch after the delete does not get the deleted codebase', async () => {
+  test('a watch reply after the delete has no codebase', async () => {
     // WHY: a person deletes the codebase, and the session keeps its copy until the next turn start.
     // A client that connects before that turn must not show a codebase that does not exist.
     const runtime = new runtimeModule.SessionRuntime(new Map(), { temporaryPlaces: [] })
-    const { sent, until } = publishesOf(runtime)
-    const typesSentTo = (clientId: string) => sent.filter(({ only }) => only === clientId).map(({ event }) => event.type)
     try {
       const { formed } = await sessionWithSecondProject(runtime, 'undone-watch', ['undone-app', 'undone-lib'])
-      await sessionWithSecondProject(runtime, 'kept-watch', ['kept-app', 'kept-lib'])
       // The delete: the client saves the record with `deletedAt`.
       await codebases.saveCodebase('local', 'owner', { ...formed, updatedAt: formed.updatedAt + 1, deletedAt: formed.updatedAt + 1 })
-      runtime.sessionFolders.replayTo('undone-watch', 'client-2')
-      // The replay of a session whose codebase exists starts later, so its codebase arrives after the first replay sent all that it sends.
-      runtime.sessionFolders.replayTo('kept-watch', 'client-3')
-      await until(() => typesSentTo('client-3').includes('session_codebase'))
-      expect(typesSentTo('client-2')).toEqual(['session_folders'])
+      const reply = await runtime.sessionFolders.watchReply('undone-watch', HOST_ACTOR)
+      expect(reply.codebase).toBeUndefined()
+      expect(reply.sessionFolders).toHaveLength(1)
     } finally {
       runtime.shutdown()
     }

@@ -7,6 +7,7 @@
   import { toolAccess, type IntegrationToolSummary } from "@solus/contracts/integration-types";
   import { Switch } from "../ui/switch";
   import { firstLine } from "./lib/integration-labels";
+  import { cn } from "../../lib/tw";
 
   interface Props {
     integrationName: string;
@@ -15,15 +16,17 @@
     disabledTools: ReadonlySet<string>;
     isDisabled?: boolean;
     onToggle: (toolName: string, isOn: boolean) => void;
+    /** The list's height bound: the dialog keeps it short; the server card, where the tools are the main part, gives it more room. */
+    class?: string;
   }
 
-  let { integrationName, tools, disabledTools, isDisabled = false, onToggle }: Props = $props();
+  let { integrationName, tools, disabledTools, isDisabled = false, onToggle, class: className }: Props = $props();
 </script>
 
 <!-- A long list scrolls inside its card, so the actions below it stay in view.
      Two columns once its own box has room: the server card is wide, the connect dialog is not.
      It never scrolls sideways: each switch's hit area reaches past its right edge. -->
-<div class="@container/tools max-h-80 overflow-x-hidden overflow-y-auto">
+<div class={cn("@container/tools max-h-80 overflow-x-hidden overflow-y-auto", className)}>
   <ul class="grid grid-cols-1 gap-x-10 @min-[40rem]/tools:grid-cols-2" aria-label="Tools of {integrationName}">
     {#each tools as tool (tool.name)}
       {@const access = toolAccess(tool)}

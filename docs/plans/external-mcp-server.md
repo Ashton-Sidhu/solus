@@ -189,6 +189,8 @@ The rule: an outside app acts directly on records. Anything that needs a live en
 
 To add a tool to the list, set `exposeToApps`, make it work with no session (§8), and add a test.
 
+A tool that does something else with no calling session gives an app its own text in `outsideAppDescription`. `start_sessions` does: for an app, a session it starts is a new top-level session, not a child, it sends no report, and with no `cwd` it works in the home folder. T3 Code solves the same problem with two names: `delegate_task` for a thread's child, and `t3_thread_launch` for an outside client.
+
 ## 8. Sessions and ids
 
 An outside app never has a session id at the start. T3 Code works the same way (`threadAccess.ts:241-262`).
@@ -215,6 +217,8 @@ An outside app never has a session id at the start. T3 Code works the same way (
 Codex `mcpToolCall` items are already handled (`codex-utils.ts:752`, `codex-event-normalizer.ts:949`), and `mcpServer/elicitation/request` is already answered (`codex-backend.ts`). An MCP call is named `solus.<tool>`, the same name as a dynamic call today.
 
 Both timeouts are above the one-hour wait of `request_secret`.
+
+A Claude run does not get the person's claude.ai connector to Solus (`disallowedTools: ['mcp__claude_ai_Solus']`, `claude-agent.ts`). The run already has every Solus tool as `mcp__solus__*`, bound to its session. Through the connector, the same tools reach the host as an outside app with no session: a session that `start_sessions` starts there has no parent, sends no report, and works in the home folder. Clients open an agent card only for this host's own spellings of the session tools (`orchestrationToolOf`, `session-exchange.ts`), so a call from another server stays a tool row.
 
 ### 9.1 Cards and progress without a call id
 

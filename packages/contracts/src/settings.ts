@@ -149,6 +149,8 @@ const MAX_SIDEBAR_APP_REF = 200
 /** An item id with its form, such as `host:compact`. */
 const MAX_SIDEBAR_ROW_TOKEN = 64
 const MAX_SIDEBAR_ROW_TOKENS = 32
+/** The most lines a session row can have. */
+export const MAX_SIDEBAR_ROW_LINES = 4
 
 const sidebarRowLineSchema = z.array(z.string().min(1).max(MAX_SIDEBAR_ROW_TOKEN)).max(MAX_SIDEBAR_ROW_TOKENS)
 
@@ -238,12 +240,10 @@ export const PERSONAL_SETTING_SCHEMAS = {
   }).strict().describe('The Solus places in the places column of the sidebar on desktop and web, by id: workspace, automations, insights, prs, tasks, search. order: the order the person chose; a place it does not name follows in the default order. hidden: the places that do not show. Sessions always shows first.'),
   /** Tokens, not an enum: a client keeps the items another version knows and it does not. */
   sidebarRowLayout: z.object({
-    top: sidebarRowLineSchema,
-    middle: sidebarRowLineSchema,
-    bottom: sidebarRowLineSchema,
+    lines: z.array(sidebarRowLineSchema).min(1).max(MAX_SIDEBAR_ROW_LINES),
     hidden: sidebarRowLineSchema,
     sameHeight: z.boolean(),
-  }).partial().strict().describe('The layout of a session row in the session sidebar on desktop and web. top, middle, bottom: the items on each line, in order; hidden: the items that do not show. An item is an id, or id:form: title (forms truncate, wrap), status, projectIcon, projectName, owner, host (forms wide, compact), branch (forms wide, compact), pullRequest, startedSessions, spacer. An item a layout does not name takes its default line. sameHeight: keep every line that has items, so all rows have the same height. Empty is the default layout.'),
+  }).partial().strict().describe('The layout of a session row in the session sidebar on desktop and web. lines: the lines of the row from the top, 1 to 4, each the items on that line in order; hidden: the items that do not show. An item is an id, or id:form: title (forms truncate, wrap), status, projectIcon, projectName, owner, host (forms wide: the name leaves in a narrow sidebar, full: the name at every width, compact: icon only), branch (forms wide, compact), pullRequest, startedSessions, provider, spacer. The title cannot be hidden; a hidden status keeps its mark at the end of the top line. An item a layout does not name takes its default line. sameHeight: keep every line that has items, so all rows have the same height. Empty is the default layout.'),
   sidebarApps: z.array(z.object({
     host: z.string().min(1).max(MAX_SIDEBAR_APP_REF),
     appId: z.string().min(1).max(MAX_SIDEBAR_APP_REF),

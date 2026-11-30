@@ -49,16 +49,16 @@ function webhookKey(serverId: string, webhookId: string): string {
   return `${serverId}\n${webhookId}`
 }
 
-/** A read, split: the URL holds the token, so it is kept apart from the row. */
+/** A read, split: the URLs hold the token, so they are kept apart from the row. */
 interface WebhookRead {
   webhook: Webhook
-  url: WebhookUrl | null
+  urls: WebhookUrl[] | null
 }
 
-function withoutUrl(webhook: Webhook | WebhookWithUrl): WebhookRead {
-  if (!('url' in webhook)) return { webhook, url: null }
-  const { url, ...rest } = webhook
-  return { webhook: rest, url }
+function withoutUrls(webhook: Webhook | WebhookWithUrl): WebhookRead {
+  if (!('urls' in webhook)) return { webhook, urls: null }
+  const { urls, ...rest } = webhook
+  return { webhook: rest, urls }
 }
 
 class WebhooksStore {
@@ -66,8 +66,8 @@ class WebhooksStore {
   readonly entries = new SvelteMap<string, WebhookRow>()
   readonly hostStatus = new SvelteMap<string, WebhookHostStatus>()
   readonly hostSettings = new SvelteMap<string, HostWebhookSettings>()
-  /** The URL of each webhook this person owns, from a read; never from the list. */
-  readonly urls = new SvelteMap<string, WebhookUrl>()
+  /** The URLs of each webhook this person owns, one for each host address, from a read; never from the list. */
+  readonly urls = new SvelteMap<string, WebhookUrl[]>()
   /** Whether this person owns the webhook, from the last read. */
   readonly owned = new SvelteMap<string, boolean>()
   /** Newest first, for each webhook whose deliveries a view loaded. */
@@ -130,7 +130,7 @@ class WebhooksStore {
     return this.entries.get(webhookKey(serverId, webhookId))
   }
 
-  urlFor(serverId: string, webhookId: string): WebhookUrl | null {
+  urlsFor(serverId: string, webhookId: string): WebhookUrl[] | null {
     return this.urls.get(webhookKey(serverId, webhookId)) ?? null
   }
 
@@ -142,10 +142,10 @@ class WebhooksStore {
     return this.deliveries.get(webhookKey(serverId, webhookId))
   }
 
-  /** The cloud-URL webhooks of one host: the senders that need a new URL after an unlink (plan §2.2). */
+  /** The webhooks of one host that take Solus Cloud: the senders that need a new URL after an unlink (plan §2.2). */
   cloudUrlCount(serverId: string): number {
     let count = 0
-    for (const row of this.entries.values()) if (row.serverId === serverId && row.webhook.urlMode === 'cloud') count++
+    for (const row of this.entries.values()) if (row.serverId === serverId && row.webhook.reach !== 'none' && row.webhook.addresses.includes('solus')) count++
     return count
   }
 
@@ -210,11 +210,11 @@ class WebhooksStore {
 
   private put(serverId: string, read: Webhook | WebhookWithUrl): Webhook {
     const key = webhookKey(serverId, read.id)
-    const { webhook, url } = withoutUrl(read)
+    const { webhook, urls } = withoutUrls(read)
     this.revisions.set(key, ++this.revision)
     this.entries.set(key, { serverId, webhook })
-    if (url) {
-      this.urls.set(key, url)
+    if (urls) {
+      this.urls.set(key, urls)
       this.owned.set(key, true)
     }
     return webhook
@@ -227,11 +227,11 @@ class WebhooksStore {
       this.dropRow(key)
       return
     }
-    this.put(serverId, event.webhook)
-    // A host change (a link, a public URL) gives a new URL: read it again for its owner.
+    // A host change (a link, an address) changes the URLs: read them again for their owner.
     const key = webhookKey(serverId, event.webhook.id)
-    const url = this.urls.get(key)
-    if (url && url.mode !== event.webhook.urlMode) void this.read(serverId, event.webhook.id)
+    const reachBefore = this.entries.get(key)?.webhook.reach
+    this.put(serverId, event.webhook)
+    if (this.urls.has(key) && reachBefore !== event.webhook.reach) void this.read(serverId, event.webhook.id)
   }
 
   /** A delivery changes the row's last delivery and count: read the row again, once at a time. */
@@ -254,8 +254,8 @@ class WebhooksStore {
       return
     }
     this.put(serverId, read)
-    this.owned.set(key, 'url' in read)
-    if (!('url' in read)) this.urls.delete(key)
+    this.owned.set(key, 'urls' in read)
+    if (!('urls' in read)) this.urls.delete(key)
   }
 
   async create(serverId: string, input: WebhookCreateInput): Promise<Webhook> {
@@ -267,10 +267,8 @@ class WebhooksStore {
     if (updated) this.put(serverId, updated)
   }
 
-  /** Copy the URL, then tell the host, so the editor stops marking it as changed. */
-  async copyUrl(serverId: string, webhookId: string): Promise<void> {
-    const url = this.urlFor(serverId, webhookId)?.url
-    if (!url) return
+  /** Copy one of the webhook's URLs, then tell the host, so the editor stops marking it as changed. */
+  async copyUrl(serverId: string, webhookId: string, url: string): Promise<void> {
     await copyText(url)
     await this.update(serverId, webhookId, { copiedUrl: url })
   }

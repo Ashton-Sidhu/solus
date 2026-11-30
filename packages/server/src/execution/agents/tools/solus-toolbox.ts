@@ -47,7 +47,7 @@ import { publishWorkAgentTool, pullWorkUpstreamAgentTool } from './work-sync-too
 import { connectionStatusAgentTool } from '../../../connections/connection-tools'
 import { addMcpServerAgentTool } from '../../../integrations/add-mcp-server-tool'
 import { connectIntegrationAgentTool } from '../../../integrations/connect-integration-tool'
-import { readProjectMcpServersAgentTool, updateProjectMcpServerAgentTool } from '../../../integrations/project-mcp-tools'
+import { readMcpServersAgentTool, updateMcpServerAgentTool } from '../../../integrations/mcp-server-tools'
 import { queryInsightsAgentTool } from './insights-tools'
 import {
   browserAppearanceAgentTool,
@@ -149,8 +149,8 @@ export const solusToolbox = {
     status: connectionStatusAgentTool,
     connectIntegration: connectIntegrationAgentTool,
     addMcpServer: addMcpServerAgentTool,
-    readProjectMcpServers: readProjectMcpServersAgentTool,
-    updateProjectMcpServer: updateProjectMcpServerAgentTool,
+    readMcpServers: readMcpServersAgentTool,
+    updateMcpServer: updateMcpServerAgentTool,
   },
   /** Offered only to a person this host holds a delegation for (plans/035-cloud-machine-tools.md §7). */
   organization: {

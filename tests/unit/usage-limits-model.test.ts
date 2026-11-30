@@ -48,6 +48,29 @@ function makeHost(overrides: Partial<HostUsageInput> = {}): HostUsageInput {
 }
 
 describe('buildUsageOverview', () => {
+  test('reports a stale host only when it still shows last known values, so one failed read gives one warning', () => {
+    const overview = buildUsageOverview(
+      [
+        makeHost({
+          serverId: 'host-1',
+          label: 'Laptop',
+          snapshots: [makeSnapshot({ provider: 'claude-code', fiveHour: null, weekly: null, stale: true })],
+        }),
+        makeHost({
+          serverId: 'host-2',
+          label: 'Studio',
+          snapshots: [makeSnapshot({ provider: 'codex', stale: true })],
+        }),
+      ],
+      NOW,
+    )
+
+    // The Laptop read has no values; its account notice says it could not read limits.
+    const claude = overview.providers.find((group) => group.provider === 'claude-code')!
+    expect(claude.nonMeteredAccounts.map((account) => account.status)).toEqual(['unavailable'])
+    expect(overview.staleHosts).toEqual(['Studio'])
+  })
+
   test('computes even-pace markers and pace labels for session and weekly windows', () => {
     // 5h window with 2.5h left => 50% time elapsed, 50% time left.
     // 70% used (> 55%) => ahead of pace; 30% used (< 45%) => under pace; 52% used => on pace.

@@ -1,33 +1,22 @@
 import { z } from 'zod'
-import type { AppAddress, AppAddressSource, TailscaleServeStatus } from '@solus/contracts/host-api'
+import type { AppAddress, AppAddressSource } from '@solus/contracts/host-api'
+import type { HostAddress, HostAddressSource } from '@solus/contracts/host-addresses'
 import { namesThisMachine } from './web-page-requests'
 
-/**
- * Where an outside app reaches this host's `/mcp` (plans/035 §0.8). A host needs
- * no Solus account for it: Tailscale, or the person's own ingress, serves it too.
- */
-export interface AppAddressFacts {
-  /** The Solus tunnel's origin while the host is linked and its connector is online. */
-  tunnel: string | null
-  serve: Pick<TailscaleServeStatus, 'state' | 'url' | 'funnel'>
-  /** The host setting `publicAddress`: an https origin, or empty. */
-  publicAddress: string
+/** The sources an outside app can use for `/mcp`: the internet ones and Tailscale Serve. */
+function isAppSource(source: HostAddressSource): source is AppAddressSource {
+  return source === 'solus' || source === 'tailscale-funnel' || source === 'custom' || source === 'tailscale-serve'
 }
 
 /**
- * Every address, in the order an app should take them: the internet ones first
- * (the Solus tunnel, Tailscale Funnel, the person's ingress), then the tailnet.
- * Funnel and Serve are one mapping: with Funnel on, its address is not also
- * listed as tailnet only.
+ * Where an outside app reaches this host's `/mcp` (plans/035 §0.8): the host's
+ * addresses (`HostAddresses`) that an app can sign in at, in their order. A
+ * host needs no Solus account for it: Tailscale, or the person's own ingress,
+ * serves it too.
  */
-export function appAddressesOf(facts: AppAddressFacts): AppAddress[] {
-  const addresses: AppAddress[] = []
-  if (facts.tunnel) addresses.push({ source: 'solus', url: `${facts.tunnel}/mcp`, reach: 'internet' })
-  const serveUrl = facts.serve.state === 'active' ? facts.serve.url : null
-  if (serveUrl && facts.serve.funnel) addresses.push({ source: 'tailscale-funnel', url: `${serveUrl}/mcp`, reach: 'internet' })
-  if (facts.publicAddress) addresses.push({ source: 'custom', url: `${facts.publicAddress}/mcp`, reach: 'internet' })
-  if (serveUrl && !facts.serve.funnel) addresses.push({ source: 'tailscale-serve', url: `${serveUrl}/mcp`, reach: 'tailnet' })
-  return addresses
+export function appAddressesOf(addresses: readonly HostAddress[]): AppAddress[] {
+  return addresses.flatMap(({ source, origin, reach }): AppAddress[] =>
+    isAppSource(source) && (reach === 'internet' || reach === 'tailnet') ? [{ source, url: `${origin}/mcp`, reach }] : [])
 }
 
 const PROBE_TIMEOUT_MS = 5_000

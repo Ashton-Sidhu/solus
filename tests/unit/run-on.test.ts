@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import type { Session } from '@solus/contracts/types'
 import { LOCAL_SERVER_ID } from '@solus/client-core/known-host'
+import { isHostAvailable } from '@solus/client-core/host-readiness'
 import {
   isRunOnHostLocked,
   repoKeyForPath,
@@ -8,13 +9,14 @@ import {
 } from '@solus/workspace-ui/components/servers/run-on'
 import type { RunConfig, RunLocation } from '@solus/contracts/types'
 import { NEW_CHAT_DIRECTORY } from '@solus/contracts/chat'
-import { listRunOnHosts, runHasProject, runOnHostAction, hostOrganizationMarks } from '@solus/workspace-ui/components/servers/lib/run-on-hosts'
+import { listRunOnHosts, runHasProject, runOnHostAction, runOnHostLocation, hostOrganizationMarks } from '@solus/workspace-ui/components/servers/lib/run-on-hosts'
 import { projectChipOptions } from '@solus/workspace-ui/components/input/lib/project-chip-options'
 import { canRunOnHost, managedHostStateLabel } from '@solus/workspace-ui/components/servers/lib/managed-host'
 import { hostRowLabel } from '@solus/workspace-ui/contexts/connections/host-label'
 import {
   checkoutPlace,
   chooseStart,
+  codebaseOf,
   cloneBaseBranch,
   dispatchTo,
   folderLocation,
@@ -23,6 +25,7 @@ import {
   pendingClone,
   projectHome,
   projectRoot,
+  refusesCodebase,
   runHost,
   startsWorktree,
   worktreeBaseBranch,
@@ -152,6 +155,20 @@ describe('run-on picker visibility', () => {
     expect(shouldShowRunOnPicker(visibility({ selectedHostId: 'studio' }))).toBe(true)
     expect(shouldShowRunOnPicker(visibility({ selectedHostId: 'studio-forgotten' }))).toBe(true)
   })
+
+  test('a remote host reconnecting within grace keeps the picker visible, while offline or retrying-from-away hosts do not', () => {
+    // WHY: a brief socket drop or route switch puts a ready host into
+    // `reconnecting` with `away: false` for its grace window. Dropping it from
+    // `connectedRemotes` made the host picker vanish and reappear on every blip.
+    expect(isHostAvailable({ readiness: 'ready', away: false })).toBe(true)
+    expect(isHostAvailable({ readiness: 'reconnecting', away: false })).toBe(true)
+    // A host that never connected, went past grace, or is retrying after going away must not conjure the picker.
+    expect(isHostAvailable({ readiness: 'checking', away: false })).toBe(false)
+    expect(isHostAvailable({ readiness: 'reconnecting', away: true })).toBe(false)
+    expect(isHostAvailable({ readiness: 'unreachable', away: true })).toBe(false)
+    expect(isHostAvailable({ readiness: 'refused', away: true })).toBe(false)
+    expect(isHostAvailable({ readiness: 'gone', away: true })).toBe(false)
+  })
 })
 
 describe('what each Run on row does for the project', () => {
@@ -238,19 +255,23 @@ describe('moving a run into an existing checkout', () => {
   const home = folderLocation({ serverId: 'local', path: '/home/dev/solus' })
   const queuedClone = dispatchTo(home, 'studio', 'github.com/openai/solus')
 
-  test('another host takes the run at once, into the checkout there', () => {
-    // WHY: the folder exists on that host, so the path and its host are written
-    // together; nothing waits for Send except connecting. The checkout path is
-    // the host's own, and the folder becomes the project, so no clone is queued.
-    const next = located(openFolder(queuedClone, { serverId: 'studio', path: '/srv/solus' }))
-    expect(runHost(next)).toBe('studio')
-    expect(checkoutPlace(next)).toEqual({ serverId: 'studio', path: '/srv/solus' })
-    expect(projectHome(next)).toEqual({ serverId: 'studio', path: '/srv/solus' })
-    expect(pendingClone(next)).toBeNull()
+  test('Run on moves to the existing checkout and keeps the project and codebase choice', () => {
+    const project = { serverId: 'local', path: '/home/dev/solus' }
+    const choices = [{ codebaseId: 'solus' }, { codebaseId: null, noCodebase: true as const }, { codebaseId: null }]
+    for (const choice of choices) {
+      const location = folderLocation(project, choice)
+      const next = located(runOnHostLocation(location, 'studio', { kind: 'checkout', path: '/srv/solus' }, null))
+      expect(runHost(next)).toBe('studio')
+      expect(checkoutPlace(next)).toEqual({ serverId: 'studio', path: '/srv/solus' })
+      expect(projectHome(next)).toEqual(project)
+      expect(codebaseOf(next)).toBe(choice.codebaseId)
+      expect(refusesCodebase(next)).toBe(choice.noCodebase === true)
+      expect(pendingClone(next)).toBeNull()
+    }
   })
 
   test('your own machine switches at once and drops a queued clone', () => {
-    const next = located(openFolder(queuedClone, { serverId: 'local', path: '/home/dev/solus' }))
+    const next = located(runOnHostLocation(queuedClone, 'local', { kind: 'checkout', path: '/home/dev/solus' }, null))
     expect(runHost(next)).toBe('local')
     expect(pendingClone(next)).toBeNull()
     expect(isDispatch(next)).toBe(false)

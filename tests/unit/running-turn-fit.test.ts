@@ -74,7 +74,7 @@ test('a page and a watch that name another turn are read again in one opening re
       },
     }),
     applyRuntimeAttach: (_tabId: string, runtime: unknown) => attached.push(runtime),
-    applyPendingQuestions: () => {},
+    applyWatchReply: () => {},
   }
   const request = { sessionId: 'session-1', provider: 'claude-code' as const, turnLimit: 10 }
   const args = { sessionId: 'session-1', loadPath: '/repo', displayCwd: '/repo', provider: 'claude-code' as const, ctx: {} as never }
@@ -91,4 +91,44 @@ test('a page and a watch that name another turn are read again in one opening re
   // The first watch's replay is gone: the opening read's watch replays the turn again.
   reducer.releaseEvents('session-1')
   expect(session.messages.map((message) => message.id)).toEqual(['reread'])
+})
+
+test('a tab that opens a running turn keeps its folders when the held events are dropped', async () => {
+  // WHY: the host replayed the folders as an event of the first watch. A page and a
+  // watch that named different turns dropped those events and watched again, and the
+  // folders were gone: `@`, Find files, and the Environment section saw one folder.
+  // The folders now come in the watch reply, which is never held or dropped.
+  mock.module('@solus/workspace-ui/contexts/workspace/session-transcript', () => ({
+    loadSessionTranscript: async (_workspace: unknown, args: { history: Promise<unknown> }) => {
+      await args.history
+      return { messages: [], planIds: [], progress: null, truncated: false, before: null }
+    },
+  }))
+  const { fitTranscriptToWatch } = await import('@solus/workspace-ui/contexts/workspace/running-turn-fit')
+  const session = runningSession()
+  const reducer = await reducerFor(session)
+  const folder = { path: '/code/api', name: 'api', state: 'git' as const, repositoryPath: '/code/api', source: 'codebase' as const, granted: true }
+  reducer.holdEvents('session-1')
+  reducer.apply('session-1', { type: 'session_folders', folders: [folder] })
+  const replies: { session: Session; folders: unknown }[] = []
+  const workspace = {
+    eventReducer: reducer,
+    sessionFor: () => session,
+    apiFor: () => ({
+      loadSessionPage: async () => ({
+        messages: [], before: null, openingDescription: { lineage: null, meta: null },
+        resumedWatch: { runtime: null, runningTurnStartedAt: 2_000, sessionFolders: [folder] },
+      }),
+    }),
+    applyRuntimeAttach: () => {},
+    applyWatchReply: (replied: Session, watched: { sessionFolders?: unknown }) => replies.push({ session: replied, folders: watched.sessionFolders }),
+  }
+  await fitTranscriptToWatch(workspace as never, 'tab-1', session, { pageTurn: undefined, watchedTurn: 1_000 },
+    { sessionId: 'session-1', provider: 'claude-code', turnLimit: 10 },
+    { sessionId: 'session-1', loadPath: '/repo', displayCwd: '/repo', provider: 'claude-code', ctx: {} as never })
+  reducer.releaseEvents('session-1')
+  // The replayed event was dropped with the others…
+  expect(session.sessionFolders).toBeUndefined()
+  // …and the reply of the second watch gives the folders to this session.
+  expect(replies).toEqual([{ session, folders: [folder] }])
 })

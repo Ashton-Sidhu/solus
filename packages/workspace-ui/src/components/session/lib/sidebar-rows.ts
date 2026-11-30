@@ -1,13 +1,14 @@
 import { formatElapsed } from '@solus/client-core/elapsed-time'
 import { latestPrObservation } from '../../../contexts/prs/linked-pr'
 import { parseGitHubPullRequestUrl, type PullRequest } from '@solus/contracts/providers'
-import type { Session } from '@solus/contracts/types'
+import type { AgentId, Session } from '@solus/contracts/types'
 import type { Issue, IssuePrSnapshot } from '@solus/contracts/task-types'
 import type { DotMarkName } from '@solus/client-core/dot-marks'
 import { liveDotMark, type AttentionState, type LiveMarkFacts } from '../../../lib/sessionUtils'
 import type { ListProjectOption } from '../../ui/list-page/list-page'
 import { shareSortAt, type SessionShare } from '../../../contexts/workspace/shared-sessions'
 import type { SidebarSection } from './sidebar-list-items'
+import type { SessionEnvironment } from '../../../contexts/git/session-environment.store.svelte'
 
 /** The sidebar's state vocabulary. Narrower than `AttentionState`: the column
  *  reports what a task wants from a person, so "finished but unread" is not a
@@ -129,6 +130,19 @@ export function sessionRowBranchName(
 ): string | null {
   if (sessions.length > 1) return null
   return sessions.length === 1 ? (sessions[0].branchName ?? taskBranchName) : taskBranchName
+}
+
+/**
+ * The branch of an open tab's row: its checkout's live branch. With no live
+ * checkout (the folder is not a repository now, or its status has not loaded),
+ * the branch the host recorded for the session, so the row says what the
+ * same session says when it is not open. A detached checkout has no branch.
+ */
+export function tabRowBranchName(
+  environment: Pick<SessionEnvironment, 'checkout' | 'branch'>,
+  recordedBranch: string | null | undefined,
+): string | null {
+  return environment.checkout ? environment.branch : (recordedBranch ?? null)
 }
 
 /**
@@ -311,6 +325,8 @@ export interface SidebarSession {
   worktreePath?: string | null
   /** The host this row's session runs on. */
   serverId: string | null
+  /** The recorded provider for a session with no open conversation. */
+  provider?: AgentId
   status: SidebarStatus
   /** The raw state behind `status`, kept so glyphs can be labelled in the
    *  app's own words rather than the sidebar's narrower vocabulary. */
@@ -468,6 +484,7 @@ export function reconcileSidebarSessions(
       previous.branchName === next.branchName &&
       previous.worktreePath === next.worktreePath &&
       previous.serverId === next.serverId &&
+      previous.provider === next.provider &&
       previous.status === next.status &&
       previous.attention === next.attention &&
       previous.unread === next.unread &&

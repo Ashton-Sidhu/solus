@@ -255,6 +255,13 @@ describe('service on Windows (logon task)', () => {
     expect(xml).toContain('&quot;C:\\Users\\ada\\.local\\bin\\solus.cmd&quot; start')
   })
 
+  test('the task keeps the console output, where a crash stack goes', () => {
+    // WHY: the headless console keeps nothing. A server that crashed every minute
+    // printed its stack only there, so the host left no trace of why.
+    expect(windowsTaskAction({ ...options, consoleLogFile: 'C:\\Users\\ada\\my data\\logs\\solus-console.log' }).arguments)
+      .toEndWith(' --port "4000" >> "C:\\Users\\ada\\my data\\logs\\solus-console.log" 2>&1"')
+  })
+
   test('a value that cmd.exe would expand or split is refused', () => {
     expect(() => windowsTaskAction({ ...options, dataDir: 'C:\\%USERPROFILE%\\x' })).toThrow('cannot use a value')
   })

@@ -6,6 +6,7 @@ import type { PromptSender } from '@solus/contracts/types'
 import type { Attribution } from '@solus/contracts/user'
 import type { RecordScope } from '../../admission/principal'
 import { activityFor, appendActivity, newActivity } from './activity'
+import { invalidateCachedRowsDigest } from '../sessions/history-blocks'
 
 /**
  * Who sent a prompt (docs/plans/prompt-sender.md). The provider's transcript
@@ -64,6 +65,7 @@ export function stampPromptSenders(messages: SessionLoadMessage[], records: Acti
     if (!nearest) continue
     if (by.kind === 'user') nearest.author = by.user
     else nearest.sender = by
+    invalidateCachedRowsDigest(messages)
   }
 }
 

@@ -5,7 +5,7 @@ import type { EnvironmentId, ProjectEntry } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { resolveWorkspaceFilePath } from "../features/files/filePath";
+import { basename, resolveWorkspaceFilePath } from "../features/files/filePath";
 import { fileAccountScope, mobileHost } from "../state/mobile-host";
 
 class CheckoutReadError extends Schema.TaggedError<CheckoutReadError>()("CheckoutReadError", {
@@ -93,6 +93,74 @@ export const searchEntries = Atom.family(
         return { entries, truncated: index.truncated };
       }),
     ),
+);
+
+/** A Files search match in another folder of the conversation: its absolute `path` and `<folder>/<path in folder>`. */
+export type FolderSearchEntry = { readonly path: string; readonly label: string };
+
+/**
+ * The Files search in the conversation's other folders on its host (`folders`, joined by `\0`).
+ * Each folder uses the same index and substring filter as `searchEntries`, so all matches follow one
+ * rule. Only files are returned: a folder row in this list cannot expand.
+ */
+export const searchFolderEntries = Atom.family(
+  ({
+    environmentId,
+    accountKey,
+    input,
+  }: {
+    environmentId: EnvironmentId;
+    accountKey: string;
+    input: { folders: string; query: string; limit: number };
+  }) => {
+    const folders = input.folders.split("\0");
+    const searches = folders.map((cwd) =>
+      searchEntries({ environmentId, accountKey, input: { cwd, query: input.query, limit: input.limit } }),
+    );
+    return Atom.readable(
+      (get) =>
+        AsyncResult.map(AsyncResult.all(searches.map((search) => get(search))), (results) => ({
+          entries: results.flatMap((result, index) => {
+            const folder = folders[index]!;
+            return result.entries
+              .filter((entry) => entry.kind === "file")
+              .map((entry): FolderSearchEntry => ({
+                path: resolveWorkspaceFilePath(folder, entry.path),
+                label: `${basename(folder)}/${entry.path}`,
+              }));
+          }),
+          truncated: results.some((result) => result.truncated),
+        })),
+      (refresh) => {
+        for (const search of searches) refresh(search);
+      },
+    );
+  },
+);
+
+/** A row of the composer's `@` menu. A match in another folder has an absolute path and a `label`. */
+export type ComposerPathEntry = ProjectEntry & { readonly label?: string };
+
+/**
+ * The composer's `@` search: the host's ranked search of the working directory (`roots[0]`) and the
+ * session's other folders on that host, as on desktop and web. `path` is what a mention inserts.
+ */
+export const searchFiles = checkoutQuery(
+  async (
+    api,
+    { roots, query, limit }: { cwd: string; roots: readonly string[]; query: string; limit: number },
+  ) => {
+    const { files } = await api.searchFiles(query, [...roots]);
+    return {
+      entries: files.slice(0, limit).map(
+        (file): ComposerPathEntry => ({
+          kind: file.isDir ? "directory" : "file",
+          path: file.display,
+          ...(file.label && { label: file.label }),
+        }),
+      ),
+    };
+  },
 );
 
 export async function readCheckoutEntry(

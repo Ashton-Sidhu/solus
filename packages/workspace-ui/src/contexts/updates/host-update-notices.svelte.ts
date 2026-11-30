@@ -3,6 +3,7 @@ import { untrack } from 'svelte'
 import { isSessionBusyStatus } from '@solus/contracts/types'
 import { serverConnections } from '@solus/client-core/server-connections'
 import { updateCheckFailureText } from '@solus/client-core/host-update-text'
+import { providerOperationText } from '@solus/client-core/provider-update-text'
 import { hostUpdatesStore, type HostUpdateItem } from './host-updates.store.svelte'
 import { hostUpdater } from './host-updater.svelte'
 import { updateNoticeText, updateProgressText, updateSummaryText, type UpdateOutcome } from './host-update-text'
@@ -45,14 +46,44 @@ export function installHostUpdateNotices(session: ReturnType<typeof createAppCor
 
   // The notice lists what it would update; while a batch runs, the same toast shows the batch.
   let shownKey: string | null = null
+  const observedCodexUpdates = new Map<string, string>()
+  $effect(() => {
+    for (const [serverId, status] of hostUpdatesStore.statuses) {
+      const update = status.providers.find((provider) => provider.agent === 'codex')?.update
+      if (!update?.operationId || !update.version) continue
+      if (hostUpdater.items.some((item) => item.serverId === serverId && item.target === 'codex')) continue
+      const key = `${update.operationId}:${update.phase}`
+      const previous = observedCodexUpdates.get(serverId)
+      if (previous === key) continue
+      observedCodexUpdates.set(serverId, key)
+      const active = update.phase === 'waiting' || update.phase === 'switching'
+      if (!active && (!previous?.startsWith(`${update.operationId}:`) || (update.phase !== 'failed' && update.phase !== 'succeeded'))) continue
+      untrack(() => toasts.show({
+        id: `codex-update:${serverId}`,
+        message: update.phase === 'succeeded' ? `Codex ${update.version} is ready on ${hostLabel(serverId)}`
+          : update.phase === 'failed' ? `Could not update Codex on ${hostLabel(serverId)}`
+          : `Updating Codex on ${hostLabel(serverId)}…`,
+        description: providerOperationText(update) ?? undefined,
+        variant: update.phase === 'failed' ? 'error' : update.phase === 'succeeded' ? 'success' : undefined,
+        duration: active ? Infinity : 8_000,
+        closeButton: true,
+      }))
+    }
+  })
   $effect(() => {
     if (hostUpdater.items.length) {
       const entries = hostUpdater.items.map((item) => {
         const outcome = hostUpdater.outcomeOf(item)
         const host = hostLabel(item.serverId)
+        const providerUpdate = item.target === 'solus' ? undefined
+          : hostUpdatesStore.providerUpdatesFor(item.serverId).find((provider) => provider.agent === item.target)?.update
         const shown: UpdateOutcome = outcome.phase !== 'running' ? outcome
-          : { phase: 'running', detail: outcome.operation ? serverUpdateText(outcome.operation, host, hostUpdatesStore.statuses.has(item.serverId)) : null }
-        return { target: item.target, version: item.version, host, outcome: shown }
+          : {
+              phase: 'running',
+              detail: outcome.operation ? serverUpdateText(outcome.operation, host, hostUpdatesStore.statuses.has(item.serverId))
+                : item.state === 'running' ? providerOperationText(providerUpdate ?? item.providerUpdate) : null,
+            }
+        return { target: item.target, version: item.providerUpdate?.version ?? item.version, host, outcome: shown }
       })
       const settled = hostUpdater.isSettled
       const canCancel = hostUpdater.items.some((item) => item.target === 'solus' && hostUpdatesStore.operations.get(item.serverId)?.phase === 'waiting' && hostUpdatesStore.statuses.has(item.serverId))
@@ -60,7 +91,11 @@ export function installHostUpdateNotices(session: ReturnType<typeof createAppCor
         shownKey = null
         if (settled) {
           const summary = updateSummaryText(entries)
-          toasts.show({ id: UPDATES_TOAST_ID, message: summary.message, description: summary.description, variant: summary.hasFailed ? 'error' : 'success', duration: 8_000, closeButton: true })
+          const retries = hostUpdater.items.filter((item) => hostUpdater.outcomeOf(item).phase === 'failed' && item.target === 'codex')
+            .map(({ serverId, target, version, installation }) => ({ serverId, target, version, installation }))
+          toasts.show({ id: UPDATES_TOAST_ID, message: summary.message, description: summary.description, variant: summary.hasFailed ? 'error' : 'success', duration: 8_000, closeButton: true,
+            actions: retries.length ? [{ label: 'Retry', onAction: () => { void hostUpdater.update(retries) } }] : [],
+          })
           hostUpdater.finish()
         } else {
           const progress = updateProgressText(entries)

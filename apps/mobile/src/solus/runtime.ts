@@ -319,7 +319,7 @@ export function startSolus() {
       hosts.set(host.id, () => {
         disposed = true;
         if (followsShell) solus.shells.stop(host.id);
-        solus.historyPrefetch.cancel(host.id);
+        solus.historyPrefetch.warmer.cancel(host.id);
         automationRequest++;
         rowReaders.delete(host.id);
         if (automationNames.delete(host.id)) automationRevision++;

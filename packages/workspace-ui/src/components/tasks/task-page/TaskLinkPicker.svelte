@@ -6,6 +6,7 @@
   import { ReferenceIndex } from "../../editor/unified-autocomplete/reference-index.svelte";
   import { rank } from "../../editor/unified-autocomplete/rank";
   import type { MenuItem } from "../../editor/unified-autocomplete/rows";
+  import { prReferencePrefix } from "../../editor/reference-tokens";
   import { externalPrLinkCandidate } from "./lib/external-pr-link";
 
   interface Props {
@@ -72,9 +73,9 @@
       case "pr":
         return {
           kind: "pr",
-          targetScope: projectCwd ?? "",
+          targetScope: token.cwd ?? projectCwd ?? "",
           targetKey: String(token.number),
-          title: `#${token.number} ${token.title}`,
+          title: `${prReferencePrefix(token)} ${token.title}`,
         };
       default:
         return null;

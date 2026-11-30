@@ -4,7 +4,7 @@ import { resolveHomePath } from '../../../platform/paths'
 import { createLogger } from '../../../logger'
 import type { ProviderHistoryPage, SessionLoadMessage } from '@solus/contracts/session-history'
 import type { AgentId, AgentMetadata, NormalizedEvent, PermissionOption, PlanDescriptor, PluginCommandsResult } from '@solus/contracts/types'
-import type { AgentBackend, PermissionResponder, RunHandle } from '../agent-backend'
+import type { AgentBackend, PermissionResponder, ProviderPageRequest, RunHandle } from '../agent-backend'
 import type { AgentRunRequest, AgentRunSessionState } from '../agent-runner'
 import { KeptHistory, TurnHistory } from '../kept-history'
 import { materializeEvent, streamChunks, type ReplayLive, type ReplayScenario, type ReplayStep } from './replay-scenario'
@@ -326,8 +326,8 @@ export class ReplayBackend extends BaseAgentBackend implements AgentBackend {
     return this.history.firstTurn(nativeSessionId)
   }
 
-  async loadSessionPage(nativeSessionId: string, _projectPath: string | undefined, turnLimit: number, before?: string): Promise<ProviderHistoryPage> {
-    return this.history.page(nativeSessionId, turnLimit, before)
+  async loadSessionPage(request: ProviderPageRequest): Promise<ProviderHistoryPage> {
+    return this.history.page(request.sessionId, request.turnLimit, request.before, request.cachePage ?? false)
   }
 
   async listPlans(): Promise<PlanDescriptor[]> {

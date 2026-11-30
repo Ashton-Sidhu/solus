@@ -269,7 +269,7 @@ export const telemetrySettings = [
 ];
 
 /** Search words, read by the settings page through the Host page. */
-export const webhookHostSearchWords = ["webhook", "public url", "hold", "offline", "reverse proxy", "ngrok"];
+export const webhookHostSearchWords = ["webhook", "hold", "offline"];
 
 /** Search words, read by the settings page to find this page from any other. */
 export const accountSearchWords = ["account", "sync", "personal", "cloud", "sign", "devices", "conflict", "clear", "profile", "copy", "address", "self-hosted"];

@@ -16,6 +16,11 @@ import {
   parseHostHref,
   type HostReference,
 } from "@solus/contracts/host-link";
+import {
+  parsePullRequestReferenceHref,
+  pullRequestReferenceHref,
+  type PullRequestReference,
+} from "@solus/contracts/providers";
 
 export interface FileReferenceToken {
   kind: "file";
@@ -31,10 +36,16 @@ export interface WorkReferenceToken extends WorkReference {
   kind: "work";
 }
 
-export interface PrReferenceToken {
+/** A pull request of another folder of the session also names its
+ *  repository and that folder (`PullRequestReference`). */
+export interface PrReferenceToken extends PullRequestReference {
   kind: "pr";
-  number: number;
   title: string;
+}
+
+/** `#12`, or `api#12` for a pull request of another repository of the session. */
+export function prReferencePrefix(token: Pick<PrReferenceToken, "number" | "repo">): string {
+  return `${token.repo?.repo ?? ""}#${token.number}`;
 }
 
 export interface SlashReferenceToken {
@@ -187,12 +198,13 @@ function parseCustomReference(label: string, href: string): ReferenceToken | nul
   }
 
   if (url.protocol === "pr:") {
-    const number = Number(url.searchParams.get("number"));
-    if (!Number.isInteger(number) || number <= 0) return null;
+    const reference = parsePullRequestReferenceHref(href);
+    if (!reference) return null;
+    const prefix = prReferencePrefix(reference).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     return {
       kind: "pr",
-      number,
-      title: title.replace(new RegExp(`^#${number}\\s*`), ""),
+      ...reference,
+      title: title.replace(new RegExp(`^${prefix}\\s*`), ""),
     };
   }
 
@@ -270,7 +282,7 @@ export function referenceCopyText(token: ReferenceToken): string {
     case "automation":
       return token.title;
     case "pr":
-      return `#${token.number} ${token.title}`;
+      return `${prReferencePrefix(token)} ${token.title}`;
     case "person":
       return `@${token.name}`;
     case "host":
@@ -308,10 +320,8 @@ export function serializeReferenceToken(token: ReferenceToken): string {
       });
       return `[${escapeLabel(token.title)}](work://ref?${params})`;
     }
-    case "pr": {
-      const params = new URLSearchParams({ number: String(token.number) });
-      return `[#${token.number} ${escapeLabel(token.title)}](pr://ref?${params})`;
-    }
+    case "pr":
+      return `[${prReferencePrefix(token)} ${escapeLabel(token.title)}](${pullRequestReferenceHref(token)})`;
     case "session":
       return sessionReferenceMarkdown(token);
     case "task": {

@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from 'bun:test'
+import { HOST_ADDRESS_SOURCES } from '@solus/contracts/host-addresses'
 import { DatabaseSync } from './helpers/bun-sqlite'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -104,6 +105,7 @@ describe('Send test', () => {
       replayKey: null,
       actions: [{ id: 'app', type: 'call_app', enabled: true, filters: [], template: '', appId: 'app-1', operation: 'recordRelease' }],
       createdBy: { kind: 'system' },
+      addresses: [...HOST_ADDRESS_SOURCES],
       copiedUrlHash: null,
       lostCount: 0,
       lostAt: null,

@@ -63,14 +63,23 @@
     | "error"
     | "conflict";
 
-  const LINKED_LINE_CSS = `
+  const FILE_NATIVE_HIGHLIGHT_CSS = `
+    :host {
+      --diffs-bg-selection-override: AccentColor;
+      --diffs-bg-selection-number-override: AccentColor;
+      --diffs-selection-number-fg: AccentColor;
+    }
+    [data-content],
+    [data-line] {
+      cursor: text;
+    }
     [data-solus-linked-line] {
-      --diffs-line-bg: var(--solus-accent-light) !important;
-      background-color: var(--solus-accent-light) !important;
+      --diffs-line-bg: color-mix(in srgb, Highlight 40%, transparent) !important;
+      background-color: color-mix(in srgb, Highlight 40%, transparent) !important;
     }
     [data-column-number][data-solus-linked-line] {
-      color: var(--solus-accent) !important;
-      box-shadow: inset 2px 0 var(--solus-accent);
+      color: AccentColor !important;
+      box-shadow: inset 2px 0 AccentColor;
     }
   `;
 
@@ -121,6 +130,7 @@
     [data-input-box] input {
       height: 1.625rem;
       color: var(--solus-text-primary);
+      caret-color: AccentColor;
       background: var(--solus-surface-hover);
       border: 0;
       border-radius: 0.375rem;
@@ -128,6 +138,10 @@
       font-size: var(--text-xs);
       line-height: 1.625rem;
       box-shadow: none;
+    }
+    [data-input-box] input::selection {
+      background-color: Highlight;
+      color: HighlightText;
     }
     [data-input-box] input:focus-visible {
       outline: 0.0625rem solid var(--solus-accent-border);
@@ -374,7 +388,7 @@
       disableErrorHandling: true,
       enableGutterUtility: true,
       enableLineSelection: true,
-      unsafeCSS: `${DIFFS_THEME_CSS}\n${LINKED_LINE_CSS}\n${CODE_SYMBOL_HOVER_CSS}`,
+      unsafeCSS: `${DIFFS_THEME_CSS}\n${FILE_NATIVE_HIGHLIGHT_CSS}\n${CODE_SYMBOL_HOVER_CSS}`,
       onPostRender: (_container, _instance, phase) => {
         if (phase !== "unmount") requestAnimationFrame(() => {
           readingPosition?.restore();
@@ -870,6 +884,8 @@
     --diffs-font-family: var(--solus-code-font-family);
     --diffs-font-size: var(--solus-code-font-size, 0.75rem);
     --diffs-line-height: calc(var(--solus-code-font-size, 0.75rem) * 1.6);
+    user-select: text;
+    -webkit-user-select: text;
   }
   .pierre-file-host :global(diffs-component) {
     display: block;
@@ -884,7 +900,7 @@
     -webkit-user-select: text;
   }
   :global([data-annotation-slot] > .solus-inline-draft-portal textarea) {
-    caret-color: var(--solus-text-primary) !important;
+    caret-color: AccentColor !important;
     user-select: text !important;
     -webkit-user-select: text !important;
   }

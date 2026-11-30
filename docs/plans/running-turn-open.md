@@ -69,6 +69,17 @@ prompt until the turn ended.
    reads the page and leaves out the turn that the watch replayed (or a turn
    that started after the watch, whose events reached the client live). The
    answer carries the page, `resumedWatch`, and `runningTurnStartedAt`.
+5. **State comes in the reply, changes come as events.** A watch replays the
+   running turn, and a client can hold and drop those events (rule 4). So the
+   state of a session that a client must know when it opens it goes in the
+   watch reply, never as replayed events: the open questions
+   (`pendingQuestions`), the folders (`sessionFolders`), and the codebase
+   (`codebase`; a deleted one is left out). A change after the watch comes as
+   an event (`session_folders`, `session_codebase`). Desktop and web apply a
+   reply with `applyWatchReply` on each path that opens a session (bootstrap,
+   open, and fit); mobile with `applyWatch`. The folders were once replayed as
+   an event of a client's first watch only, and a tab that opened a running
+   turn dropped them with the other held events.
 
 ## The clients
 

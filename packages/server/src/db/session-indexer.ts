@@ -78,7 +78,6 @@ export const sessionRowSchema = z.object({
   root_session_id: z.string().nullable(),
   delegation_exchange_id: z.string().nullable(),
   delegation_depth: z.number().nullable(),
-  delegation_intent: z.string().nullable(),
   delegation_created_at: z.number().nullable(),
   place: z.enum(['chat', 'project']).nullable().optional().catch(null),
 })
@@ -619,14 +618,12 @@ export function rowToSession(row: SessionRow): SessionMeta {
     && row.root_session_id
     && row.delegation_exchange_id
     && row.delegation_depth !== null
-    && (row.delegation_intent === 'delegate' || row.delegation_intent === 'fire_and_forget')
     && row.delegation_created_at !== null
     ? {
         parentSessionId: row.parent_session_id,
         rootSessionId: row.root_session_id,
         messageId: row.delegation_exchange_id,
         depth: row.delegation_depth,
-        intent: row.delegation_intent,
         createdAt: row.delegation_created_at,
       }
     : undefined
@@ -658,7 +655,7 @@ const SESSION_SELECT = `
   session_id, provider, cwd, project_path, is_worktree, slug, first_message,
   custom_title, last_timestamp, size, model, reasoning_effort, project_root,
   server_id, branch, parent_session_id, root_session_id, delegation_exchange_id,
-  delegation_depth, delegation_intent, delegation_created_at, place
+  delegation_depth, delegation_created_at, place
 `
 
 /** The index row of a session's active thread. A thread id reads its own row. */
@@ -700,18 +697,18 @@ export function getSessionMessages(sessionId: string): Array<{ role: string; ts:
 function delegationRowValues(
   delegation: SessionDelegationStart | undefined,
   startedBy: SessionStarter | undefined,
-): [string | null, string | null, string | null, number | null, string | null, number | null] {
+): [string | null, string | null, string | null, number | null, number | null] {
   if (delegation) {
     const columns = delegationColumnsFor(delegation)
-    return [columns.parentSessionId, columns.rootSessionId, columns.messageId, columns.depth, columns.intent, columns.createdAt]
+    return [columns.parentSessionId, columns.rootSessionId, columns.messageId, columns.depth, columns.createdAt]
   }
   // An independent session that a session on this host started is still its
   // child: it nests under that session's row. It has no delegation, because it
   // reports to no one, so `rowToSession` gives it none. A session that another
   // host started has its parent there, so it stays a root here.
-  if (startedBy?.kind !== 'session' || startedBy.hostLabel) return [null, null, null, null, null, null]
+  if (startedBy?.kind !== 'session' || startedBy.hostLabel) return [null, null, null, null, null]
   const columns = childColumnsFor(startedBy.sessionId)
-  return [columns.parentSessionId, columns.rootSessionId, null, columns.depth, null, null]
+  return [columns.parentSessionId, columns.rootSessionId, null, columns.depth, null]
 }
 
 /** Index a thread a run just started, and write its session's record. The
@@ -742,9 +739,9 @@ export function persistIndexedSessionStart(
       session_id, provider, cwd, project_path, project_root, is_worktree,
       slug, first_message, last_timestamp, size, model, reasoning_effort, branch,
       parent_session_id, root_session_id, delegation_exchange_id, delegation_depth,
-      delegation_intent, delegation_created_at, place
+      delegation_created_at, place
     )
-    VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(session_id) DO UPDATE SET
       project_root = COALESCE(transcript_index.project_root, excluded.project_root),
       first_message = COALESCE(transcript_index.first_message, excluded.first_message),
@@ -755,7 +752,6 @@ export function persistIndexedSessionStart(
       root_session_id = COALESCE(transcript_index.root_session_id, excluded.root_session_id),
       delegation_exchange_id = COALESCE(transcript_index.delegation_exchange_id, excluded.delegation_exchange_id),
       delegation_depth = COALESCE(transcript_index.delegation_depth, excluded.delegation_depth),
-      delegation_intent = COALESCE(transcript_index.delegation_intent, excluded.delegation_intent),
       delegation_created_at = COALESCE(transcript_index.delegation_created_at, excluded.delegation_created_at),
       place = COALESCE(transcript_index.place, excluded.place)
   `).run(
@@ -774,7 +770,7 @@ export function persistIndexedSessionStart(
     place,
   )
   recordSessionChange(threadId)
-  const [parentSessionId, rootSessionId, messageId, depth, intent, createdAt] = parent
+  const [parentSessionId, rootSessionId, messageId, depth, createdAt] = parent
   const sessionId = sessionIdOfThread(threadId)
   const projectRoot = projectRootFor(cwd)
   // The start is written now, before the slow git lookup below: a turn that
@@ -794,8 +790,8 @@ export function persistIndexedSessionStart(
     isWorktree: isEncodedSolusWorktreeFolder(projectPath),
     branch: branch ?? undefined,
     projectRoot: projectRoot ?? undefined,
-    delegation: messageId !== null && depth !== null && createdAt !== null && (intent === 'delegate' || intent === 'fire_and_forget')
-      ? { messageId, depth, intent, createdAt }
+    delegation: messageId !== null && depth !== null && createdAt !== null
+      ? { messageId, depth, createdAt }
       : undefined,
     place,
     startedBy,

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { z } from 'zod'
 import { appAccessModeSchema, appPlatformKindSchema, appVisitorRoleSchema } from '@solus/contracts/app-deployments'
-import { appSignalActionSchema, appSignalNameSchema, type AppCallView, type AppCaller, type AppOperation, type AppSummary } from '@solus/contracts/apps'
+import { appOperationAgentSetting, appSignalActionSchema, appSignalNameSchema, type AppCallView, type AppCaller, type AppOperation, type AppSummary } from '@solus/contracts/apps'
 import type { AppModelCallView } from '@solus/contracts/app-models'
 import { integrationToolName } from '@solus/contracts/integration-types'
 import { HOST_USE } from '@solus/contracts/permissions'
@@ -386,8 +386,12 @@ export const listAppsAgentTool: AgentTool = {
       const state = app.activeVersion === null ? 'no version runs' : `version ${app.activeVersion} runs${app.stopped ? ' (stopped)' : ''}`
       const waits = app.hasUndeployedRevision ? ', a newer revision waits for a deploy' : ''
       lines.push(`- ${app.slug} (id: ${app.id}): "${app.name}", ${state}${waits}${app.hasUi ? ', has a UI' : ''}${app.agentAccess ? '' : ', agent access is off'}`)
-      const descriptor = (await apps.read(authority, app.id)).descriptor
-      for (const operation of descriptor?.operations ?? []) lines.push(`    ${operation.kind} ${operation.name}${operation.description ? `: ${operation.description}` : ''}`)
+      const { descriptor, operationAgentSettings } = await apps.read(authority, app.id)
+      for (const operation of descriptor?.operations ?? []) {
+        const setting = appOperationAgentSetting(operation, operationAgentSettings)
+        const forAgents = setting === 'off' ? ' (off for agents)' : setting === 'ask' ? ' (asks the user first)' : ''
+        lines.push(`    ${operation.kind} ${operation.name}${forAgents}${operation.description ? `: ${operation.description}` : ''}`)
+      }
       for (const item of app.attention) lines.push(`    needs the user: ${item.detail}`)
     }
     return { ok: true, text: lines.join('\n') }
@@ -637,6 +641,9 @@ export async function appOperationAgentTools(actor: Actor, taken: ReadonlySet<st
       })
     }
     for (const operation of descriptor.operations) {
+      // The person's choice on the Manage page, else what the app declares.
+      const setting = appOperationAgentSetting(operation, app.operationAgentSettings)
+      if (setting === 'off') continue
       const name = integrationToolName(app.slug, operation.name)
       if (taken.has(name)) {
         log.warn('app_tool_name_taken', { appId: app.id, operation: operation.name, name })
@@ -649,7 +656,7 @@ export async function appOperationAgentTools(actor: Actor, taken: ReadonlySet<st
         operationKind: operation.kind,
         inputFields: fields ?? {},
         alwaysLoad: false,
-        requiresApproval: operation.requiresApproval ?? false,
+        requiresApproval: setting === 'ask',
         // As appCall.
         access: { permission: HOST_USE },
         execute: async (input, context) => {

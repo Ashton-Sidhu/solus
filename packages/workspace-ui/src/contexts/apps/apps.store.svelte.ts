@@ -17,6 +17,7 @@ import type {
   AppRunView,
   AppRunsRequest,
   AppScheduleCalendar,
+  AppOperationAgentSetting,
   AppScheduleView,
   AppStepSource,
   AppStepSourceRequest,
@@ -556,6 +557,11 @@ export class AppsStore {
   /** Turns the app's operations on or off as tools for agents. */
   async setAgentAccess(serverId: string, appId: string, enabled: boolean): Promise<void> {
     this.acceptState(serverId, await serverConnections.apiFor(serverId).appSetAgentAccess({ appId, enabled }))
+  }
+
+  /** What agents may do with one operation: ask first, run, or off. Null goes back to the app's default. */
+  async setOperationAgentSetting(serverId: string, appId: string, operation: string, setting: AppOperationAgentSetting | null): Promise<void> {
+    this.acceptState(serverId, await serverConnections.apiFor(serverId).appSetOperationAgentSetting({ appId, operation, setting }))
   }
 
   async setScheduleEnabled(serverId: string, appId: string, name: string, enabled: boolean): Promise<void> {

@@ -164,7 +164,7 @@ describe('start_sessions on another host', () => {
     expect(result.ok).toBe(true)
     expect(result.text).toContain('on Host B')
     expect(result.text).toContain('serverId=install-b')
-    const [sender, order, , , , target] = spawned.at(-1)!
+    const [sender, order, , , target] = spawned.at(-1)!
     expect(sender).toBe('solus-parent')
     expect(order).toMatchObject({ cwd: NEW_CHAT_DIRECTORY, modelId: 'model-on-b' })
     expect((target as RemoteTarget).host.hostId).toBe('host-b')
@@ -342,7 +342,45 @@ test('a child across hosts retains child ownership, isolation, and permission li
   })
   expect(result.ok).toBe(true)
   expect(spawned.at(-1)?.[1]).toMatchObject({ independent: false, provider: 'codex', modelId: 'model-on-b', cwd: '~/code/app', worktreeBaseBranch: 'main', permissionMode: 'supervised' })
-  expect(spawned.at(-1)?.[2]).toBe(true)
+})
+
+describe('list_hosts nearby', () => {
+  // WHY: the agent adds a host with add_host and its url, so it must find the
+  // Solus hosts that this host's LAN and tailnet show, as the Add host dialog
+  // does. A host already on the list is not nearby. Only a person who can add a
+  // host sees the scan, and nobody else starts one.
+  const DESK = { host: '10.0.0.5', port: 3000, name: 'Desk', installationId: 'install-c', os: 'linux' as const, source: 'lan' as const }
+  const HOST_B_ON_TAILNET = { host: '100.64.0.2', port: 3000, name: 'Host B', installationId: 'install-b', source: 'tailnet' as const }
+  let scans = 0
+
+  beforeAll(async () => {
+    const { setHostPairingTools } = await import('@solus/server/execution/agents/tools/host-pairing-tools')
+    setHostPairingTools({} as never)
+    hostTools.setHostDiscovery(async () => { scans++; return [DESK, HOST_B_ON_TAILNET] })
+  })
+  afterAll(async () => {
+    const { setHostPairingTools } = await import('@solus/server/execution/agents/tools/host-pairing-tools')
+    setHostPairingTools(null)
+    hostTools.setHostDiscovery(null)
+  })
+
+  test('the owner sees the hosts found near this host that are not on the list, with the address add_host takes', async () => {
+    sessionTools.setRemoteHosts(remoteHosts as never)
+    const listed = await asApp(OWNER_APP, () => hostTools.listHostsAgentTool.execute({}, appContext))
+    expect(listed.ok).toBe(true)
+    const answer = JSON.parse(listed.text)
+    expect(answer.hosts.map((host: { installationId: string }) => host.installationId)).toEqual(['install-b'])
+    expect(answer.nearby).toEqual([{ name: 'Desk', installationId: 'install-c', url: 'http://10.0.0.5:3000', os: 'linux', network: 'lan', actions: ['add_host url'] }])
+  })
+
+  test('a person who cannot add a host gets no nearby list, and no scan runs', async () => {
+    sessionTools.setRemoteHosts(remoteHosts as never)
+    scans = 0
+    const listed = await asApp(MEMBER_APP, () => hostTools.listHostsAgentTool.execute({}, appContext))
+    expect(listed.ok).toBe(true)
+    expect(JSON.parse(listed.text).nearby).toBeUndefined()
+    expect(scans).toBe(0)
+  })
 })
 
 describe('an outside app on another host (plans/035 §0.6)', () => {
@@ -361,9 +399,9 @@ describe('an outside app on another host (plans/035 §0.6)', () => {
     const result = await asApp(OWNER_APP, () => startTool.execute({ sessions: [{ prompt: 'Run the suite on B.', agent_provider: 'codex', model_id: 'model-on-b', host: 'Host B' }] }, appContext))
     expect(result.ok).toBe(true)
     expect(result.text).toContain('read_session_exchange with exchange_id=m-remote')
-    const [sender, order, report, , , target] = spawned.at(-1)!
+    // The app's requester key is a sender with no session, so the host sends it no report.
+    const [sender, order, , , target] = spawned.at(-1)!
     expect(sender).toBe(APP)
-    expect(report).toBe(false)
     expect((target as RemoteTarget).host.hostId).toBe('host-b')
     expect((target as RemoteTarget).origin).toBeUndefined()
     // The mode it would start in here, by this host's policy: nothing limits it in this test.

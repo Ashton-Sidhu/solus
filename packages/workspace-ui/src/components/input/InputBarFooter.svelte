@@ -98,12 +98,13 @@
   const focusTarget = $derived(sess ? { tabId: source } : undefined);
 
   const projectDir = $derived(checkoutPlace((run ?? session.defaultRunConfig)).path);
+  const projectPath = $derived(projectHome(run ?? session.defaultRunConfig).path);
   // Tasks belong to a project. The directory picker updates a draft outside
   // this component, so observe the run rather than only the project-chip click.
   // Changing active tabs is not a project change for either composer.
   let previousTaskProjectScope: TaskProjectScope | null = null;
   $effect(() => {
-    const nextScope = { sourceId: source, workingDirectory: projectDir };
+    const nextScope = { sourceId: source, workingDirectory: projectPath };
     const shouldReset = shouldResetTaskForProjectChange(
       previousTaskProjectScope,
       nextScope,
@@ -117,11 +118,7 @@
   const gitHome = $derived(
     homeGitDetails(projectDir, checkoutGit(run), defaultGitContext),
   );
-  // The project keeps its own name even when the session runs in a worktree of
-  // it, so the label reads off the repo root rather than the checkout.
-  const projectLabel = $derived(
-    projectDirLabel(gitHome.projectRoot ?? projectDir),
-  );
+  const projectLabel = $derived(projectDirLabel(projectPath));
 
   const hasGitRepository = $derived(!!env.checkout || !!env.repoRoot);
 
@@ -166,9 +163,6 @@
       : null,
   );
   const showsStartControl = $derived(hasGitRepository || isPlainFolder);
-  // After "New worktree", the start control stays open for what a codebase
-  // adds: the repositories, and the base branch of a folder with no repository.
-  const hasWorktreeOptions = $derived(isPlainFolder || (repositoryChoice?.rows.length ?? 0) > 0);
 
   const selectedDispatchWorktree = $derived(
     pendingDispatch?.start.kind === "worktree" ? pendingDispatch.start : null,
@@ -360,7 +354,8 @@
     if (startsWorktree(current) !== worktree) {
       applyLocation(chooseStart(current.location, worktree ? { kind: "new-worktree" } : { kind: "checkout" }));
     }
-    if (!(worktree && hasWorktreeOptions)) requestInputFocus(focusTarget);
+    // A folder with no repository keeps the start control open for its base branch.
+    if (!(worktree && isPlainFolder)) requestInputFocus(focusTarget);
   }
 
   /** Start with a codebase, or with none. A root on another host moves the run there. */
@@ -477,7 +472,7 @@
 {#snippet projectChip()}
   <ProjectChip
     run={run ?? session.defaultRunConfig}
-    projectDir={gitHome.projectRoot ?? projectDir}
+    projectDir={projectPath}
     label={projectLabel}
     onSelect={selectProject}
     onSelectCodebase={selectCodebase}

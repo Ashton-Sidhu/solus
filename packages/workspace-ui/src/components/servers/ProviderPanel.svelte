@@ -19,13 +19,22 @@
   }
 
   let { setup, flush = false }: Props = $props();
+  const providerUpdates = $derived(hostUpdatesStore.providerUpdatesFor(setup.serverId));
 
   const rows = $derived(
     providerUpdateRows(codingProviderRows({
       readiness: setup.readiness,
       stages: setup.providerStages,
       add: (provider, opts) => void setup.addProvider(provider, opts),
-    }), hostUpdatesStore.providerUpdatesFor(setup.serverId), (agent) => void hostUpdater.updateTarget(setup.serverId, agent), hosts.get(setup.serverId).me.may('host.admin') && !updatesLock(setup.serverId)),
+    }), providerUpdates, {
+      update: (agent) => void hostUpdater.updateTarget(setup.serverId, agent),
+      selectInstallation: (agent, installation) => void (installation === 'native'
+        && providerUpdates.some((status) => status.agent === agent && status.check.kind === 'available')
+        ? hostUpdater.installNative(setup.serverId, agent)
+        : setup.selectProviderInstallation(agent, installation)),
+      mayUpdate: hosts.get(setup.serverId).me.may('host.admin') && !updatesLock(setup.serverId),
+      maySelectInstallation: hostUpdatesStore.hostUpdateFor(setup.serverId)?.install !== 'cloud',
+    }),
   );
 </script>
 

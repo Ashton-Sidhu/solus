@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { resumeHistoryPage } from '@solus/server/data/sessions/history-blocks'
 import { withTurnItemBodies } from '@solus/server/data/sessions/result-projection'
 import { MobileSessionCache } from '../../apps/mobile/solus-core/features/threads/session-cache'
-import { PullRequestCache, memoryPullRequestCacheDatabase } from '@solus/client-core/pull-request-cache'
+import { OfflineCache, memoryOfflineCacheDatabase } from '@solus/client-core/offline-cache'
 import { SendOutbox } from '@solus/client-core/send-outbox'
 import { HostRpcError, TransportDisconnectedError } from '@solus/client-core/rpc-error'
 import { REQUEST_NOT_ANSWERABLE_CODE, requestExpiryText } from '@solus/contracts/types'
@@ -16,6 +16,7 @@ import { identityKeyFor } from './helpers/signing-host'
 import { TranscriptModel } from '../../apps/mobile/solus-core/features/conversation/lib/transcript-model'
 import { artifactHtmlRender, type ArtifactRender } from '../../apps/mobile/solus-core/features/conversation/lib/artifacts'
 import { UNMEASURED_REPLY_HEIGHT } from '@solus/contracts/session-history'
+import { formatParentPrompt } from '@solus/contracts/session-exchange'
 
 const page = (messages: SessionHistoryPage['messages'], before: string | null = null): SessionHistoryPage => ({ messages, before })
 const userRow = (content: string, messageId: string) => ({ role: 'user', content, messageId, timestamp: 1 })
@@ -74,7 +75,7 @@ function baseApi(): FakeApi {
  *  read beside history, and the reads of the session's suggestions, background records, and folders. */
 // The host's policy is a shared host fact (plans/030 §7), read once per host, not a call of this conversation.
 const conversationCalls = (api: FakeApi) => api.calls.map((call) => call.method).filter((method) => method !== 'hostPolicy')
-  .filter((method) => method !== 'serverGetCapabilities' && method !== 'connectionsGetServerInfo' && method !== 'start' && method !== 'configGet' && method !== 'setSessionReadState' && method !== 'sessionSuggestions' && method !== 'mcpTaskList' && method !== 'integrationResourceWatchList' && method !== 'sessionFolders' && method !== 'typeSafeKeyStatus')
+  .filter((method) => method !== 'serverGetCapabilities' && method !== 'connectionsGetServerInfo' && method !== 'start' && method !== 'configGet' && method !== 'setSessionReadState' && method !== 'sessionSuggestions' && method !== 'mcpTaskList' && method !== 'integrationResourceWatchList' && method !== 'typeSafeKeyStatus')
 
 const texts = (controller: ConversationController) => controller.model.order.map((id) => {
   const item = controller.model.items.get(id)
@@ -84,7 +85,7 @@ const texts = (controller: ConversationController) => controller.model.order.map
 describe('native conversation: history and live events', () => {
   const largeSessionBytes = 16 * 1024 * 1024
   test.each([true, false])('a cold page describes the session and starts one watch (iOS %s)', async isIOS => {
-    const cache = new MobileSessionCache(new PullRequestCache(memoryPullRequestCacheDatabase()), () => 'account').forHost('inst-a')
+    const cache = new MobileSessionCache(new OfflineCache(memoryOfflineCacheDatabase()), () => 'account').forHost('inst-a')
     const api = baseApi().on('loadSessionPage', (request: SessionHistoryPageRequest) => {
       expect(request.openSession).toBe(true)
       return { ...page([assistantRow('latest', 'm1')]), openingDescription: { meta: null, lineage: null }, resumedWatch: { runtime: null } }
@@ -110,7 +111,7 @@ describe('native conversation: history and live events', () => {
     const api = baseApi().on('loadSessionPage', (request: SessionHistoryPageRequest) => request.before
       ? page([userRow('earlier', 'm0')])
       : page([assistantRow('latest', 'm1')], 'older'))
-    const cache = new MobileSessionCache(new PullRequestCache(memoryPullRequestCacheDatabase()), () => 'account').forHost('inst-a')
+    const cache = new MobileSessionCache(new OfflineCache(memoryOfflineCacheDatabase()), () => 'account').forHost('inst-a')
     const { controller } = await open({ api, isIOS, sessionCache: { ...cache, hasHistoryKey: () => saved },
       target: { hostId: 'inst-a', record: { ...record(), size } } })
     await controller.load()
@@ -124,7 +125,7 @@ describe('native conversation: history and live events', () => {
   })
 
   test('reopens a verified two-turn page and prepends eight turns without replacing the visible rows', async () => {
-    const cache = new MobileSessionCache(new PullRequestCache(memoryPullRequestCacheDatabase()), () => 'account').forHost('inst-a')
+    const cache = new MobileSessionCache(new OfflineCache(memoryOfflineCacheDatabase()), () => 'account').forHost('inst-a')
     const recent = page([userRow('nine', 'm9'), userRow('ten', 'm10')], '8')
     await cache.saveHistory('thread-1', resumeHistoryPage(recent, []))
     const release = Promise.withResolvers<void>()
@@ -171,7 +172,7 @@ describe('native conversation: history and live events', () => {
   })
 
   test('a changed opening page discards its speculative older read even if the cursor is unchanged', async () => {
-    const cache = new MobileSessionCache(new PullRequestCache(memoryPullRequestCacheDatabase()), () => 'account').forHost('inst-a')
+    const cache = new MobileSessionCache(new OfflineCache(memoryOfflineCacheDatabase()), () => 'account').forHost('inst-a')
     await cache.saveHistory('thread-1', resumeHistoryPage(page([userRow('before edit', 'm9')], '8'), []))
     let reads = 0
     const api = baseApi().on('loadSessionPage', (request: SessionHistoryPageRequest) => {
@@ -190,7 +191,7 @@ describe('native conversation: history and live events', () => {
   })
 
   test.each([false, true])('a late watch confirmation releases a closed store unless another store owns it (replacement %s)', async hasReplacement => {
-    const cache = new MobileSessionCache(new PullRequestCache(memoryPullRequestCacheDatabase()), () => 'account').forHost('inst-a')
+    const cache = new MobileSessionCache(new OfflineCache(memoryOfflineCacheDatabase()), () => 'account').forHost('inst-a')
     const recent = page([userRow('saved', 'm1')])
     const saved = resumeHistoryPage(recent, [])
     await cache.saveHistory('thread-1', saved)
@@ -212,7 +213,7 @@ describe('native conversation: history and live events', () => {
   })
 
   test('the first older page can scroll into view while composer settings are still loading', async () => {
-    const cache = new MobileSessionCache(new PullRequestCache(memoryPullRequestCacheDatabase()), () => 'account').forHost('inst-a')
+    const cache = new MobileSessionCache(new OfflineCache(memoryOfflineCacheDatabase()), () => 'account').forHost('inst-a')
     const watchStarted = Promise.withResolvers<void>()
     const settings = Promise.withResolvers<Awaited<ReturnType<ConversationDeps['runSettings']>>>()
     const recent = page([userRow('recent', 'm2')], 'older')
@@ -236,7 +237,7 @@ describe('native conversation: history and live events', () => {
   })
 
   test('a large session with ten turns already on disk confirms the full saved window', async () => {
-    const cache = new MobileSessionCache(new PullRequestCache(memoryPullRequestCacheDatabase()), () => 'account').forHost('inst-a')
+    const cache = new MobileSessionCache(new OfflineCache(memoryOfflineCacheDatabase()), () => 'account').forHost('inst-a')
     const full = page(Array.from({ length: 10 }, (_, i) => userRow('prompt ' + i, 'm' + i)), 'earlier')
     await cache.saveHistory('thread-1', resumeHistoryPage(full, []))
     const api = baseApi().on('loadSessionPage', (request: SessionHistoryPageRequest) => resumeHistoryPage(full, request.knownHistoryBlocks ?? []))
@@ -250,7 +251,7 @@ describe('native conversation: history and live events', () => {
   })
 
   test('a known disk miss sends history before navigation can occupy the JS thread', async () => {
-    const cache = new MobileSessionCache(new PullRequestCache(memoryPullRequestCacheDatabase()), () => 'account').forHost('inst-a')
+    const cache = new MobileSessionCache(new OfflineCache(memoryOfflineCacheDatabase()), () => 'account').forHost('inst-a')
     await cache.saveHistory('another-session', page([]))
     const api = baseApi()
     const disk = Promise.withResolvers<SessionHistoryPage | null>()
@@ -262,25 +263,23 @@ describe('native conversation: history and live events', () => {
     controller.close()
   })
 
-  test('reads pre-upgrade history and clears both saved formats when access ends', async () => {
-    const storage = new PullRequestCache(memoryPullRequestCacheDatabase())
+  test('serves saved history synchronously from L1 memory, isolates scopes, and clears both tiers when access ends', async () => {
+    const storage = new OfflineCache(memoryOfflineCacheDatabase())
     let scope = 'first'
     const caches = new MobileSessionCache(storage, () => scope)
     const cache = caches.forHost('host')
-    const key = JSON.stringify(['sessions-v1', scope, 'history', 's'])
-    const old = page([assistantRow('old page', 'a')])
     const current = page(withTurnItemBodies([assistantRow('new page', 'a')]))
-    await storage.write('host', key, old)
-    expect(await cache.history('s')).toEqual(old)
+    expect(cache.historySync('s')).toBeNull()
     await cache.saveHistory('s', current)
+    expect(cache.historySync('s')).toEqual(current)
     expect(await cache.history('s')).toEqual(current)
-    expect(await storage.read('host', key)).toEqual(old)
     scope = 'second'
+    expect(cache.historySync('s')).toBeNull()
     expect(await cache.history('s')).toBeNull()
     expect(await caches.forHost('host').history('s')).toBeNull()
     scope = 'first'
     await cache.saveHistory('s', null)
-    expect(await storage.read('host', key)).toBeNull()
+    expect(cache.historySync('s')).toBeNull()
     expect(await cache.history('s')).toBeNull()
   })
 
@@ -313,7 +312,7 @@ describe('native conversation: history and live events', () => {
   })
 
   test('a saved page shows its session link without the agent instruction', async () => {
-    const cache = new MobileSessionCache(new PullRequestCache(memoryPullRequestCacheDatabase()), () => 'account').forHost('inst-a')
+    const cache = new MobileSessionCache(new OfflineCache(memoryOfflineCacheDatabase()), () => 'account').forHost('inst-a')
     const typed = 'Review [the earlier session](session://ref?sessionId=prior&provider=codex).'
     const content = [
       typed,
@@ -335,7 +334,7 @@ describe('native conversation: history and live events', () => {
   })
 
   test('opens the cached page before the host replies and removes it when the host denies access', async () => {
-    const cache = new MobileSessionCache(new PullRequestCache(memoryPullRequestCacheDatabase()), () => 'account').forHost('inst-a')
+    const cache = new MobileSessionCache(new OfflineCache(memoryOfflineCacheDatabase()), () => 'account').forHost('inst-a')
     await cache.saveHistory('thread-1', page([userRow('cached', 'm0')], 'older'))
     const pending = Promise.withResolvers<SessionHistoryPage>()
     const api = baseApi().on('loadSessionPage', () => pending.promise)
@@ -356,7 +355,7 @@ describe('native conversation: history and live events', () => {
   })
 
   test('a cold open shows the first authorized page while the host still describes the session', async () => {
-    const cache = new MobileSessionCache(new PullRequestCache(memoryPullRequestCacheDatabase()), () => 'account').forHost('inst-a')
+    const cache = new MobileSessionCache(new OfflineCache(memoryOfflineCacheDatabase()), () => 'account').forHost('inst-a')
     const description = Promise.withResolvers<null>()
     const api = baseApi().on('describeSession', () => description.promise)
     const { controller } = await open({ api, sessionCache: cache })
@@ -374,7 +373,7 @@ describe('native conversation: history and live events', () => {
 
   test.each([true, false])('a slow phone cache cannot hold or replace a host page (has messages: %s)', async (hasMessages) => {
     const saved = Promise.withResolvers<SessionHistoryPage | null>()
-    const cache = new MobileSessionCache(new PullRequestCache(memoryPullRequestCacheDatabase()), () => 'account').forHost('inst-a')
+    const cache = new MobileSessionCache(new OfflineCache(memoryOfflineCacheDatabase()), () => 'account').forHost('inst-a')
     const description = Promise.withResolvers<null>()
     const api = baseApi().on('describeSession', () => description.promise)
     if (!hasMessages) api.on('loadSessionPage', () => page([]))
@@ -1073,6 +1072,57 @@ describe('native saved artifacts', () => {
     model.apply({ type: 'work_updated', workId: 'w', title: 'Chart', docType: 'artifact', content: '<p>three</p>', updatedAt: '2026-11-25T00:00:02Z' })
     expect(artifacts(model).map((item) => item.kind === 'artifact' && [item.contentVersion, item.layout?.height])).toEqual([[1, 300], [2, undefined]])
     expect(artifactHtmlRender(artifacts(model)[1] as ArtifactRender)).toEqual({ attachmentId: 'artifact:w:2', title: 'Chart', height: UNMEASURED_REPLY_HEIGHT })
+  })
+})
+
+// WHY: the parent tells the person about each child in its own words. On the
+// phone, T3's system notice above that reply names the session the news is
+// from and how it stands, live and from history (docs/plans/meta-thread.md).
+describe('native "From" line of a child report', () => {
+  const report = formatParentPrompt([{ type: 'report', report: { messageId: 'm1', sessionId: 'child-1', provider: 'codex', status: 'failed', outputs: [], reply: 'two tests fail' } }])
+
+  test('names the pull requests of the report, since the phone shows no chips', () => {
+    const model = new TranscriptModel('s')
+    model.apply({ type: 'agent_conversation_update', update: { phase: 'dispatched', sessionId: 'child-1', messageId: 'm1', origin: 'created', prompt: 'Add rowsWritten', provider: 'codex', title: 'SQL rowsWritten', cwd: '', dispatchedAt: 1 } })
+    model.apply({ type: 'user_message', via: 'session-report', clientPromptId: 'report-pr', text: formatParentPrompt([{ type: 'report', report: {
+      messageId: 'm1', sessionId: 'child-1', status: 'completed', reply: 'done', outputs: [{ kind: 'pull_request', number: 812, url: 'https://github.com/o/r/pull/812' }],
+    } }]) })
+    expect(notices(model).map((item) => item.kind === 'notice' && item.text)).toEqual(['From SQL rowsWritten · Completed · PR #812'])
+  })
+  const notices = (model: TranscriptModel) => [...model.items.values()].filter((item) => item.kind === 'notice')
+
+  test('live, once, with the title of its card', () => {
+    const model = new TranscriptModel('s')
+    model.apply({ type: 'agent_conversation_update', update: { phase: 'dispatched', sessionId: 'child-1', messageId: 'm1', origin: 'created', prompt: 'Add a preview', provider: 'codex', title: 'Authenticated preview', cwd: '', dispatchedAt: 1 } })
+    const delivered = { type: 'user_message' as const, text: report, via: 'session-report' as const, clientPromptId: 'report-1' }
+    model.apply(delivered)
+    model.apply(delivered)
+    expect(notices(model)).toEqual([{ kind: 'notice', id: 'report-1', text: 'From Authenticated preview · Failed', tone: 'info' }])
+  })
+
+  test('after a call that waited for the report, live and from history', () => {
+    const live = new TranscriptModel('s')
+    live.apply({ type: 'agent_conversation_update', update: { phase: 'dispatched', sessionId: 'child-1', messageId: 'm1', origin: 'created', prompt: 'Add a preview', provider: 'codex', title: 'Authenticated preview', cwd: '', dispatchedAt: 1 } })
+    live.apply({ type: 'agent_conversation_update', update: { phase: 'settled', sessionId: 'child-1', messageId: 'm1', status: 'failed', replyText: 'two tests fail', settledAt: 2, endedWait: true } })
+    expect(notices(live).map((item) => item.kind === 'notice' && item.text)).toEqual(['From Authenticated preview · Failed'])
+
+    const saved = new TranscriptModel('s')
+    saved.prependHistory({ before: null, messages: [
+      { role: 'tool', toolId: 'start', toolName: 'start_sessions', toolInput: JSON.stringify({ sessions: [{ prompt: 'Add a preview', title: 'Authenticated preview' }] }), content: '', timestamp: 1,
+        agentConversationResults: [{ sessionId: 'child-1', messageId: 'm1', item: 0, report: { messageId: 'm1', sessionId: 'child-1', status: 'failed', outputs: [], reply: 'two tests fail' } }] },
+    ] })
+    expect(notices(saved).map((item) => item.kind === 'notice' && item.text)).toEqual(['From Authenticated preview · Failed'])
+  })
+
+  test('from history, in place of the report row', () => {
+    const model = new TranscriptModel('s')
+    model.prependHistory({ before: null, messages: [
+      { role: 'tool', toolId: 'start', toolName: 'start_sessions', toolInput: JSON.stringify({ sessions: [{ prompt: 'Add a preview', title: 'Authenticated preview' }] }), content: '', timestamp: 1,
+        agentConversationResults: [{ sessionId: 'child-1', messageId: 'm1', item: 0 }] },
+      { role: 'user', content: report, timestamp: 2 },
+    ] })
+    expect(notices(model).map((item) => item.kind === 'notice' && item.text)).toEqual(['From Authenticated preview · Failed'])
+    expect([...model.items.values()].some((item) => item.kind === 'user')).toBe(false)
   })
 })
 

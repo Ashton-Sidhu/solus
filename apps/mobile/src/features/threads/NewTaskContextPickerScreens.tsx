@@ -1,4 +1,4 @@
-import { prepareDraftCheckout, type DraftAttachmentSource } from "../../solus/draft-checkout";
+import { draftPathOnHost, prepareDraftCheckout, type DraftAttachmentSource } from "../../solus/draft-checkout";
 import { StackActions, type StaticScreenProps } from "@react-navigation/native";
 import { useSessionController, useSessionStore } from "../../solus/use-session-controller";
 import { useDraftStart } from "../../solus/use-draft-start";
@@ -7,8 +7,6 @@ import type { ConversationStore } from "@solus-mobile/features/conversation/conv
 import type { WorktreeRepositorySelection } from "@t3tools/client-runtime/state/thread-repositories";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { solus, useSolusWorkspace } from "../../solus/runtime";
-import { resolveEnvironmentProjectMatch } from "./new-task-project-selection";
-import { isChat, NEW_CHAT_DIRECTORY } from "@solus/contracts/chat";
 import { getComposerDraftSnapshot, retargetNewTaskDraft } from "../../state/use-composer-drafts";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { ProjectId } from "@t3tools/contracts";
@@ -191,7 +189,7 @@ function PickerSurface(props: { readonly children: ReactNode }) {
 export function NewTaskEnvironmentPickerRouteScreen({
   route,
 }: StaticScreenProps<
-  { draftId: string; environmentId: string; source?: DraftAttachmentSource } | undefined
+  { draftId: string; environmentId: string; source?: DraftAttachmentSource; codebaseId?: string | null } | undefined
 >) {
   const gt = useGT();
   const flow = useNewTaskFlow();
@@ -232,19 +230,18 @@ export function NewTaskEnvironmentPickerRouteScreen({
                       return;
                     }
                     const stamp = getComposerDraftSnapshot(draftId).project;
-                    const source = directory.projects.find(
-                      (p) => p.environmentId === environmentId && p.id === stamp?.projectId,
-                    );
-                    const projects = directory.projects.filter(
-                      (p) =>
-                        p.environmentId === environment.environmentId && !isChat(p.workspaceRoot),
-                    );
-                    const projectId =
-                      stamp && isChat(stamp.projectId)
-                        ? ProjectId.make(NEW_CHAT_DIRECTORY)
-                        : resolveEnvironmentProjectMatch(projects, source ?? null)?.id;
-                    if (projectId) {
-                      const target = { environmentId: environment.environmentId, projectId };
+                    const codebaseId = route.params.codebaseId === undefined
+                      ? stamp?.codebaseId
+                      : route.params.codebaseId;
+                    const targetHostId = environment.environmentId;
+                    const path = stamp && draftPathOnHost(stamp.projectId, environmentId, targetHostId, codebaseId);
+                    if (path) {
+                      const projectId = ProjectId.make(path);
+                      const target = {
+                        environmentId: targetHostId,
+                        projectId,
+                        ...(codebaseId !== undefined && { codebaseId }),
+                      };
                       try {
                         const threadId =
                           route.params.source &&
@@ -261,6 +258,8 @@ export function NewTaskEnvironmentPickerRouteScreen({
                       } catch (error) {
                         Dialog.alert(gt("Could not switch machine"), String(error));
                       }
+                    } else if (stamp && stamp.projectId !== "~") {
+                      Dialog.alert(gt("Could not switch machine"), gt("This host has no matching checkout for this draft."));
                     } else {
                       navigation.dispatch(
                         StackActions.replace("NewTaskProject", {

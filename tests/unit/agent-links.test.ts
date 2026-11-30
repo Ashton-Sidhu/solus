@@ -13,6 +13,22 @@ describe('agent link routes', () => {
     })
   })
 
+  test('a PR reference of another repository opens from its folder and checks the repository', () => {
+    // WHY: the transcript's own project holds a different repository. Without
+    // the folder the review read the wrong repository; without the check a
+    // number could open a different pull request.
+    expect(routeForHref('pr://ref?number=12&repo=github.com%2Facme%2Fapi&cwd=%2Fcode%2Fapi', { title: 'Fix login', serverId: 'host-1' })).toEqual({
+      name: 'prReview',
+      params: {
+        number: 12,
+        title: 'Fix login',
+        cwd: '/code/api',
+        serverId: 'host-1',
+        expectedRepo: { host: 'github.com', owner: 'acme', repo: 'api' },
+      },
+    })
+  })
+
   test('recognizes canonical GitHub pull-request links', () => {
     // WHY: agents commonly emit the host URL instead of Solus's reference
     // syntax; both forms must reach the same pane-routing command.

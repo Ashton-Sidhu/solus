@@ -75,13 +75,13 @@ export function hostQuery<I, A>(
         Effect.provideService(EnvironmentQueryStore, {
           load: (id, cacheKey) =>
             Effect.promise(async () => {
-              const payload = await solus.pullRequestCache.read<string>(id, cacheKey);
+              const payload = await solus.offlineCache.read<string>(id, cacheKey);
               return current() && mayReadCache() ? Option.fromNullishOr(payload) : Option.none();
             }),
           save: (id, cacheKey, payload) =>
             Effect.promise(async () => {
               if (current() && mayReadCache())
-                await solus.pullRequestCache.write(id, cacheKey, payload);
+                await solus.offlineCache.write(id, cacheKey, payload);
             }),
         }),
       );

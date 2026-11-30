@@ -6662,13 +6662,6 @@
                                     "minimum": 0,
                                     "maximum": 9007199254740991
                                   },
-                                  "intent": {
-                                    "type": "string",
-                                    "enum": [
-                                      "delegate",
-                                      "fire_and_forget"
-                                    ]
-                                  },
                                   "createdAt": {
                                     "type": "integer",
                                     "minimum": 0,
@@ -6678,7 +6671,6 @@
                                 "required": [
                                   "messageId",
                                   "depth",
-                                  "intent",
                                   "createdAt"
                                 ],
                                 "additionalProperties": false
@@ -8416,13 +8408,6 @@
                                         "minimum": 0,
                                         "maximum": 9007199254740991
                                       },
-                                      "intent": {
-                                        "type": "string",
-                                        "enum": [
-                                          "delegate",
-                                          "fire_and_forget"
-                                        ]
-                                      },
                                       "createdAt": {
                                         "type": "integer",
                                         "minimum": 0,
@@ -8432,7 +8417,6 @@
                                     "required": [
                                       "messageId",
                                       "depth",
-                                      "intent",
                                       "createdAt"
                                     ],
                                     "additionalProperties": false
@@ -10101,13 +10085,6 @@
                               "minimum": 0,
                               "maximum": 9007199254740991
                             },
-                            "intent": {
-                              "type": "string",
-                              "enum": [
-                                "delegate",
-                                "fire_and_forget"
-                              ]
-                            },
                             "createdAt": {
                               "type": "integer",
                               "minimum": 0,
@@ -10117,7 +10094,6 @@
                           "required": [
                             "messageId",
                             "depth",
-                            "intent",
                             "createdAt"
                           ],
                           "additionalProperties": false

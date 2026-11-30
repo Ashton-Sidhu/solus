@@ -60,6 +60,7 @@ interface CacheEntry<T> {
 
 export class ServerConnections {
   private readonly connections = new Map<string, ManagedConnection>()
+  private readonly pairingInProgress = new Set<string>()
   private readonly localBridges = new Map<string, { refreshSessionToken: () => Promise<string>; nativeApi: NativeSolusAPI }>()
   private readonly connectionListeners = new Set<ConnectionListener>()
   private readonly readinessListeners = new Set<ReadinessListener>()
@@ -103,7 +104,7 @@ export class ServerConnections {
       for (const connection of this.connections.values()) {
         if (this.undialedServerIds.has(connection.serverId)) continue
         connection.link.wake(signal)
-        if (connection.link.readiness === 'ready') void connection.pairings?.refresh()
+        if (connection.link.readiness === 'ready') void connection.pairings?.refresh(signal === 'resume')
       }
     })
   }
@@ -448,6 +449,8 @@ export class ServerConnections {
       save: (host) => this.catalog.pair(host),
       forget: (hostId) => this.catalog.forget(hostId), deviceLabel: defaultDeviceLabel,
       isRefused: (hostId) => this.readinessFor(hostId).refusedReason === 'auth',
+      pairingInProgress: this.pairingInProgress,
+      allowsAutomaticIntroduction: () => this.catalog.listSourceKey() !== 'account',
     })
     return { serverId, presence, target, link, transport, api, events: link.events, supervisor: link.supervisor, facts: link.facts, pairings }
   }

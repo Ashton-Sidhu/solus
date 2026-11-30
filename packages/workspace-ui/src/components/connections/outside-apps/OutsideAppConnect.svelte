@@ -1,11 +1,12 @@
 <script lang="ts">
   /** How an open row connects its app, once the host has an address the app
-   *  reaches. An app whose handoff opens a page (the cloud apps, Cursor): the
-   *  access switch, the handoff button, the code card, and the waiting line;
-   *  "Set up another way" gives the address and the guide's steps instead. An
+   *  reaches. An app whose handoff opens a page (the cloud apps, Cursor): one
+   *  timeline of the access and the handoff button, then the code card, then
+   *  the sign-in, with only the current step's controls shown; "Set up another
+   *  way" gives the address and the guide's steps instead. An
    *  app run from a terminal: its commands, which sign in on a page of their
    *  own. Another MCP app (no guide): the address, the access, and the code. */
-  import { ArrowUpRight as OpenIcon, ChevronDown as ChevronDownIcon, LoaderCircle as SpinnerIcon, TriangleAlert as WarningIcon } from "@lucide/svelte";
+  import { ArrowUpRight as OpenIcon, ChevronDown as ChevronDownIcon, TriangleAlert as WarningIcon } from "@lucide/svelte";
   import type { AppAccess } from "@solus/contracts/host-api";
   import type { OutsideAppGuide } from "@solus/contracts/outside-apps";
   import { localApi } from "@solus/client-core/local-api";
@@ -19,6 +20,7 @@
   import OutsideAppsCopyRow from "./OutsideAppsCopyRow.svelte";
   import StepRail from "../../steps/StepRail.svelte";
   import { anotherWaySteps } from "../lib/another-way-steps";
+  import { oneClickSteps } from "@solus/client-core/outside-app-steps";
 
   interface Props {
     serverId: string;
@@ -38,6 +40,8 @@
 
   let access = $state<AppAccess>(DEFAULT_OUTSIDE_APP_ACCESS);
   let isAnotherWay = $state(false);
+  /** The main button opened the app: the timeline moves on to the code. */
+  let hasOpened = $state(false);
   /** What "Set up another way" saw the person copy: it marks that step done. */
   let copied = $state<"address" | "message" | null>(null);
   let isCopied = $state(false);
@@ -52,6 +56,7 @@
   const action = $derived(guide ? outsideAppAction(guide, mcpUrl) : null);
   const message = $derived(guide?.handoff.kind === "copy-message" ? guide.handoff.message(mcpUrl) : null);
   const anotherSteps = $derived(anotherWaySteps(guide, message !== null, { copied, hasSignedIn }));
+  const steps = $derived(oneClickSteps(appName, { hasOpened, hasSignedIn }));
   const level = $derived(OUTSIDE_APP_ACCESS_LEVELS.find((candidate) => candidate.access === access) ?? OUTSIDE_APP_ACCESS_LEVELS[0]);
 
   function chooseAccess(value: string) {
@@ -73,7 +78,9 @@
     }
     if (!(await openOutsideApp(open, opener))) {
       toasts.error(`Could not open ${app.name}`, { description: "Use Set up another way." });
+      return;
     }
+    hasOpened = true;
   }
 
   async function copyCommands(commands: readonly string[]) {
@@ -120,18 +127,6 @@
   </div>
 {/snippet}
 
-{#snippet waiting()}
-  <p class="flex items-center gap-2 text-[0.8125rem] leading-4 text-(--solus-text-tertiary)" role="status">
-    {#if hasSignedIn}
-      <span aria-hidden="true" class="size-1.75 shrink-0 rounded-full bg-(--solus-status-complete)"></span>
-      <span class="text-(--solus-status-complete)">{appName} signed in</span>
-    {:else}
-      <SpinnerIcon size={14} aria-hidden="true" class="shrink-0 motion-safe:animate-spin" />
-      Waiting for {appName} to sign in
-    {/if}
-  </p>
-{/snippet}
-
 {#snippet anotherWayLink(label: string)}
   <button
     type="button"
@@ -166,19 +161,39 @@
     </div>
   {:else if guide && action?.kind === "open" && !isAnotherWay}
     {@const open = action}
-    {@render accessSwitch()}
-    <div class="flex flex-col gap-2">
-      <Button size="sm" class="self-start pointer-coarse:min-h-11" onclick={() => void handOff(guide, open)}>
-        {open.label}
-        <OpenIcon size={14} />
-      </Button>
-      {#if guide.note}
-        <p class="text-chrome-dense text-(--solus-text-tertiary)">{guide.note}</p>
-      {/if}
+    <div class="text-[0.875rem]">
+      <StepRail {steps}>
+        {#snippet detail(step)}
+          {#if step.key === "add" && step.state === "current"}
+            <div class="mt-2 flex flex-col gap-3">
+              {@render accessSwitch()}
+              <Button size="sm" class="self-start pointer-coarse:min-h-11" onclick={() => void handOff(guide, open)}>
+                {open.label}
+                <OpenIcon size={14} />
+              </Button>
+              {#if guide.note}
+                <p class="text-chrome-dense text-(--solus-text-tertiary)">{guide.note}</p>
+              {/if}
+            </div>
+          {:else if step.key === "code" && step.state === "current"}
+            <div class="mt-2"><OutsideAppCode {serverId} {access} appName={guide.name} /></div>
+          {/if}
+        {/snippet}
+        {#snippet trailing(step)}
+          {#if step.key === "add" && step.state === "done" && !hasSignedIn}
+            <button
+              type="button"
+              class="shrink-0 rounded-sm text-[0.8125rem] leading-5 font-medium text-(--solus-text-tertiary) outline-none hover:text-(--solus-text-primary) focus-visible:outline-2 focus-visible:outline-ring"
+              aria-label="Change what {guide.name} can do, or open it again"
+              onclick={() => (hasOpened = false)}
+            >
+              Change
+            </button>
+          {/if}
+        {/snippet}
+      </StepRail>
     </div>
-    <OutsideAppCode {serverId} {access} appName={guide.name} />
-    <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-      {@render waiting()}
+    <div class="flex justify-end">
       {@render anotherWayLink("Set up another way")}
     </div>
   {:else}

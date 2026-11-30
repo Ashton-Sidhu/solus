@@ -137,6 +137,7 @@ export async function warmTranscription(owner: string, request?: VoiceWarmReques
     expires.unref?.()
     warmClients.set(owner, expires)
   }
+  if (capture && capture.owner === owner) touchCapture(capture)
   if (batchBusy || capture) return
   await requireModel()
   // A stream or batch may have started while model readiness was checked.

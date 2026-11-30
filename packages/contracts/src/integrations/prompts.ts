@@ -53,6 +53,8 @@ export interface IntegrationPromptList {
 export const integrationPromptListRequestSchema = z.object({
   /** The conversation's working directory: a project's integration lists only for its project (§8.4). */
   projectPath: z.string().min(1).max(4096).optional(),
+  /** The codebase of the conversation: its servers join in place of the project's (docs/plans/project-mcp-servers.md decision 9). */
+  codebaseId: z.string().min(1).max(200).optional(),
 }).strict()
 export type IntegrationPromptListRequest = z.infer<typeof integrationPromptListRequestSchema>
 

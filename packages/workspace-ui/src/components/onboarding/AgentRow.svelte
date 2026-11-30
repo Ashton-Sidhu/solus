@@ -5,7 +5,7 @@
    * that waits on the browser expands under the row.
    */
   import type { Snippet } from "svelte";
-  import { Check as CheckIcon, LoaderCircle as SpinnerIcon } from "@lucide/svelte";
+  import { Check as CheckIcon, Clock as WaitingIcon, LoaderCircle as SpinnerIcon } from "@lucide/svelte";
   import type { SetupAgent } from "@solus/contracts/types";
   import { Button } from "../ui/button";
   import ProviderMark from "../ui/ProviderMark.svelte";
@@ -36,7 +36,7 @@
       <SpinnerIcon size={13} class="animate-spin text-(--solus-text-tertiary) motion-reduce:animate-none" />
       <span class="text-(--solus-text-tertiary)">{trailing.text}</span>
     {:else if trailing.kind === "waiting"}
-      <span class="size-1.5 rounded-full bg-(--warning)" aria-hidden="true"></span>
+      <WaitingIcon size={13} class="text-(--solus-text-tertiary)" aria-hidden="true" />
       <span class="text-(--solus-text-secondary)">{trailing.text}</span>
     {:else}
       <CheckIcon size={13} strokeWidth={2.8} class="text-(--solus-status-live)" />

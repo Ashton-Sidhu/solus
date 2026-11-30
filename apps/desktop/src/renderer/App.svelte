@@ -15,6 +15,7 @@
   import { Download as DownloadSimpleIcon } from "@lucide/svelte";
   import FatalErrorScene from "@solus/workspace-ui/components/servers/FatalErrorScene.svelte";
   import LazyDialog from "@solus/workspace-ui/components/pickers/LazyDialog.svelte";
+  import LoadingCover from "@solus/workspace-ui/components/onboarding/LoadingCover.svelte";
   import { openProjectStore } from "@solus/workspace-ui/components/servers/open-project.store.svelte";
   import { createProjectPicker } from "@solus/workspace-ui/components/servers/project-picker.svelte";
   import { hostOnboardingStore } from "@solus/workspace-ui/components/servers/host-onboarding.store.svelte";
@@ -462,13 +463,10 @@
      client that has already been through it must not pay for the chunk. -->
     {#if !skipOnboarding && !settings.onboardingCompleted}
       {#await import("@solus/workspace-ui/components/onboarding/OnboardingSurface.svelte")}
-        <!-- Opaque from the first frame: without this the workspace is visible for
-         as long as the lazy chunk takes to arrive. Same composite as the
-         surface itself — --background alone is translucent in dark mode. -->
-        <div
-          class="fixed inset-0 z-[10005]"
-          style="background: linear-gradient(var(--background), var(--background)) var(--solus-edge-bg)"
-        ></div>
+        <!-- The loading screen from the first frame: the workspace is not
+         visible while the lazy chunk arrives, and the intro goes on from the
+         same mark. -->
+        <LoadingCover />
       {:then onboardingModule}
         {@const OnboardingSurface = onboardingModule.default}
         <OnboardingSurface />
@@ -495,7 +493,9 @@
       {/snippet}
     </LazyDialog>
 
+    <!-- Warmed when the window is idle: a drop on the host map opens it at once, with no skeleton first. -->
     <LazyDialog
+      warm={ui.hasWarmedDialogs}
       open={hostOnboardingStore.isOpen}
       load={() => import("@solus/workspace-ui/components/servers/HostOnboarding.svelte")}
       title="Set up host"

@@ -20,6 +20,7 @@ import { useThreadSession } from "../../solus/use-thread-session";
 import { useAndroidWorkspaceBack } from "../layout/workspace/useAndroidWorkspaceNavigation";
 import { useThreadScreenData } from "../../solus/use-thread-screen-data";
 import { useCheckoutGitControls } from "../../solus/CheckoutGit";
+import { useMcpProjectMenu } from "../../solus/use-mcp-project-menu";
 import { isChat } from "@solus/contracts/chat";
 import { useSessionHasRunningServers } from "../running-servers/use-session-has-running-servers";
 import { ThreadHeader, ThreadNavigationHeader } from "./ThreadHeader";
@@ -325,6 +326,7 @@ function ThreadContent({
                     {height < SHORT_DRAFT_VIEWPORT_HEIGHT ? (
                       <DraftContextControls
                         projectLabel={draft.scratch ? gt("No project") : draft.title}
+                        codebaseBadge={draft.codebaseBadge}
                         onChooseProject={draft.chooseProject}
                         connectionState={draft.connectionState}
                         label={draft.environmentLabel}
@@ -338,6 +340,7 @@ function ThreadContent({
                         store={session.store}
                         disabled={draft.disabled}
                         draftKey={session.draftKey}
+                        editorRef={draft.editorRef}
                       />
                     )}
                   </>
@@ -360,6 +363,7 @@ function ThreadContent({
           ) : (
             <ProjectThreadHeader
               {...header}
+              hostId={session.hostId}
               inspectorMode={mode}
               onFiles={() => openInspector("files")}
               onGit={draft ? undefined : () => openInspector("git")}
@@ -375,6 +379,7 @@ function ThreadContent({
 
 function ProjectThreadHeader(
   props: ReturnType<typeof useThreadScreenData>["header"] & {
+    hostId: string;
     inspectorMode: ThreadInspectorMode | null;
     onFiles: () => void;
     onGit?: (() => void) | undefined;
@@ -383,9 +388,11 @@ function ProjectThreadHeader(
   },
 ) {
   const gitControls = useCheckoutGitControls(props.controller, props.cwd, props.draft);
+  const mcpMenu = useMcpProjectMenu(props.hostId, props.codebaseId, props.projectRoot);
   return (
     <ThreadHeader
       {...props}
+      mcpMenu={mcpMenu}
       hasThreadCwd
       gitControls={{ ...gitControls, draftKey: props.draftKey, onOpenGitInspector: props.onGit }}
       onOpenFilesInspector={props.onFiles}

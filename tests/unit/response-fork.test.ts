@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, expect, mock, test } from 'bun:test'
+import type { ProviderPageRequest } from '@solus/server/execution/agents/agent-backend'
 import { randomUUID } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -36,7 +37,7 @@ test('a response fork saves a new session and loads only history through its che
   await upsertOwnSessionRecord({
     sessionId: sourceId, provider: 'codex', projectPath: '/test', cwd: '/test', title: 'Source', lastActivityAt: 10,
   })
-  const loadSessionPage = mock(async (_id: string, _cwd: string, _limit: number, before?: string) => {
+  const loadSessionPage = mock(async ({ before }: ProviderPageRequest) => {
     if (before === 'oldest') return { messages: [response('first', 1)], before: null }
     if (before === 'middle') return { messages: [response('picked', 2), response('after-cutoff', 3)], before: 'oldest' }
     return { messages: [response('latest', 4)], before: 'middle' }

@@ -1,5 +1,6 @@
 import type { HostApi } from './host-api'
 import type { SessionHistoryPage, SessionHistoryPageRequest } from '@solus/contracts/session-history'
+import { SESSION_HISTORY_CACHE_WAIT_MS, sessionHistoryCache, type CachedHistorySource, type HostHistoryCache } from './session-history-cache'
 
 /** User turns a restored or opened conversation reads first. Few enough that
  *  first paint does not depend on how long the session has run. */
@@ -13,7 +14,7 @@ export const HISTORY_PREFETCH_SCREENS = 3
 
 type HistoryApi = Pick<HostApi, 'loadSessionPage'>
 
-type CachedHistory = () => Promise<SessionHistoryPage | null>
+type CachedHistory = CachedHistorySource
 
 function sameHistoryManifest(left: SessionHistoryPage, right: SessionHistoryPage): boolean {
   const before = left.historyBlocks
@@ -34,6 +35,31 @@ interface HistoryResumeOptions {
   onOpened?(opened: Pick<SessionHistoryPage, 'openingDescription' | 'resumedWatch'>): void
 }
 
+async function readTimedCache(
+  readCache: () => Promise<SessionHistoryPage | null>,
+  cacheWaitMs: number,
+): Promise<SessionHistoryPage | null> {
+  let deadline: ReturnType<typeof setTimeout> | undefined
+  const cached = await Promise.race([
+    readCache().catch(() => null),
+    new Promise<null>(resolve => { deadline = setTimeout(() => resolve(null), cacheWaitMs) }),
+  ])
+  clearTimeout(deadline)
+  return cached
+}
+
+function blockOffsets(cached: SessionHistoryPage | null): Map<string, { start: number; count: number }> {
+  const offsets = new Map<string, { start: number; count: number }>()
+  if (!cached?.historyBlocks?.length) return offsets
+  let savedRows = 0
+  for (const block of cached.historyBlocks) {
+    offsets.set(block.hash, { start: savedRows, count: block.count })
+    savedRows += block.count
+  }
+  if (savedRows !== cached.messages.length) offsets.clear()
+  return offsets
+}
+
 export async function loadSessionHistoryPage(
   api: HistoryApi, request: SessionHistoryPageRequest, readCache?: CachedHistory, cacheWaitMs = 0,
   options?: HistoryResumeOptions,
@@ -47,24 +73,13 @@ export async function loadSessionHistoryPage(
     return page
   }
   if (!readCache) return read(request)
-  // Bound how long block negotiation can delay the network. A saved page can
-  // still paint independently if the disk misses the deadline.
-  let deadline: ReturnType<typeof setTimeout> | undefined
-  const cached = await Promise.race([
-    readCache().catch(() => null),
-    new Promise<null>(resolve => { deadline = setTimeout(() => resolve(null), cacheWaitMs) }),
-  ])
-  clearTimeout(deadline)
-  const offsets = new Map<string, { start: number; count: number }>()
-  let savedRows = 0
-  for (const block of cached?.historyBlocks ?? []) {
-    offsets.set(block.hash, { start: savedRows, count: block.count })
-    savedRows += block.count
-  }
-  if (savedRows !== cached?.messages.length) offsets.clear()
+  // An in-memory page skips async cache lookup completely and sends the host
+  // request on the same tick. An async disk read is bounded so it cannot stall the network.
+  const cached = 'messages' in readCache ? readCache : await readTimedCache(readCache, cacheWaitMs)
+  const offsets = blockOffsets(cached)
   const window = cached && options?.cachedTurnLimit ? { ...request, turnLimit: options.cachedTurnLimit(cached) } : request
   const page = await read({ ...window, knownHistoryBlocks: [...offsets.keys()].slice(0, 128) })
-  if (cached && savedRows === cached.messages.length && !page.messages.length &&
+  if (cached && (offsets.size > 0 || cached.messages.length === 0) && !page.messages.length &&
       page.historyBlocks?.every(block => block.reused) && sameHistoryManifest(cached, page)) {
     return page.historyRevision && page.historyRevision !== cached.historyRevision ? { ...cached, historyRevision: page.historyRevision } : cached
   }
@@ -102,10 +117,9 @@ interface PrefetchedHistory {
   page?: SessionHistoryPage
 }
 
-// One bounded early read per connection: the startup tab's, or the session the
-// reader just clicked. Consume once; never reuse it for a reconnect or a later
-// visit to a session whose history may have changed.
-const prefetchedHistory = new WeakMap<HistoryApi, PrefetchedHistory>()
+// Bounded early reads per connection: the startup tab's, or recent rows the
+// reader hovered/pressed. Consume once per key; never reuse across reconnects.
+const MAX_PREFETCHED_PER_HOST = 8
 
 function historyKey(request: SessionHistoryPageRequest, scope: string | undefined): string {
   return JSON.stringify([scope, request.sessionId, request.projectPath, request.provider,
@@ -116,36 +130,110 @@ function servesRequest(entry: PrefetchedHistory | undefined, key: string): entry
   return entry?.key === key && entry.expiresAt > Date.now() && (entry.isCurrent?.() ?? true)
 }
 
-/** `maxAgeMs`: how long the page may serve an open. A read the reader may
- *  never open lives shorter, so an open does not show an old page.
- *  `isCurrent`: whether the page still shows the session as it is. A page read
- *  while a run works stays whole only while that run goes on, because the
- *  watch at the open replays that run; another run makes the page stale. */
-export function prefetchSessionHistoryPage(api: HistoryApi, request: SessionHistoryPageRequest, maxAgeMs = 30_000, scope?: string, readCache?: CachedHistory, isCurrent?: () => boolean): Promise<SessionHistoryPage> {
-  const key = historyKey(request, scope)
-  const existing = prefetchedHistory.get(api)
-  if (servesRequest(existing, key)) return existing.result
-  const result = loadSessionHistoryPage(api, request, readCache)
-  const entry: PrefetchedHistory = { key, expiresAt: Date.now() + maxAgeMs, isCurrent, result }
-  prefetchedHistory.set(api, entry)
-  void result.then((page) => { entry.page = page }).catch(() => {
-    if (prefetchedHistory.get(api) === entry) prefetchedHistory.delete(api)
-  })
-  return result
+export interface SessionHistoryPrefetchOptions {
+  /** How long the page may serve an open. A read the reader may never open
+   *  lives shorter, so an open does not show an old page. */
+  maxAgeMs?: number
+  scope?: string
+  /** Whether the page still shows the session as it is. A page read while a
+   *  run works stays whole only while that run goes on, because the watch at
+   *  the open replays that run; another run makes the page stale. */
+  isCurrent?: () => boolean
 }
 
-/** Use history in the first render if it arrived before mount. Otherwise normal
- * hydration consumes the pending request without delaying the workspace. */
-export function readPrefetchedSessionHistoryPage(api: HistoryApi, request: SessionHistoryPageRequest, scope?: string): SessionHistoryPage | undefined {
-  const entry = prefetchedHistory.get(api)
-  return servesRequest(entry, historyKey(request, scope)) ? entry.page : undefined
+export interface SessionHistoryOpenOptions {
+  scope?: string
+  resume?: HistoryResumeOptions
 }
 
-/** Read a page, taking the startup read when it is for the same request. */
-export async function requestSessionHistoryPage(api: HistoryApi, request: SessionHistoryPageRequest, scope?: string, readCache?: CachedHistory): Promise<SessionHistoryPage> {
-  const prefetched = prefetchedHistory.get(api)
-  prefetchedHistory.delete(api)
-  return servesRequest(prefetched, historyKey(request, scope))
-    ? prefetched.result
-    : loadSessionHistoryPage(api, request, readCache)
+/**
+ * Reads session history pages through one device cache, and keeps the early
+ * reads of each host (the startup tab's, or rows the reader hovered or
+ * pressed) until an open consumes them. A read with no `serverId` skips the
+ * device cache.
+ */
+export class SessionHistoryReader {
+  private readonly prefetched = new WeakMap<HistoryApi, Map<string, PrefetchedHistory>>()
+
+  constructor(
+    readonly cache: HostHistoryCache,
+    private readonly cacheWaitMs = SESSION_HISTORY_CACHE_WAIT_MS,
+  ) {}
+
+  /** Read a page now, resuming from the cached copy's blocks, and cache the answer. */
+  async open(
+    api: HistoryApi,
+    serverId: string | undefined,
+    request: SessionHistoryPageRequest,
+    options?: SessionHistoryOpenOptions,
+  ): Promise<SessionHistoryPage> {
+    const cached = serverId ? this.cache.cacheSource(serverId, request) : undefined
+    const page = await loadSessionHistoryPage(api, request, cached, this.cacheWaitMs, options?.resume)
+    if (serverId) this.cache.write(serverId, request, page)
+    return page
+  }
+
+  /** Start a read that a later open of the same request consumes. */
+  prefetch(
+    api: HistoryApi,
+    serverId: string | undefined,
+    request: SessionHistoryPageRequest,
+    options?: SessionHistoryPrefetchOptions,
+  ): Promise<SessionHistoryPage> {
+    const key = historyKey(request, options?.scope)
+    const map = this.hostPrefetches(api)
+    const existing = map.get(key)
+    if (servesRequest(existing, key)) return existing.result
+    const result = this.open(api, serverId, request)
+    const entry: PrefetchedHistory = { key, expiresAt: Date.now() + (options?.maxAgeMs ?? 30_000), isCurrent: options?.isCurrent, result }
+    map.delete(key)
+    map.set(key, entry)
+    while (map.size > MAX_PREFETCHED_PER_HOST) {
+      const oldest = map.keys().next().value
+      if (oldest === undefined) break
+      map.delete(oldest)
+    }
+    void result.then((page) => { entry.page = page }).catch(() => {
+      if (map.get(key) === entry) map.delete(key)
+    })
+    return result
+  }
+
+  /** Take the prefetched read of this request, once; else read it now. */
+  consumeOrLoad(
+    api: HistoryApi,
+    serverId: string | undefined,
+    request: SessionHistoryPageRequest,
+    options?: SessionHistoryOpenOptions,
+  ): Promise<SessionHistoryPage> {
+    const key = historyKey(request, options?.scope)
+    const map = this.prefetched.get(api)
+    const prefetched = map?.get(key)
+    map?.delete(key)
+    return servesRequest(prefetched, key) ? prefetched.result : this.open(api, serverId, request, options)
+  }
+
+  /** The prefetched page if it already arrived, so the first render can use it. */
+  peekPrefetched(api: HistoryApi, request: SessionHistoryPageRequest, scope?: string): SessionHistoryPage | undefined {
+    const key = historyKey(request, scope)
+    const entry = this.prefetched.get(api)?.get(key)
+    return servesRequest(entry, key) ? entry.page : undefined
+  }
+
+  /** Whether a matching prefetched read is in flight or settled for this host. */
+  hasPrefetched(api: HistoryApi, request: SessionHistoryPageRequest, scope?: string): boolean {
+    const key = historyKey(request, scope)
+    return servesRequest(this.prefetched.get(api)?.get(key), key)
+  }
+
+  private hostPrefetches(api: HistoryApi): Map<string, PrefetchedHistory> {
+    let map = this.prefetched.get(api)
+    if (!map) {
+      map = new Map()
+      this.prefetched.set(api, map)
+    }
+    return map
+  }
 }
+
+export const sessionHistoryReader = new SessionHistoryReader(sessionHistoryCache, SESSION_HISTORY_CACHE_WAIT_MS)

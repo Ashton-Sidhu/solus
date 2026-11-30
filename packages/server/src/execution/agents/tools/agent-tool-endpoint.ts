@@ -122,10 +122,10 @@ export function mcpToolResult(result: AgentToolResult): CallToolResult {
 }
 
 /** One tool as `tools/list` gives it. A tool with guidance the agent needs first is never deferred. */
-function listedTool(agentTool: AgentTool, annotations?: Tool['annotations']): Tool {
+function listedTool(agentTool: AgentTool, annotations?: Tool['annotations'], description = agentTool.description): Tool {
   const listed = {
     name: agentTool.name,
-    description: agentTool.description,
+    description,
     inputSchema: { ...advertisedInputSchema(agentTool), type: 'object' as const },
     ...(annotations ? { annotations } : {}),
   }
@@ -243,7 +243,7 @@ function appOperationCall(operations: readonly AppOperationTool[], args: ToolArg
   if (!parsed.ok) return { refusal: parsed.error }
   const operation = operations.find((candidate) => candidate.name === parsed.name)
   if (!operation) return { refusal: `Unknown app operation: ${parsed.name}. Find it with tool_search.` }
-  const refusal = appOperationRefusal(operation.name, operation.operationKind, access)
+  const refusal = appOperationRefusal(operation.name, operation.operationKind, operation.requiresApproval === true, access)
   return refusal ? { refusal } : { agentTool: operation, input: parsed.arguments }
 }
 
@@ -266,7 +266,7 @@ export async function appToolServer(app: AppCaller): Promise<Server> {
   const appOperations = () => operations ??= appOperationTools(app, tools)
   server.setRequestHandler('tools/list', async () => ({
     tools: [
-      ...tools.map((tool) => listedTool(tool, appToolHints(tool.name))),
+      ...tools.map((tool) => listedTool(tool, appToolHints(tool.name), tool.outsideAppDescription)),
       ...await listsAppOperations(app) ? proxyTools(APP_OPERATIONS_PROXY) : [],
     ],
   }))

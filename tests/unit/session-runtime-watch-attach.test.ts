@@ -239,7 +239,7 @@ describe.serial('SessionRuntime watchSession runtime attach', () => {
       }))
       const history = [{ role: 'user', content: 'Which package?\npnpm', timestamp: 1, questionAnswer: undefined as import('@solus/contracts/types').QuestionAnswer | undefined }]
       const questions = await import('@solus/server/data/sessions/async-questions')
-      questions.restoreAsyncQuestionAnswers('thread-1', history)
+      questions.asyncQuestionStore.restoreAnswers('thread-1', history)
       expect(history[0].questionAnswer?.answers).toEqual({ '0': 'pnpm' })
       const questionEventsBeforeReplay = events.filter((event) => event.type === 'question_request').length
       backend.emit('normalized', 'thread-1', question)
@@ -373,12 +373,12 @@ describe.serial('SessionRuntime watchSession runtime attach', () => {
       type: 'question_request', questionId: 'codex-async:stored-thread:stored-question', responseMode: 'message',
       questions: [{ id: '0', question: 'Which branch?', options: [], multiSelect: false }],
     }
-    questions.saveAsyncQuestion('stored-session', 'stored-thread', event)
+    questions.asyncQuestionStore.saveQuestion('stored-session', 'stored-thread', event)
     db.closeDb()
-    expect(questions.pendingAsyncQuestions('stored-session')).toEqual([event])
-    expect(questions.claimAsyncQuestion('stored-session', event.questionId)).toMatchObject({ agentSessionId: 'stored-thread' })
-    questions.settleAsyncQuestion(event.questionId, 'dismissed')
-    expect(questions.pendingAsyncQuestions('stored-session')).toEqual([])
+    expect(questions.asyncQuestionStore.pendingQuestions('stored-session')).toEqual([event])
+    expect(questions.asyncQuestionStore.claim('stored-session', event.questionId)).toMatchObject({ agentSessionId: 'stored-thread' })
+    questions.asyncQuestionStore.settle(event.questionId, 'dismissed')
+    expect(questions.asyncQuestionStore.pendingQuestions('stored-session')).toEqual([])
   })
 
   test('a watch that asks to attach answers with the live runtime in the same call', async () => {

@@ -6,7 +6,7 @@ export function nextCalloutKind(kind: CalloutKind): CalloutKind {
 }
 
 /**
- * A callout in the editor: the prose band, with its label as the control that
+ * A callout in the editor: the prose card, with its label as the control that
  * changes its kind. The label shows the current kind; a click steps to the
  * next one, so every kind is reachable and the current one is always visible.
  */

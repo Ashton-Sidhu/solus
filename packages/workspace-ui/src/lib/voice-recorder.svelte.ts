@@ -29,6 +29,9 @@ const ONSET_FRAME_SAMPLES = 320
 // Tail of pre-speech audio buffered once speech starts, so a word onset that
 // straddles the chunk boundary isn't clipped. 0.25s @ 16kHz.
 const PRE_ROLL_SAMPLES = 4_000
+// Refresh the host's stream idle timer while waiting in silence for speech,
+// since pre-speech silence is no longer streamed through the encoder.
+const STREAM_KEEPALIVE_MS = 15_000
 const devVoiceSessionLogging = Boolean(import.meta.env.DEV)
 
 type DevVoiceSessionStats = {
@@ -238,16 +241,32 @@ export class VoiceRecorder {
 
     let silenceMs = 0
     let speechMs = 0
+    let preSpeechSilenceMs = 0
     const capture = new PcmCapture(stream, (chunk) => {
       if (this.state !== 'recording' || this.#capture !== capture) return
       this.#recordedSamples += chunk.samples.length
       if (this.#recordedSamples > MAX_VOICE_SAMPLES) { this.stop(); return }
-      this.#stream?.feed(chunk.samples)
+      const wasSpeechDetected = this.#speechDetected
       const hasSpeech = this.#handleChunk(chunk)
+      if (!this.#speechDetected) {
+        preSpeechSilenceMs += chunk.samples.length / 16
+        if (preSpeechSilenceMs >= STREAM_KEEPALIVE_MS) {
+          preSpeechSilenceMs = 0
+          void this.#recordingHost?.warmTranscription?.().catch(() => {})
+        }
+        return
+      }
+      if (!wasSpeechDetected) {
+        // Feed pre-roll and the onset chunk once speech begins so leading silence
+        // never burns encoder passes or stalls the first speech packet.
+        for (const part of this.#buffer) this.#stream?.feed(part)
+      } else {
+        this.#stream?.feed(chunk.samples)
+      }
       if (hasSpeech) {
         speechMs += chunk.samples.length / 16
         silenceMs = 0
-      } else if (this.#speechDetected && speechMs >= this.#getVadMinSpeechMs()) {
+      } else if (speechMs >= this.#getVadMinSpeechMs()) {
         silenceMs += chunk.samples.length / 16
         if (silenceMs >= this.#getVadSilenceMs()) this.stop()
       }

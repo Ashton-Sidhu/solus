@@ -106,7 +106,7 @@ const order = { codebaseId: null, prompt: 'Review the parser', provider: 'codex'
 describe("an outside app's requester key", () => {
   test('is never used as a session, even when it asks for a report', async () => {
     const { orchestrator, created, prompts, asSession, stops, drain } = harness()
-    const spawned = await orchestrator.spawn(APP_A, order, true, 0, 'retry-key')
+    const spawned = await orchestrator.spawn(APP_A, order, 0, 'retry-key')
     await drain()
     // The new session is the app's person's, and nobody's delegate.
     expect(created[0]?.sourceSessionId).toBeUndefined()
@@ -127,7 +127,7 @@ describe("an outside app's requester key", () => {
     expect(exchange?.report?.reply).toBe('Parser reviewed.')
     expect(exchange?.deliveryState).toBe('disposed')
     // A retry with the same request id finds the same work.
-    expect((await orchestrator.spawn(APP_A, order, true, 0, 'retry-key')).exchangeId).toBe(spawned.exchangeId)
+    expect((await orchestrator.spawn(APP_A, order, 0, 'retry-key')).exchangeId).toBe(spawned.exchangeId)
   })
 })
 
@@ -160,6 +160,30 @@ describe('send_session and read_session_exchange from an outside app', () => {
     expect(read.text).toContain('Tests pass.')
     const other = await sessionTools.readSessionExchangeAgentTool.execute({ exchange_id: exchangeId } as never, appContext(APP_B))
     expect(other).toEqual({ ok: false, text: 'Exchange not found for this app.' })
+  })
+})
+
+describe("start_sessions as an outside app lists it", () => {
+  test('does not promise the app a child that reports back', async () => {
+    // WHY: an app has no session, so what it starts has no parent and sends no
+    // report. The run's text says "Each is your child: it wakes you". Read by
+    // an app, that text made an agent pick this tool over its own, and the
+    // session it started had no parent and worked in the home folder.
+    const { Client, InMemoryTransport } = await import('@modelcontextprotocol/client')
+    const { appToolServer } = await import('@solus/server/execution/agents/tools/agent-tool-endpoint')
+    const { startSessionsAgentTool } = await import('@solus/server/execution/agents/tools/start-sessions-tool')
+    const server = await appToolServer({ grantId: 'grant-a', access: 'full', actor: { principal: owner, user: null }, signal: new AbortController().signal })
+    const [serverSide, clientSide] = InMemoryTransport.createLinkedPair()
+    await server.connect(serverSide)
+    const client = new Client({ name: 'outside-app', version: '1.0.0' })
+    await client.connect(clientSide)
+
+    const listed = (await client.listTools()).tools.find((tool) => tool.name === 'start_sessions')
+    expect(listed?.description).toBe(startSessionsAgentTool.outsideAppDescription)
+    expect(listed?.description).toContain('It is not your child')
+    expect(listed?.description).toContain('Give each session a `cwd`')
+    expect(listed?.description).not.toContain('Each is your child')
+    await client.close()
   })
 })
 

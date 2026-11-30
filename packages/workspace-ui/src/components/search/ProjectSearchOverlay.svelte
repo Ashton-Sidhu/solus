@@ -6,7 +6,9 @@
     ProjectContentMatch,
     ProjectContentSearchRequest,
   } from "@solus/contracts/types";
-  import { getWorkspaceContext, getSessionEnvironmentStore } from "../../contexts";
+  import { codebasesStore, getWorkspaceContext, getSessionEnvironmentStore } from "../../contexts";
+  import { codebaseOf } from "../../contexts/workspace/run-location";
+  import { otherSearchFoldersOfRun, searchFolders, searchScopeName } from "../../lib/search-folders";
   import { requestInputFocus } from "../../lib/inputFocus";
   import { cn } from "../../lib/utils";
   import { isImeKey } from "../../lib/ime";
@@ -64,13 +66,21 @@
   let searchGeneration = 0;
 
   const targetTabId = $derived(tabId ?? session.focusedChatTabId ?? session.activeTabId);
-  const environment = $derived(environmentStore.environmentFor(session.sessionFor(targetTabId)?.run));
+  const targetSession = $derived(session.sessionFor(targetTabId));
+  const environment = $derived(environmentStore.environmentFor(targetSession?.run));
   // Narrowed to the string the search actually keys on: the environment object
   // is rebuilt whenever git status refreshes, which would otherwise re-run the
-  // search mid-agent-turn for no reason.
-  const searchCwd = $derived(environment.cwd);
+  // search mid-agent-turn for no reason. The working directory first, then the
+  // session's other folders on its host.
+  const searchRootsKey = $derived(
+    searchFolders(environment.cwd, otherSearchFoldersOfRun(targetSession?.run, targetSession, codebasesStore)).join("\0"),
+  );
   const scopeName = $derived(
-    environment.isolated ? environment.name : (environment.cwd ? hostPathBaseName(environment.cwd) : "project"),
+    searchScopeName(
+      environment.isolated ? environment.name : (environment.cwd ? hostPathBaseName(environment.cwd) : "project"),
+      searchRootsKey ? searchRootsKey.split("\0").length : 0,
+      codebasesStore.codebaseOf(codebaseOf(targetSession?.run) ?? "")?.name,
+    ),
   );
   const theme = $derived(lineHighlighter.themeFor(isDark));
   const hasQuery = $derived(query.trim().length > 0);
@@ -130,7 +140,7 @@
   $effect(() => {
     const request: ProjectContentSearchRequest = {
       query,
-      cwd: searchCwd,
+      roots: searchRootsKey ? searchRootsKey.split("\0") : undefined,
       caseSensitive,
       wholeWord,
       useRegex,
@@ -187,7 +197,8 @@
   function openMatch(match: ProjectContentMatch) {
     if (!canOpen) return;
     open = false;
-    session.openFileInFiles({ path: match.path, line: match.lineNumber }, targetTabId);
+    // A match of another folder opens the Files pane on that folder.
+    session.openFileInFiles({ path: match.path, line: match.lineNumber }, targetTabId, match.root);
   }
 
   function onSearchKeydown(e: KeyboardEvent) {
@@ -318,7 +329,7 @@
         role="listbox"
         aria-label="Search results"
       >
-        {#each groups as group (group.path)}
+        {#each groups as group (group.key)}
           {@const language = languageForPath(group.path)}
           <section class="pb-1">
             <div

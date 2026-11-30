@@ -27,6 +27,7 @@
   import TaskStatusGlyph from "./TaskStatusGlyph.svelte";
   import NestedSessionRow from "./NestedSessionRow.svelte";
   import DotMatrix from "../ui/DotMatrix.svelte";
+  import type { SidebarRowSampleHost } from "./lib/sidebar-row-preview";
   import SessionSidebarTooltip from "./SessionSidebarTooltip.svelte";
   import * as TooltipUI from "../ui/tooltip";
   import { mergeProps } from "bits-ui";
@@ -92,6 +93,8 @@
     /** The tooltip stays shut: a click just opened a session and reordered the
      *  list under the resting pointer, or Settings covers the sidebar. */
     isTooltipQuiet?: boolean;
+    /** The row layout editor's preview: the host a sample row names, in place of a connected host. */
+    sampleHost?: SidebarRowSampleHost | null;
     /** The pointer went down on the row: its reads can start before the click lands. */
     onPressStart?: () => void;
     /** The pointer or the keyboard came to the row (true) or left it (false). */
@@ -145,6 +148,7 @@
     renamingTabId,
     onSelect,
     isTooltipQuiet = false,
+    sampleHost = null,
     onPressStart,
     onRest,
     onStartRename,
@@ -215,7 +219,8 @@
   const listedProviderSession = $derived(task.sessionId && sessions.length <= 1
     ? sessionListStore.listed(task.sessionId)
     : undefined);
-  const rowProvider = $derived(tooltipSession?.provider ?? listedProviderSession?.opensWith.provider);
+  const provider = $derived(tooltipSession?.provider ?? listedProviderSession?.opensWith.provider ?? task.provider);
+  const rowProvider = $derived(sessions.length <= 1 ? provider : null);
   const earlierProviders = $derived(listedProviderSession?.opensWith.provider === rowProvider
     ? listedProviderSession?.earlierProviders ?? tooltipSession?.earlierProviders
     : tooltipSession?.earlierProviders);
@@ -265,6 +270,8 @@
       default: return true;
     }
   }
+  // Hidden, the status keeps its mark and loses its time.
+  const showsTime = $derived(isSidebarRowItemShown(layout, "status"));
   const rowLines = $derived(isSlim ? [] : resolveSidebarRowLines(layout, hasContent));
   const titleToken = $derived(sidebarRowTokenOf(layout, "title"));
   const wrapsTitle = $derived(titleToken?.form === "wrap");
@@ -381,7 +388,7 @@
           ? 'text-(--solus-status-working)'
           : 'text-[color-mix(in_oklch,var(--solus-status-working)_70%,transparent)]'}"
     >
-      {#if mark.elapsed}
+      {#if mark.elapsed && showsTime}
         <span class="shrink-0 text-sidebar-time font-medium tabular-nums">{mark.elapsed}</span>
       {/if}
       <span class="flex shrink-0 items-center">
@@ -599,7 +606,7 @@
   {:else if cell.token.id === "title"}
     {@render rowTitle()}
   {:else if cell.token.id === "status"}
-    {@render trailingSlot(false)}
+    {@render trailingSlot(cell.endsLine)}
   {:else if cell.token.id === "projectIcon"}
     <!-- The project's own mark identifies it faster than its name does. -->
     <ProjectFavicon
@@ -628,7 +635,7 @@
       {/if}
     </span>
   {:else if cell.token.id === "host"}
-    <SessionRowHost serverId={hostServerId} lastRun={!!lastRunServerId} compact={cell.token.form === "compact"} class="opacity-70" />
+    <SessionRowHost serverId={hostServerId} sample={sampleHost} lastRun={!!lastRunServerId} form={cell.token.form} class="opacity-70" />
   {:else if cell.token.id === "branch" && branchName}
     <span
       class="flex min-w-0 max-w-[45%] items-center gap-1 text-chrome-dense text-muted-foreground opacity-70 {cell.token.form === 'compact' ? 'shrink-0' : ''}"
@@ -791,7 +798,7 @@
         <SidebarProviderStack provider={rowProvider} {earlierProviders} />
       {/if}
       {#if showsHost && isSidebarRowItemShown(layout, "host")}
-        <SessionRowHost serverId={hostServerId} lastRun={!!lastRunServerId} compact={sidebarRowTokenOf(layout, "host")?.form === "compact"} />
+        <SessionRowHost serverId={hostServerId} sample={sampleHost} lastRun={!!lastRunServerId} form={sidebarRowTokenOf(layout, "host")?.form} />
       {/if}
       {#if isSidebarRowItemShown(layout, "startedSessions")}
         {@render startedSessionsChip()}
@@ -852,7 +859,7 @@
       {branchName}
       serverId={lastRunServerId ?? tooltipSession?.serverId ?? task.serverId}
       {isGuest}
-      provider={tooltipSession?.provider}
+      {provider}
       modelId={tooltipSession?.modelId}
       attention={task.attention}
       limitResetsAt={task.limitResetsAt}

@@ -141,6 +141,7 @@ export class HostConnection {
 
 export class HostConnections {
   private readonly connections = new Map<string, HostConnection>()
+  private readonly pairingInProgress = new Set<string>()
   private readonly idleStates = new Map<string, HostConnectionState>()
   /** The last diagnostics read per host, so a screen that reads them on each change sees the same object. */
   private readonly lastDiagnostics = new Map<string, HostDiagnostics>()
@@ -242,6 +243,8 @@ export class HostConnections {
       },
       forget: (hostId) => this.deps.registry.forget(hostId), deviceLabel: () => 'Solus mobile',
       isRefused: (hostId) => this.readiness(hostId).refusedReason === 'auth',
+      pairingInProgress: this.pairingInProgress,
+      allowsAutomaticIntroduction: (hostId) => this.deps.isSignedOut() && !this.deps.registry.skipsAutomaticPairing(hostId),
       fetchImpl: this.deps.fetch,
       healthNonce: this.deps.healthNonce,
     })
@@ -498,7 +501,7 @@ export class HostConnections {
   wake(signal: WakeSignal): void {
     for (const connection of this.connections.values()) {
       connection.link.wake(signal)
-      if (connection.link.readiness === 'ready') void connection.pairings?.refresh()
+      if (connection.link.readiness === 'ready') void connection.pairings?.refresh(signal === 'resume')
     }
   }
 

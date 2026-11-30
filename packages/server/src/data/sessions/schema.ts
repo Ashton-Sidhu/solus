@@ -51,7 +51,6 @@ export const session = defineTable('session_records', {
   project_root: text(),
   delegation_message_id: text(),
   delegation_depth: integer(),
-  delegation_intent: text(),
   delegation_created_at: bigint(),
   /** `chat` or `project` (docs/plans/session-starter.md), written once when the host makes the session; null before. */
   place: text(),

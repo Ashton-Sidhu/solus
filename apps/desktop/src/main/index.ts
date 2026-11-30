@@ -910,7 +910,7 @@ async function bootLocalHost(
     bootedCore = await bootCore({
       windowDeps,
       registerHostHandlers: fileDeps
-        ? (server) => registerFileHandlers(server, fileDeps)
+        ? (server, { forwardedHosts }) => registerFileHandlers(server, { ...fileDeps, forwardedHosts })
         : undefined,
       requireAuth: process.env.SOLUS_REQUIRE_AUTH === '1',
       port: desktopServerPort(),

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { resumeHistoryPage } from '@solus/server/data/sessions/history-blocks'
-import { PullRequestCache, memoryPullRequestCacheDatabase, type PullRequestCacheDatabase } from '@solus/client-core/pull-request-cache'
+import { OfflineCache, memoryOfflineCacheDatabase, type OfflineCacheDatabase } from '@solus/client-core/offline-cache'
 import { SendOutbox } from '@solus/client-core/send-outbox'
 import type { SessionHistoryPage, SessionHistoryPageRequest } from '@solus/contracts/session-history'
 import type { SessionRecord } from '@solus/contracts/types'
@@ -35,9 +35,9 @@ function slowSecrets(secrets: SecretStore = memorySecretStore()): SecretStore & 
   return { ...secrets, get: async (key) => { await gate.promise; return secrets.get(key) }, open: () => gate.resolve() }
 }
 
-function phone(storage: ReturnType<typeof memoryKeyValueStore>, database: PullRequestCacheDatabase, secrets: SecretStore = memorySecretStore()) {
+function phone(storage: ReturnType<typeof memoryKeyValueStore>, database: OfflineCacheDatabase, secrets: SecretStore = memorySecretStore()) {
   return new SolusApp({
-    storage, secrets, pullRequestCache: database,
+    storage, secrets, offlineCache: database,
     fetch: healthFetch({ 'http://a:1': 'inst-a' }), uuid: () => crypto.randomUUID(),
     createTransport: options => new FakeTransport(options, new FakeApi()),
     openBrowser: async () => {}, deviceLabel: 'Test phone',
@@ -48,7 +48,7 @@ describe('first-frame session list', () => {
   test('the saved list of the last start shows before load resolves and stays when the account keeps its scope', async () => {
     const storage = memoryKeyValueStore()
     const secrets = memorySecretStore()
-    const database = memoryPullRequestCacheDatabase()
+    const database = memoryOfflineCacheDatabase()
     const first = phone(storage, database, secrets)
     await first.load()
     await first.registry.savePaired({ id: 'inst-a', identityKey: identityKeyFor('inst-a'), label: 'A', url: 'http://a:1' }, 'ta')
@@ -77,10 +77,10 @@ describe('first-frame session list', () => {
 
   test('a different scope from load drops the rows of the last start and never writes them into the new scope', async () => {
     const storage = memoryKeyValueStore()
-    const database = memoryPullRequestCacheDatabase()
+    const database = memoryOfflineCacheDatabase()
     // The last start was signed in to another account.
     storage.setItem('solus.mobile.lastSessionList', JSON.stringify({ scope: 'another-account', hosts: [{ id: 'inst-a', installationId: 'inst-a' }] }))
-    await new MobileSessionCache(new PullRequestCache(database), () => 'another-account').forHost('inst-a').saveDirectory(savedList('inst-a', ['theirs']))
+    await new MobileSessionCache(new OfflineCache(database), () => 'another-account').forHost('inst-a').saveDirectory(savedList('inst-a', ['theirs']))
     const slow = slowSecrets()
     const app = phone(storage, database, slow)
     const loading = app.load()
@@ -101,10 +101,10 @@ describe('first-frame session list', () => {
 
   test('a host the registry does not list loses its rows once the host list answered', async () => {
     const storage = memoryKeyValueStore()
-    const database = memoryPullRequestCacheDatabase()
+    const database = memoryOfflineCacheDatabase()
     const scope = JSON.stringify([null, null])
     storage.setItem('solus.mobile.lastSessionList', JSON.stringify({ scope, hosts: [{ id: 'gone', installationId: 'gone' }] }))
-    await new MobileSessionCache(new PullRequestCache(database), () => scope).forHost('gone').saveDirectory(savedList('gone', ['old']))
+    await new MobileSessionCache(new OfflineCache(database), () => scope).forHost('gone').saveDirectory(savedList('gone', ['old']))
     const app = phone(storage, database)
     try {
       for (const host of app.presumeLastSessionList()) await app.threads.restore(host.id, host)
@@ -117,9 +117,9 @@ describe('first-frame session list', () => {
   })
 
   test('after the key read of a launch, hasHistoryKey answers true or false', async () => {
-    const database = memoryPullRequestCacheDatabase()
-    await new MobileSessionCache(new PullRequestCache(database), () => 'account').forHost('inst-a').saveHistory('s1', page([userRow('saved', 'm1')]))
-    const launch = new MobileSessionCache(new PullRequestCache(database), () => 'account').forHost('inst-a')
+    const database = memoryOfflineCacheDatabase()
+    await new MobileSessionCache(new OfflineCache(database), () => 'account').forHost('inst-a').saveHistory('s1', page([userRow('saved', 'm1')]))
+    const launch = new MobileSessionCache(new OfflineCache(database), () => 'account').forHost('inst-a')
     expect(launch.hasHistoryKey('s1')).toBeUndefined()
     await launch.readKeys()
     expect(launch.hasHistoryKey('s1')).toBe(true)
@@ -164,13 +164,13 @@ describe('history prefetch', () => {
       return resumeHistoryPage(page([userRow(request.sessionId, 'm-' + request.sessionId)]), request.knownHistoryBlocks ?? [])
     })
     const { world } = await readyHost(api)
-    const sessions = new MobileSessionCache(new PullRequestCache(memoryPullRequestCacheDatabase()), () => 'account')
+    const sessions = new MobileSessionCache(new OfflineCache(memoryOfflineCacheDatabase()), () => 'account')
     const cache = sessions.forHost('inst-a')
     // Saved after its last activity: current, so it is not read again.
     await cache.saveHistory('s2', page([userRow('current', 'm')]))
     const prefetch = new HistoryPrefetch({ cache: sessions, connection: id => world.connections.connection(id), inForeground: () => true })
     const records = Array.from({ length: 20 }, (_, index) => sessionRecord('s' + index, index === 2 ? 0 : Date.now() + 60_000))
-    const warming = prefetch.warm('inst-a', records)
+    const warming = prefetch.warmer.warm('inst-a', records)
     await until(() => historyCalls(api).length === 8)
     await flushPromises()
     // The second batch waits until every read of the first batch has ended.
@@ -195,9 +195,9 @@ describe('history prefetch', () => {
     const api = baseApi().on('loadSessionPage', async (request: SessionHistoryPageRequest) =>
       resumeHistoryPage(page([userRow(request.sessionId, 'm-' + request.sessionId)]), request.knownHistoryBlocks ?? []))
     const { world } = await readyHost(api)
-    const sessions = new MobileSessionCache(new PullRequestCache(memoryPullRequestCacheDatabase()), () => 'account')
+    const sessions = new MobileSessionCache(new OfflineCache(memoryOfflineCacheDatabase()), () => 'account')
     const prefetch = new HistoryPrefetch({ cache: sessions, connection: id => world.connections.connection(id), inForeground: () => true })
-    await prefetch.warm('inst-a', Array.from({ length: 140 }, (_, index) => sessionRecord('s' + index, Date.now() + 60_000)))
+    await prefetch.warmer.warm('inst-a', Array.from({ length: 140 }, (_, index) => sessionRecord('s' + index, Date.now() + 60_000)))
     // The cache keeps 256 records per host for every kind of copy; the top 128 rows are half of it.
     expect(historyCalls(api)).toHaveLength(128)
     expect(historyCalls(api).at(-1)?.sessionId).toBe('s127')
@@ -208,9 +208,9 @@ describe('history prefetch', () => {
     const api = baseApi().on('loadSessionPage', async (request: SessionHistoryPageRequest) =>
       resumeHistoryPage(page([userRow(text, 'm-' + request.sessionId)]), request.knownHistoryBlocks ?? []))
     const { world } = await readyHost(api)
-    const sessions = new MobileSessionCache(new PullRequestCache(memoryPullRequestCacheDatabase()), () => 'account')
+    const sessions = new MobileSessionCache(new OfflineCache(memoryOfflineCacheDatabase()), () => 'account')
     const prefetch = new HistoryPrefetch({ cache: sessions, connection: id => world.connections.connection(id), inForeground: () => true })
-    await prefetch.warm('inst-a', Array.from({ length: 30 }, (_, index) => sessionRecord('s' + index, Date.now() + 60_000)))
+    await prefetch.warmer.warm('inst-a', Array.from({ length: 30 }, (_, index) => sessionRecord('s' + index, Date.now() + 60_000)))
     // Eight pages of 1.5 MB stay under the budget; sixteen pass it, so the third batch does not start.
     expect(historyCalls(api)).toHaveLength(16)
   })
@@ -221,12 +221,12 @@ describe('history prefetch', () => {
     const { world } = await readyHost(api)
     let scope = 'first'
     let foreground = false
-    const sessions = new MobileSessionCache(new PullRequestCache(memoryPullRequestCacheDatabase()), () => scope)
+    const sessions = new MobileSessionCache(new OfflineCache(memoryOfflineCacheDatabase()), () => scope)
     const prefetch = new HistoryPrefetch({ cache: sessions, connection: id => world.connections.connection(id), inForeground: () => foreground })
-    await prefetch.warm('inst-a', [sessionRecord('s0', Date.now())])
+    await prefetch.warmer.warm('inst-a', [sessionRecord('s0', Date.now())])
     expect(historyCalls(api)).toHaveLength(0)
     foreground = true
-    const warming = prefetch.warm('inst-a', [sessionRecord('s0', Date.now()), sessionRecord('s1', Date.now()), sessionRecord('s2', Date.now())])
+    const warming = prefetch.warmer.warm('inst-a', [sessionRecord('s0', Date.now()), sessionRecord('s1', Date.now()), sessionRecord('s2', Date.now())])
     await until(() => historyCalls(api).length === 3)
     expect(historyCalls(api)).toHaveLength(3)
     scope = 'second'
@@ -264,7 +264,7 @@ describe('session open', () => {
     const answer = Promise.withResolvers<void>()
     const api = baseApi().on('loadSessionPage', async (request: SessionHistoryPageRequest) => { await answer.promise; return opened(request) })
     const { connection } = await readyHost(api)
-    const sessions = new MobileSessionCache(new PullRequestCache(memoryPullRequestCacheDatabase()), () => 'account')
+    const sessions = new MobileSessionCache(new OfflineCache(memoryOfflineCacheDatabase()), () => 'account')
     const cache = sessions.forHost('inst-a')
     await cache.saveHistory('s1', resumeHistoryPage(recent, []))
     const controller = controllerFor(connection, cache)
@@ -292,7 +292,7 @@ describe('session open', () => {
       return opened(request)
     })
     const { world, connection } = await readyHost(api)
-    const sessions = new MobileSessionCache(new PullRequestCache(memoryPullRequestCacheDatabase()), () => 'account')
+    const sessions = new MobileSessionCache(new OfflineCache(memoryOfflineCacheDatabase()), () => 'account')
     const prefetch = new HistoryPrefetch({ cache: sessions, connection: id => world.connections.connection(id), inForeground: () => true })
     noteSessionPress('inst-a', 's1')
     void prefetch.prefetch('inst-a', sessionRecord('s1'))

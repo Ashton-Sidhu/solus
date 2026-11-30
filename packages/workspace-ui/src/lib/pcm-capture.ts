@@ -1,9 +1,10 @@
 import { StreamingLinearResampler } from './audio-utils'
 
 const SAMPLE_RATE = 16_000
-// 80ms matches one Parakeet encoder frame, keeping live text and end-of-speech
-// feedback responsive without flooding the pipeline with ~3ms AudioWorklet blocks.
-const CHUNK_SAMPLES = 1_280
+// 40ms (half a Parakeet encoder frame) cuts capture buffering delay in half so
+// speech onset and live tentative text react faster while VoiceStreamSession
+// coalesces queued packets whenever inference or transport is busy.
+const CHUNK_SAMPLES = 640
 const METER_SAMPLES = SAMPLE_RATE * 0.032
 
 export type PcmChunk = {

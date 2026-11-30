@@ -8,13 +8,13 @@ import type { IntegrationCliSkip } from '@solus/contracts/integration-types'
  */
 export function cliSkipLines(skips: readonly IntegrationCliSkip[]): string[] {
   return skips.map((skip) => {
-    if (skip.provider === 'claude-code') return 'Claude Code does not load its own copy at this address.'
-    const name = skip.serverName ? `“${skip.serverName}”` : 'its own copy'
-    if (skip.scope === 'user') return `Codex does not load ${name} from ~/.codex/config.toml.`
-    if (skip.scope === 'project') return `Codex does not load ${name} from .codex/config.toml in the project.`
-    return `Codex does not load ${name}.`
+    if (skip.provider === 'claude-code') return 'Claude Code also has this server in its own settings.'
+    const name = skip.serverName ? `“${skip.serverName}”` : 'this server'
+    if (skip.scope === 'user') return `Codex also has ${name} in ~/.codex/config.toml.`
+    if (skip.scope === 'project') return `Codex also has ${name} in the project’s .codex/config.toml.`
+    return `Codex also has ${name} in its own settings.`
   })
 }
 
 /** Under the lines: where the skip applies, and how to give the copy back. */
-export const CLI_SKIP_NOTE = 'Only in runs that Solus starts, so the agent sees each tool once. Remove this server to give the copy back.'
+export const CLI_SKIP_NOTE = 'Runs that Solus starts skip that copy, so the agent does not get each tool twice. Your terminal still loads it. To use that copy in Solus runs, remove this server here.'

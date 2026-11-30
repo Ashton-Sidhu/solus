@@ -1,7 +1,7 @@
 import { codebaseMark } from '@solus/contracts/codebase-badge'
 import { afterEach, describe, expect, test } from 'bun:test'
 import type { Codebase } from '@solus/contracts/codebases'
-import type { RunConfig, RunLocation } from '@solus/contracts/types'
+import type { Place, RunConfig, RunLocation } from '@solus/contracts/types'
 import {
   NO_FOLDER_ON_CLIENT_NOTE,
   NO_FOLDER_ON_HOST_NOTE,
@@ -288,7 +288,7 @@ function runAt(path: string, codebaseId: string | null = null): RunConfig {
   return { location: folderLocation({ serverId: 'laptop', path }, { codebaseId }) } as RunConfig
 }
 
-function strip(initial: RunConfig, holding: () => Codebase[], hostStatus: () => 'ready' | 'loading' = () => 'ready') {
+function strip(initial: RunConfig, holding: (folder: Place) => Codebase[], hostStatus: () => 'ready' | 'loading' = () => 'ready') {
   const effects: Array<() => void | (() => void)> = []
   runtime.$effect = (effect) => { effects.push(effect) }
   const state = { run: initial, isStarted: false, needsBaseBranch: false, opened: 0, memberWatches: [] as string[], deleted: [] as string[] }
@@ -298,11 +298,11 @@ function strip(initial: RunConfig, holding: () => Codebase[], hostStatus: () => 
     get run() { return state.run },
     get isStarted() { return state.isStarted },
     store: {
-      get hosts() { return [{ serverId: 'laptop', status: hostStatus() }] },
+      get hosts() { return [{ serverId: 'laptop', status: hostStatus() }, { serverId: 'build', status: 'ready' }] },
       watch: () => () => {},
       watchMembers: (codebaseId) => { state.memberWatches.push(codebaseId); return () => {} },
       isDeleted: (codebaseId) => state.deleted.includes(codebaseId),
-      codebasesOfFolder: () => holding(),
+      codebasesOfFolder: holding,
     },
     decisions,
     applyLocation: (next: RunLocation) => { state.run = { ...state.run, location: next } },
@@ -313,6 +313,14 @@ function strip(initial: RunConfig, holding: () => Codebase[], hostStatus: () => 
 }
 
 describe('the codebase of a run that the strip shows', () => {
+  test('a host change does not adopt a codebase from the destination checkout', () => {
+    const { state, update } = strip(runAt('/code/shop'), (folder) => folder.serverId === 'build' ? [shop] : [])
+    update()
+    state.run = { ...state.run, location: openFolder(state.run.location, { serverId: 'build', path: '/srv/shop' }, { keepProject: true }) }
+    update()
+    expect(codebaseOf(state.run)).toBeNull()
+  })
+
   test('a folder in exactly one codebase starts with it, and its members are then read', () => {
     const { state, update } = strip(runAt('/code/shop'), () => [shop])
     update()

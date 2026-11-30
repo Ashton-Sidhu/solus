@@ -16,7 +16,7 @@ const CODE = '482913'
 const TOKEN = 'private-host-token'
 const DAY = 24 * 60 * 60 * 1000
 
-function harness(options: { self?: string; pairReply?: () => Response; key?: boolean; pairGate?: Promise<void>; refreshGate?: Promise<void>; refuseRefresh?: boolean; approve?: ApproveStub; isSilent?: () => boolean } = {}) {
+function harness(options: { self?: string; pairReply?: () => Response; key?: boolean; pairGate?: Promise<void>; refreshGate?: Promise<void>; refuseRefresh?: boolean; approve?: ApproveStub; isSilent?: () => boolean; introducedCredential?: (installationId: string) => Promise<string | null> } = {}) {
   const sent: Array<{ url: string; authorization: string | null; redirect?: RequestRedirect }> = []
   const pairBodies: Array<{ replacesSessionToken?: string }> = []
   const pairTokens: string[] = []
@@ -48,7 +48,7 @@ function harness(options: { self?: string; pairReply?: () => Response; key?: boo
     }
     return new Response(null, { status: 404 })
   }
-  const service = new HostPairings(() => options.self ?? 'self', () => 'Mac', fetchImpl, () => time, options.approve)
+  const service = new HostPairings(() => options.self ?? 'self', () => 'Mac', fetchImpl, () => time, options.approve, options.introducedCredential)
   return { service, sent, pairBodies, pairTokens, pairStarted: pairStarted.promise, refreshStarted: refreshStarted.promise, advance: (days = 1) => { time += days * DAY + 1 } }
 }
 type ApproveStub = ConstructorParameters<typeof HostPairings>[4]
@@ -287,7 +287,7 @@ test('RPC uses the same pairing record and refuses an account grant', async () =
   } finally { stop() }
 })
 
-test('client pairing uses the host token only on the remote socket and returns a new one-use code', async () => {
+test.each(['pairing', 'introduction'] as const)('client pairing through a %s returns a one-use code and keeps the host token private', async (kind) => {
   const { clientFrameSchema } = await import('@solus/contracts/host-socket')
   let presented = ''
   let called = ''
@@ -308,9 +308,23 @@ test('client pairing uses the host token only on the remote socket and returns a
     },
   })
   try {
-    const h = harness()
-    await h.service.pair({ url: `http://127.0.0.1:${remote.port}`, code: CODE })
-    const result = await h.service.forClient('remote')
+    const h = harness({ introducedCredential: async (id) => hostCredential(id, 'introduction') })
+    const url = `http://127.0.0.1:${remote.port}`
+    if (kind === 'pairing') await h.service.pair({ url, code: CODE })
+    else {
+      const listing = { id: 'remote', installationId: 'remote', label: 'Windows', routes: [], lastConnected: 1, identityKey: identity.publicKey() }
+      saveHostConnection(listing, { kind, token: TOKEN, settings: { url, introducedAt: 1, refreshedAt: 1, grantedDeviceId: 'host-device' } })
+      expect(h.service.listed()).toMatchObject({ hosts: [], introductions: [{ listing, introducedAt: 1 }] })
+    }
+    const { SolusServer } = await import('@solus/server/transport/server')
+    const { registerHostPairingHandlers } = await import('@solus/server/transport/handlers/host-pairing-handlers')
+    const server = new SolusServer()
+    registerHostPairingHandlers(server, h.service)
+    const caller = { clientId: 'test-client', principal: OWNER }
+    const accountGrant = { ...caller, principal: { kind: 'owner', via: 'grant', userId: 'alice', deviceId: 'a', deviceLabel: 'Remote', expiresAt: 1 } as const }
+    await expect(server.handle('hostsPairClient', ['remote'], accountGrant)).rejects.toThrow()
+    expect(presented).toBe('')
+    const result = await server.handle('hostsPairClient', ['remote'], caller)
     expect(presented).toBe(TOKEN)
     expect(called).toBe('connectionsGeneratePairToken')
     expect(result.code).toBe('fresh-client-code')

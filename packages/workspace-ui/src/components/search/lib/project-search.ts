@@ -1,3 +1,4 @@
+import { hostPathBaseName } from '@solus/contracts/host-path'
 import type { ProjectContentMatch, ProjectContentMatchRange } from '@solus/contracts/types'
 
 /** A match paired with its position in the flat result list, which is what
@@ -8,10 +9,13 @@ export interface IndexedMatch extends ProjectContentMatch {
 }
 
 export interface MatchGroup {
+  /** One file: its folder and its path, since two folders can hold the same path. */
+  key: string
   path: string
   /** File name only — the bold half of the group header. */
   name: string
-  /** Everything before the file name, without the trailing slash. */
+  /** Everything before the file name, without the trailing slash. A file of
+   *  another folder of the session starts with that folder's name. */
   directory: string
   matches: IndexedMatch[]
 }
@@ -38,13 +42,19 @@ export function splitPath(path: string): { name: string; directory: string } {
     : { name: path.slice(separator + 1), directory: path.slice(0, separator) }
 }
 
+function fileKey(match: ProjectContentMatch): string {
+  return `${match.root ?? ''}\0${match.path}`
+}
+
 /** Group consecutive matches by file, preserving the engine's frecency order. */
 export function groupMatches(matches: readonly ProjectContentMatch[], offset = 0): MatchGroup[] {
   const groups: MatchGroup[] = []
   matches.forEach((match, position) => {
     let group = groups.at(-1)
-    if (!group || group.path !== match.path) {
-      group = { path: match.path, ...splitPath(match.path), matches: [] }
+    const key = fileKey(match)
+    if (!group || group.key !== key) {
+      const shown = match.root ? `${hostPathBaseName(match.root)}/${match.path}` : match.path
+      group = { key, path: match.path, ...splitPath(shown), matches: [] }
       groups.push(group)
     }
     group.matches.push({ ...match, index: offset + position })
@@ -158,5 +168,5 @@ export function segmentStyle(segment: LineSegment): string | undefined {
 }
 
 export function distinctFileCount(matches: readonly ProjectContentMatch[]): number {
-  return new Set(matches.map((match) => match.path)).size
+  return new Set(matches.map(fileKey)).size
 }

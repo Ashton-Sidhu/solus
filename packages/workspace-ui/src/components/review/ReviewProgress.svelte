@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { Aperture as ApertureIcon, ClipboardCheck as ClipboardCheckIcon, Check as CheckIcon, LoaderCircle as SpinnerIcon } from "@lucide/svelte";
+  import { Aperture as ApertureIcon, ClipboardCheck as ClipboardCheckIcon } from "@lucide/svelte";
   import type { ReviewProgressStep } from "@solus/contracts/review";
 
   import { Button } from "../ui/button";
+  import { TimelineStep } from "../ui/timeline";
   import {
     REVIEW_PROGRESS_COPY,
     progressFraction,
@@ -68,40 +69,25 @@
       {queued ? copy.queuedDescription : copy.description}
     </p>
 
-    <ol class="prog-steps mt-6 flex w-full flex-col gap-0.5 text-left" aria-label="Steps">
-      {#each copy.steps as s, i (s.id)}
-        {@const state = queued ? "pending" : i < activeIndex ? "done" : i === activeIndex ? "active" : "pending"}
-        <li
-          class="flex items-center gap-2.5 rounded-lg px-2.5 py-2 transition-colors duration-300 {state === 'active'
-            ? 'bg-[color:color-mix(in_oklab,var(--solus-accent)_8%,transparent)]'
-            : ''}"
-          style="--row: {i}"
-          aria-current={state === "active" ? "step" : undefined}
+    <ol class="prog-steps mt-6 flex w-full flex-col text-left" aria-label="Steps">
+      {#each copy.steps as item, index (item.id)}
+        {@const isDone = !queued && index < activeIndex}
+        {@const isActive = !queued && index === activeIndex}
+        <TimelineStep
+          layout="compact"
+          entry={{
+            number: index + 1,
+            status: isDone ? "done" : isActive ? "open" : "next",
+            marker: isDone ? "check" : isActive ? "spinner" : "number",
+          }}
+          copy={{ title: item.label }}
+          isLast={index === copy.steps.length - 1}
+          style="--row: {index}"
         >
-          <span
-            class="flex size-5 shrink-0 items-center justify-center rounded-full transition-colors duration-300 {state === 'done'
-              ? 'bg-[color:color-mix(in_oklab,var(--solus-accent)_14%,transparent)] text-(--solus-accent)'
-              : state === 'active'
-                ? 'text-(--solus-accent)'
-                : 'border border-dashed border-[color:color-mix(in_oklch,var(--foreground)_18%,transparent)]'}"
-          >
-            {#if state === "done"}
-              <CheckIcon size={12} strokeWidth={2.5} />
-            {:else if state === "active"}
-              <SpinnerIcon size={14} class="animate-spin motion-reduce:animate-none" />
-            {/if}
-          </span>
-          <span
-            class="min-w-0 flex-1 truncate transition-colors duration-300 {state === 'active'
-              ? 'font-medium text-foreground'
-              : state === 'done'
-                ? 'text-muted-foreground'
-                : 'text-muted-foreground/60'}"
-          >
-            {s.label}
-          </span>
-          <span class="shrink-0 text-xs tabular-nums text-muted-foreground/60">{i + 1}/{copy.steps.length}</span>
-        </li>
+          {#snippet trailing()}
+            <span class="shrink-0 text-xs leading-5 tabular-nums text-muted-foreground">{index + 1}/{copy.steps.length}</span>
+          {/snippet}
+        </TimelineStep>
       {/each}
     </ol>
 

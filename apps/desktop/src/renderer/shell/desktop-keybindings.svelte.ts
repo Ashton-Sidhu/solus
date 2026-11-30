@@ -9,8 +9,6 @@ import { updatesStore } from "@solus/workspace-ui/contexts/updates/updates.store
 
 import { toasts } from "@solus/workspace-ui/lib/toasts";
 
-import { LOCAL_SERVER_ID } from "@solus/client-core/known-host";
-
 import { desktopCaptureSupport } from "@solus/client-core/desktop-capture";
 
 import { localApi } from "@solus/client-core/local-api";
@@ -31,6 +29,7 @@ import type { createAppCore } from "@solus/workspace-ui/contexts/app/app-core";
 type DesktopAppCore = ReturnType<typeof createAppCore>;
 import type { DesktopDialogs } from "./desktop-dialogs.svelte";
 import { runHost } from "@solus/workspace-ui/contexts/workspace/run-location";
+import { openWorkspaceTerminal, workspaceOpenState } from "@solus/workspace-ui/lib/workspace-open";
 interface DesktopKeyboardActions {
   startOpenProject(options?: { sourceId?: string }): void;
   openCommandPalette(initialPage?: { id: string; title: string }): void;
@@ -279,15 +278,21 @@ export function installDesktopKeybindings(
   useKeybinding(
     "global.git-open-terminal",
     () => {
-      void session.apiForContext(session.ctx).openWorktreeTerminal(session.ctx, settings.fallbackTerminal).then((launched) => {
-        if (!launched) toasts.error("Could not open the terminal. Check that the terminal and tmux are installed.");
-        else if (localApi.getPlatform() === "linux") toasts.info("Command sent to the terminal. Switch to its window to continue.");
-      }).catch((error) => toasts.error(error instanceof Error ? error.message : "Could not open the terminal."));
+      const serverId = runHost(session.activeSession?.run);
+      if (!serverId) return;
+      const cwd = session.ctx.session.gitContext?.worktreePath || session.ctx.session.workingDirectory || "~";
+      void openWorkspaceTerminal({
+        serverId,
+        cwd,
+        sessionId: session.ctx.session.sessionId,
+        fallbackTerminalId: settings.fallbackTerminal,
+      });
     },
     {
-      enabled: () =>
-        desktopHandlersAvailable &&
-        runHost(session.activeSession?.run) === LOCAL_SERVER_ID,
+      enabled: () => {
+        const state = workspaceOpenState(runHost(session.activeSession?.run), { readTools: false });
+        return state.canOpenTerminal || state.canCopySshCommand;
+      },
     },
   );
   // Desktop-only: on web the browser owns these combos (and its own zoom), so

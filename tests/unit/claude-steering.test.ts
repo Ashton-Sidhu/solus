@@ -188,6 +188,18 @@ describe('ClaudeAgent turn input lifetime', () => {
     for (const tool of ['CronCreate', 'CronDelete', 'CronList']) expect(capturedOptions?.disallowedTools).not.toContain(tool)
   })
 
+  test("withholds the person's claude.ai connector to Solus", async () => {
+    // WHY: the run has the Solus tools bound to its session. The connector's
+    // copies reach the host with no session, so a session they start has no
+    // parent and reports to no one.
+    scriptedMessages = [{ type: 'result', subtype: 'success', result: 'done' }]
+    const { events } = new ClaudeAgent().run({ prompt: 'Start a review session', cwd: '/tmp' })
+    for await (const _event of events) { /* drain the mocked run */ }
+
+    expect(capturedOptions?.disallowedTools).toContain('mcp__claude_ai_Solus')
+    expect(capturedOptions?.disallowedTools).not.toContain('mcp__solus')
+  })
+
   // WHY: the CLI keeps a session schedule (CronCreate, ScheduleWakeup, /loop)
   // in its own process. Closing the input at the result ends that process, so
   // the schedule never fires. It must keep the query open, without holding the

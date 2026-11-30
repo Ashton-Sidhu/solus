@@ -20,7 +20,7 @@ export function hostLabelFor(serverId: string): string {
 
 /** The reachability text of one row (docs/plans/webhooks.md §4). */
 export function rowReachabilityText(row: WebhookRow): string | null {
-  return webhookReachabilityText(row.webhook.urlMode, webhooksStore.hostSettings.get(row.serverId)?.holdWhileOffline, machineKindFor(row.serverId))
+  return webhookReachabilityText(row.webhook, webhooksStore.hostSettings.get(row.serverId), machineKindFor(row.serverId))
 }
 
 /** An organization's name; `local` is the person's own work. */

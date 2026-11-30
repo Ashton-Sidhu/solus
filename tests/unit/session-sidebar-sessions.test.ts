@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import type { Issue } from '@solus/contracts/task-types'
-import type { SidebarSession } from '@solus/workspace-ui/components/session/lib/sidebar-rows'
+import { reconcileSidebarSessions, type SidebarSession } from '@solus/workspace-ui/components/session/lib/sidebar-rows'
 import type { ListedSession } from '@solus/workspace-ui/contexts/workspace/session-list.store.svelte'
 import { runGroupKey, SessionSidebarStore } from '@solus/workspace-ui/contexts/workspace/session-sidebar.store.svelte'
 import { projectsStore } from '@solus/workspace-ui/contexts/projects/projects.store.svelte'
@@ -47,7 +47,50 @@ function task(id: string, title: string): Issue {
   }
 }
 
+function listedSession(sessionId: string, overrides: Partial<ListedSession> = {}): ListedSession {
+  return {
+    sessionId,
+    serverId: 'workshop',
+    homeServerId: 'workshop',
+    ownerKey: 'owner',
+    title: sessionId,
+    projectPath: '/repo',
+    createdAt: 1,
+    lastActivityAt: 1,
+    status: 'idle',
+    branch: null,
+    opensWith: { provider: 'codex', projectPath: '/repo', cwd: '/repo' },
+    ...overrides,
+  }
+}
+
 describe('session sidebar session rows', () => {
+  test('an unopened session row carries its provider and updates when the list reports a change', () => {
+    const store = sidebarStore()
+    store.lifecycleNow = 10
+    store.session = {
+      automationsStore: { hostFor: () => null },
+      issuesStore: { taskForSession: () => null },
+      sessions: { executionFor: () => null },
+    }
+    const listed = listedSession('remote-session')
+
+    const remote = store.buildListedSessionRow(listed)
+    expect(remote.tabIds).toEqual([])
+    expect(remote.provider).toBe('codex')
+
+    const automation = listedSession('nightly-run', { automationId: 'nightly' })
+    const before = store.buildListedSessionRow(automation)
+    const after = store.buildListedSessionRow({
+      ...automation,
+      opensWith: { ...automation.opensWith, provider: 'claude-code' },
+    })
+    const previous = new Map([[before.id, before], [remote.id, remote]])
+    const rows = reconcileSidebarSessions(previous, [after, store.buildListedSessionRow(listed)])
+    expect(rows[0].provider).toBe('claude-code')
+    expect(rows[1]).toBe(remote)
+  })
+
   test('a session linked to a task has its own row, and the row names the task', () => {
     // WHY: tasks have no place in the sidebar. A session linked to a task is
     // still one row of its own; the chip on it is the way to the task page.
@@ -56,16 +99,14 @@ describe('session sidebar session rows', () => {
     store.lifecycleNow = 10
     store.session = {
       issuesStore: { taskForSession: (sessionId: string) => (sessionId === 'linked' ? root : null) },
+      sessions: { executionFor: () => null },
     }
-    const listed = (sessionId: string) => ({
-      sessionId, serverId: 'workshop', title: sessionId, projectPath: '/repo', createdAt: 1,
-    }) as ListedSession
 
-    const row = store.buildListedSessionRow(listed('linked'))
+    const row = store.buildListedSessionRow(listedSession('linked'))
     expect(row).toMatchObject({ id: 'session:linked', sessionId: 'linked', title: 'linked' })
     expect(row.linkedTask).toEqual({ taskId: 'root', title: 'Ship the release' })
     expect('taskId' in row).toBe(false)
-    expect(store.buildListedSessionRow(listed('loose')).linkedTask).toBeUndefined()
+    expect(store.buildListedSessionRow(listedSession('loose')).linkedTask).toBeUndefined()
   })
 
   test('a session in a codebase carries its codebase, so its mark is the codebase icon', () => {
@@ -74,12 +115,8 @@ describe('session sidebar session rows', () => {
     const store = sidebarStore()
     store.lifecycleNow = 10
     store.session = { issuesStore: { taskForSession: () => null }, sessions: { executionFor: () => null } }
-    const listed = (sessionId: string, codebaseId?: string) => ({
-      sessionId, serverId: 'workshop', title: sessionId, projectPath: '/repo', createdAt: 1, codebaseId,
-    }) as ListedSession
-
-    expect(store.buildListedSessionRow(listed('in-codebase', 'cb-1')).codebaseId).toBe('cb-1')
-    expect(store.buildListedSessionRow(listed('in-project')).codebaseId).toBeUndefined()
+    expect(store.buildListedSessionRow(listedSession('in-codebase', { codebaseId: 'cb-1' })).codebaseId).toBe('cb-1')
+    expect(store.buildListedSessionRow(listedSession('in-project')).codebaseId).toBeUndefined()
   })
 
   test('a session in a codebase this client knows names the codebase; a deleted or unknown one names its project', () => {
@@ -91,9 +128,7 @@ describe('session sidebar session rows', () => {
       isContainerRoot: () => false,
       codebaseOf: (id) => (id === 'cb-1' ? { id, name: 'Solus', roots: [], updatedAt: 1, deletedAt: null } : undefined),
     })
-    const listed = (sessionId: string, codebaseId?: string) => ({
-      sessionId, serverId: 'workshop', title: sessionId, projectPath: '/code/solus', createdAt: 1, codebaseId,
-    }) as ListedSession
+    const listed = (sessionId: string, codebaseId?: string) => listedSession(sessionId, { projectPath: '/code/solus', codebaseId })
 
     expect(store.buildListedSessionRow(listed('known', 'cb-1')).projectLabel).toBe('Solus')
     expect(store.buildListedSessionRow(listed('deleted', 'cb-gone')).projectLabel).toBe('solus')
@@ -107,6 +142,7 @@ describe('session sidebar session rows', () => {
     const root = task('root', 'Ship the release')
     const store = sidebarStore()
     store.session = {
+      sessions: { executionFor: () => null },
       issuesStore: {
         tasks: [root],
         get: () => ({
@@ -130,6 +166,7 @@ describe('session sidebar session rows', () => {
     const root = task('root', 'Ship the release')
     const store = sidebarStore()
     store.session = {
+      sessions: { executionFor: () => null },
       issuesStore: {
         tasks: [root],
         // The task's own host answers for a link that recorded none: not a
@@ -159,6 +196,7 @@ describe('session sidebar session rows', () => {
     const root = task('root', 'Ship the release')
     const store = sidebarStore()
     store.session = {
+      sessions: { executionFor: () => null },
       issuesStore: {
         tasks: [root],
         get: () => ({

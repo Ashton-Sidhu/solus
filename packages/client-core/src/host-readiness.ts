@@ -40,6 +40,11 @@ export function isWaitingForHost(readiness: HostReadiness): boolean {
   return readiness === 'checking' || readiness === 'reconnecting'
 }
 
+/** Ready now, or briefly reconnecting within its grace window before going away. */
+export function isHostAvailable(state: Pick<HostReadinessState, 'readiness' | 'away'>): boolean {
+  return state.readiness === 'ready' || (state.readiness === 'reconnecting' && !state.away)
+}
+
 /** The one thing a person can do about a host that is not ready. */
 export type HostReadinessAction = 'retry' | 'start' | 'pair-again'
 

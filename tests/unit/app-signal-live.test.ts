@@ -37,7 +37,7 @@ afterAll(async () => {
 
 const APP: AppRecord = {
   id: 'app-reports', organizationId: 'local', ownerKey: 'owner', slug: 'reports', name: 'Reports', description: '', customName: null, customDescription: null, colorHue: null, activeVersion: null,
-  stopped: false, agentAccess: true, repository: '/nowhere', latestRevision: null, project: null, createdBy: { kind: 'system' }, webhookIds: {}, createdAt: 0, updatedAt: 0,
+  stopped: false, agentAccess: true, operationAgentSettings: {}, repository: '/nowhere', latestRevision: null, project: null, createdBy: { kind: 'system' }, webhookIds: {}, createdAt: 0, updatedAt: 0,
 }
 const DESCRIPTOR = appDescriptorSchema.parse({
   solusApp: 4,

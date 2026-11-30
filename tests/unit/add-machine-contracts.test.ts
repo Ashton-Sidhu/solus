@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { rankAddMachineCandidates } from '@solus/client-core/add-machine-candidates'
+import { rankAddMachineCandidates, sshUnreachableReason, sshUserOf, userOfHome, withSshUser } from '@solus/client-core/add-machine-candidates'
 import { classifyPairSecret } from '@solus/client-core/pairing'
 import { addMachineOutcomeAnswers, formatCheckCode, normalizeCheckCode, readAddMachineOutcome } from '@solus/contracts/add-machine'
 import { hostPairRequestSchema } from '@solus/contracts/host-pairing'
@@ -25,7 +25,8 @@ describe('classifyPairSecret', () => {
 describe('rankAddMachineCandidates', () => {
   const ask = { url: 'http://10.10.1.10:3000', hint: 'my windows machine', reason: 'Run work there.' }
 
-  test('an SSH alias that resolves to the agent address comes first and keeps the Solus address', () => {
+  // WHY: the join needs less than SSH, so the agent's address joins first, with the alias as SSH next.
+  test('an SSH alias that resolves to the agent address comes first: it joins there, with SSH next', () => {
     const rows = rankAddMachineCandidates(ask, {
       reachable: [],
       ssh: [
@@ -34,7 +35,7 @@ describe('rankAddMachineCandidates', () => {
       ],
       nearby: [],
     })
-    expect(rows[0]).toMatchObject({ way: 'ssh', sshTarget: 'solus-windows', url: 'http://10.10.1.10:3000', isMatch: true })
+    expect(rows[0]).toMatchObject({ label: 'solus-windows', way: 'code', sshTarget: 'solus-windows', url: 'http://10.10.1.10:3000', isMatch: true })
     expect(rows).toHaveLength(2)
   })
 
@@ -64,14 +65,69 @@ describe('rankAddMachineCandidates', () => {
   })
 
   // WHY: an approval request needs somebody at the machine, and a found machine
-  // may have no screen, so no row chooses it; the person can on the card.
-  test('no row is an approval request: a found machine and a host this client cannot make a code on are the code way', () => {
+  // may have no screen, so no row chooses it; the person can on the card. The
+  // order is the one a drop on the host map uses (docs/host-map.md): a join with
+  // no code, then SSH to the found address, then a code.
+  test('no row is an approval request: a found machine and a host this client cannot make a code on join first, with SSH next', () => {
     const rows = rankAddMachineCandidates({ reason: 'x' }, {
       reachable: [{ serverId: 'pi', label: 'pi', url: 'http://10.10.1.30:3000', canMint: false }],
       ssh: [],
       nearby: [{ label: 'nas', url: 'http://10.10.1.40:3000' }],
     })
-    expect(rows.map((row) => [row.label, row.way, row.minted])).toEqual([['nas', 'code', false], ['pi', 'code', false]])
+    expect(rows.map((row) => [row.label, row.way, row.sshTarget, row.url])).toEqual([
+      ['nas', 'code', '10.10.1.40', 'http://10.10.1.40:3000'],
+      ['pi', 'code', '10.10.1.30', 'http://10.10.1.30:3000'],
+    ])
+  })
+
+  // WHY: SSH answers on a machine's own address, not on a tunnel or a public name.
+  test('an https address is not tried over SSH', () => {
+    const rows = rankAddMachineCandidates({ reason: 'x' }, {
+      reachable: [{ serverId: 'tunnel', label: 'tunnel', url: 'https://box.example.com', canMint: false }],
+      ssh: [],
+      nearby: [],
+    })
+    expect(rows[0]).toMatchObject({ way: 'code', url: 'https://box.example.com' })
+    expect(rows[0]?.sshTarget).toBeUndefined()
+  })
+
+  // WHY: the join needs less than SSH, so it comes first; when SSH is next, the
+  // config names the user and the key for that machine, so its target is the one tried.
+  test('a found machine at an SSH config address joins first, with the config target as SSH', () => {
+    const rows = rankAddMachineCandidates({ reason: 'x' }, {
+      reachable: [],
+      ssh: [{ target: 'ashto@solus-windows', label: 'solus-windows', source: 'ssh-config', hostName: '10.10.1.10' }],
+      nearby: [{ label: 'DESKTOP-7', url: 'http://10.10.1.10:3000' }],
+    })
+    expect(rows).toEqual([expect.objectContaining({ key: 'nearby:http://10.10.1.10:3000', way: 'code', sshTarget: 'ashto@solus-windows', url: 'http://10.10.1.10:3000' })])
+  })
+
+  // WHY: the row's mark is the machine's operating system. A nearby server announces
+  // it, and a row merged with an SSH row at the same address must not lose it.
+  test('a row shows the operating system that a nearby server announced, also when it merges with an SSH row', () => {
+    const rows = rankAddMachineCandidates({ reason: 'x' }, {
+      reachable: [],
+      ssh: [{ target: 'solus-windows', label: 'solus-windows', source: 'ssh-config', hostName: '10.10.1.10' }],
+      nearby: [{ label: 'nas', url: 'http://10.10.1.40:3000', os: 'linux' }, { label: 'DESKTOP-7', url: 'http://10.10.1.10:3000', os: 'windows' }],
+    })
+    expect(rows.map((row) => [row.label, row.way, row.sshTarget, row.os])).toEqual([['DESKTOP-7', 'code', 'solus-windows', 'windows'], ['nas', 'code', '10.10.1.40', 'linux']])
+  })
+
+  test('the user of an SSH target is the one the person types, and empty leaves SSH to choose', () => {
+    expect(sshUserOf('ashto@solus-windows:2222')).toBe('ashto')
+    expect(withSshUser('ashto@solus-windows:2222', 'sidhu')).toBe('sidhu@solus-windows:2222')
+    expect(withSshUser('10.10.1.237', ' sidhu ')).toBe('sidhu@10.10.1.237')
+    expect(withSshUser('ashto@10.10.1.10', '')).toBe('10.10.1.10')
+    expect(userOfHome('/Users/sidhu')).toBe('sidhu')
+    expect(userOfHome('C:\\Users\\ashto')).toBe('ashto')
+    expect(userOfHome(undefined)).toBe('')
+  })
+
+  // WHY: only a machine SSH cannot connect to falls back to a code; a refused key asks for the password.
+  test('a failed SSH connection is told from a refused key', () => {
+    expect(sshUnreachableReason('Solus could not read 10.10.1.237. ssh: connect to host 10.10.1.237 port 22: Connection refused')).toBe('connection refused')
+    expect(sshUnreachableReason('ssh: connect to host box port 22: Operation timed out')).toBe('operation timed out')
+    expect(sshUnreachableReason('10.10.1.237 refused the SSH keys this computer offered.')).toBeNull()
   })
 
   test("the person's words rank a machine with no address match", () => {

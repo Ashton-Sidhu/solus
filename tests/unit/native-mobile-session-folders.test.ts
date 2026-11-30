@@ -23,17 +23,21 @@ const SAVED: ConversationTarget = {
 const folder = (path: string, change: Partial<SessionFolder> = {}): SessionFolder =>
   ({ path, name: path.split('/').at(-1)!, state: 'git', repositoryPath: path, source: 'codebase', granted: true, ...change })
 
+/** The codebase that the fake host says the saved session has now. */
+let hostCodebaseId = 'shop'
+
 async function open(target: ConversationTarget) {
   let folders: SessionFolder[] = [folder(`${TASK_FOLDER}/shop/api`, { repositoryPath: '/code/shop/api' })]
   const docs: CodebaseMember = { path: '/code/shop/docs', name: 'docs', state: 'git', repositoryKey: null, rootPath: '/code/shop', discovered: true, hasCommit: true, submodule: false }
   const api = new FakeApi()
     .on('describeSession', () => ({ lineage: null, meta: null }))
     .on('loadSessionPage', () => ({ messages: [], before: null }))
-    .on('watchSession', () => ({}))
+    // The host answers the state of a session it knows; a draft has none yet.
+    .on('watchSession', (input: { sessionId: string }) =>
+      input.sessionId === 'saved-1' ? { sessionFolders: folders, codebase: { codebaseId: hostCodebaseId, name: 'Shop' } } : {})
     .on('unwatchSession', () => undefined)
     .on('setSessionReadState', () => Date.now())
     .on('prompt', () => ({ disposition: 'started' }))
-    .on('sessionFolders', () => folders)
     .on('sessionAttachFolder', (_sessionId: string, path: string) => (folders = [...folders, folder(path, { source: 'attached' })]))
     .on('sessionDetachFolder', (_sessionId: string, path: string) => (folders = folders.filter((each) => each.path !== path)))
     .on('sessionWorktreeCandidates', () => [docs])
@@ -162,9 +166,23 @@ describe('native session codebase and folders', () => {
     expect(context.session).toMatchObject({ sessionId: 'saved-1', workingDirectory: `${TASK_FOLDER}/shop/api`, projectPath: '/code/shop/api', gitContext: null })
   })
 
-  test('a draft has no folders to read', async () => {
-    const { controller, api } = await open(NEW)
-    await controller.refreshSessionFolders()
-    expect(api.callsOf('sessionFolders')).toEqual([])
+  test('a session opens with the folders and the codebase of its watch reply, and no second read', async () => {
+    // WHY: folders and codebase are state, so the watch reply carries them. A replay of them as
+    // events could be lost, and a second read beside the watch asked the host for the same thing.
+    hostCodebaseId = 'shop-hosted'
+    try {
+      const { controller } = await open(SAVED)
+      await settle()
+      expect(controller.sessionFolders.map((each) => each.path)).toEqual([`${TASK_FOLDER}/shop/api`])
+      // The record named `shop`; the host's answer now is the one the next prompt names.
+      expect(controller.run.codebaseId).toBe('shop-hosted')
+    } finally {
+      hostCodebaseId = 'shop'
+    }
+  })
+
+  test('a draft has no folders', async () => {
+    const { controller } = await open(NEW)
+    expect(controller.sessionFolders).toEqual([])
   })
 })

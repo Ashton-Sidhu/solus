@@ -43,10 +43,10 @@ import { workReviewPaletteCommands } from "@solus/workspace-ui/components/work/l
 import { saveFileAsWorkCommands } from "@solus/workspace-ui/components/files/lib/save-file-as-work";
 import { artifactsPaletteCommands } from "@solus/workspace-ui/components/session/artifacts/lib/artifacts-commands";
 import { appsPaletteCommands } from "@solus/workspace-ui/components/app/lib/app-commands";
+import { mcpPlaceCommands } from "@solus/workspace-ui/components/settings/lib/mcp-place-commands";
 import {
   activeSessionShareTarget,
   serversStore,
-  hosts,
   sharesStore,
 } from "@solus/workspace-ui/contexts";
 import { updatesStore } from "@solus/workspace-ui/contexts/updates/updates.store.svelte";
@@ -59,8 +59,7 @@ import type { PullRequest } from "@solus/contracts/providers";
 
 import { serverConnections } from "@solus/client-core/server-connections";
 import { hostPolicy } from "@solus/client-core/host-policy";
-import { supportsEditor } from "@solus/client-core/host-capabilities";
-import { openInConfiguredEditor } from "@solus/workspace-ui/lib/openExternalEditor";
+import { canOpenInConfiguredEditor, openInConfiguredEditor } from "@solus/workspace-ui/lib/openExternalEditor";
 
 import { comboHint } from "@solus/workspace-ui/lib/keybindings/manifest";
 
@@ -344,12 +343,8 @@ export function createDesktopPalette(
     serverConnections.serverIdForApi(session.apiFor(session.activeTabId)),
   );
   const canOpenHostLogs = $derived(
-    !!settings.defaultEditor &&
-      hostPolicy.isClientMachine(logsServerId) &&
-      supportsEditor(
-        hosts.get(logsServerId)?.capabilityRecord,
-        settings.defaultEditor,
-      ),
+    hostPolicy.isClientMachine(logsServerId) &&
+      canOpenInConfiguredEditor(logsServerId, settings.defaultEditor),
   );
 
   async function openHostLogs(): Promise<void> {
@@ -465,6 +460,7 @@ export function createDesktopPalette(
     commands.push(...codebaseCommands(session));
     commands.push(...repositoryCommands(session));
     commands.push(...mcpCommands(session));
+    commands.push(...mcpPlaceCommands(session));
 
     commands.push({
       id: "open-plan",

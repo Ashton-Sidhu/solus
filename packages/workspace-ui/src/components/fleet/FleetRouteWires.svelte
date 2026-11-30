@@ -5,10 +5,10 @@
   import { linkPath, rollup, toneOf, trafficOf, trafficText, trafficWidth, travelSeconds, type FleetMachine, type FleetTone, type MapLayout } from "./lib/fleet-model";
   import { routeWireLabel, routeWireStyle, type FannedRoutes, type WireRoute } from "./lib/fleet-routes";
 
-  /** How this device reaches each host. A host with a card has a wire for each of
-   *  its routes, in the order it tries them: the one in use solid and as wide as
-   *  its traffic, the others quiet, and each kind of trouble with its own dash and
-   *  a mark at the card. A full zone has one line, and so does the tunnel. A light
+  /** How this device reaches each host. A host with a card has a wire for the
+   *  route in use, solid and as wide as its traffic, and one for each route in
+   *  trouble, with its own dash and a mark at the card. Standby routes have no
+   *  wire: the tooltip of the last mark names them. A full zone has one line, and so does the tunnel. A light
    *  moves along a line that carries sessions; it is the map's one continuous
    *  motion, paused when the map is not seen, and gone with reduced motion. */
   interface Props {

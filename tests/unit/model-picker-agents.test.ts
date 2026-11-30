@@ -14,12 +14,12 @@ const replay = {
 describe('model picker development agents', () => {
   test('production clients exclude Replay even when the host offers it', () => {
     expect(isModelPickerAgentVisible('replay', false)).toBe(false)
-    expect(buildAgentAvailabilityRows([replay], { replay }, false)).toEqual([])
+    expect(buildAgentAvailabilityRows({ replay }, false)).toEqual([])
   })
 
   test('development clients can still select Replay', () => {
     expect(isModelPickerAgentVisible('replay', true)).toBe(true)
-    expect(buildAgentAvailabilityRows([replay], { replay }, true)).toEqual([
+    expect(buildAgentAvailabilityRows({ replay }, true)).toEqual([
       expect.objectContaining({ id: 'replay', enabled: true }),
     ])
   })
@@ -32,6 +32,22 @@ describe('model picker development agents', () => {
       expect(isModelPickerAgentVisible(provider, true)).toBe(true)
     }
   })
+})
+
+test('the provider rows follow the same host catalog as the models', () => {
+  const codex = { id: 'codex' as const, label: 'Codex', models: [], defaultModel: '', available: true }
+  const claude = { id: 'claude-code' as const, label: 'Claude Code', models: [], defaultModel: '', available: true }
+  expect(buildAgentAvailabilityRows({ codex })).toEqual([
+    expect.objectContaining({ id: 'codex', enabled: true }),
+  ])
+  expect(buildAgentAvailabilityRows({})).toEqual([])
+  expect(buildAgentAvailabilityRows({
+    codex: { ...codex, available: false, unavailableReason: 'Provider binary not found' },
+    'claude-code': claude,
+  })).toEqual([
+    expect.objectContaining({ id: 'codex', enabled: false, reason: 'Provider binary not found' }),
+    expect.objectContaining({ id: 'claude-code', enabled: true }),
+  ])
 })
 
 describe('automation model picker agents', () => {

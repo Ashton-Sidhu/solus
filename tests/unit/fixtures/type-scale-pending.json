@@ -38,7 +38,6 @@
   "packages/workspace-ui/src/components/prs/PrsPage.svelte",
   "packages/workspace-ui/src/components/review-mode/ReviewModeHost.svelte",
   "packages/workspace-ui/src/components/servers/AddServerModal.svelte",
-  "packages/workspace-ui/src/components/servers/ConnectionStatusOverlay.svelte",
   "packages/workspace-ui/src/components/servers/OpenProjectDestination.svelte",
   "packages/workspace-ui/src/components/servers/OpenProjectDialog.svelte",
   "packages/workspace-ui/src/components/servers/OpenProjectHome.svelte",

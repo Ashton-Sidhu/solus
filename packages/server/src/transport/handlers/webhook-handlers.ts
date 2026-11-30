@@ -9,7 +9,6 @@ import type { SolusServer } from '../server'
 import { organizationForNew } from '../../admission/principal'
 import { attributionOf, ownerKeyOf } from '../../admission/actor'
 import { roleOf, visibleTo } from '../../admission/access'
-import { getServerSettings, setWebhookPublicUrl } from '../../host/settings'
 import { listDeliveries, loadWebhook, readDelivery } from '../../data/webhooks/webhook-store'
 import { readWebhookSecrets, verificationSecretOf } from '../../data/webhooks/webhook-secrets'
 import { requestData } from '../../execution/webhooks/request-data'
@@ -45,7 +44,7 @@ export function registerWebhookHandlers(server: SolusServer, deps: WebhookHandle
   const { webhooks, actions, receiver, link } = deps
 
   function hostSettings(): HostWebhookSettings {
-    return { publicUrl: getServerSettings().webhookPublicUrl ?? null, holdWhileOffline: link.holdWhileOffline(), linked: link.linked() }
+    return { holdWhileOffline: link.holdWhileOffline(), linked: link.linked() }
   }
 
   server.register('webhookList', async (_args, ctx) =>
@@ -107,7 +106,6 @@ export function registerWebhookHandlers(server: SolusServer, deps: WebhookHandle
 
   server.register('hostWebhookSettingsUpdate', async ([rawPatch]) => {
     const patch = hostWebhookSettingsPatchSchema.parse(rawPatch)
-    if (patch.publicUrl !== undefined) setWebhookPublicUrl(patch.publicUrl)
     if (patch.holdWhileOffline !== undefined) {
       if (!link.linked()) throw new Error('Link this host to Solus Cloud to hold webhooks while it is offline.')
       await link.setHoldWhileOffline(patch.holdWhileOffline)

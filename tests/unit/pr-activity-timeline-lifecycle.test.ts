@@ -36,10 +36,14 @@ test('a timeline the size of a very large pull request mounts a bounded page and
     const trigger = component('<script>let { child } = $props();</script>{@render child?.({ props: {} })}', 'trigger')
     const markdown = component('<script>globalThis.markdownMounts++;</script><p></p>', 'markdown')
     const diff = component('<script>globalThis.diffMounts++;</script><div></div>', 'diff')
+    const timelineStep = component(withImports('components/ui/timeline/timeline-step.svelte', `
+      import SpinnerIcon from ${stub};
+    `), 'timeline-step')
     const helpers = `
       import Stub from ${stub};
       import Button from ${button};
       import CommentMarkdown from ${markdown};
+      import { isOwnConversationComment } from ${JSON.stringify(new URL('packages/client-core/src/pull-request-comments.ts', root).pathname)};
       import * as activityData from ${JSON.stringify(source('components/pr-review/lib/activity-data.ts').pathname)};
       const { activityEventKey, commitRunAuthorLabel, commitRunPreview, hasVisibleBody, prLabelActivityText,
         reviewThreadDiffHunks, threadStartsFolded, activityDiffPreview, diffLineCount, dirName, fileName,
@@ -48,6 +52,7 @@ test('a timeline the size of a very large pull request mounts a bounded page and
       const requestInputFocus = () => {};
       const toasts = { error() {} };
       const PrAvatar = Stub;
+      const PrReactionBar = Stub, PrReactionPicker = Stub;
     `
     const icons = (names: string[]) => `const ${names.map((name) => `${name} = Stub`).join(', ')};`
     const card = component(withImports('components/pr-review/PrThreadCard.svelte', `${helpers}
@@ -58,6 +63,7 @@ test('a timeline the size of a very large pull request mounts a bounded page and
     `), 'card')
     const timeline = component(withImports('components/pr-review/ActivityTimeline.svelte', `${helpers}
       import PrThreadCard from ${card};
+      import TimelineStep from ${timelineStep};
       import Trigger from ${trigger};
       import { TIMELINE_WINDOW_PAGE, windowTimeline } from ${JSON.stringify(source('lib/timeline-window.ts').pathname)};
       const TooltipUI = { Root: Stub, Trigger, Content: Stub };
@@ -71,7 +77,7 @@ test('a timeline the size of a very large pull request mounts a bounded page and
       import assert from 'node:assert/strict';
       import { JSDOM } from ${JSON.stringify(new URL('node_modules/jsdom/lib/api.js', root).href)};
       const dom = new JSDOM('<!doctype html><body></body>');
-      for (const key of ['window', 'document', 'Node', 'Element', 'HTMLElement', 'Text', 'Comment', 'Event', 'CustomEvent']) globalThis[key] = dom.window[key];
+      for (const key of ['window', 'document', 'customElements', 'Node', 'Element', 'HTMLElement', 'Text', 'Comment', 'Event', 'CustomEvent']) globalThis[key] = dom.window[key];
       globalThis.markdownMounts = 0;
       globalThis.diffMounts = 0;
       const observers = new Set();

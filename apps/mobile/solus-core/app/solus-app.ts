@@ -57,7 +57,7 @@ import { PullRequestDiffs } from '../features/prs/pull-request-diffs'
 import { PullRequestGuides } from '../features/prs/pull-request-guides'
 import { PullRequestReviewDrafts } from '../features/prs/pull-request-review-drafts'
 import { PullRequestActions } from '../features/prs/pull-request-actions'
-import { memoryPullRequestCacheDatabase, PullRequestCache, type PullRequestCacheDatabase } from '@solus/client-core/pull-request-cache'
+import { memoryOfflineCacheDatabase, OfflineCache, type OfflineCacheDatabase } from '@solus/client-core/offline-cache'
 import { rememberNewThreadTarget } from '../features/threads/new-thread-targets'
 import { ProjectFiles } from '../features/files/project-files'
 import { MobilePersonHistory } from '../features/history/person-history'
@@ -98,8 +98,8 @@ export interface PlatformAdapters {
   appVersion?: string
   /** Finds Solus hosts on this device's local network; absent where the build cannot scan. */
   scanLocalNetwork?(): Promise<DiscoveredServer[]>
-  /** Where the pull request cache is kept; absent keeps it in memory for this app run. */
-  pullRequestCache?: PullRequestCacheDatabase
+  /** Where the offline cache is kept; absent keeps it in memory for this app run. */
+  offlineCache?: OfflineCacheDatabase
   /** Where each host's session shell is kept (T3's `client_cache`, kind `shell`); absent keeps none. */
   sessionShellStore?: SessionShellStore
 }
@@ -244,7 +244,7 @@ export class SolusApp {
   /** Each host's browser pages and their streamed frames. */
   readonly browser: NativeBrowser
   /** The device copy of pull request data, for offline reading, and the review drafts. */
-  readonly pullRequestCache: PullRequestCache
+  readonly offlineCache: OfflineCache
   readonly pullRequests: PullRequestDirectory
   readonly diffFilter: DiffFilterPreference
   readonly pullRequestDiffs: PullRequestDiffs
@@ -320,8 +320,8 @@ export class SolusApp {
       readyConnection: (hostId) => this.connections.readyConnections().find((connection) => connection.hostId === hostId) ?? null,
       cloudHeadFor: this.cloudSessions.headFor,
     })
-    this.pullRequestCache = new PullRequestCache(platform.pullRequestCache ?? memoryPullRequestCacheDatabase())
-    this.sessionCache = new MobileSessionCache(this.pullRequestCache, () => this.presumedScope ?? JSON.stringify([this.account.syncAccount, this.account.organizationId]))
+    this.offlineCache = new OfflineCache(platform.offlineCache ?? memoryOfflineCacheDatabase())
+    this.sessionCache = new MobileSessionCache(this.offlineCache, () => this.presumedScope ?? JSON.stringify([this.account.syncAccount, this.account.organizationId]))
     this.shells = new SessionShells({
       store: platform.sessionShellStore,
       scope: () => this.sessionCache.scope(),
@@ -438,10 +438,10 @@ export class SolusApp {
     this.codebases.changes.subscribe(() => this.threads.followContainerRoots())
     const connectionFor = (hostId: string) => this.connections.connection(hostId)
     const organizationId = () => this.account.organizationId
-    this.pullRequests = new PullRequestDirectory(connectionFor, organizationId, this.pullRequestCache)
-    this.pullRequestDiffs = new PullRequestDiffs(connectionFor, this.pullRequests, this.pullRequestCache)
-    this.pullRequestGuides = new PullRequestGuides(connectionFor, organizationId, this.pullRequestCache)
-    this.reviewDrafts = new PullRequestReviewDrafts(this.pullRequestCache, platform.uuid)
+    this.pullRequests = new PullRequestDirectory(connectionFor, organizationId, this.offlineCache)
+    this.pullRequestDiffs = new PullRequestDiffs(connectionFor, this.pullRequests, this.offlineCache)
+    this.pullRequestGuides = new PullRequestGuides(connectionFor, organizationId, this.offlineCache)
+    this.reviewDrafts = new PullRequestReviewDrafts(this.offlineCache, platform.uuid)
     this.pullRequestActions = new PullRequestActions({
       connectionFor,
       organizationId,
@@ -708,7 +708,7 @@ export class SolusApp {
       this.warmTimers.delete(hostId)
       const records = this.threads.threads()
         .filter((thread) => thread.hostId === hostId && !thread.cloudOnly).map((thread) => thread.record)
-      void this.historyPrefetch.warm(hostId, records)
+      void this.historyPrefetch.warmer.warm(hostId, records)
     }, WARM_DELAY_MS))
   }
 
@@ -937,7 +937,7 @@ export class SolusApp {
     this.shells.forgetHost(hostId)
     this.warmedShells.delete(hostId)
     this.threads.forgetHost(hostId)
-    this.historyPrefetch.cancel(hostId)
+    this.historyPrefetch.warmer.cancel(hostId)
     this.runHosts.forgetHost(hostId)
     this.threadList.forgetHost(hostId)
     this.hostSettings.forgetHost(hostId)
@@ -954,7 +954,7 @@ export class SolusApp {
     this.pullRequestDiffs.forgetHost(hostId)
     this.pullRequestGuides.forgetHost(hostId)
     this.reviewDrafts.forgetHost(hostId)
-    void this.pullRequestCache.forgetHost(hostId)
+    void this.offlineCache.forgetHost(hostId)
     this.files.forgetHost(hostId)
     this.modelProfiles.delete(hostId)
     removeKeysWithPrefix(this.platform.storage, conversationOutboxPrefix(hostId))

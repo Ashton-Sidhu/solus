@@ -4,6 +4,8 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 
 const queries = vi.hoisted(() => [] as { cwd: string | null; searchQuery: string }[]);
+const folderInputs = vi.hoisted(() => [] as (string | undefined)[]);
+const browserFolderEntries = vi.hoisted(() => [] as unknown[]);
 
 vi.mock("../../solus/use-checkout-files", () => ({
   useCheckoutAccess: () => ({canReadFiles: true, isPending: false}),
@@ -12,11 +14,21 @@ vi.mock("../settings/appearance/AppearancePreferencesProvider", () => ({
   useAppearancePreferences: () => ({ themeAppearance: "dark" }),
 }));
 vi.mock("./preload-workspace-file", () => ({ preloadWorkspaceFileContents: () => {} }));
-vi.mock("./FileTreeBrowser", () => ({ FileTreeBrowser: () => null }));
+vi.mock("./FileTreeBrowser", () => ({
+  FileTreeBrowser: (props: { folderEntries?: unknown }) => {
+    browserFolderEntries.push(props.folderEntries);
+    return null;
+  },
+}));
 vi.mock("./useFileTreeEntries", () => ({
-  useFileTreeEntries: (input: { cwd: string | null; searchQuery: string }) => {
+  useFileTreeEntries: (input: { cwd: string | null; searchQuery: string; otherFolders?: string }) => {
     queries.push({ cwd: input.cwd, searchQuery: input.searchQuery });
-    return { refresh: () => {}, selectPath: () => {} };
+    folderInputs.push(input.otherFolders);
+    return {
+      refresh: () => {},
+      selectPath: () => {},
+      folderEntries: [{ path: "/work/api/a.ts", label: "api/a.ts" }],
+    };
   },
 }));
 vi.mock("../../components/ui/SheetPane", () => ({
@@ -67,6 +79,31 @@ it("starts unfiltered when the mounted pane switches to another workspace", () =
     render("/second");
     expect(queries.at(-1)).toEqual({ cwd: "/second", searchQuery: "" });
     expect(container.querySelector("input")!.value).toBe("");
+  } finally {
+    act(() => root.unmount());
+    container.remove();
+  }
+});
+
+it("searches the conversation's other folders and shows their matches", () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  try {
+    act(() =>
+      root.render(
+        <ThreadFileNavigatorPane
+          cwd="/first"
+          environmentId={EnvironmentId.make("env")}
+          projectName="Files"
+          otherFolders={"/work/api\0/work/web"}
+          selectedPath={null}
+          onSelectFile={() => {}}
+        />,
+      ),
+    );
+    expect(folderInputs.at(-1)).toBe("/work/api\0/work/web");
+    expect(browserFolderEntries.at(-1)).toEqual([{ path: "/work/api/a.ts", label: "api/a.ts" }]);
   } finally {
     act(() => root.unmount());
     container.remove();

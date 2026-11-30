@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ProviderUpdateOperation } from '@solus/contracts/host-update-types'
-import { AgentSoftware } from '@solus/server/updates/agent-software'
+import { AgentSoftware, type AgentSoftwareOptions } from '@solus/server/updates/agent-software'
 import { ClaudeSoftwareAdapter } from '@solus/server/updates/claude-software-adapter'
 import { AgentExecutable } from '@solus/server/cli-env'
 
@@ -24,7 +24,7 @@ beforeEach(async () => {
 })
 afterEach(async () => { await rm(root, { recursive: true, force: true }) })
 
-function fixture(options: { badChecksum?: boolean; verificationError?: string; downloadError?: boolean; now?: () => number; automatic?: () => boolean; canInstall?: () => boolean } = {}) {
+function fixture(options: { badChecksum?: boolean; verificationError?: string; downloadError?: boolean; now?: () => number; automatic?: () => boolean; canInstall?: () => boolean; activate?: AgentSoftwareOptions['activate'] } = {}) {
   const operations: ProviderUpdateOperation[] = []
   let downloads = 0
   let checks = 0
@@ -39,6 +39,7 @@ function fixture(options: { badChecksum?: boolean; verificationError?: string; d
     root,
     automatic: options.automatic,
     canInstall: options.canInstall,
+    activate: options.activate,
     existingBinary: () => join(root, 'external', 'claude'),
     version: async (binary) => binary === join(root, 'external', 'claude') ? '1.0.0' : executable.selection?.version ?? null,
     download: async (_url, path) => {
@@ -72,6 +73,32 @@ test('only a verified release replaces the selection; the previous executable st
   expect(f.operations.map((operation) => operation.phase)).toEqual(['downloading', 'downloading', 'verifying', 'succeeded'])
   expect(await readdir(root)).toEqual(expect.arrayContaining(['current.json', 'external', 'releases']))
   expect((await readdir(root)).some((name) => name.startsWith('.download-') || name === 'update.lock')).toBe(false)
+})
+
+test('a staged install returns to its caller while activation keeps the previous selection available', async () => {
+  const idle = Promise.withResolvers<void>()
+  const activated = Promise.withResolvers<void>()
+  const f = fixture({
+    activate: async ({ progress, select }) => {
+      progress('waiting')
+      await idle.promise
+      progress('switching')
+      await select()
+    },
+  })
+  f.software.on('changed', () => {
+    if (f.software.status.update?.phase === 'succeeded') activated.resolve()
+  })
+  await f.software.install()
+  const operationId = f.software.status.update?.operationId
+  expect(operationId).toBeDefined()
+  expect(f.software.status.update?.phase).toBe('waiting')
+  expect(f.software.isUpdating).toBe(true)
+  expect(await readFile(join(root, 'current.json'), 'utf8')).toBe(previousSelection)
+  idle.resolve()
+  await activated.promise
+  expect(f.software.status.update).toMatchObject({ operationId, phase: 'succeeded', version: '2.0.0' })
+  expect(new AgentExecutable('claude', root).selection?.version).toBe('2.0.0')
 })
 
 test.each([

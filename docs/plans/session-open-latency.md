@@ -83,14 +83,32 @@ step (up to 500 ms).
 
 ## Opening a session
 
-With `openSession`, the host starts `describeSession` and `watchSession` at
-the same time, and reads the page as soon as the watch has joined. The open
-costs the slowest step, not the sum.
+With `openSession`, the host starts `describeSession`, `watchSession`, and the
+page read at the same time. The open costs the slowest step, not the sum.
 
-- Every open watches, a session with a run too. The watch joins first and
-  replays the running turn; the page is read after it and leaves out that same
-  turn (`running-turn-open.md`). An event after the watch reaches the client
-  live.
-- An older page or a jump to an entry does not describe or watch.
-- `watchIfHistoryRevision` still waits for the page, because it compares the
-  page revision.
+- Every open watches, a session with a run too. The watch replays the running
+  turn. The page read waits for the watch only to learn which turn that is,
+  and leaves out that same turn (`running-turn-open.md`). An event after the
+  watch reaches the client live.
+- An older page or a jump to an entry does not describe or watch. A page read
+  without `openSession` never joins a watch.
+
+## Who owns what
+
+One owner for each step, so the host, Solus Cloud, and each client do a step
+the same way.
+
+| Step | Owner |
+| --- | --- |
+| Request shape | `sessionHistoryPageRequestSchema` in `contracts/session-history.ts` |
+| Provider read | `AgentBackend.loadSessionPage(ProviderPageRequest)` for Claude, Codex, Antigravity, and Replay |
+| Tail of a JSONL file and the page byte budget | `jsonl-tail-reader.ts` (`LazyPageByteBudget`) |
+| Provider page cache | `ProviderHistoryPages.readOrLoad`: one read per key, and a page is saved only if its revision did not change during the read |
+| Page answer (activity, projection, layouts, blocks) | `prepareHistoryPageResponse` in `data/sessions/history-page-response.ts`, for the host and for Solus Cloud |
+| Async questions and artifact layouts | `asyncQuestionStore` and `artifactLayoutStore` |
+| Client reads, device cache, and early reads | `SessionHistoryReader` (`sessionHistoryReader`) in `client-core/session-history-page.ts`, for host pages and Solus Cloud copies |
+| Background warming | `SessionHistoryWarmer` in `client-core` (order, batches, budget, cancel). Each client gives it a target: `session-history-warming.ts` on desktop and web, `HistoryPrefetch` on mobile |
+| Bounded memory cache | `MemoryByteLru` in `client-core`, for desktop, web, and mobile |
+| Cached first paint | `session-open-cache.ts`, for a sidebar open and a restored tab |
+| Restored tabs | `WorkspaceContext.bootstrap` (`SessionBootstrap`) |
+| Startup transcript | `startupTranscript` (`StartupTranscriptCoordinator`) |

@@ -71,7 +71,6 @@ const recordRowSchema = z.object({
   project_root: z.string().nullable(),
   delegation_message_id: z.string().nullable(),
   delegation_depth: z.number().nullable(),
-  delegation_intent: z.enum(['delegate', 'fire_and_forget']).nullable().catch(null),
   delegation_created_at: z.number().nullable(),
   place: z.enum(['chat', 'project']).nullable().catch(null),
   started_by: z.string().nullable(),
@@ -91,7 +90,7 @@ const storedRowSchema = recordRowSchema.extend({
 const RECORD_COLUMN_NAMES = [
   'session_id', 'organization_id', 'publication', 'created_by', 'provider', 'project_path', 'project_remote', 'runner_host_id', 'title', 'custom_title',
   'status', 'model', 'reasoning_effort', 'parent_session_id', 'root_session_id', 'created_at', 'last_activity_at', 'size',
-  'cwd', 'slug', 'is_worktree', 'branch', 'project_root', 'delegation_message_id', 'delegation_depth', 'delegation_intent', 'delegation_created_at',
+  'cwd', 'slug', 'is_worktree', 'branch', 'project_root', 'delegation_message_id', 'delegation_depth', 'delegation_created_at',
   'place', 'started_by', 'codebase_id', 'attached_folders',
 ]
 const RECORD_COLUMNS = sql.raw(RECORD_COLUMN_NAMES.map((name) => `session_records.${name}`).join(', '))
@@ -206,8 +205,8 @@ function parseStoredAttachedFolders(stored: string): SessionAttachedFolder[] {
 }
 
 function delegationFromRow(row: RecordRow): SessionRecordDelegation | null {
-  if (row.delegation_message_id === null || row.delegation_depth === null || row.delegation_intent === null || row.delegation_created_at === null) return null
-  return { messageId: row.delegation_message_id, depth: row.delegation_depth, intent: row.delegation_intent, createdAt: row.delegation_created_at }
+  if (row.delegation_message_id === null || row.delegation_depth === null || row.delegation_created_at === null) return null
+  return { messageId: row.delegation_message_id, depth: row.delegation_depth, createdAt: row.delegation_created_at }
 }
 
 function recordFromRow(row: RecordRow): SessionRecord {
@@ -582,7 +581,7 @@ async function upsertRecordNow(scope: RecordScope, input: SessionRecordUpsert, b
         session_id, organization_id, created_by, publication, started_at, provider, project_path, project_remote, runner_host_id,
         title, custom_title, status, model, reasoning_effort, parent_session_id, root_session_id,
         created_at, last_activity_at, size,
-        cwd, slug, is_worktree, branch, project_root, delegation_message_id, delegation_depth, delegation_intent, delegation_created_at,
+        cwd, slug, is_worktree, branch, project_root, delegation_message_id, delegation_depth, delegation_created_at,
         place, started_by, codebase_id, attached_folders, settled_at, settled_by
       ) VALUES (
         ${merged.sessionId}, ${merged.organizationId}, ${merged.ownerKey}, ${merged.publication}, ${now}, ${merged.provider}, ${merged.projectPath},
@@ -590,7 +589,7 @@ async function upsertRecordNow(scope: RecordScope, input: SessionRecordUpsert, b
         ${merged.model}, ${merged.reasoningEffort}, ${merged.parentSessionId}, ${merged.rootSessionId},
         ${merged.createdAt}, ${merged.lastActivityAt}, ${merged.size},
         ${merged.cwd}, ${merged.slug}, ${merged.isWorktree ? 1 : 0}, ${merged.branch}, ${merged.projectRoot},
-        ${merged.delegation?.messageId ?? null}, ${merged.delegation?.depth ?? null}, ${merged.delegation?.intent ?? null}, ${merged.delegation?.createdAt ?? null},
+        ${merged.delegation?.messageId ?? null}, ${merged.delegation?.depth ?? null}, ${merged.delegation?.createdAt ?? null},
         ${merged.place}, ${merged.startedBy ? JSON.stringify(merged.startedBy) : null},
         ${merged.codebaseId}, ${JSON.stringify(merged.attachedFolders)},
         ${bornSettled ? merged.lastActivityAt : null}, ${bornSettled ? 'idle' : null}
@@ -617,7 +616,6 @@ async function upsertRecordNow(scope: RecordScope, input: SessionRecordUpsert, b
         project_root = excluded.project_root,
         delegation_message_id = excluded.delegation_message_id,
         delegation_depth = excluded.delegation_depth,
-        delegation_intent = excluded.delegation_intent,
         delegation_created_at = excluded.delegation_created_at,
         place = COALESCE(session_records.place, excluded.place),
         started_by = COALESCE(session_records.started_by, excluded.started_by),

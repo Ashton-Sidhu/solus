@@ -3,7 +3,7 @@ import { createLogger } from '../../logger'
 import { attentionActionForStatus } from '../../attention/attention-service'
 import { finishedSummary } from '../../attention/finished-summary'
 import type { AttentionKind } from '@solus/contracts/attention-types'
-import { hasPendingAsyncQuestion, pendingAsyncQuestions } from '../../data/sessions/async-questions'
+import { asyncQuestionStore } from '../../data/sessions/async-questions'
 import { ANY_ORGANIZATION } from '../../admission/principal'
 import { setSessionRecordStatus } from '../../data/sessions/session-records'
 import { clearForeignTaskSnapshot } from '../../data/tasks/foreign-tasks'
@@ -20,7 +20,7 @@ const log = createLogger('SessionRuntime', 'session-statuses.ts')
 
 /** The `session.statusChanged` field for a waiting message-mode question; absent when there is none. */
 function pendingQuestionFact(sessionId: string): { hasPendingQuestion?: true } {
-  return hasPendingAsyncQuestion(sessionId) ? { hasPendingQuestion: true } : {}
+  return asyncQuestionStore.hasPending(sessionId) ? { hasPendingQuestion: true } : {}
 }
 
 /** What the status feed says waits for the person. */
@@ -80,7 +80,7 @@ export class SessionStatuses {
    *  the sessions it sent work to, until they report, and its live MCP tasks
    *  (docs/plans/mcp-first-class.md §12.5), until they end. */
   holdsOutsideRun(sessionId: string): boolean {
-    return !!this.rt.orchestration?.isAwaitingReplies(sessionId) || !!this.rt.mcpTaskHolds?.(sessionId)
+    return !!this.rt.orchestration?.isWaitingForAgents(sessionId) || !!this.rt.mcpTaskHolds?.(sessionId)
   }
 
   /** True while the session's turn has ended and it waits in 'background' only
@@ -250,7 +250,7 @@ export class SessionStatuses {
     // A message-mode question is an open decision, even after its turn has
     // completed. It does not change the provider's running/completed status.
     if (!pending && (newStatus === 'running' || newStatus === 'completed' || newStatus === 'background' || newStatus === 'idle')) {
-      const asyncQuestion = pendingAsyncQuestions(sessionId).at(-1)
+      const asyncQuestion = asyncQuestionStore.pendingQuestions(sessionId).at(-1)
       if (asyncQuestion) {
         const projectKey = session?.gitContext?.repoRoot
           ?? session?.runInput?.projectPath

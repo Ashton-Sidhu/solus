@@ -281,3 +281,67 @@ test('stream startup overlaps with microphone acquisition and cancels if microph
     runes.dispose()
   }
 })
+
+test('leading silence stays out of the stream until speech starts and keeps the stream alive', async () => {
+  const runes = new SvelteRunes()
+  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  const workletDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'AudioWorkletNode')
+  try {
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [] }) } } })
+    Object.defineProperty(globalThis, 'AudioWorkletNode', { configurable: true, value: class {} })
+    const harnessPath = runes.module('silence-gate-harness', `
+      export const track = () => {}
+      export const disposePcmCaptureResources = async () => {}
+      export const warmPcmCapture = () => {}
+      export class PcmCapture {
+        static current
+        constructor(stream, onChunk) { this.emit = onChunk; PcmCapture.current = this }
+        async start() {} stop() {}
+      }
+      export const feeds = []
+      export let keepalives = 0
+      export const api = {
+        async warmTranscription(req) { if (!req) keepalives++ },
+        async voiceStreamStart() { return { streamId: 'stream-1' } },
+        async voiceStreamFeed(request) { feeds.push(request.samples.length); return { stable: '', tentative: 'hello' } },
+        async voiceStreamFinish() { return { error: null, transcript: 'hello' } },
+        async voiceStreamCancel() {},
+        async transcribeAudio() { return { error: null, transcript: 'hello' } },
+        async logVoiceTranscription() {},
+      }
+      export const serverConnections = { apiFor() { return api } }
+      export const hosts = { transcription: { id: 'device', capabilityRecord: { voiceStreaming: true } } }
+    `)
+    const source = runes.source('silence-gate-recorder', 'packages/workspace-ui/src/lib/voice-recorder.svelte.ts', {
+      '@solus/contracts/voice-dictionary': SvelteRunes.file('packages/contracts/src/voice-dictionary.ts'),
+      '@solus/contracts/voice-audio': SvelteRunes.file('packages/contracts/src/voice-audio.ts'),
+      './voice-stream': SvelteRunes.file('packages/workspace-ui/src/lib/voice-stream.ts'),
+      './analytics': harnessPath, './pcm-capture': harnessPath,
+      '@solus/client-core/server-connections': harnessPath,
+      '../contexts/hosts/hosts.svelte': harnessPath,
+      'zod': SvelteRunes.file('node_modules/zod/index.js'),
+    })
+    const harness = await import(harnessPath)
+    const { VoiceRecorder } = await import(source)
+    const recorder = new VoiceRecorder(() => 1500)
+    await recorder.start()
+    // 16 seconds of leading silence must not trigger any stream feed, but must refresh keepalive.
+    for (let i = 0; i < 40; i++) harness.PcmCapture.current.emit({ samples: new Float32Array(6_400) })
+    await Promise.resolve()
+    expect(harness.feeds).toEqual([])
+    expect(harness.keepalives).toBe(1)
+    // First speech chunk feeds the 4,000-sample pre-roll plus the 640-sample speech chunk.
+    harness.PcmCapture.current.emit({ samples: new Float32Array(640).fill(0.1) })
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(harness.feeds).toEqual([4_640])
+    recorder.cancel()
+    recorder.dispose()
+  } finally {
+    if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor)
+    else Reflect.deleteProperty(globalThis, 'navigator')
+    if (workletDescriptor) Object.defineProperty(globalThis, 'AudioWorkletNode', workletDescriptor)
+    else Reflect.deleteProperty(globalThis, 'AudioWorkletNode')
+    runes.dispose()
+  }
+})

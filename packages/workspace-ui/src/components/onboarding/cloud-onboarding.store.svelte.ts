@@ -49,6 +49,7 @@ class CloudOnboardingStore {
 
   linkCode = $state<UplinkEnrollmentTicket | null>(null)
   linkError = $state<string | null>(null)
+  isRequestingLinkCode = $state(false)
   private linkPoll: ReturnType<typeof setInterval> | null = null
 
   sharingServerId = $state<string | null>(null)
@@ -279,9 +280,10 @@ class CloudOnboardingStore {
 
   async requestLinkCode(): Promise<void> {
     const source = uplinkAccountSource()
-    if (!source) return
+    if (!source || this.isRequestingLinkCode) return
     this.linkError = null
-    const ticket = await source.issueEnrollmentTicket()
+    this.isRequestingLinkCode = true
+    const ticket = await source.issueEnrollmentTicket().finally(() => (this.isRequestingLinkCode = false))
     if (!ticket) {
       this.linkError = 'Solus Cloud did not give a link code. Try again.'
       return

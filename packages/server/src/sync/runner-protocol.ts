@@ -57,7 +57,6 @@ export const sessionRecordUpsertWireSchema: z.ZodType<SessionRecordUpsert> = z.o
   delegation: z.object({
     messageId: z.string().max(256),
     depth: z.number().int().nonnegative(),
-    intent: z.enum(['delegate', 'fire_and_forget']),
     createdAt: z.number(),
   }).nullable().optional(),
   place: sessionPlaceSchema.nullable().optional(),

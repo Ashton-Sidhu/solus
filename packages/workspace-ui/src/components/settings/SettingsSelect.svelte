@@ -44,7 +44,7 @@
         variant="outline"
         size={compact ? "xs" : "sm"}
         aria-label={ariaLabel}
-        class="{compact ? 'text-xs' : 'h-8 min-w-24 rounded-lg px-2.5 text-[length:inherit]'} justify-between gap-1.5 border-input bg-white font-normal text-foreground shadow-xs/5 hover:bg-white hover:text-foreground aria-expanded:border-(--solus-accent) aria-expanded:bg-white dark:bg-input/30 dark:hover:bg-input/30 dark:aria-expanded:bg-input/30"
+        class="{compact ? 'text-xs' : 'h-8 min-w-24 rounded-lg px-2.5 text-[length:inherit]'} cursor-pointer justify-between gap-1.5 border-input bg-white font-normal text-foreground shadow-xs/5 hover:bg-white hover:text-foreground aria-expanded:border-(--solus-accent) aria-expanded:bg-white dark:bg-input/30 dark:hover:bg-input/30 dark:aria-expanded:bg-input/30"
         {disabled}
       >
         <span class="truncate">{selectedLabel}</span>

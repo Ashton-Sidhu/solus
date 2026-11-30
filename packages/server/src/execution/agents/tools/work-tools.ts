@@ -14,7 +14,7 @@ import { createLogger } from '../../../logger'
 import type { AgentTool } from './agent-tool'
 import { readWorkFile } from './work-file'
 import { previewArtifactHtml, saveCheckPreview } from '../../../data/works/artifact-preview'
-import { keepArtifactVersionLayout } from '../../../data/works/artifact-layout'
+import { artifactLayoutStore } from '../../../data/works/artifact-layout'
 import type { ArtifactLayout } from '@solus/contracts/artifact-page'
 import { ANY_ORGANIZATION } from '../../../admission/principal'
 import { randomUUID } from 'node:crypto'
@@ -80,7 +80,7 @@ export interface WorkToolDeps {
 
 /** The frame of an artifact's saved version, measured as `render_artifact` measures a new one. */
 async function savedArtifactLayout(workId: string, contentVersion: number, html: string, deps: WorkToolDeps): Promise<ArtifactLayout | undefined> {
-  return keepArtifactVersionLayout(workId, contentVersion, await saveCheckPreview(html, deps.preview))
+  return artifactLayoutStore.keepVersionLayout(workId, contentVersion, await saveCheckPreview(html, deps.preview))
 }
 
 // ─── Schemas (raw zod shapes, reused by every shape we export) ───

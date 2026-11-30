@@ -136,9 +136,16 @@ export const UI_TO_SDK_PERMISSION_MODE = {
 // `allowedTools` cannot do this — it auto-approves, it does not filter.
 // CronCreate, CronDelete, and CronList stay: they schedule a prompt in this
 // session, and the query stays open while one is pending (ScheduledWakes).
+//
+// The person's claude.ai connector to Solus is withheld too. A run already has
+// every Solus tool as `mcp__solus__*`, bound to its session. Through the
+// connector the same tools reach the host as an outside app, with no session:
+// a session it starts has no parent, reports to no one, and works in the home
+// folder.
 const BLOCKED_TOOLS = [
   'RemoteTrigger',
   'Skill(schedule)',
+  'mcp__claude_ai_Solus',
 ]
 
 // Setup installs Claude on the host; the app does not ship the SDK's CLI.

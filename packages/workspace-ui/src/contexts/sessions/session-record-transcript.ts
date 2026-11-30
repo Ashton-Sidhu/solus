@@ -1,4 +1,4 @@
-import { requestSessionHistoryPage } from '@solus/client-core/session-history-page'
+import { sessionHistoryReader } from '@solus/client-core/session-history-page'
 import { serverConnections } from '@solus/client-core/server-connections'
 import type { Message, SessionMeta } from '@solus/contracts/types'
 import type { SessionHistoryPage, WireSessionLoadMessage } from '@solus/contracts/session-history'
@@ -36,7 +36,7 @@ export async function readSessionRecordPage(workspace: SurfaceContext, serverId:
     ? (await api.hostsLinkedSessionPage(request.linkedHostId, meta.sessionId, request.before ?? null, request.turnLimit)).page
     : request.viaParentId
     ? await api.sessionLineageHistory(request.viaParentId, meta.sessionId, request.before, request.turnLimit)
-    : await requestSessionHistoryPage(api, {
+    : await sessionHistoryReader.consumeOrLoad(api, undefined, {
     sessionId: meta.sessionId,
     projectPath: meta.projectPath,
     provider: meta.provider,

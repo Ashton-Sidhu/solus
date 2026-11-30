@@ -3,7 +3,9 @@
   import { Search as MagnifyingGlassIcon, CircleAlert as WarningCircleIcon } from "@lucide/svelte";
   import FileIcon from "../ui/file-icon/FileIcon.svelte";
   import type { FileMatch } from "@solus/contracts/types";
-  import { getWorkspaceContext, getSessionEnvironmentStore } from "../../contexts";
+  import { codebasesStore, getWorkspaceContext, getSessionEnvironmentStore } from "../../contexts";
+  import { codebaseOf } from "../../contexts/workspace/run-location";
+  import { folderOfPath, otherSearchFoldersOfRun, searchFolders, searchScopeName } from "../../lib/search-folders";
   import { requestInputFocus } from "../../lib/inputFocus";
   import { cn } from "../../lib/utils";
   import { isImeKey } from "../../lib/ime";
@@ -39,11 +41,22 @@
   let searchGeneration = 0;
 
   const targetTabId = $derived(tabId ?? session.focusedChatTabId ?? session.activeTabId);
-  const environment = $derived(environmentStore.environmentFor(session.sessionFor(targetTabId)?.run));
+  const targetSession = $derived(session.sessionFor(targetTabId));
+  const environment = $derived(environmentStore.environmentFor(targetSession?.run));
   const searchCwd = $derived(environment.cwd);
-  const scopeName = $derived(
-    environment.isolated ? environment.name : (searchCwd ? hostPathBaseName(searchCwd) : "project"),
+  // The working directory first, then the session's other folders on its host. A
+  // string key, so a new array of the same folders does not search again.
+  const searchRootsKey = $derived(
+    searchFolders(searchCwd, otherSearchFoldersOfRun(targetSession?.run, targetSession, codebasesStore)).join("\0"),
   );
+  const scopeName = $derived(
+    searchScopeName(
+      environment.isolated ? environment.name : (searchCwd ? hostPathBaseName(searchCwd) : "project"),
+      searchRootsKey ? searchRootsKey.split("\0").length : 0,
+      codebasesStore.codebaseOf(codebaseOf(targetSession?.run) ?? "")?.name,
+    ),
+  );
+  let searchedRoots: string[] = [];
 
   useScope("go-to-file", { exclusive: true, active: () => open });
   useKeybinding("go-to-file.close", () => close());
@@ -53,12 +66,12 @@
     requestInputFocus();
   }
 
-  async function runSearch(text: string, cwd: string) {
+  async function runSearch(text: string, roots: string[]) {
     const generation = ++searchGeneration;
     isPending = true;
     let result: { files: FileMatch[] };
     try {
-      result = await session.apiFor(targetTabId).searchFiles(text, cwd, session.ctxFor(targetTabId));
+      result = await session.apiFor(targetTabId).searchFiles(text, roots, session.ctxFor(targetTabId));
     } catch (error) {
       if (generation !== searchGeneration) return;
       files = [];
@@ -67,6 +80,7 @@
       return;
     }
     if (generation !== searchGeneration) return;
+    searchedRoots = roots;
     // Directories are ranked first by the shared file handler because the
     // composer's `@` menu navigates into them. This picker only opens files.
     files = result.files.filter((file) => !file.isDir);
@@ -77,9 +91,9 @@
 
   $effect(() => {
     const text = query;
-    const cwd = searchCwd;
+    const rootsKey = searchRootsKey;
     if (debounceTimer) clearTimeout(debounceTimer);
-    if (!open || !cwd) {
+    if (!open || !rootsKey) {
       searchGeneration += 1;
       isPending = false;
       return;
@@ -87,7 +101,7 @@
     // Pending from the keystroke, not from the debounced call: an empty list
     // must not read "No files match" before the first search has even run.
     isPending = true;
-    debounceTimer = setTimeout(() => void runSearch(text, cwd), DEBOUNCE_MS);
+    debounceTimer = setTimeout(() => void runSearch(text, rootsKey.split("\0")), DEBOUNCE_MS);
     return () => {
       if (debounceTimer) clearTimeout(debounceTimer);
     };
@@ -107,9 +121,11 @@
     });
   });
 
+  /** A file of another folder opens the Files pane on that folder. */
   function openFile(file: FileMatch) {
     open = false;
-    session.openFileInFiles({ path: file.path }, targetTabId);
+    const folder = folderOfPath(searchedRoots, file.path);
+    session.openFileInFiles({ path: file.path }, targetTabId, folder !== searchedRoots[0] ? folder : undefined);
   }
 
   function onSearchKeydown(e: KeyboardEvent) {
@@ -193,7 +209,7 @@
         aria-label="Files"
       >
         {#each files as file, index (file.path)}
-          {@const parts = splitFilePath(file.display)}
+          {@const parts = splitFilePath(file.label ?? file.display)}
           {@const selected = index === selectedIndex}
           <button
             type="button"
@@ -219,7 +235,7 @@
             </span>
             <span
               class="min-w-0 truncate text-[length:calc(.75rem*var(--solus-font-scale,1))] text-(--solus-text-tertiary)"
-              title={file.display}
+              title={file.label ?? file.display}
             >
               {@render highlighted(
                 parts.directory,

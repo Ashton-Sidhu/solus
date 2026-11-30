@@ -1,7 +1,7 @@
 import { activityFor } from '../../data/activity/activity'
 import { createLogger } from '../../logger'
 import { linkSessionOutput } from '../../data/tasks/task-attachments'
-import { saveAsyncQuestion } from '../../data/sessions/async-questions'
+import { asyncQuestionStore } from '../../data/sessions/async-questions'
 import { DEFAULT_EXECUTION_PREFERENCES } from '@solus/contracts/settings'
 import { ANY_ORGANIZATION } from '../../admission/principal'
 import { clearForeignTaskSnapshot } from '../../data/tasks/foreign-tasks'
@@ -15,6 +15,7 @@ import { indexLivePlan } from '../../plans/plan-index'
 import type { SessionRuntime } from '../session-runtime'
 import { eventHasQuestionId } from './input-requests'
 import type { PendingStart } from './run-launcher'
+import type { BackgroundSessionTitleRequest } from './background-session-title'
 import { linkPreparedTask } from './run-task-context'
 import { backgroundWorkHolds } from './background-work'
 import type { TurnOutcome } from './derived-status'
@@ -413,6 +414,21 @@ export class ProviderEvents {
           // here creates a second link that resolves to the same conversation.
           void linkPreparedTask(firstDispatchRun, initSessionId)
         }
+        // The host names a new session at its first init, whether or not a
+        // client watches it. A fork and a provider switch keep the name they have.
+        if (firstDispatchRun && !firstDispatchRun.input.forked && !pendingHandoff) {
+          const naming: BackgroundSessionTitleRequest = {
+            sessionId: initSessionId,
+            isNewSession: true,
+            prompt: firstDispatchRun.options.displayPrompt ?? firstDispatchRun.options.prompt,
+            cwd: firstDispatchRun.input.workingDirectory,
+            preferences: firstDispatchRun.input.executionPreferences,
+            images: { imageAttachments: firstDispatchRun.options.imageAttachments, imageAttachmentRefs: firstDispatchRun.options.imageAttachmentRefs },
+          }
+          if (firstDispatchRun.title) naming.title = firstDispatchRun.title
+          if (firstDispatchRun.actor) naming.actor = firstDispatchRun.actor
+          this.rt.emit('session-started', naming)
+        }
         this.rt.statuses.notifyActiveWork()
       }
 
@@ -435,7 +451,7 @@ export class ProviderEvents {
         if (event.type === 'session_changed_files_updated') {
           this.rt.reportToActiveRun(session.sessionId, (run) => this.rt.orchestration?.runEvent(run, event))
         } else if (event.type === 'question_request' && event.responseMode === 'message') {
-          if (!saveAsyncQuestion(session.sessionId, agentSessionId, event)) return
+          if (!asyncQuestionStore.saveQuestion(session.sessionId, agentSessionId, event)) return
           this.rt.statuses.questionsChanged(agentSessionId, session.sessionId)
           this.rt.reportToActiveRun(session.sessionId, (run) => this.rt.orchestration?.runEvent(run, event))
         } else if (event.type === 'permission_request' || event.type === 'question_request') {

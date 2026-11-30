@@ -1,12 +1,14 @@
 import { useNavigation } from "@react-navigation/native";
 import type { ConversationStore } from "@solus-mobile/features/conversation/conversation-store";
-import { T, useGT, useMessages } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
+import type { RefObject } from "react";
 import { View } from "react-native";
+import { KeyboardController } from "react-native-keyboard-controller";
 
+import type { ComposerEditorHandle } from "../components/ComposerEditor";
 import { ComposerInlineControl } from "../components/ComposerToolbar";
-import { AppText as Text } from "../components/ui/AppText";
-import * as Dialog from "../components/ui/Dialog";
-import { NewTaskWorkspaceIcon } from "../features/threads/NewTaskDraftScreen";
+import { Menu } from "../components/ui/Menu";
+import { NewTaskWorkspaceControls } from "../features/threads/NewTaskWorkspaceControls";
 import { resolveNewTaskWorkspaceLabel } from "../features/threads/new-task-context-presentation";
 import { useFolderBranch } from "./CheckoutGit";
 import { checkoutBranch } from "./checkout-git";
@@ -36,88 +38,48 @@ function CodebaseControl(props: {
   const label = codebase.needsChoice
     ? gt("Choose codebase")
     : (selected?.name ?? gt("No codebase"));
-  const choose = () =>
-    Dialog.alert(gt("Codebase"), undefined, [
-      ...codebase.options.map((option) => ({
-        text: option.name,
-        onPress: () => onChoose(option.id),
-      })),
-      { text: gt("No codebase"), onPress: () => onChoose(null) },
-      { text: gt("Cancel"), style: "cancel" as const },
-    ]);
-  return (
-    <ChoiceControl
-      accessibilityHint={gt("Chooses the codebase of the new thread")}
-      accessibilityLabel={gt("Codebase: {codebase}", { codebase: label })}
+  const accessibilityLabel = gt("Codebase: {codebase}", { codebase: label });
+  const control = (
+    <ComposerInlineControl
+      accessibilityLabel={accessibilityLabel}
+      chevronDirection="right"
       disabled={props.disabled}
       icon="folder"
       label={label}
-      needsChoice={codebase.needsChoice}
-      onPress={choose}
+      maxWidth="100%"
+      static
+      {...(codebase.needsChoice ? { tone: "warning" as const } : {})}
     />
   );
-}
-
-/** A control that opens a list of choices. It has the warning tone while the person must choose. */
-function ChoiceControl(props: {
-  readonly accessibilityHint: string;
-  readonly accessibilityLabel: string;
-  readonly disabled: boolean;
-  readonly icon: "folder" | "folder.badge.plus";
-  readonly label: string;
-  readonly needsChoice: boolean;
-  readonly onPress: () => void;
-}) {
-  const { needsChoice, ...control } = props;
   return (
     <View className="min-w-0 shrink">
-      {needsChoice ? (
-        <ComposerInlineControl
-          {...control}
-          chevronDirection="right"
-          maxWidth="100%"
-          tone="warning"
-        />
-      ) : (
-        <ComposerInlineControl {...control} chevronDirection="right" maxWidth="100%" />
+      {props.disabled ? control : (
+        <Menu
+          accessibilityLabel={accessibilityLabel}
+          title={gt("Codebase")}
+          actions={[
+            ...codebase.options.map((option) => ({
+              id: `codebase:${option.id}`,
+              title: option.name,
+              state: option.id === codebase.codebaseId ? ("on" as const) : ("off" as const),
+            })),
+            {
+              id: "none",
+              title: gt("No codebase"),
+              state: !codebase.needsChoice && codebase.codebaseId === null ? "on" : "off",
+            },
+          ]}
+          onPressAction={({ nativeEvent: { event } }) => {
+            if (event === "none") onChoose(null);
+            else {
+              const option = codebase.options.find(({ id }) => `codebase:${id}` === event);
+              if (option) onChoose(option.id);
+            }
+          }}
+        >
+          {control}
+        </Menu>
       )}
-    </View>
-  );
-}
-
-/** The branch of the checkout, or the base of the new worktree. A plain folder has no branch: each repository then starts from its own default branch. */
-function BranchControl(props: {
-  readonly startsNewWorktree: boolean;
-  readonly isRepo: boolean;
-  readonly branch: string;
-  readonly disabled: boolean;
-  readonly onPress: () => void;
-}) {
-  const gt = useGT();
-  if (props.startsNewWorktree && !props.isRepo) {
-    return (
-      <View className="min-h-8 min-w-0 shrink justify-center px-2">
-        <Text className="text-sm text-foreground-muted" numberOfLines={1}>
-          <T>Default branches</T>
-        </Text>
-      </View>
-    );
-  }
-  return (
-    <View className="min-w-0 shrink">
-      <ComposerInlineControl
-        accessibilityLabel={
-          props.startsNewWorktree
-            ? gt("Base branch: {branch}", { branch: props.branch })
-            : gt("Branch: {branch}", { branch: props.branch })
-        }
-        chevronDirection="right"
-        disabled={props.disabled || !props.isRepo}
-        icon="arrow.triangle.branch"
-        label={props.branch}
-        maxWidth="100%"
-        onPress={props.onPress}
-      />
     </View>
   );
 }
@@ -132,6 +94,7 @@ export function DraftWorkspaceControls(props: {
   readonly store: ConversationStore;
   readonly disabled: boolean;
   readonly draftKey?: string;
+  readonly editorRef: RefObject<ComposerEditorHandle | null>;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -157,6 +120,11 @@ export function DraftWorkspaceControls(props: {
     messages,
   );
   const route = { environmentId: hostId, threadId: controller.run.sessionId };
+  const openContextPicker = (name: "NewTaskRepositories" | "NewTaskBranch") => {
+    props.editorRef.current?.blur();
+    void KeyboardController.dismiss({ animated: true });
+    navigation.navigate(name, route);
+  };
   const newWorktreeBase = projectBranch ?? REPOSITORY_DEFAULTS_BASE;
   const branchLabel =
     base ?? meta.run.checkoutBranch ?? projectBranch ??
@@ -177,53 +145,22 @@ export function DraftWorkspaceControls(props: {
   };
 
   return (
-    <View className="flex-row flex-wrap items-center gap-x-1 px-2 pb-1">
-      <CodebaseControl codebase={codebase} onChoose={chooseCodebase} disabled={props.disabled} />
-      <ComposerInlineControl
-        accessibilityHint={
-          startsNewWorktree
-            ? gt("Switches to the current checkout")
-            : gt("Switches to a new worktree")
-        }
-        accessibilityLabel={workspaceLabel}
-        // A plain folder can get a worktree only through the repositories of its codebase.
-        disabled={
-          props.disabled || branch.kind === "unknown" || !(isRepo || choices.tracksGitRepositories)
-        }
-        renderIcon={(size) => (
-          <NewTaskWorkspaceIcon
-            workspaceMode={workspaceMode}
-            worktreePath={meta.run.checkoutWorktree}
-            size={size}
-          />
-        )}
-        label={workspaceLabel}
-        maxWidth="100%"
-        onPress={() => controller.chooseWorktreeBase(startsNewWorktree ? null : newWorktreeBase)}
-        showChevron={false}
-      />
-      {startsNewWorktree && (choices.choices?.length ?? 0) > 0 ? (
-        <ChoiceControl
-          accessibilityHint={gt("Chooses the repositories the new worktree holds")}
-          accessibilityLabel={gt("Repositories in the new worktree: {selection}", {
-            selection: selection.label,
-          })}
-          disabled={props.disabled}
-          icon="folder.badge.plus"
-          label={selection.label}
-          needsChoice={selection.needsChoice}
-          onPress={() => navigation.navigate("NewTaskRepositories", route)}
-        />
-      ) : null}
-      {branch.kind !== "no-repository" || startsNewWorktree ? (
-        <BranchControl
-          startsNewWorktree={startsNewWorktree}
-          isRepo={isRepo}
-          branch={branchLabel}
-          disabled={props.disabled}
-          onPress={() => navigation.navigate("NewTaskBranch", route)}
-        />
-      ) : null}
+    <View className="pb-1">
+      <NewTaskWorkspaceControls
+        workspaceMode={workspaceMode}
+        worktreePath={meta.run.checkoutWorktree}
+        workspaceLabel={workspaceLabel}
+        canToggleWorkspace={branch.kind !== "unknown" && (isRepo || choices.tracksGitRepositories)}
+        disabled={props.disabled}
+        isGitRepo={isRepo}
+        branchLabel={branch.kind === "no-repository" ? undefined : branchLabel}
+        repositorySelection={(choices.choices?.length ?? 0) > 0 ? selection : undefined}
+        onToggleWorkspace={() => controller.chooseWorktreeBase(startsNewWorktree ? null : newWorktreeBase)}
+        onChooseRepositories={() => openContextPicker("NewTaskRepositories")}
+        onChooseBranch={() => openContextPicker("NewTaskBranch")}
+      >
+        <CodebaseControl codebase={codebase} onChoose={chooseCodebase} disabled={props.disabled} />
+      </NewTaskWorkspaceControls>
     </View>
   );
 }

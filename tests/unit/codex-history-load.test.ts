@@ -191,11 +191,11 @@ test('history profiling preserves reads and reports the failing stage', async ()
   const { flushLogs } = await import('@solus/server/logger')
   client.summaryOnly = true
   const backend = new CodexBackend()
-  const page = await backend.loadSessionPage('profile-success', undefined, 10)
+  const page = await backend.loadSessionPage({ sessionId: 'profile-success', turnLimit: 10 })
   expect(page.messages.some((message) => message.content === 'Persisted prompt')).toBe(true)
   expect(client.requests.map((request) => request.method)).toEqual(['thread/turns/list', 'thread/items/list'])
   client.readError = new FakeCodexRpcError('permission denied', -32000)
-  await expect(backend.loadSessionPage('profile-failure', undefined, 10)).rejects.toThrow('permission denied')
+  await expect(backend.loadSessionPage({ sessionId: 'profile-failure', turnLimit: 10 })).rejects.toThrow('permission denied')
   flushLogs()
   const logs: HistoryProfileLog[] = readFileSync(process.env.SOLUS_DEV_LOG!, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
   const success = logs.findLast((entry) => entry.msg === 'codex_history_page_profile' && entry.sessionId === 'profile-success')
@@ -205,16 +205,19 @@ test('history profiling preserves reads and reports the failing stage', async ()
     .toMatchObject({ succeeded: false, failedStage: 'turns', itemRequests: 0 })
 })
 
-test('a validated idle Codex page reads its items once and a file append invalidates it', async () => {
+test('a validated idle Codex page skips app-server IPC on warm hits and a file append invalidates it', async () => {
   const path = join(dataDir, 'rollout.jsonl')
   writeFileSync(path, '{}')
   client.summaryOnly = true
   client.historyPath = path
   const backend = new CodexBackend()
-  const read = () => backend.loadSessionPage('cached', undefined, 10, undefined, true)
+  const read = () => backend.loadSessionPage({ sessionId: 'cached', turnLimit: 10, cachePage: true })
   const first = await read()
   expect(first.messages.length).toBeGreaterThan(0)
+  const requestsAfterCold = client.requests.length
   expect(await read()).toEqual(first)
+  // Warm hit validates the rollout file revision on disk with zero app-server RPCs.
+  expect(client.requests.length).toBe(requestsAfterCold)
   const itemReads = () => client.requests.filter(call => call.method === 'thread/items/list').length
   expect(itemReads()).toBe(1)
   appendFileSync(path, '\n{}')

@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, expect, mock, test } from 'bun:test'
+import { HOST_ADDRESS_SOURCES } from '@solus/contracts/host-addresses'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -35,7 +36,7 @@ test('a page continues after the last delivery shown, through deliveries that ar
   await store.insertWebhook({
     id: 'wh-1', organizationId: 'local', ownerKey: 'user:owner', name: 'Repo', enabled: true, project: null,
     verification: { scheme: 'none', reason: 'Test sender accepts only a URL.' }, replayKey: null, actions: [],
-    createdBy: { kind: 'system' }, copiedUrlHash: null, lostCount: 0, lostAt: null, createdAt: 1, updatedAt: 1,
+    createdBy: { kind: 'system' }, addresses: [...HOST_ADDRESS_SOURCES], copiedUrlHash: null, lostCount: 0, lostAt: null, createdAt: 1, updatedAt: 1,
   })
   // Five deliveries: three in one millisecond, two earlier.
   const arrivals: Array<[string, number]> = [['d-a', 1_000], ['d-b', 1_000], ['d-c', 1_000], ['d-d', 900], ['d-e', 800]]
