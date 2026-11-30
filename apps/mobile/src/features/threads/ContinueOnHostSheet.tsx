@@ -4,9 +4,9 @@ import type { SessionContinuationTarget } from "@solus/contracts/session-continu
 import { continueTargetRows } from "@solus-mobile/features/conversation/lib/session-continuation";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import * as Haptics from "expo-haptics";
-import { T, useGT } from "gt-react-native";
+import { useGT } from "gt-react-native";
 import { useState } from "react";
-import { Platform, ScrollView, View } from "react-native";
+import { ActivityIndicator, Platform, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppBar } from "../../components/ui/AppBar";
@@ -17,7 +17,6 @@ import { ScreenContent } from "../../components/ui/ScreenContent";
 import { SheetHeader } from "../../components/ui/SheetHeader";
 import { NativeStackScreenOptions } from "../../native/StackHeader";
 import { useEnvironmentQuery } from "../../state/query";
-import { continueBlockText } from "./continue-block-text";
 import { sessionDetailAtom } from "../../solus/session-detail";
 import {
   continuationTargetsQuery,
@@ -34,9 +33,9 @@ const OS_SYMBOLS = {
 
 /**
  * The hosts a session can continue on (port of T3 `ThreadHandoffSheet`, #44775).
+ * Each row is the host's icon and label, and a disabled one its short reason.
  * Picking one asks the session's host to continue it there and closes the
- * sheet; the notice above the composer shows how it goes. The copy here stays
- * usable: it is not read-only in Solus.
+ * sheet; the notice above the composer shows how it goes.
  */
 export function ContinueOnHostSheet({ route }: StaticScreenProps<ContinueTarget>) {
   const { environmentId, threadId } = route.params;
@@ -80,34 +79,19 @@ export function ContinueOnHostSheet({ route }: StaticScreenProps<ContinueTarget>
       contentContainerClassName="px-5 pt-4"
       contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 16) + 8 }}
     >
-      <Text className="pb-2 text-sm leading-normal text-foreground-secondary">
-        <T>
-          The next turn runs on the host you pick. The conversation and the code go with it,
-          including changes you have not committed.
-        </T>
-      </Text>
-      {block === null ? null : (
-        <Text accessibilityRole="alert" className="pt-2 text-sm text-danger-foreground">
-          {continueBlockText(block, gt)}
-        </Text>
-      )}
       {targets.data === null ? (
-        <Text className="pt-4 text-sm text-foreground-muted">
-          {targets.error ?? gt("Asking hosts…")}
-        </Text>
+        targets.error ? (
+          <Text className="pt-4 text-sm text-foreground-muted">{targets.error}</Text>
+        ) : (
+          <ActivityIndicator accessibilityLabel={gt("Loading hosts")} className="pt-4" />
+        )
       ) : rows.length === 0 ? (
-        <Text className="pt-4 text-sm text-foreground-muted">
-          <T>This host reaches no other host. Add one in Settings.</T>
-        </Text>
+        <Text className="pt-4 text-sm text-foreground-muted">{gt("No other host")}</Text>
       ) : (
         rows.map(({ target, disabled }, index) => (
           <ListChoiceRow
             key={target.hostId}
-            label={
-              starting === target.hostId
-                ? gt("Continuing on {host}…", { host: target.label })
-                : target.label
-            }
+            label={target.label}
             leading={target.os === null ? undefined : (
               <SymbolView
                 accessibilityLabel={target.os === "macos" ? "macOS" : target.os === "windows" ? "Windows" : "Linux"}

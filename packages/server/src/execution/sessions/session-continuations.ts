@@ -352,11 +352,12 @@ export function promptContextOf(sessionId: string, input: SessionRunInput): IpcC
 
 const OS_OF_PLATFORM = new Map<string, SessionContinuationTarget['os']>([['darwin', 'macos'], ['win32', 'windows'], ['linux', 'linux']])
 
+/** A disabled target's reason, in the words every client shows on its row: "Offline", "Not reachable", or "{Agent} not signed in". */
 const REASON_OF_STATUS = {
-  'unreachable': 'Offline: this host cannot reach it.',
-  'auth-required': 'It refused the credential of this host.',
-  'not-ready': 'It is not started.',
-  'not-paired': 'This host is not paired with it. Add it with add_host first.',
+  'unreachable': 'Offline',
+  'auth-required': 'Not reachable',
+  'not-ready': 'Offline',
+  'not-paired': 'Not reachable',
 } as const satisfies Record<Exclude<ListedRemoteHost['status'], 'online'>, string>
 
 /**
@@ -376,7 +377,7 @@ export async function continuationTargets(
     const target: SessionContinuationTarget = { hostId: host.installationId, label: host.name, os: null, reason: null }
     if (host.status !== 'online') return { ...target, reason: REASON_OF_STATUS[host.status] }
     const remote = await hosts.connectTo(reach, host.installationId)
-    if ('error' in remote) return { ...target, reason: remote.error }
+    if ('error' in remote) return { ...target, reason: 'Not reachable' }
     const readiness = await within(remote.call('its readiness', () => remote.api.setupHostReadiness()), READINESS_MS).catch(() => null)
     if (!readiness) return target
     const os = OS_OF_PLATFORM.get(readiness.platform) ?? null
@@ -384,7 +385,7 @@ export async function continuationTargets(
     const state = setupAgent ? readiness.agents[setupAgent] : null
     if (!setupAgent || !state || state.signedIn) return { ...target, os }
     const label = SETUP_AGENT_LABELS[setupAgent]
-    return { ...target, os, reason: state.installed ? `${label} is not signed in there.` : `${label} is not installed there.` }
+    return { ...target, os, reason: state.installed ? `${label} not signed in` : `${label} not installed` }
   }))
 }
 

@@ -11,17 +11,19 @@ const pending: SessionContinuation = { state: 'pending', targetHostId: 'win', ta
 it('blocks a new continuation while one is under way, without drive, or with an unsent prompt', () => {
   const open = { continuation: null, mayDrive: true, hasUnsentPrompts: false }
   expect(continueBlock(open)).toBeNull()
-  expect(continueBlock({ ...open, continuation: pending })).toBe('under-way')
-  expect(continueBlock({ ...open, continuation: { state: 'continuing', targetHostId: 'win', targetLabel: 'Windows box', step: 'sync' } })).toBe('under-way')
-  expect(continueBlock({ ...open, mayDrive: false })).toBe('no-drive')
-  expect(continueBlock({ ...open, hasUnsentPrompts: true })).toBe('unsent')
+  expect(continueBlock({ ...open, continuation: pending })).toEqual({ kind: 'pending', host: 'Windows box' })
+  expect(continueBlock({ ...open, continuation: { state: 'continuing', targetHostId: 'win', targetLabel: 'Windows box', step: 'sync' } })).toEqual({ kind: 'continuing', host: 'Windows box' })
+  expect(continueBlock({ ...open, mayDrive: false })).toEqual({ kind: 'no-drive' })
+  expect(continueBlock({ ...open, hasUnsentPrompts: true })).toEqual({ kind: 'unsent' })
+  // The same block is the same object: an atom that reads it again does not change.
+  expect(continueBlock({ ...open, continuation: pending })).toBe(continueBlock({ ...open, continuation: { ...pending } }))
   // A failed or finished one does not hold the session: Try again opens the sheet.
   expect(continueBlock({ ...open, continuation: { state: 'failed', targetHostId: 'win', targetLabel: 'Windows box', reason: 'failed', message: 'x' } })).toBeNull()
 })
 
 it("disables a host with the host's reason, every host while the session is blocked, and all while one starts", () => {
   expect(continueTargetRows([win, lab], null, null).map((row) => row.disabled)).toEqual([false, true])
-  expect(continueTargetRows([win, lab], 'under-way', null).map((row) => row.disabled)).toEqual([true, true])
+  expect(continueTargetRows([win, lab], continueBlock({ continuation: pending, mayDrive: true, hasUnsentPrompts: false }), null).map((row) => row.disabled)).toEqual([true, true])
   expect(continueTargetRows([win, lab], null, 'win').map((row) => row.disabled)).toEqual([true, true])
 })
 
@@ -37,6 +39,8 @@ it('says what an answered card chose', () => {
   const ask = { targets: [win] }
   expect(answeredContinueHost(ask, { status: 'chosen', hostId: 'win' })).toEqual({ kind: 'chosen', label: 'Windows box' })
   expect(answeredContinueHost(ask, { status: 'declined' })).toEqual({ kind: 'declined' })
+  // The host records the chosen host's label: the line names it when the card no longer lists the host.
+  expect(answeredContinueHost(undefined, { status: 'chosen', hostId: 'win', hostLabel: 'Windows box' })).toEqual({ kind: 'chosen', label: 'Windows box' })
 })
 
 it('keys a finished continuation once, by its target and time', () => {

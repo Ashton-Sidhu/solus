@@ -24,6 +24,7 @@
   import ThoughtRow from "../../conversation/ThoughtRow.svelte";
   import AnsweredQuestion from "../../conversation/AnsweredQuestion.svelte";
   import SecretReceipt from "../../conversation/SecretReceipt.svelte";
+  import ContinueHostReceipt from "../../conversation/ContinueHostReceipt.svelte";
   import TranscriptCard from "../../conversation/TranscriptCard.svelte";
   import TranscriptDivider from "../../conversation/TranscriptDivider.svelte";
   import RelayLine from "../../conversation/agent-conversation/RelayLine.svelte";
@@ -156,6 +157,8 @@
         <AnsweredQuestion message={item.message} />
       {:else if item.kind === "secret-receipt"}
         <SecretReceipt message={item.message} />
+      {:else if item.kind === "continue-host-answer"}
+        <ContinueHostReceipt message={item.message} />
       {:else if item.kind === "tool-group"}
         <ToolGroupItem tools={item.messages} steps={item.steps} skipMotion />
       {:else if item.kind === "subagent-group"}

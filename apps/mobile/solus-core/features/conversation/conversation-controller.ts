@@ -1472,7 +1472,7 @@ export class ConversationController {
     this.flush(true)
   }
 
-  /** "Keep it here": cancel a pending continuation. */
+  /** "Keep here": cancel a pending continuation. */
   async keepHere(): Promise<void> {
     await this.deps.connection.api.sessionContinueCancel({ sessionId: this.run.sessionId })
     if (this.continuation?.state === 'pending') this.continuation = null

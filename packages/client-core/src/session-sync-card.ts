@@ -1,4 +1,5 @@
 import type { SessionSyncFailure } from '@solus/contracts/rpc'
+import type { SessionContinuationFailure } from '@solus/contracts/session-continuation'
 import type { StatusCardState } from '@solus/contracts/types'
 import { SESSION_SYNC_SETUP_STEP } from '@solus/contracts/setup-card'
 
@@ -79,6 +80,35 @@ export function sessionSyncFailureText(reason: SessionSyncFailure, names: Sessio
     failed: { message: `The session could not sync to ${runHost}.`, action: null },
   } satisfies Record<SessionSyncFailure, SessionSyncFailureText>
   return messages[reason]
+}
+
+/**
+ * Why a continuation failed, in one short sentence for the line "Could not
+ * continue on {host}." above the composer, on desktop, web, and mobile. The
+ * target is that line's host, so the reason names it only as "there". Null when
+ * the line needs no reason.
+ */
+export function continuationFailureReason(reason: SessionContinuationFailure, names: Pick<SessionSyncCardNames, 'sourceHost' | 'provider'>): string | null {
+  const { sourceHost, provider } = names
+  const reasons = {
+    'not-signed-in': 'It is not signed in to Solus.',
+    'commit-failed': 'The last turn was not saved.',
+    'provider-unavailable': `${provider} is not installed there.`,
+    'seat-required': `${provider} is not connected there.`,
+    'model-unavailable': 'The model is not available there.',
+    'provider-too-old': `${provider} is too old there.`,
+    'source-offline': `${sourceHost} is offline.`,
+    'no-repository': `${sourceHost} has no saved copy yet.`,
+    'no-project-checkout': 'The project has no remote to clone.',
+    diverged: 'Its copy has other turns.',
+    'code-restore': 'The code could not be restored.',
+    'thread-conflict': 'Its copy of the conversation differs.',
+    interrupted: 'It was stopped.',
+    failed: null,
+    'target-unreachable': 'It is not reachable.',
+    'background-work': 'Background work still runs.',
+  } satisfies Record<SessionContinuationFailure, string | null>
+  return reasons[reason]
 }
 
 /**

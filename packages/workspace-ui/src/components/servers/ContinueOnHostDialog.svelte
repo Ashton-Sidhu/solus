@@ -6,7 +6,7 @@
   import { getWorkspaceContext } from "../../contexts";
   import { useScope } from "../../lib/keybindings/use-keybinding.svelte";
   import { requestInputFocus } from "../../lib/inputFocus";
-  import { isSessionBusyStatus } from "@solus/contracts/types";
+  import { LoaderCircle as SpinnerIcon } from "@lucide/svelte";
   import { Button } from "../ui/button";
   import HostOperatingSystemIcon from "./HostOperatingSystemIcon.svelte";
   import { nextOpenTarget } from "./lib/continue-on-host";
@@ -17,10 +17,8 @@
   let { tabId }: Props = $props();
 
   const session = getWorkspaceContext();
-  const sess = $derived(session.sessionFor(tabId));
   const loaded = $derived(session.continuations.targetsFor(tabId));
   const targets = $derived(loaded.state === "ready" ? loaded.targets : []);
-  const isTurnRunning = $derived(!!sess && (isSessionBusyStatus(sess.status) || sess.status === "background"));
   let picked = $state<number | null>(null);
   // Until the person moves, the first host that can take the session is chosen.
   const selected = $derived(picked ?? nextOpenTarget(targets, -1, 1));
@@ -89,26 +87,19 @@
     tabindex="-1"
     {@attach focusOnOpen}
   >
-    <div class="flex flex-col gap-1">
-      <span class="font-medium">Continue on another host</span>
-      <span class="text-chrome-dense text-pretty text-(--solus-text-tertiary)">
-        {isTurnRunning
-          ? "The session continues there when this turn ends. The code and the conversation go with it."
-          : "The next turn runs there. The code and the conversation go with it."}
-      </span>
-    </div>
+    <span class="font-medium">Continue on another host</span>
 
     {#if loaded.state === "loading"}
-      <p role="status" class="m-0 text-chrome-dense text-(--solus-text-tertiary)">Finding hosts…</p>
+      <span role="status" aria-label="Loading hosts" class="flex justify-center py-1 text-(--solus-text-tertiary)">
+        <SpinnerIcon size={16} class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+      </span>
     {:else if loaded.state === "failed"}
-      <div role="alert" class="flex items-center justify-between gap-2 text-chrome-dense text-(--solus-text-secondary)">
-        <span class="min-w-0 truncate">Could not list the hosts: {loaded.message}</span>
+      <div role="alert" class="flex items-center justify-between gap-2 text-chrome-dense text-(--solus-text-tertiary)">
+        <span class="min-w-0 truncate" title={loaded.message}>{loaded.message}</span>
         <Button variant="ghost" size="sm" onclick={() => void session.continuations.loadTargets(tabId)}>Try again</Button>
       </div>
     {:else if targets.length === 0}
-      <p class="m-0 text-chrome-dense text-pretty text-(--solus-text-tertiary)">
-        No other host can take this session. Add a machine in Settings, then try again.
-      </p>
+      <p class="m-0 text-chrome-dense text-(--solus-text-tertiary)">No other host</p>
     {:else}
       <div bind:this={listEl} class="-mx-1.5 flex flex-col gap-0.5" role="listbox" aria-label="Hosts">
         {#each targets as target, index (target.hostId)}
@@ -142,7 +133,7 @@
         size="sm"
         disabled={isSending || targets[selected]?.reason !== null}
         onclick={() => void continueOn(selected)}
-      >{isSending ? "Continuing…" : "Continue"}</Button>
+      >Continue</Button>
     </div>
   </div>
 </div>

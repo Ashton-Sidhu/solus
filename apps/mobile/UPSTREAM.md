@@ -934,7 +934,8 @@ read-only.
 - **Sheet.** `ContinueOnHostSheet` (route `ContinueOnHost`) is T3's
   `ThreadHandoffSheet`. Its hosts come from `sessionContinuationTargets` on the
   session's host (`continuationTargetsQuery`), each disabled with the host's
-  reason and marked with its operating system. A pick calls `sessionContinue`.
+  reason ("Offline", "Not reachable", or "<Agent> not signed in") and marked with
+  its operating system; the sheet has no other text. A pick calls `sessionContinue`.
   T3's project picker and link creation are not ported: a Solus target is a
   host the source host already reaches, and the host restores the code.
 - **Entry points.** The long-press menu of a session row
@@ -946,18 +947,24 @@ read-only.
   entry without opening the conversation; its sheet reads the continuation.
 - **Card.** `ContinueHostRequestCard` is T3's `HandoffRequestCard` for the
   question kind `continue-host`. It opens with the agent's `chosenHostId`
-  chosen and answers with `respondQuestion` and `continueHostAnswers`. An
-  answered card stays in the transcript as one line (`TranscriptModel` keeps
-  its `answers`), as upstream's collapsed row does.
+  chosen and answers with `respondQuestion` and `continueHostAnswers`. It shows
+  only its title ("Continue on <host>?" or "Continue on another host?"), the
+  agent's reason, the host list when no single host matched, and Continue and
+  Not now. An answered card stays in the transcript as one line, "Continued on
+  <host>" or "Stayed here" (`TranscriptModel` keeps its `answers`, which the
+  host records with the chosen host's label), as upstream's collapsed row does.
 - **Notice.** `ContinueOnHostNotice` is T3's `ThreadHandoffCard`, above the
-  composer: pending (Keep it here, `sessionContinueCancel`), continuing (its
-  step), failed (`sessionSyncFailureText` for a sync reason, Try again opens the
-  sheet, Dismiss calls `sessionContinuationDismiss`), and continued. On
+  composer, drawn as the Solus prose callout (`MobileCallout`, the
+  `SOLUS_CALLOUT_COLORS` of desktop and web, no side bar) with one line, the
+  same words as desktop and web: pending (info, Keep here,
+  `sessionContinueCancel`), continuing (info, no step), failed (caution, the
+  short reason of `continuationFailureReason`, Try again opens the sheet, Dismiss
+  calls `sessionContinuationDismiss`), and continued (note). On
   `continued` the screen follows the session: `SolusApp.followContinuation`
   resolves the target's installation id to this phone's host and calls
   `moveConversation` once for each continuation, and the route is replaced
-  with the thread on that host. When this phone cannot reach the target, the
-  notice stays with Open on that host and Dismiss.
+  with the thread on that host. Open on that host shows only when this phone
+  reaches the target; else the notice has Dismiss alone.
 - **State.** `ConversationController.continuation` comes from the watch reply
   (`WatchSessionResult.continuation`) and each `session_continuation` event; the
   store's meta carries it.

@@ -53,7 +53,7 @@ const registryDeps: ContinuationsDeps = {
       hostId: server.installationId ?? server.id,
       label: server.label,
       os: server.os ?? null,
-      reason: isHostAvailable(serversStore.readinessFor(server.id)) ? null : `${server.label} is offline`,
+      reason: isHostAvailable(serversStore.readinessFor(server.id)) ? null : 'Offline',
     })),
   mayDrive: (serverId, sessionId) => canDriveSession(serverId, sessionId, 'drive.prompt'),
   knowsOtherHost: (serverId) => serversStore.executionServers.some((server) => server.id !== serverId),
@@ -148,6 +148,13 @@ export class SessionContinuations {
     void this.workspace.runHosts.follow(tabId, serverId).finally(() => this.following.delete(sessionId))
   }
 
+  /** "Open on {host}": the tab follows a `continued` session to its target, as it does when the state arrives. */
+  openOnTarget(tabId: string): void {
+    const session = this.workspace.sessionFor(tabId)
+    const continuation = this.continuationFor(tabId)
+    if (session && continuation?.state === 'continued') this.follow(session.id, continuation.targetHostId)
+  }
+
   targetsFor(tabId: string): ContinuationTargets {
     const session = this.workspace.sessionFor(tabId)
     return (session && this.targetsBySession.get(session.id)) ?? { state: 'loading' }
@@ -220,7 +227,7 @@ export class SessionContinuations {
     return continuation?.state === 'failed' ? this.continueOn(tabId, continuation.targetHostId) : Promise.resolve(false)
   }
 
-  /** "Keep it here": cancel a `pending` continuation. */
+  /** "Keep here": cancel a `pending` continuation. */
   cancel(tabId: string): Promise<void> {
     return this.clear(tabId, (api, sessionId) => api.sessionContinueCancel({ sessionId }), 'Could not keep the session here')
   }

@@ -33,7 +33,7 @@ const TARGETS: SessionContinuationTarget[] = [
   { hostId: 'win-1', label: 'Gaming rig', os: 'windows', reason: null },
   { hostId: 'mac-1', label: 'Studio Mac', os: 'macos', reason: null },
   { hostId: 'lin-1', label: 'Build box', os: 'linux', reason: null },
-  { hostId: 'lin-2', label: 'Old box', os: 'linux', reason: 'Offline: this host cannot reach it.' },
+  { hostId: 'lin-2', label: 'Old box', os: 'linux', reason: 'Offline' },
 ]
 const continued: SessionContinueRequest[] = []
 
@@ -143,6 +143,11 @@ describe('continue_on_host', () => {
     expect(result.text).toContain('End your turn now')
     expect(continued.at(-1)).toEqual({ sessionId: 's-accept', targetHostId: 'win-1', questionId: card.questionId, nextPrompt: 'Run the tests.' })
     expect(live.events.some((event) => event.type === 'permission_resolved' && event.questionId === card.questionId)).toBe(true)
+    // WHY: decision 3. The conversation keeps the answered card as one line on every
+    // client, so the answer is recorded with the chosen host's label, and with no activity row.
+    const recorded = live.events.find((event) => event.type === 'question_answered')
+    expect(recorded?.type === 'question_answered' && recorded.answer).toMatchObject({ questionId: card.questionId, answers: { status: 'chosen', hostId: 'win-1', hostLabel: 'Gaming rig' } })
+    expect(live.events.some((event) => event.type === 'activity')).toBe(false)
   })
 
   test('several matches: the card lists them and chooses none', async () => {
@@ -163,6 +168,8 @@ describe('continue_on_host', () => {
     expect(card.continueHost?.targets).toEqual(TARGETS)
     await live.answer(card, continueHostAnswers({ status: 'declined' }))
     expect(JSON.parse((await run).text)).toMatchObject({ continuing: false, declined: true })
+    const recorded = live.events.find((event) => event.type === 'question_answered')
+    expect(recorded?.type === 'question_answered' && recorded.answer.answers).toEqual({ status: 'declined' })
     expect(continued.length).toBe(before)
   })
 

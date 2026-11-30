@@ -80,8 +80,8 @@ switch in Solus (`agents/session-handoff.ts`). The session keeps its id on every
 6. **Accepted mid-turn, it waits.** While a turn runs, or the session is in
    `background`, the continuation is `pending`. It starts when the session is
    idle. A prompt sent after the person accepted cancels it: new instructions win.
-   A notice above the composer says "Continuing on <host> when this turn ends"
-   with **Keep it here**.
+   A notice above the composer says "Continues on <host> after this turn."
+   with **Keep here**.
 7. **The agent can name the next step.** With `nextPrompt`, the source host sends
    it to the target as a prompt after the transfer, for the person who accepted.
 8. **Durable state.** The continuation is a row in the host database. After a
@@ -217,8 +217,14 @@ sub-steps of today's sync card: fetch, preflight, checkout, thread, records.
 - `ContinueOnHostDialog.svelte` in `components/servers/`: targets from a store,
   each disabled with its reason, keyboard navigable, focus back to the composer.
 - The `continue-host` question card in `components/conversation/`.
-- A notice above the composer for `pending` (**Keep it here**), `continuing` (its
-  step), and `failed` (**Try again**, **Dismiss**).
+- A notice above the composer, a prose callout with one line: `pending` (info,
+  **Keep here**), `continuing` (info, no step), `failed` (caution, a short
+  reason, **Try again**, **Dismiss**), and `continued` (note, **Open on <host>**
+  when this device reaches it, **Dismiss**). Desktop, web, and mobile use the
+  same words.
+- The answered `continue-host` card stays as one line, "Continued on <host>" or
+  "Stayed here": the host records the answer (`question_answered`, with the
+  chosen host's `hostLabel`).
 - On `continued`, the tab follows the session to the target host.
 - The `sync` setup step on the setup card, with Retry on a failed turn.
 - State in `session-continuations.store.svelte.ts`, not in components.

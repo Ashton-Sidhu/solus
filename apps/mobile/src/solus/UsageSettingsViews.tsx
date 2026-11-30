@@ -86,30 +86,35 @@ export function MobileCallout({
   actionLabel,
   onAction,
   actionDisabled = false,
+  actions,
   children,
 }: {
-  readonly kind: "info" | "note" | "warning";
+  readonly kind: "info" | "note" | "warning" | "caution";
   readonly label?: string;
   readonly actionLabel?: string;
   readonly onAction?: () => void;
   readonly actionDisabled?: boolean;
+  /** Buttons after the text. With them, each control is its own accessibility element. */
+  readonly actions?: React.ReactNode;
   readonly children: React.ReactNode;
 }) {
   // The prose callout card of desktop and web: `info` takes the note's colour and icon.
   const { themeAppearance } = useAppearancePreferences();
-  const colors = SOLUS_CALLOUT_COLORS[themeAppearance][kind === "warning" ? "warning" : "note"];
-  const heading = label ?? (kind === "warning" ? "Warning" : kind === "info" ? "Info" : "Note");
+  const tone = kind === "warning" || kind === "caution" ? kind : "note";
+  const colors = SOLUS_CALLOUT_COLORS[themeAppearance][tone];
+  const heading = label ?? (kind === "warning" ? "Warning" : kind === "caution" ? "Caution" : kind === "info" ? "Info" : "Note");
+  const isAlert = tone !== "note";
 
   return (
     <View
-      accessible
-      accessibilityRole={kind === "warning" ? "alert" : "text"}
-      accessibilityLiveRegion={kind === "warning" ? "polite" : "none"}
+      accessible={!actions}
+      accessibilityRole={isAlert ? "alert" : "text"}
+      accessibilityLiveRegion={isAlert ? "polite" : "none"}
       className="flex-row gap-2.5 rounded-xl border py-3 pr-3.5 pl-3"
       style={{ backgroundColor: colors.background, borderColor: colors.border }}
     >
       <View className="h-5 w-4 shrink-0 justify-center">
-        <CalloutIcon kind={kind === "warning" ? "warning" : "note"} color={colors.color} />
+        <CalloutIcon kind={tone} color={colors.color} />
       </View>
       <View className="min-w-0 flex-1 gap-0.5">
         <View className="flex-row items-center justify-between gap-2">
@@ -128,16 +133,28 @@ export function MobileCallout({
           ) : null}
         </View>
         <View className="gap-0.5">{children}</View>
+        {actions ? <View className="mt-1.5 flex-row flex-wrap gap-2">{actions}</View> : null}
       </View>
     </View>
   );
 }
 
 /** The 16px line icons of the prose callout (packages/workspace-ui/src/prose.css). */
-function CalloutIcon({ kind, color }: { readonly kind: "note" | "warning"; readonly color: string }) {
+function CalloutIcon({ kind, color }: { readonly kind: "note" | "warning" | "caution"; readonly color: string }) {
   return (
     <Svg width={16} height={16} viewBox="0 0 16 16" fill="none">
-      {kind === "warning" ? (
+      {kind === "caution" ? (
+        <>
+          <Path
+            d="M5.6 2.25h4.8l3.35 3.35v4.8l-3.35 3.35H5.6L2.25 10.4V5.6L5.6 2.25Z"
+            stroke={color}
+            strokeWidth={1.3}
+            strokeLinejoin="round"
+          />
+          <Path d="M8 5.3v3.2" stroke={color} strokeWidth={1.3} strokeLinecap="round" />
+          <Circle cx={8} cy={10.6} r={0.75} fill={color} />
+        </>
+      ) : kind === "warning" ? (
         <>
           <Path
             d="M7.13 2.75a1 1 0 0 1 1.74 0l5.2 9.2a1 1 0 0 1-.87 1.5H2.8a1 1 0 0 1-.87-1.5l5.2-9.2Z"

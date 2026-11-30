@@ -1,9 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useIsFocused, useNavigation } from "@react-navigation/native";
-import { sessionSyncFailureText } from "@solus/client-core/session-sync-card";
-import type { SessionContinuation, SessionContinuationStep } from "@solus/contracts/session-continuation";
+import { continuationFailureReason } from "@solus/client-core/session-sync-card";
+import type { SessionContinuation } from "@solus/contracts/session-continuation";
 import { AGENT_LABELS } from "@solus/contracts/types";
-import { isSessionSyncFailure } from "@solus-mobile/features/conversation/lib/session-continuation";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
 import { useEffect, useEffectEvent, useState } from "react";
@@ -12,15 +11,15 @@ import { View } from "react-native";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
-import { cn } from "../../lib/cn";
 import { solus } from "../../solus/runtime";
 import { sessionDetailAtom } from "../../solus/session-detail";
 import { useSessionContinuation } from "../../solus/session-continuation";
+import { MobileCallout } from "../../solus/UsageSettingsViews";
 
 /**
  * The session's continuation on another host, above the composer (port of T3
- * `ThreadHandoffCard`, #44775): pending until this turn ends (with Keep it
- * here), under way (with its step), or failed (with Try again and Dismiss). A
+ * `ThreadHandoffCard`, #44775), as a prose callout with one line: pending until
+ * this turn ends (Keep here), under way, or failed (Try again, Dismiss). A
  * finished one takes the screen to the conversation on the target host.
  */
 export function ContinueOnHostNotice({ threadRef }: { readonly threadRef: ScopedThreadRef | null }) {
@@ -61,7 +60,7 @@ function ContinuationNotice(props: {
   readonly threadRef: ScopedThreadRef;
   readonly continuation: SessionContinuation;
   readonly store: NonNullable<ReturnType<typeof solus.openConversation>>;
-  /** Null when this phone does not know the target host. */
+  /** Null when this phone does not reach the target host: then there is no Open. */
   readonly onOpen: (() => void) | null;
 }) {
   const gt = useGT();
@@ -79,101 +78,63 @@ function ContinuationNotice(props: {
     if (failure !== null) Dialog.alert(failureTitle, failure);
   };
 
-  const title =
+  // One line, the same words as desktop and web (`continuationNotice`).
+  const kind = continuation.state === "failed" ? "caution" : continuation.state === "continued" ? "note" : "info";
+  const failureReason =
+    continuation.state === "failed"
+      ? continuationFailureReason(continuation.reason, {
+          sourceHost: solus.registry.host(controller.hostId)?.label ?? gt("This host"),
+          provider: AGENT_LABELS[controller.run.provider],
+        })
+      : null;
+  const text =
     continuation.state === "pending"
-      ? gt("Continuing on {host} when this turn ends", { host })
+      ? gt("Continues on {host} after this turn.", { host })
       : continuation.state === "continuing"
         ? gt("Continuing on {host}…", { host })
         : continuation.state === "continued"
-          ? gt("This session continues on {host}", { host })
-          : gt("Could not continue on {host}", { host });
-  const detail =
-    continuation.state === "pending"
-      ? gt("Sending a message keeps it here instead.")
-      : continuation.state === "continuing"
-        ? stepText(continuation.step, host, gt)
-        : continuation.state === "failed"
-          ? isSessionSyncFailure(continuation.reason)
-            ? sessionSyncFailureText(continuation.reason, {
-                sourceHost: gt("this host"),
-                runHost: host,
-                provider: AGENT_LABELS[controller.run.provider],
-              }).message
-            : continuation.reason === "target-unreachable"
-              ? gt("This host could not reach {host}.", { host })
-              : gt("Background work still runs here. Try again when it ends.")
-          : null;
-
-  return (
-    <View className="mx-3 mb-2 gap-2 rounded-xl border border-border-subtle bg-screen p-3">
-      <Text
-        className={cn(
-          "text-sm font-t3-bold",
-          continuation.state === "failed" ? "text-danger-foreground" : "text-foreground",
-        )}
-      >
-        {title}
-      </Text>
-      {detail === null ? null : <Text className="text-sm text-foreground-secondary">{detail}</Text>}
-      {continuation.state === "pending" ? (
+          ? gt("This session continues on {host}.", { host })
+          : failureReason
+            ? `${gt("Could not continue on {host}.", { host })} ${failureReason}`
+            : gt("Could not continue on {host}.", { host });
+  const dismiss = (
+    <Button
+      label={gt("Dismiss")}
+      size="compact"
+      tone="text"
+      loading={busy}
+      onPress={() => void run(() => controller.dismissContinuation(), gt("Could not dismiss"))}
+    />
+  );
+  const actions =
+    continuation.state === "pending" ? (
+      mayDrive ? (
         <Button
-          label={gt("Keep it here")}
+          label={gt("Keep here")}
           size="compact"
           loading={busy}
-          disabled={!mayDrive}
           onPress={() => void run(() => controller.keepHere(), gt("Could not keep it here"))}
         />
-      ) : continuation.state === "continued" ? (
-        <View className="flex-row gap-2">
-          <Button
-            label={gt("Open on {host}", { host })}
-            size="compact"
-            icon="arrow.up.right"
-            disabled={props.onOpen === null}
-            onPress={() => props.onOpen?.()}
-          />
-          {mayDrive ? (
-            <Button
-              label={gt("Dismiss")}
-              size="compact"
-              tone="text"
-              onPress={() => void run(() => controller.dismissContinuation(), gt("Could not dismiss"))}
-            />
-          ) : null}
-        </View>
-      ) : continuation.state === "failed" ? (
-        <View className="flex-row gap-2">
-          {mayDrive ? (
-            <Button
-              label={gt("Try again")}
-              size="compact"
-              onPress={() =>
-navigation.navigate("ContinueOnHost", props.threadRef)
-              }
-            />
-          ) : null}
-          {mayDrive ? (
-            <Button
-              label={gt("Dismiss")}
-              size="compact"
-              tone="text"
-              loading={busy}
-              onPress={() => void run(() => controller.dismissContinuation(), gt("Could not dismiss"))}
-            />
-          ) : null}
-        </View>
-      ) : null}
+      ) : null
+    ) : continuation.state === "continued" ? (
+      <>
+        {props.onOpen ? (
+          <Button label={gt("Open on {host}", { host })} size="compact" onPress={() => props.onOpen?.()} />
+        ) : null}
+        {mayDrive ? dismiss : null}
+      </>
+    ) : continuation.state === "failed" && mayDrive ? (
+      <>
+        <Button label={gt("Try again")} size="compact" onPress={() => navigation.navigate("ContinueOnHost", props.threadRef)} />
+        {dismiss}
+      </>
+    ) : null;
+
+  return (
+    <View className="mx-3 mb-2">
+      <MobileCallout kind={kind} actions={actions ?? undefined}>
+        <Text className="text-sm text-foreground">{text}</Text>
+      </MobileCallout>
     </View>
   );
-}
-
-function stepText(step: SessionContinuationStep, host: string, gt: ReturnType<typeof useGT>): string {
-  switch (step) {
-    case "checkpoint":
-      return gt("Saving the code of this session");
-    case "transfer":
-      return gt("Sending the session to {host}", { host });
-    case "sync":
-      return gt("Syncing the session on {host}", { host });
-  }
 }

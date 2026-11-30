@@ -1,6 +1,5 @@
-import type { SessionContinuation, SessionContinuationStep } from '@solus/contracts/session-continuation'
-import type { SessionSyncFailure } from '@solus/contracts/rpc'
-import { sessionSyncFailureText } from '@solus/client-core/session-sync-card'
+import type { SessionContinuation } from '@solus/contracts/session-continuation'
+import { continuationFailureReason } from '@solus/client-core/session-sync-card'
 
 /** The label of the action on every entry point (docs/plans/continue-on-another-host.md §6). */
 export const CONTINUE_ON_HOST_LABEL = 'Continue on another host…'
@@ -18,16 +17,10 @@ export function continueOnHostBlockedReason(input: {
   if (!input.mayDrive) return 'Only a person who may send prompts can continue this session on another host'
   if (input.readOnlyReason) return input.readOnlyReason
   const continuation = input.continuation
-  if (continuation?.state === 'pending') return `Continuing on ${continuation.targetLabel} when this turn ends`
+  if (continuation?.state === 'pending') return `Continues on ${continuation.targetLabel} after this turn`
   if (continuation?.state === 'continuing') return `Continuing on ${continuation.targetLabel}…`
   return null
 }
-
-const STEP_TEXT = {
-  checkpoint: 'saving the code',
-  transfer: 'sending the session',
-  sync: 'getting the host ready',
-} as const satisfies Record<SessionContinuationStep, string>
 
 /** The names the notice speaks in. The host knows ids; the client knows labels. */
 export interface ContinuationNoticeNames {
@@ -35,41 +28,28 @@ export interface ContinuationNoticeNames {
   sourceHost: string
   /** "Claude" or "Codex". */
   provider: string
-  /** This device reaches the target host, so the tab follows the session there. */
-  reachesTarget: boolean
 }
 
-const SYNC_FAILURES = new Set<string>([
-  'provider-unavailable', 'seat-required', 'model-unavailable', 'provider-too-old', 'not-signed-in',
-  'commit-failed', 'source-offline', 'no-repository', 'no-project-checkout', 'diverged', 'code-restore',
-  'thread-conflict', 'interrupted', 'failed',
-] satisfies SessionSyncFailure[])
-
-function isSyncFailure(reason: string): reason is SessionSyncFailure {
-  return SYNC_FAILURES.has(reason)
+/** The notice above the composer: its callout kind and its one line. */
+export interface ContinuationNotice {
+  kind: 'info' | 'caution' | 'note'
+  text: string
 }
 
 /** What the notice above the composer says about a continuation, or null for none. */
-export function continuationNoticeText(continuation: SessionContinuation | null, names: ContinuationNoticeNames): string | null {
+export function continuationNotice(continuation: SessionContinuation | null, names: ContinuationNoticeNames): ContinuationNotice | null {
   if (!continuation) return null
-  const target = continuation.targetLabel
+  const host = continuation.targetLabel
   switch (continuation.state) {
     case 'pending':
-      return `Continuing on ${target} when this turn ends`
+      return { kind: 'info', text: `Continues on ${host} after this turn.` }
     case 'continuing':
-      return `Continuing on ${target}: ${STEP_TEXT[continuation.step]}…`
+      return { kind: 'info', text: `Continuing on ${host}…` }
     case 'continued':
-      return names.reachesTarget
-        ? `Continued on ${target}. Opening it here…`
-        : `This session continued on ${target}. This device does not reach ${target}.`
+      return { kind: 'note', text: `This session continues on ${host}.` }
     case 'failed': {
-      const reason = continuation.reason
-      const why = isSyncFailure(reason)
-        ? sessionSyncFailureText(reason, { sourceHost: names.sourceHost, runHost: target, provider: names.provider }).message
-        : reason === 'target-unreachable'
-          ? `${names.sourceHost} could not reach ${target}.`
-          : 'Background work still runs. Stop it or let it end, then try again.'
-      return `The session stays on ${names.sourceHost}. ${why}`
+      const reason = continuationFailureReason(continuation.reason, names)
+      return { kind: 'caution', text: reason ? `Could not continue on ${host}. ${reason}` : `Could not continue on ${host}.` }
     }
   }
 }

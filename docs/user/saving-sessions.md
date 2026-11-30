@@ -62,7 +62,7 @@ When Solus cannot read a session because its computer is off and there is no cop
 - **Where to start it:** on desktop and web, the host icon in the session action bar, the command palette, or the session's context menu. On the phone, the thread header menu, the command palette, or a long press on the session in the list. An agent can also ask for it with a card; the session moves only when you click **Continue**.
 - **What moves:** the conversation and the code of each repository of the session, with your edits since the last turn and new files that Git does not ignore. A repository of the codebase that no turn changed is copied from its remote on the second host.
 - **How it moves:** the host the session is on now sends the session to the host you choose. The second host does not need to reach the first one.
-- **During a turn:** the session continues there when the turn ends. **Keep it here** cancels. A new prompt on the first host before that also cancels.
+- **During a turn:** the session continues there when the turn ends. **Keep here** cancels. A new prompt on the first host before that also cancels.
 - **If it fails:** the session stays where it was, and the notice above the composer says why, with **Try again**.
 - **After it moves:** the conversation follows the session to the second host. A prompt that you send later on the first host gets the newer turns from the second host first.
 

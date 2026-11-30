@@ -4,7 +4,7 @@ import {
   answeredContinueHost,
   continueHostChoice,
 } from "@solus-mobile/features/conversation/lib/session-continuation";
-import { T, useGT } from "gt-react-native";
+import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
@@ -18,7 +18,7 @@ import { SettingsSection } from "../settings/components/SettingsSection";
  * An agent's ask to continue its session on another host (port of T3
  * `HandoffRequestCard`, #44775): the person picks the host and continues, or
  * declines. The answer goes through `respondQuestion`; an answered card stays
- * as one line.
+ * as one line, "Continued on {host}" or "Stayed here", as on desktop and web.
  */
 export function ContinueHostRequestCard(props: {
   readonly question: PendingQuestion;
@@ -44,8 +44,8 @@ export function ContinueHostRequestCard(props: {
         />
         <Text className="flex-1 font-sans text-sm text-foreground-muted" numberOfLines={2}>
           {answered.kind === "chosen"
-            ? gt("Continue on another host · {host}", { host: answered.label })
-            : gt("Continue on another host · Not now")}
+            ? gt("Continued on {host}", { host: answered.label })
+            : gt("Stayed here")}
         </Text>
       </View>
     );
@@ -61,32 +61,22 @@ function PendingContinueHostCard(props: Parameters<typeof ContinueHostRequestCar
   const { ask } = props;
   const [picked, setPicked] = useState<string | null>(null);
   const chosen = continueHostChoice(ask, picked);
+  // One host that the agent's words matched: the card names it, with no list to pick from.
+  const named = continueHostChoice(ask, null);
   const expired = props.question.expired !== undefined;
   const locked = props.responding || !props.mayDrive || expired;
   return (
     <View className="mb-3 gap-3 rounded-[20px] border border-border bg-card-alt p-4">
       <View className="gap-1">
         <Text className="font-t3-bold text-base text-foreground">
-          <T>Continue this session on another host?</T>
+          {named ? gt("Continue on {host}?", { host: named.label }) : gt("Continue on another host?")}
         </Text>
         {ask.reason ? (
-          <Text className="font-sans text-sm text-foreground-secondary">{ask.reason}</Text>
+          <Text className="font-sans text-sm text-foreground-muted">{ask.reason}</Text>
         ) : null}
-        <Text className="font-sans text-xs text-foreground-muted">
-          {props.hasUnsentPrompts
-            ? gt("A message is still waiting to send from this device. Send or discard it first.")
-            : ask.targets.length === 0
-              ? gt("This host reaches no other host.")
-              : gt("The conversation and the code go with it, including changes you have not committed.")}
-        </Text>
       </View>
-      {!props.mayDrive ? (
-        <Text className="font-sans text-xs text-foreground-muted">
-          <T>Only someone who can send prompts in this session can continue it or decline.</T>
-        </Text>
-      ) : null}
-      {ask.targets.length > 0 ? (
-        <SettingsSection title={gt("Host")}>
+      {named === null && ask.targets.length > 0 ? (
+        <SettingsSection>
           {ask.targets.map((target, index) => (
             <ListChoiceRow
               key={target.hostId}

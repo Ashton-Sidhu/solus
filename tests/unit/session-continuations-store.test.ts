@@ -24,7 +24,7 @@ runes.$state = Object.assign(<T>(value: T) => value, { snapshot: <T>(value: T) =
 afterAll(() => Object.assign(runes, previousRunes))
 
 const { SessionContinuations } = await import('@solus/workspace-ui/contexts/workspace/session-continuations.store.svelte')
-const { continueOnHostBlockedReason, continuationNoticeText } = await import('@solus/workspace-ui/components/servers/lib/continue-on-host')
+const { continueOnHostBlockedReason, continuationNotice } = await import('@solus/workspace-ui/components/servers/lib/continue-on-host')
 const { folderLocation, runHost, workingPlace } = await import('@solus/workspace-ui/contexts/workspace/run-location')
 
 const PENDING: SessionContinuation = { state: 'pending', targetHostId: 'install-b', targetLabel: 'Studio', acceptedAt: 1 }
@@ -137,13 +137,24 @@ describe('the follow on `continued`', () => {
     expect(followed).toEqual(['tab-1:host-b'])
   })
 
-  test('a device that does not reach the target keeps the tab and says so', () => {
+  test('a device that does not reach the target keeps the tab and says so, with no Open', () => {
     // WHY: moving to a host this device cannot reach would show an empty, dead tab.
     const { continuations, followed } = harness({ knownInstallations: {} })
     continuations.applyEvent('host-a', 'session-1', CONTINUED)
     expect(followed).toEqual([])
-    expect(continuationNoticeText(continuations.continuationFor('tab-1'), { sourceHost: 'Laptop', provider: 'Claude', reachesTarget: continuations.reaches('install-b') }))
-      .toBe('This session continued on Studio. This device does not reach Studio.')
+    expect(continuations.reaches('install-b')).toBe(false)
+    expect(continuationNotice(continuations.continuationFor('tab-1'), { sourceHost: 'Laptop', provider: 'Claude' }))
+      .toEqual({ kind: 'note', text: 'This session continues on Studio.' })
+  })
+
+  test('Open on the target follows the session again, as the state did', async () => {
+    // WHY: a follow that did not complete leaves the tab on the source; Open is the way there.
+    const { continuations, followed } = harness()
+    continuations.applyEvent('host-a', 'session-1', CONTINUED)
+    await settle()
+    continuations.openOnTarget('tab-1')
+    await settle()
+    expect(followed).toEqual(['tab-1:host-b', 'tab-1:host-b'])
   })
 })
 
@@ -165,7 +176,7 @@ describe('the action rules', () => {
     // WHY: decision 6. Mid-turn the continuation waits for the turn, so the
     // person can ask at once; a second request while one runs is refused.
     expect(continueOnHostBlockedReason({ mayDrive: true, readOnlyReason: null, continuation: null })).toBeNull()
-    expect(continueOnHostBlockedReason({ mayDrive: true, readOnlyReason: null, continuation: PENDING })).toBe('Continuing on Studio when this turn ends')
+    expect(continueOnHostBlockedReason({ mayDrive: true, readOnlyReason: null, continuation: PENDING })).toBe('Continues on Studio after this turn')
     expect(continueOnHostBlockedReason({ mayDrive: true, readOnlyReason: null, continuation: CONTINUING })).toBe('Continuing on Studio…')
     expect(continueOnHostBlockedReason({ mayDrive: false, readOnlyReason: null, continuation: null })).toContain('may send prompts')
     const failed: SessionContinuation = { state: 'failed', targetHostId: 'install-b', targetLabel: 'Studio', reason: 'target-unreachable', message: 'x' }
@@ -180,14 +191,20 @@ describe('the action rules', () => {
     toastsShown.length = 0
     continuations.openDialog('tab-1')
     expect(continuations.dialogTabId).toBeNull()
-    expect(toastsShown).toEqual(['Continuing on Studio when this turn ends'])
+    expect(toastsShown).toEqual(['Continues on Studio after this turn'])
   })
 
-  test('a failed continuation names why with the sync card words for a sync reason', () => {
-    // WHY: decision 9. The session stays on the source host, and the person
-    // reads the same reason a failed sync card gives.
-    const failed: SessionContinuation = { state: 'failed', targetHostId: 'install-b', targetLabel: 'Studio', reason: 'seat-required', message: 'seat' }
-    expect(continuationNoticeText(failed, { sourceHost: 'Laptop', provider: 'Codex', reachesTarget: true }))
-      .toBe('The session stays on Laptop. Connect Codex on Studio to continue this session there.')
+  test('the notice is one line in a callout of its kind', () => {
+    // WHY: the person reads one short line, the same words on desktop, web, and
+    // mobile; a failure says why in one short sentence when it can.
+    const names = { sourceHost: 'Laptop', provider: 'Codex' }
+    const failed = (reason: Extract<SessionContinuation, { state: 'failed' }>['reason']): SessionContinuation =>
+      ({ state: 'failed', targetHostId: 'install-b', targetLabel: 'Studio', reason, message: 'x' })
+    expect(continuationNotice(PENDING, names)).toEqual({ kind: 'info', text: 'Continues on Studio after this turn.' })
+    expect(continuationNotice(CONTINUING, names)).toEqual({ kind: 'info', text: 'Continuing on Studio…' })
+    expect(continuationNotice(CONTINUED, names)).toEqual({ kind: 'note', text: 'This session continues on Studio.' })
+    expect(continuationNotice(failed('source-offline'), names)).toEqual({ kind: 'caution', text: 'Could not continue on Studio. Laptop is offline.' })
+    expect(continuationNotice(failed('seat-required'), names)).toEqual({ kind: 'caution', text: 'Could not continue on Studio. Codex is not connected there.' })
+    expect(continuationNotice(failed('failed'), names)).toEqual({ kind: 'caution', text: 'Could not continue on Studio.' })
   })
 })

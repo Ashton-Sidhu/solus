@@ -1,6 +1,6 @@
 # Continue on another host
 
-A person moves a started session to another of their hosts, and its next turn runs there. The host the session is on (the source) takes a checkpoint, pushes the session repository to the target, starts the target's sync, follows it, and writes `continued`; the target never dials the source. During a turn the continuation waits as `pending`; a prompt or **Keep it here** cancels it; a failure leaves the session on the source. An agent asks for it with `continue_on_host`, and the person answers its card (`docs/plans/continue-on-another-host.md`).
+A person moves a started session to another of their hosts, and its next turn runs there. The host the session is on (the source) takes a checkpoint, pushes the session repository to the target, starts the target's sync, follows it, and writes `continued`; the target never dials the source. During a turn the continuation waits as `pending`; a prompt or **Keep here** cancels it; a failure leaves the session on the source. An agent asks for it with `continue_on_host`, and the person answers its card (`docs/plans/continue-on-another-host.md`).
 
 ## Sub-features
 
@@ -16,7 +16,7 @@ A person moves a started session to another of their hosts, and its next turn ru
 
 ## How to get to it (user POV)
 
-Desktop and web: the host icon in the session action bar, the command palette, or the session's context menu. Phone: the thread header menu, the command palette, or a long press on the session. An agent asks with a card; nothing moves until the person clicks **Continue**. The notice above the composer shows `pending` (**Keep it here**), the step, or the failure (**Try again**, **Dismiss**).
+Desktop and web: the host icon in the session action bar, the command palette, or the session's context menu. Phone: the thread header menu, the command palette, or a long press on the session. An agent asks with a card; nothing moves until the person clicks **Continue**. The notice above the composer is one line in a callout: `pending` (**Keep here**), continuing, or the failure (**Try again**, **Dismiss**).
 
 ## Driving it with the Lab
 

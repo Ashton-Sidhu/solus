@@ -63,39 +63,45 @@ function render(props: Partial<Parameters<typeof ContinueHostRequestCard>[0]> = 
   return { container, onAnswer, button };
 }
 
-it("continues on the host the agent named, with its reason, and disables a host that cannot take the session", () => {
+const unnamed: PendingQuestion = { ...question, continueHost: { ...question.continueHost!, chosenHostId: undefined } };
+
+it("names the host the agent matched in its title, with the reason, and no list to pick from", () => {
   const { container, onAnswer, button } = render();
+  expect(container.textContent).toContain("Continue on Windows box?");
   expect(container.textContent).toContain("The tests need Windows.");
-  expect(button("Windows box").getAttribute("aria-pressed")).toBe("true");
-  expect(button("Lab").disabled).toBe(true);
+  expect(container.querySelector("section")).toBeNull();
   act(() => button("Continue").click());
   expect(onAnswer).toHaveBeenCalledWith({ status: "chosen", hostId: "win" });
 });
 
-it("continues on the host the person picks instead, or declines", () => {
-  const { onAnswer, button } = render();
+it("with no single match, asks about another host and lists the hosts, a host that cannot take the session disabled", () => {
+  const { container, onAnswer, button } = render({ question: unnamed });
+  expect(container.textContent).toContain("Continue on another host?");
+  expect(button("Lab").disabled).toBe(true);
+  expect(button("Continue").disabled).toBe(true);
   act(() => button("Mac").click());
   act(() => button("Continue").click());
   act(() => button("Not now").click());
   expect(onAnswer.mock.calls).toEqual([[{ status: "chosen", hostId: "mac" }], [{ status: "declined" }]]);
 });
 
-it("lets only a person who may prompt answer, and holds Continue while a message waits on this phone", () => {
+it("lets only a person who may prompt answer, and holds Continue while a message waits on this phone, with no other text", () => {
   const readOnly = render({ mayDrive: false });
   expect(readOnly.button("Continue").disabled).toBe(true);
   expect(readOnly.button("Not now").disabled).toBe(true);
+  expect(readOnly.container.textContent).toBe("Continue on Windows box?The tests need Windows.ContinueNot now");
   act(() => root?.unmount());
   const waiting = render({ hasUnsentPrompts: true });
-  expect(waiting.container.textContent).toContain("A message is still waiting to send from this device.");
+  expect(waiting.container.textContent).toBe("Continue on Windows box?The tests need Windows.ContinueNot now");
   expect(waiting.button("Continue").disabled).toBe(true);
   expect(waiting.button("Not now").disabled).toBe(false);
 });
 
 it("collapses to one line once the host records the answer", () => {
   const chosen = render({ answers: { status: "chosen", hostId: "win" } });
-  expect(chosen.container.textContent).toBe("Continue on another host · Windows box");
+  expect(chosen.container.textContent).toBe("Continued on Windows box");
   expect(chosen.container.querySelector("button")).toBeNull();
   act(() => root?.unmount());
   const declined = render({ answers: { status: "declined" } });
-  expect(declined.container.textContent).toBe("Continue on another host · Not now");
+  expect(declined.container.textContent).toBe("Stayed here");
 });

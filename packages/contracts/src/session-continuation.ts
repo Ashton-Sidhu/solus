@@ -98,3 +98,24 @@ export function parseContinueHostAnswers(answers: Readonly<Record<string, string
   if (answers.status === 'chosen' && answers.hostId) return { status: 'chosen', hostId: answers.hostId }
   return null
 }
+
+/** The label of the chosen host, which the host adds when it records a `continue-host` answer. */
+export const CONTINUE_HOST_LABEL_KEY = 'hostLabel'
+
+/**
+ * What an answered `continue-host` card says, on every client: the host the
+ * session continued on ("Continued on {host}"), or that it stayed ("Stayed
+ * here"). Null when the answers are not a `continue-host` answer.
+ */
+export function continueHostOutcome(
+  answers: Readonly<Record<string, string>>,
+  targets: readonly SessionContinuationTarget[] = [],
+): { kind: 'chosen'; label: string } | { kind: 'declined' } | null {
+  if (Object.keys(answers).some((key) => key !== 'status' && key !== 'hostId' && key !== CONTINUE_HOST_LABEL_KEY)) return null
+  const answer = parseContinueHostAnswers(answers)
+  if (!answer) return null
+  if (answer.status === 'declined') return { kind: 'declined' }
+  const label = targets.find((target) => target.hostId === answer.hostId)?.label ?? answers[CONTINUE_HOST_LABEL_KEY] ?? answer.hostId
+  return { kind: 'chosen', label }
+}
+
