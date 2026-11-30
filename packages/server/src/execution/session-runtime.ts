@@ -129,6 +129,9 @@ export interface SessionRunRequest {
   /** The repository to copy before the run starts: a Run on send to a host
    *  that has no checkout yet. Kept only in memory, as it can hold a credential. */
   repository?: RepositoryRun
+  /** The paired device that sent the prompt. A sync that must clone the project
+   *  writes the checkout for it, as a copy of `repository` does. */
+  deviceId?: string
   /** The other members of the run's codebase to copy before the run starts.
    *  Kept only in memory, as it can hold a credential. */
   codebaseCopy?: CodebaseCopyRun

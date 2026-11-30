@@ -494,7 +494,7 @@ export class RunLauncher {
       const result = await sync.sync({
         sessionId: syncSessionId, knownHead: options.knownHead ?? null, sourceHostId: options.sourceHostId,
         receivedTransferId: options.receivedTransferId, repository: request.repository?.repository,
-      }, request.actor ?? HOST_ACTOR, request.repository?.deviceId, controller.signal, (substeps) => {
+      }, request.actor ?? HOST_ACTOR, request.repository?.deviceId ?? request.deviceId, controller.signal, (substeps) => {
         step.substeps = substeps
         this.rt.publish(sessionId, { type: 'status_card', card: card() })
       })

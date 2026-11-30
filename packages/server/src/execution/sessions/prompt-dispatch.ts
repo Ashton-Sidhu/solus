@@ -52,10 +52,11 @@ function personStarter(actor: Actor | undefined): SessionStarter {
   return { kind: 'person', personKey: (actor && ownerKeyOf(actor)) ?? hostUserKey() }
 }
 
-/** What a client's prompt asks this host to copy first, with the device that asked: its repository, and the other members of its codebase. */
-function repositoryRunOf(ctx: IpcContext, deviceId: string | undefined): Pick<SessionRunRequest, 'repository' | 'codebaseCopy'> {
+/** What a client's prompt asks this host to copy first, with the device that asked: its repository, the other members of its codebase, and the device for a sync that clones. */
+function repositoryRunOf(ctx: IpcContext, deviceId: string | undefined): Pick<SessionRunRequest, 'repository' | 'codebaseCopy' | 'deviceId'> {
   const { repository, codebaseMembers: members } = ctx.session
   return {
+    deviceId,
     ...(repository && { repository: deviceId ? { repository, deviceId } : { repository } }),
     ...(members?.length && { codebaseCopy: deviceId ? { members, deviceId } : { members } }),
   }
@@ -650,6 +651,7 @@ export class PromptDispatch {
         : { input, target: { kind: 'new-session' }, sessionId, sourceClientId, options, tools, actor, startedBy: personStarter(actor), ...repositoryRunOf(ctx, deviceId) }
     }
 
+    request.deviceId = deviceId
     const lifecycle = await this.rt.runTurn(request)
     await lifecycle.agentSessionId
   }

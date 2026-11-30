@@ -89,20 +89,22 @@ function holdingBackend() {
 /** A sync whose answers the test gives, one for each call, in order; each call is recorded. */
 function scriptedSync(answers: Array<(signal: AbortSignal, progress: SyncProgress) => Promise<SessionSyncResult>>) {
   const calls: SessionSyncRequest[] = []
+  const devices: Array<string | undefined> = []
   let behind = true
   const entered: Array<() => void> = []
   const sync = {
     isBehind: () => behind,
     stopWarmup: () => false,
-    async sync(request: SessionSyncRequest, _actor: unknown, _deviceId: unknown, signal: AbortSignal, progress: SyncProgress) {
+    async sync(request: SessionSyncRequest, _actor: unknown, deviceId: string | undefined, signal: AbortSignal, progress: SyncProgress) {
       calls.push(request)
+      devices.push(deviceId)
       entered.shift()?.()
       const result = await answers.shift()!(signal, progress)
       if (result.state === 'current') behind = false
       return result
     },
   }
-  return { value: sync as unknown as SessionSync, calls, nextCall: () => new Promise<void>((resolve) => entered.push(resolve)) }
+  return { value: sync as unknown as SessionSync, calls, devices, nextCall: () => new Promise<void>((resolve) => entered.push(resolve)) }
 }
 
 const current = (cwd = restoredDir) => async (): Promise<SessionSyncResult> =>
@@ -169,6 +171,19 @@ describe('the sync setup step', () => {
     const started = backend.nextStart()
     await runtime.dispatch.submitPrompt(sourceContext, { prompt: 'Next step', receivedTransferId: 'transfer-1' }, { actor: HOST_ACTOR })
     expect((await started).cwd).toBe(restoredDir)
+  })
+
+  // WHY: a host that has a newer-copy note syncs a prompt that names no repository
+  // (decision 14). When the sync must clone the project, the checkout belongs to the
+  // device that sent the prompt; without it the clone is refused and the turn fails.
+  test('a prompt that names no repository syncs for the device that sent it', async () => {
+    const backend = holdingBackend()
+    const sync = scriptedSync([current()])
+    const { runtime } = runtimeWith(backend.value, sync.value)
+    const started = backend.nextStart()
+    await runtime.dispatch.submitPrompt(ctx('device'), { prompt: 'Go on' }, { actor: HOST_ACTOR, deviceId: 'device-1' })
+    await started
+    expect(sync.devices).toEqual(['device-1'])
   })
 
   // WHY: Stop is available while the sync runs. It ends the sync, and no provider starts.
