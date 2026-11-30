@@ -54,6 +54,7 @@ export interface ListedSession {
   /** What its first history page is read with, so a click can ask for the
    *  page before the session's metadata arrives. */
   opensWith: Pick<SessionMeta, 'provider' | 'projectPath' | 'cwd'>
+  earlierProviders?: SessionRecord['earlierProviders']
   /** Set when another person owns the session: it is in Shared with you
    *  (docs/plans/shared-with-you.md). */
   share?: SessionShare
@@ -281,6 +282,8 @@ export class SessionListStore {
     const previousView = this.viewsBySession.get(sessionId)
     const record = await api.sessionRecordGet(sessionId).catch(() => undefined)
     if (record === undefined || serverConnections.apiFor(serverId) !== api) return
+    const current = this.listedRecords.get(sessionId)?.get(serverId)
+    if (record && current && current.lastActivityAt > record.lastActivityAt) return
     if (record && isSolusApiId(serverId)) this.cloud.writeRecord(serverId, record)
     // The rows the list answers: root sessions in the reader's list that this home keeps.
     const isListed = !!record && record.listed !== false && !record.parentSessionId
@@ -384,6 +387,7 @@ export class SessionListStore {
       branch: record.branch,
       ownerKey: record.ownerKey,
       opensWith: { provider: record.provider, projectPath: record.projectPath, cwd: record.cwd ?? '' },
+      earlierProviders: record.earlierProviders,
       share: sessionShareOf(record),
     }
     const awayRunner = listed.runnerOffline && record.runnerHostId ? this.hosts.knownRunnerFor?.(record.runnerHostId) : null
@@ -476,6 +480,7 @@ export class SessionListStore {
     this.watchedServerIds.add(serverId)
     const events = serverConnections.eventsFor(serverId)
     events.subscribe('session.forkCreated', ({ sessionId }) => void this.loadSession(serverId, sessionId))
+    events.subscribe('session.providerChanged', ({ sessionId }) => void this.loadSession(serverId, sessionId))
     events.subscribe('session.stateChanged', ({ sessionId, state }) => this.applyState(serverId, sessionId, state))
     events.subscribe('session.viewChanged', ({ sessionId, view }) => this.applyView(serverId, sessionId, view))
     events.subscribe('session.titleChanged', ({ sessionId, title }) => {

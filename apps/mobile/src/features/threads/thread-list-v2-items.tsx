@@ -48,7 +48,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { Menu } from "../../components/ui/Menu";
 import { EnvironmentMachineSymbol } from "../../components/EnvironmentMachineSymbol";
 import { ProjectFavicon } from "../../components/ProjectFavicon";
-import { ProviderInstanceIcon, providerInstanceNameLabel } from "../../components/ProviderIcon";
+import { ProviderIcon, ProviderInstanceIcon, providerInstanceNameLabel } from "../../components/ProviderIcon";
 import { useNowAfter } from "../../lib/clock";
 import { cn } from "../../lib/cn";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
@@ -80,6 +80,7 @@ import {
   threadHasUnseenCompletion,
   dotMarkShowsElapsedTime,
   resolveThreadListV2DotMark,
+  resolveThreadListV2ProviderStack,
   resolveThreadListV2RowStatus,
   resolveThreadListV2Status,
   resolveThreadListV2SwipeActions,
@@ -717,11 +718,17 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   const pinnedRow = props.pinned === true;
   const dormant = useSwipeRowDormant(props.activationKey);
 
-  const providerIconUrl = props.providers?.find(
-    (candidate) =>
-      candidate.instanceId ===
-      (thread.runtime?.providerInstanceId ?? thread.modelSelection.instanceId),
-  )?.iconUrl;
+  const { earlierProviders, providerIconUrl } = useMemo(() => {
+    const provider = props.providers?.find(
+      (candidate) =>
+        candidate.instanceId ===
+        (thread.runtime?.providerInstanceId ?? thread.modelSelection.instanceId),
+    );
+    return {
+      earlierProviders: resolveThreadListV2ProviderStack(thread, props.providers).slice(0, -1),
+      providerIconUrl: provider?.iconUrl,
+    };
+  }, [thread, props.providers]);
 
   const providerInstance = props.providerInstance;
   const providerNameLabel = providerInstance
@@ -792,7 +799,12 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
           : undefined,
       timeLabel,
       snoozeWakeLabel: snoozedRow ? snoozeWakeLabelText : undefined,
-      providerNameLabel: pinnedRow ? null : providerNameLabel,
+      providerNameLabel: pinnedRow
+        ? null
+        : variant === "card" && earlierProviders.length > 0 && providerInstance
+          && !rowLayout.hidden.some((token) => token.id === "agents")
+          ? [providerInstance.displayName, ...earlierProviders.map((provider) => provider.displayName)].join(", ")
+          : providerNameLabel,
       hasQueuedMessages: props.hasQueuedMessages === true,
       regeneratingTitle: isRegeneratingTitle,
     },
@@ -1338,6 +1350,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
           instance: providerInstance,
           iconUrl: providerIconUrl,
           nameLabel: providerNameLabel,
+          earlier: earlierProviders,
         }
       : null,
     subagents: thread.pendingBackgroundTasks.filter((task) => task.kind === "subagent").length,
@@ -1740,6 +1753,7 @@ export interface ThreadRowItemContent {
     readonly iconUrl: string | null | undefined;
     readonly nameLabel: string | null;
     /** Earlier providers of the session, drawn faint before the current one. */
+    readonly earlier?: ReadonlyArray<ThreadListProvider>;
   } | null;
   /** Subagents the thread is running. */
   readonly subagents: number;
@@ -1892,6 +1906,11 @@ export function threadRowItemNode(
     case "agents":
       return agents ? (
         <View className="flex-row items-center">
+          {agents.earlier?.map((provider) => (
+            <View key={provider.instanceId} className="mr-px w-[5px] overflow-hidden opacity-30">
+              <ProviderIcon provider={provider.driver} iconUrl={provider.iconUrl} size={12} />
+            </View>
+          ))}
           <ProviderInstanceIcon
             iconUrl={agents.iconUrl}
             provider={agents.instance.driverKind}

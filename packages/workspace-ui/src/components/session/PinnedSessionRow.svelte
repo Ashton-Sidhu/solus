@@ -1,5 +1,6 @@
 <script lang="ts">
   import { Workflow as AutomationIcon } from "@lucide/svelte";
+  import SidebarProviderStack from "./SidebarProviderStack.svelte";
   import SessionPinButton from "./SessionPinButton.svelte";
   import type { PinnedSession } from "@solus/contracts/types";
   import { groupKeyFor } from "../../contexts";
@@ -7,12 +8,15 @@
   import * as TooltipUI from "../ui/tooltip";
   import SessionSidebarTooltip from "./SessionSidebarTooltip.svelte";
   import { mergeProps } from "bits-ui";
+  import { providerMark } from "../insights/lib/provider";
+  import { sidebarProviderLabel } from "./lib/sidebar-provider";
   import { closesRowTooltip } from "./lib/row-tooltip";
 
   /** A pinned session with no open conversation. It has the slim shape of a
    *  shelved row: the project mark, the title, and Unpin on hover. */
   interface Props {
     pin: PinnedSession;
+    showsProvider: boolean;
     /** The codebase of the pinned session: its mark is the codebase's badge. */
     codebaseId?: string;
     isAutomation: boolean;
@@ -26,8 +30,9 @@
     onUnpin: () => void;
     onMore: (event: MouseEvent) => void;
   }
-  let { pin, codebaseId, isAutomation, isGuest = false, isTooltipQuiet = false, automationName, isCurrentSession, onOpen, onUnpin, onMore }: Props = $props();
+  let { pin, showsProvider, codebaseId, isAutomation, isGuest = false, isTooltipQuiet = false, automationName, isCurrentSession, onOpen, onUnpin, onMore }: Props = $props();
 
+  const hasProviderMark = $derived(showsProvider && !!providerMark(pin.provider));
   const groupKey = $derived(groupKeyFor(pin.serverId ?? "", pin.cwd));
   let isTooltipOpen = $state(false);
 </script>
@@ -50,7 +55,7 @@
         role="treeitem"
         tabindex="0"
         aria-selected={isCurrentSession}
-        aria-label={isAutomation ? `${automationName ?? pin.title}, automation` : pin.title}
+        aria-label={`${isAutomation ? `${automationName ?? pin.title}, automation` : pin.title}${hasProviderMark ? `. ${sidebarProviderLabel(pin.provider, pin.earlierProviders)}` : ""}`}
         oncontextmenu={onMore}
         onkeydown={(event) => {
           if (event.target !== event.currentTarget) return;
@@ -71,6 +76,9 @@
           class="min-w-0 flex-1 truncate text-workspace-chrome {isCurrentSession ? 'font-medium' : ''}"
           >{automationName ?? pin.title}</span
         >
+        {#if hasProviderMark}
+          <SidebarProviderStack provider={pin.provider} earlierProviders={pin.earlierProviders} />
+        {/if}
       </div>
     {/snippet}
   </TooltipUI.Trigger>

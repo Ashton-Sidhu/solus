@@ -4,11 +4,12 @@ import type { AttentionEntry } from "@solus/contracts/attention-types";
 import { createNavigationThreads } from "./navigation-threads";
 import { EMPTY_SESSION_VIEW, UNSETTLED_SESSION_STATE, type SessionChanged } from "@solus/contracts/session-state";
 import { createSessionListProjection } from "./session-list";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId, ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts";
 import {
   buildThreadListV2Items,
   threadHasUnseenCompletion,
   resolveThreadListV2RowStatus,
+  resolveThreadListV2ProviderStack,
   resolveThreadListV2WokeAt,
   resolveThreadListV2SwipeActions,
 } from "../features/threads/threadListV2";
@@ -39,6 +40,22 @@ const session: SessionRow = {
   isWorktree: true,
   status: "running",
 };
+
+it("maps Solus handoffs to the upstream provider stack in order", () => {
+  const thread = toThreadShell("host", {
+    ...session,
+    provider: "codex",
+    earlierProviders: ["claude-code", "antigravity"],
+  });
+  const providers = [
+    { instanceId: ProviderInstanceId.make("codex"), driver: ProviderDriverKind.make("codex"), displayName: "Codex", enabled: true },
+    { instanceId: ProviderInstanceId.make("antigravity"), driver: ProviderDriverKind.make("antigravity"), displayName: "Google Antigravity", enabled: true },
+    { instanceId: ProviderInstanceId.make("claudeAgent"), driver: ProviderDriverKind.make("claudeAgent"), displayName: "Claude Code", enabled: true },
+  ] as const;
+  expect(resolveThreadListV2ProviderStack(thread, providers).map((provider) => provider.instanceId))
+    .toEqual(["claudeAgent", "antigravity", "codex"]);
+  expect(resolveThreadListV2ProviderStack(thread, providers.slice(1))).toEqual([]);
+});
 
 it("keeps the host and worktree when opening a renamed session", () => {
   expect(toThreadShell("remote", session, "accept-edits")).toMatchObject({

@@ -342,6 +342,7 @@ export type WorkspaceSessionChanged = z.infer<typeof workspaceSessionChangedSche
 export const workspaceSessionSchema = z.strictObject({
   ...record,
   provider: agentIdSchema,
+  earlierProviders: agentIdSchema.array().optional(),
   /** The derived name; `customTitle` is the user's own. */
   title: nullableText(500),
   customTitle: nullableText(500),

@@ -16,6 +16,9 @@
   import { shouldActivateRenameableRow } from "../../lib/rename-input";
   import { liveActivityClock } from "../../lib/shared-clock";
   import { sessionListStore } from "../../contexts/workspace/session-list.store.svelte";
+  import SidebarProviderStack from "./SidebarProviderStack.svelte";
+  import { sidebarProviderLabel } from "./lib/sidebar-provider";
+  import { providerMark } from "../insights/lib/provider";
   import SessionRowHost from "./SessionRowHost.svelte";
   import ProjectFavicon from "../ui/ProjectFavicon.svelte";
   import PrChip from "./PrChip.svelte";
@@ -209,6 +212,14 @@
   // the tooltip is where the answer belongs.
   const branchName = $derived(sessionRowBranchName(task.branchName, sessions));
   const tooltipSession = $derived(sessions.length === 1 ? sessions[0] : null);
+  const listedProviderSession = $derived(task.sessionId && sessions.length <= 1
+    ? sessionListStore.listed(task.sessionId)
+    : undefined);
+  const rowProvider = $derived(tooltipSession?.provider ?? listedProviderSession?.opensWith.provider);
+  const earlierProviders = $derived(listedProviderSession?.opensWith.provider === rowProvider
+    ? listedProviderSession?.earlierProviders ?? tooltipSession?.earlierProviders
+    : tooltipSession?.earlierProviders);
+  const showsProvider = $derived(!!providerMark(rowProvider) && isSidebarRowItemShown(layout, "provider"));
 
   // Which machine, on the same rule as the elapsed readout: with one session
   // under the row there is a single answer and the row states it. Several
@@ -247,6 +258,7 @@
     switch (id) {
       case "owner": return !!task.share;
       case "host": return showsHost;
+      case "provider": return showsProvider;
       case "branch": return !!branchName;
       case "pullRequest": return showsPr;
       case "startedSessions": return showsStartedSessions;
@@ -629,6 +641,8 @@
     </span>
   {:else if cell.token.id === "pullRequest"}
     {@render prChipCell()}
+  {:else if cell.token.id === "provider"}
+    <SidebarProviderStack provider={rowProvider} {earlierProviders} />
   {:else if cell.token.id === "startedSessions"}
     {@render startedSessionsChip()}
   {/if}
@@ -728,7 +742,7 @@
     data-row-key={task.key}
     aria-selected={isCurrentSession}
     aria-expanded={hasStartedSessions ? isNestedOpen : undefined}
-    aria-label={`${task.automationName ?? task.title}${task.automationId ? ", automation" : ""}${nestedRequest ? " — a session it started needs you" : mark?.kind === "glyph" || mark?.kind === "dot" ? ` — ${stateLabel || "unread"}` : ""}`}
+    aria-label={`${task.automationName ?? task.title}${task.automationId ? ", automation" : ""}${nestedRequest ? " — a session it started needs you" : mark?.kind === "glyph" || mark?.kind === "dot" ? ` — ${stateLabel || "unread"}` : ""}${showsProvider ? `. ${sidebarProviderLabel(rowProvider, earlierProviders)}` : ""}`}
     title={task.snoozeNote && task.snoozedUntil > 0 && task.snoozedUntil <= Date.now()
       ? `Snooze reminder: ${task.snoozeNote}`
       : task.lifecycle === "snoozed" && task.snoozeNote
@@ -773,6 +787,9 @@
         </span>
       {/if}
       {@render rowTitle()}
+      {#if showsProvider}
+        <SidebarProviderStack provider={rowProvider} {earlierProviders} />
+      {/if}
       {#if showsHost && isSidebarRowItemShown(layout, "host")}
         <SessionRowHost serverId={hostServerId} lastRun={!!lastRunServerId} compact={sidebarRowTokenOf(layout, "host")?.form === "compact"} />
       {/if}

@@ -282,6 +282,7 @@ export class ProviderEvents {
         }
         this.rt.agentSessionToSession.set(event.sessionId, initSessionId)
         const pendingHandoff = this.rt.handoffs.pendingHandoffs.get(initSessionId)
+        let didCompleteHandoff = false
         if (pendingHandoff) {
           const handoffCwd = pendingStart?.run.input.workingDirectory
             ?? this.rt.activeSessions.get(initSessionId)?.runInput?.workingDirectory
@@ -290,6 +291,7 @@ export class ProviderEvents {
           try {
             completeSessionHandoff(initSessionId, backend.id, event.sessionId, handoffCwd)
             this.rt.handoffs.pendingHandoffs.delete(initSessionId)
+            didCompleteHandoff = true
           } catch (error) {
             log.error('session_handoff_binding_failed', {
               sessionId: initSessionId,
@@ -352,7 +354,9 @@ export class ProviderEvents {
             runReqInput.gitContext?.branch ?? null,
             firstDispatchRun?.delegation,
             firstDispatchRun?.startedBy,
-            forkSource ? () => {
+            didCompleteHandoff || forkSource ? () => {
+              if (didCompleteHandoff) this.rt.emit('session-provider-changed', { sessionId: initSessionId })
+              if (!forkSource) return
               const sourceId = sessionIdOfThread(forkSource)
               if (sourceId !== initSessionId) void emitSessionDigestChanged(sourceId).catch((error) => {
                 log.warn('fork_lineage_notify_failed', { sessionId: initSessionId, error: String(error) })

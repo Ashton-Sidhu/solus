@@ -32,11 +32,13 @@ person to each host and, with sync on, to each client.
   so an older client never erases a newer client's choice.
 - Items: session title, status and time, project icon, project name, owner
   (shared sessions only), host, branch, pull request, started sessions, and
-  spacers. The title and the status cannot be hidden: the status slot holds the
+  spacers. The optional Provider item shows the current provider and up to two
+  distinct earlier provider logos, in order, when the host has the session
+  lineage. The title and the status cannot be hidden: the status slot holds the
   row's mark and its hover actions.
 - The default is the row before the layout existed: the project icon, project
   name, owner, host, a spacer, and the status on the top line; the title, the
-  pull request, and the started sessions below it; the branch hidden.
+  pull request, and the started sessions below it. Branch and Provider start hidden.
 - An item with nothing to state for a session (no pull request, no owner) is
   left out, with its `·` divider. Then a line folds away when it has nothing
   left but spacers, unless it holds the title or the status, or Same height is

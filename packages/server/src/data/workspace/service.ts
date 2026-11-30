@@ -30,7 +30,7 @@ export function createWorkspaceOperations(shares: ShareManager): WorkspaceOperat
     listSessions: withWorkspaceBudget((context, query) => sessions.list(context, query)),
     searchSessions: withWorkspaceBudget((context, query) => sessions.search(context, query)),
     admitSession: withWorkspaceBudget((context, input) => sessions.admit(context, input)),
-    getSession: withWorkspaceBudget((context, sessionId) => sessions.get(context, sessionId)),
+    getSession: withWorkspaceBudget((context, sessionId, includeProviderHistory) => sessions.get(context, sessionId, includeProviderHistory)),
     admitSessionTurn: withWorkspaceBudget((context, sessionId) => sessions.admitTurn(context, sessionId)),
     updateSession: withWorkspaceBudget((context, sessionId, input) => sessions.update(context, sessionId, input)),
     listSessionLinks: withWorkspaceBudget((context, sessionId) => sessions.links(context, sessionId)),

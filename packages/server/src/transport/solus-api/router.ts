@@ -179,7 +179,10 @@ export function createSolusApiRouter(options: SolusApiRouterOptions): SolusApiRo
     query(c, routes.admitSession.query)
     return c.json(await operations.admitSession(authority(c), await body(c, routes.admitSession.body)), 201)
   })
-  app.get(routes.getSession.path, async c => { query(c, routes.getSession.query); return c.json(await operations.getSession(authority(c), id(c, 'sessionId'))) })
+  app.get(routes.getSession.path, async c => {
+    const { includeProviderHistory } = query(c, routes.getSession.query)
+    return c.json(await operations.getSession(authority(c), id(c, 'sessionId'), includeProviderHistory === 'true'))
+  })
   app.patch(routes.updateSession.path, limitBody(4 * 1024), async c => {
     query(c, routes.updateSession.query)
     return c.json(await operations.updateSession(authority(c), id(c, 'sessionId'), await body(c, routes.updateSession.body)))

@@ -72,11 +72,11 @@ describe('machine load dismissals', () => {
     expect(readHostLoadDismissals({ not: 'a list' })).toEqual([])
   })
 
-  test('the notice names the host only when the person has several, and leads with the most actionable cause', () => {
+  test('the notice names the affected host and leads with the most actionable cause', () => {
     const load: HostLoad = { severeSince: { cpu: 1, disk: 2 }, diskAvailableBytes: 3 * 1024 ** 3 }
     expect(hostLoadNotice(load, ['disk', 'cpu'], 'Studio')?.title).toBe('Studio is almost out of disk space')
-    expect(hostLoadNotice(load, ['cpu'], null)?.title).toBe('Machine overloaded')
-    expect(hostLoadNotice(load, ['disk'], null)?.description).toContain('3.0 GB left')
-    expect(hostLoadNotice(load, [], null)).toBeNull()
+    expect(hostLoadNotice(load, ['cpu'], 'Workshop')?.title).toBe('Workshop is overloaded')
+    expect(hostLoadNotice(load, ['disk'], 'Studio')?.description).toContain('3.0 GB left')
+    expect(hostLoadNotice(load, [], 'Studio')).toBeNull()
   })
 })

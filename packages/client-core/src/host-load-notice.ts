@@ -127,14 +127,14 @@ function formatBytes(bytes: number): string {
   return `${value >= 10 || unit === 0 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`
 }
 
-function causeTitle(kind: HostLoadKind, hostLabel: string | null): string {
+function causeTitle(kind: HostLoadKind, hostLabel: string): string {
   switch (kind) {
     case 'memory':
-      return hostLabel === null ? 'Memory is slowing agents down' : `Memory is slowing agents on ${hostLabel}`
+      return `Memory is slowing agents on ${hostLabel}`
     case 'disk':
-      return hostLabel === null ? 'Almost out of disk space' : `${hostLabel} is almost out of disk space`
+      return `${hostLabel} is almost out of disk space`
     case 'cpu':
-      return hostLabel === null ? 'Machine overloaded' : `${hostLabel} is overloaded`
+      return `${hostLabel} is overloaded`
   }
 }
 
@@ -151,8 +151,8 @@ function causeExplanation(kind: HostLoadKind, load: HostLoad): string {
   }
 }
 
-/** The text of one host's notice. `hostLabel` is null when the person has one host, so the title need not name it. */
-export function hostLoadNotice(load: HostLoad, kinds: readonly HostLoadKind[], hostLabel: string | null): HostLoadNotice | null {
+/** The text of one named host's notice. */
+export function hostLoadNotice(load: HostLoad, kinds: readonly HostLoadKind[], hostLabel: string): HostLoadNotice | null {
   const [first] = kinds
   if (first === undefined) return null
   return {
