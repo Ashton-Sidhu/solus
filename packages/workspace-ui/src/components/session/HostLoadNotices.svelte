@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { TriangleAlert as WarningIcon } from "@lucide/svelte";
+  import { TriangleAlert as WarningIcon, X } from "@lucide/svelte";
   import type { HostLoadHide } from "@solus/client-core/host-load-notice";
   import {
     hostLoadNoticesStore,
@@ -27,20 +27,31 @@
         open={openHostId === entry.hostId}
         onOpenChange={(next) => { openHostId = next ? entry.hostId : null; if (!next) requestInputFocus(); }}
       >
-        <Popover.Trigger>
-          {#snippet child({ props })}
-            <Button
-              {...props}
-              variant="outline"
-              size="sm"
-              data-host-load={entry.hostId}
-              class="w-full min-w-0 justify-start overflow-hidden text-workspace-chrome"
-            >
-              <WarningIcon class="size-4 text-(--warning)" aria-hidden="true" />
-              <span class="min-w-0 truncate">{entry.title}</span>
-            </Button>
-          {/snippet}
-        </Popover.Trigger>
+        <div class="group/host-load relative">
+          <Popover.Trigger>
+            {#snippet child({ props })}
+              <Button
+                {...props}
+                variant="outline"
+                size="sm"
+                data-host-load={entry.hostId}
+                class="w-full min-w-0 justify-start overflow-hidden pe-8 text-workspace-chrome any-pointer-coarse:h-11 any-pointer-coarse:pe-12"
+              >
+                <WarningIcon class="size-4 text-(--warning)" aria-hidden="true" />
+                <span class="min-w-0 truncate">{entry.title}</span>
+              </Button>
+            {/snippet}
+          </Popover.Trigger>
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            class="absolute inset-y-0 inset-e-0.5 my-auto text-muted-foreground not-any-pointer-coarse:pointer-fine:opacity-0 group-hover/host-load:opacity-100 group-focus-within/host-load:opacity-100 any-pointer-coarse:size-11"
+            aria-label={`Dismiss “${entry.title}” until it clears`}
+            onclick={() => hide(entry, "untilClear")}
+          >
+            <X class="size-4" aria-hidden="true" />
+          </Button>
+        </div>
         <Popover.Content
           side="top"
           align="start"

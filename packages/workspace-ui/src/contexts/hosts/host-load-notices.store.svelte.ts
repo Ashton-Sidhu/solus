@@ -55,7 +55,7 @@ class HostLoadNoticesStore {
       const fact = hosts.get(server.id).load
       if (fact.state !== 'ready') return []
       const kinds = shownHostLoadKinds(this.#dismissals, server.id, fact.value, this.#now)
-      const notice = hostLoadNotice(fact.value, kinds, servers.length > 1 ? server.label : null)
+      const notice = hostLoadNotice(fact.value, kinds, server.label)
       return notice ? [{ hostId: server.id, load: fact.value, kinds, ...notice }] : []
     })
   })

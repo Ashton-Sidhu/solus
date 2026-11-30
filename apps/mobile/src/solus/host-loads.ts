@@ -18,8 +18,8 @@ export interface HostLoadOfHost {
  * Upstream reads `hostPressure` from its server config; a Solus host sends it
  * as a host fact instead.
  */
-export function useHostLoads(): { readonly loads: readonly HostLoadOfHost[]; readonly hostCount: number } {
-  const [state, setState] = useState<{ loads: HostLoadOfHost[]; hostCount: number }>({ loads: [], hostCount: 0 });
+export function useHostLoads(): readonly HostLoadOfHost[] {
+  const [hostLoads, setHostLoads] = useState<HostLoadOfHost[]>([]);
   useEffect(() => {
     const watched = new Map<HostFacts, () => void>();
     const read = () => {
@@ -37,7 +37,7 @@ export function useHostLoads(): { readonly loads: readonly HostLoadOfHost[]; rea
         const load = facts.value("load");
         if (load) loads.push({ hostId: host.id, label: host.label, load });
       }
-      setState((previous) => keepEqual({ loads, hostCount: hosts.length }, previous));
+      setHostLoads((previous) => keepEqual(loads, previous));
     };
     const stops = [solus.connections.changes.subscribe(read), solus.registry.changes.subscribe(read)];
     read();
@@ -46,5 +46,5 @@ export function useHostLoads(): { readonly loads: readonly HostLoadOfHost[]; rea
       for (const stop of watched.values()) stop();
     };
   }, []);
-  return state;
+  return hostLoads;
 }

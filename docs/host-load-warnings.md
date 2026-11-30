@@ -75,15 +75,17 @@ for the next load event.
 ## Where it shows
 
 - **Desktop and web.** At the bottom of the session sidebar, one notice for each
-  strained host. The notice opens a popover with the explanation and the hide
-  options. After a hide, focus returns to the prompt.
+  strained host. The close button hides that notice until it clears. It appears
+  on hover or keyboard focus and is always visible on touch. The notice opens a
+  popover with the explanation and all three hide options. After a hide, focus
+  returns to the prompt.
 - **Mobile.** In the bottom notice slot of the session list, as in T3 Code. An
   undo notice takes the slot while it shows. The slot shows one host's notice
   at a time. When that notice is hidden, the next strained host's notice shows.
   A chevron expands the pill to show the explanation and the hide options. A
   swipe hides the notice until it clears.
 
-The notice names the host when the person has more than one host.
+The notice names the affected machine, even when only one is connected.
 
 ## Differences from T3 Code
 

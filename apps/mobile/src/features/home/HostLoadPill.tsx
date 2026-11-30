@@ -26,7 +26,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
  */
 export function HostLoadPill() {
   const gt = useGT();
-  const { loads, hostCount } = useHostLoads();
+  const loads = useHostLoads();
   const preferences = useAtomValue(mobilePreferencesAtom);
   const savePreferences = useAtomCommand(saveMobilePreferences);
   const minute = useNowMinuteMs();
@@ -47,7 +47,7 @@ export function HostLoadPill() {
   if (dismissals === null) return null;
   const strained = loads.flatMap((entry) => {
     const kinds = shownHostLoadKinds(dismissals, entry.hostId, entry.load, now);
-    const notice = hostLoadNotice(entry.load, kinds, hostCount > 1 ? entry.label : null);
+    const notice = hostLoadNotice(entry.load, kinds, entry.label);
     return notice ? [{ ...entry, kinds, notice }] : [];
   });
   const shown = strained[0];
