@@ -395,6 +395,83 @@ describe('session archive writer', () => {
     }
   })
 
+  // WHY: the manifest goes to another host, which clones the remote itself. A URL
+  // rewrite of this host (`url.<base>.insteadOf`: a local mirror, ssh for https) is
+  // true only here; the manifest must carry the URL the repository names.
+  test('a turn records the configured remote URL, not this host\'s insteadOf rewrite of it', async () => {
+    const origin = tempDir('mirror-origin')
+    git(origin, ['init', '--bare', '--initial-branch=main'])
+    const named = 'https://git.example.invalid/acme/project.git'
+    const checkout = tempDir('mirror-checkout')
+    git(checkout, ['clone', origin, '.'])
+    git(checkout, ['config', 'user.email', 'test@example.com'])
+    git(checkout, ['config', 'user.name', 'Test'])
+    git(checkout, ['remote', 'set-url', 'origin', named])
+    git(checkout, ['config', `url.${origin}.insteadOf`, named])
+    writeFileSync(join(checkout, 'tracked.txt'), 'first\n')
+    git(checkout, ['add', '.'])
+    git(checkout, ['commit', '-m', 'base'])
+    git(checkout, ['push', 'origin', 'HEAD:main'])
+    expect(git(checkout, ['remote', 'get-url', 'origin'])).toBe(origin)
+
+    const transcript = join(tempDir('mirror-thread'), 'thread.jsonl')
+    const repositories = new Repositories(tempDir('mirror-repositories'))
+    const writer = new Writer({ repositories, threadFiles: oneThreadFile(transcript) })
+    const target = { sessionId: SESSION, workTree: checkout }
+    await checkpoints.beginTurnCheckpoint(target)
+    writeFileSync(join(checkout, 'turn.txt'), 'written in the turn\n')
+    appendFileSync(transcript, '{"turn":1}\n')
+    await checkpoints.endTurnCheckpoint(target, { partial: false, userMessagePreview: 'turn' })
+    await writer.turnEnded(turnEnd({ workTree: checkout }))
+    await writer.idle()
+
+    const manifest = await readManifest(repositories)
+    expect(manifest.repositories.map((entry) => entry.remoteUrl)).toEqual([named])
+  })
+
+  // WHY: a session that continued on another host works there in a folder with
+  // another name (a clone in that host's projects folder). The manifest must keep
+  // one entry for the repository; two names for one repository make the next host
+  // restore it twice, and the second worktree cannot take the session's branch.
+  test('a repository keeps its manifest name when the session works in a folder with another name', async () => {
+    const origin = tempDir('renamed-origin')
+    git(origin, ['init', '--bare', '--initial-branch=main'])
+    const named = 'https://git.example.invalid/acme/renamed.git'
+    const checkout = (label: string) => {
+      const path = tempDir(label)
+      git(path, ['clone', origin, '.'])
+      git(path, ['config', 'user.email', 'test@example.com'])
+      git(path, ['config', 'user.name', 'Test'])
+      git(path, ['remote', 'set-url', 'origin', named])
+      git(path, ['config', `url.${origin}.insteadOf`, named])
+      return path
+    }
+    const first = checkout('first-host-folder')
+    writeFileSync(join(first, 'tracked.txt'), 'first\n')
+    git(first, ['add', '.'])
+    git(first, ['commit', '-m', 'base'])
+    git(first, ['push', 'origin', 'HEAD:main'])
+    const second = checkout('second-host-clone')
+    expect(basename(second)).not.toBe(basename(first))
+
+    const transcript = join(tempDir('renamed-thread'), 'thread.jsonl')
+    const repositories = new Repositories(tempDir('renamed-repositories'))
+    const writer = new Writer({ repositories, threadFiles: oneThreadFile(transcript) })
+    for (const [turn, workTree] of [[1, first], [2, second]] as const) {
+      const target = { sessionId: SESSION, workTree }
+      await checkpoints.beginTurnCheckpoint(target)
+      writeFileSync(join(workTree, `turn-${turn}.txt`), `written in turn ${turn}\n`)
+      appendFileSync(transcript, `{"turn":${turn}}\n`)
+      await checkpoints.endTurnCheckpoint(target, { partial: false, userMessagePreview: `turn ${turn}` })
+      await writer.turnEnded(turnEnd({ workTree }))
+      await writer.idle()
+    }
+
+    const manifest = await readManifest(repositories)
+    expect(manifest.repositories.map((entry) => [entry.name, entry.working])).toEqual([[basename(first), true]])
+    expect(manifest.turns.map((turn) => turn.code.map((code) => code.repository))).toEqual([[basename(first)], [basename(first)]])
+  })
+
   // WHY: work after the last turn travels with the session (docs/plans/continue-on-another-host.md
   // decision 10): an edit of a tracked file and a new file that no turn made. An ignored file
   // stays, and a checkpoint with nothing new writes no commit.

@@ -273,6 +273,7 @@ export class SessionArchiveWriter {
     try {
       const code: SessionManifestCheckpointCode[] = []
       const repositories = await repositoryFactsOf(sessionId, place.workTree ?? undefined, place.folders)
+      await nameAsInManifest(manifest, repositories)
       for (const facts of repositories) {
         const entry = await checkpointCode(manifest, facts, at, join(scratch, `${code.length}.bundle`), (file) => repository.storeCodeBundle(file))
         if (entry) code.push(entry)
@@ -404,6 +405,7 @@ export class SessionArchiveWriter {
       const turn: SessionManifestTurn = {
         operationId, endedAt: pending.endedAt, provider: pending.provider, threadId: pending.threadId, partial: pending.partial, code: [],
       }
+      await nameAsInManifest(manifest, pending.repositories)
       for (const facts of pending.repositories) {
         const code = await repositoryCode(manifest, facts, join(scratch, `${turn.code.length}.bundle`), (file) => repository.storeCodeBundle(file))
         if (code) turn.code.push(code)
@@ -520,6 +522,23 @@ async function repositoryFactsOf(sessionId: string, workTree: string | undefined
   return facts
 }
 
+/**
+ * A repository keeps the name the manifest gave it on the first host. Its folder
+ * has another name on a host that restored it (a clone in its projects folder),
+ * so a repository the manifest knows by the same key or remote is named as the
+ * manifest names it; else the session would carry it twice under two names.
+ */
+async function nameAsInManifest(manifest: SessionManifest, repositories: RepositoryFacts[]): Promise<void> {
+  const taken = new Set<string>()
+  for (const facts of repositories) {
+    const [repositoryKey, remoteUrl] = await Promise.all([resolveRepositoryKey(facts.repoRoot).catch(() => null), remoteUrlOf(facts.repoRoot)])
+    const known = manifest.repositories.find((entry) => !taken.has(entry.name)
+      && ((!!repositoryKey && entry.repositoryKey === repositoryKey) || (!!remoteUrl && entry.remoteUrl === remoteUrl)))
+    if (known && !repositories.some((other) => other !== facts && other.name === known.name)) facts.name = known.name
+    taken.add(facts.name)
+  }
+}
+
 function uniqueName(facts: ReadonlyArray<{ name: string }>, name: string): string {
   let candidate = name
   for (let suffix = 2; facts.some((known) => known.name === candidate); suffix++) candidate = `${name}-${suffix}`
@@ -553,9 +572,14 @@ function keptUnchanged(manifest: SessionManifest, members: SessionManifestUnchan
   return members.filter((member) => !manifest.repositories.some((repository) => repository.name === member.name))
 }
 
-/** The clone URL of `origin`, without a user name or a password; null for a repository with no remote. */
+/**
+ * The clone URL of `origin`, without a user name or a password; null for a
+ * repository with no remote. It is the configured URL, not `git remote get-url`:
+ * that applies this host's `insteadOf` rewrites (a local mirror, another
+ * protocol), and the manifest goes to a host that has its own.
+ */
 async function remoteUrlOf(repoRoot: string): Promise<string | null> {
-  const url = await runAsync('git', ['remote', 'get-url', 'origin'], repoRoot).catch(() => '')
+  const url = await runAsync('git', ['config', '--get', 'remote.origin.url'], repoRoot).catch(() => '')
   if (!url) return null
   try {
     const parsed = new URL(url)
