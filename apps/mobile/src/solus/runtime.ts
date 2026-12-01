@@ -1,7 +1,9 @@
+import * as Effect from "effect/Effect";
 import { Atom } from "effect/reactivity";
 import { shellDirectorySource } from "./shell-snapshot";
 import { createNavigationThreads } from "./navigation-threads";
 import { appAtomRegistry } from "../state/atom-registry";
+import { abortComposerDraftOperationsWhere } from "../state/composerDraftOperations";
 import { mobileHostConnections, fileAccountScope } from "../state/mobile-host";
 import { keepEqual } from "@solus/client-core/keep-equal";
 import { AppState } from "react-native";
@@ -23,12 +25,14 @@ import { NearbyDiscovery } from "./discovery";
 import { installAgentActivity } from "../features/live-activity/install-agent-activity";
 import { installSolusAgentAlerts } from "../features/agent-awareness/solusAgentAlerts";
 import { createConversationTransport } from "./transport";
+import { isListScrolling, waitUntilScrollIdle } from "../lib/list-scroll-activity";
 import { sessionShellStore } from "./session-shell-store";
 
 export const solus = new SolusApp({
   ...expoPlatform,
   createTransport: createConversationTransport,
   sessionShellStore,
+  waitForSessionShellWrite: () => isListScrolling() ? Effect.runPromise(waitUntilScrollIdle) : undefined,
 });
 export const nearby = new NearbyDiscovery(solus, expoPlatform.storage);
 let loaded = false;
@@ -123,6 +127,7 @@ export function startSolus() {
     const nextScope = solus.sessionCache.scope();
     solus.confirmLastSessionList();
     if (scope !== nextScope) {
+      abortComposerDraftOperationsWhere(() => true);
       hosts.forEach(stop => stop());
       hosts.clear();
       // The restores of the last start stay when the account kept its scope.

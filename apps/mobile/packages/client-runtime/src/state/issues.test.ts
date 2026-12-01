@@ -16,16 +16,80 @@ import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 
 import {
   createIssueCommentPager,
   createMergedIssueCandidatesAtoms,
   createMergedIssueListAtoms,
+  beginIssueCommentPost,
+  clearIssueCommentDraftsEnvironment,
+  editIssueCommentDraft,
+  finishIssueCommentPost,
+  issueCommentDraftAtom,
   issueEntryKey,
   mergeIssueListPage,
   type IssueListTarget,
 } from "./issues.ts";
+
+describe("issue comment drafts", () => {
+  it("keeps a failed draft on remount within one account and hides it in another", () => {
+    const registry = AtomRegistry.make();
+    onTestFinished(() => registry.dispose());
+    const host = EnvironmentId.make("local");
+    const url = "https://example.atlassian.net/browse/SUP-12";
+    const draft = issueCommentDraftAtom(host, url, "first");
+    const other = issueCommentDraftAtom(host, url, "second");
+    editIssueCommentDraft(registry, draft, { body: "Keep this reply", audience: "public" });
+    const pending = beginIssueCommentPost(registry, draft, undefined)!;
+    expect(beginIssueCommentPost(registry, draft, undefined)).toBeNull();
+    expect(registry.get(other).body).toBe("");
+    finishIssueCommentPost(registry, draft, pending, false);
+    expect(registry.get(issueCommentDraftAtom(host, url, "first"))).toEqual({
+      body: "Keep this reply", audience: "public", posting: false,
+    });
+    const retry = beginIssueCommentPost(registry, draft, undefined)!;
+    finishIssueCommentPost(registry, draft, retry, true);
+    expect(registry.get(draft).body).toBe("");
+  });
+
+  it.each([true, false])(
+    "discards drafts when removing an environment (late send succeeded: %s)",
+    (sent) => {
+      const registry = AtomRegistry.make();
+      const environmentId = EnvironmentId.make("local");
+      const otherEnvironmentId = EnvironmentId.make("local:other");
+      const firstUrl = "https://example.atlassian.net/browse/SUP-12";
+      const draft = issueCommentDraftAtom(environmentId, firstUrl, "account-a");
+      const otherIssue = issueCommentDraftAtom(
+        environmentId,
+        "https://example.atlassian.net/browse/SUP-13",
+        "account-a",
+      );
+      const otherEnvironment = issueCommentDraftAtom(otherEnvironmentId, firstUrl, "account-a");
+      try {
+        editIssueCommentDraft(registry, draft, { body: "Original reply", audience: "public" });
+        editIssueCommentDraft(registry, otherIssue, { body: "Another issue" });
+        editIssueCommentDraft(registry, otherEnvironment, { body: "Another environment" });
+        const oldPost = beginIssueCommentPost(registry, draft, undefined)!;
+
+        clearIssueCommentDraftsEnvironment(registry, environmentId);
+
+        expect(registry.get(draft)).toEqual({ body: "", audience: undefined, posting: false });
+        expect(registry.get(otherIssue).body).toBe("");
+        expect(registry.get(otherEnvironment).body).toBe("Another environment");
+
+        editIssueCommentDraft(registry, draft, { body: "New reply after re-pairing" });
+        const newPost = beginIssueCommentPost(registry, draft, undefined);
+        finishIssueCommentPost(registry, draft, oldPost, sent);
+
+        expect(registry.get(draft)).toBe(newPost);
+      } finally {
+        registry.dispose();
+      }
+    },
+  );
+});
 
 function entry(overrides: Partial<IssueListEntry> & { key: string }): IssueListEntry {
   return {

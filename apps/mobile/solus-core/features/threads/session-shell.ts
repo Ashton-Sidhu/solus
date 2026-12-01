@@ -295,6 +295,7 @@ let lastGeneration = 0
 
 export interface SessionShellsDeps {
   readonly store?: SessionShellStore
+  readonly waitForWrite?: () => Promise<void> | undefined
   /** The account scope the device copies belong to: the saved scope until the account is read. */
   readonly scope: () => string
   readonly connectionFor: (hostId: string) => SessionShellConnection | null
@@ -568,7 +569,7 @@ export class SessionShells {
   private scheduleSave(hostId: string, host: HostShell): void {
     if (!this.deps.store || host.saveTimer !== undefined) return
     const store = this.deps.store
-    host.saveTimer = this.setTimeoutFn(() => {
+    const save = () => {
       host.saveTimer = undefined
       const snapshot = host.snapshot
       if (!snapshot || this.hosts.get(hostId) !== host || this.deps.scope() !== host.scope) return
@@ -579,6 +580,12 @@ export class SessionShells {
       host.savedSequence = snapshot.cursor.sequence
       const saved: SavedSessionShell = { version: 1, scope: host.scope, hostLabel: host.hostLabel, snapshot }
       void store.save(hostId, host.scope, JSON.stringify(saved)).catch(() => {})
+    }
+    host.saveTimer = this.setTimeoutFn(() => {
+      // Keep the pending save registered while the list scrolls. Save the latest snapshot once.
+      const idle = this.deps.waitForWrite?.()
+      if (idle) void idle.then(save, save)
+      else save()
     }, SAVE_DELAY_MS)
   }
 

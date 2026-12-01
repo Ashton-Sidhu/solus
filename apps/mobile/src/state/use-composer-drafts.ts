@@ -348,6 +348,12 @@ export function createComposerDraftContextHistory() {
       });
       return { context, attachments };
     },
+    findAttachment(environmentId: EnvironmentId, id: string) {
+      return files.get(id)?.attachment ?? Array.from(files.values()).find(
+        ({ attachment }) => attachment.uploadEnvironmentId === environmentId &&
+          attachment.uploadedAttachmentId === id,
+      )?.attachment;
+    },
     dispose() {
       for (const file of files.values()) file.release();
       files.clear();

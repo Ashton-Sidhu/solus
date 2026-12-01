@@ -149,6 +149,36 @@ beforeEach(() => {
 });
 
 describe("mobile context clipboard imports", () => {
+  it("copies the file kept by the current editor without asking the host", async () => {
+    const source = EnvironmentId.make("source");
+    const retained = {
+      type: "file" as const,
+      id: "local-file",
+      name: image.name,
+      fileUri: "file:///cut-file.png",
+      sizeBytes: 42,
+      mimeType: image.mimeType,
+    };
+    const file = { ...image, kind: "file" as const };
+    const cut = {
+      text: formatComposerContextReference(file),
+      html: "",
+      fragment: encodeComposerContextFragment({
+        version: 1, source: { environmentId: source }, records: [file],
+      })!,
+    };
+    mocks.preview.mockResolvedValueOnce({ uri: retained.fileUri, dispose: mocks.dispose });
+    const find = vi.fn(() => retained);
+    const result = await importComposerContextClipboard(
+      cut, 0, new AbortController().signal, 0, source, new Map(), find,
+    );
+    expect(find).toHaveBeenCalledWith(source, image.attachmentId);
+    expect(result?.failures).toEqual([]);
+    expect(result?.attachments[0]?.fileUri).toBe("file:///owned.png");
+    expect(mocks.execute).not.toHaveBeenCalled();
+    expect(mocks.download).not.toHaveBeenCalled();
+  });
+
   it("copies original bytes and rewrites file bindings using a signal without throwIfAborted", async () => {
     const signal = { aborted: false } as AbortSignal;
     const result = await importComposerContextClipboard(clipboard, 0, signal);

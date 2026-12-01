@@ -76,6 +76,7 @@ export async function importComposerContextClipboard(
   destinationEnvironmentId?: EnvironmentId,
   /** The machines the destination links to, whose threads its agent can read too. */
   linkedEnvironments: ReadonlyMap<EnvironmentId, string> = new Map(),
+  findRetainedAttachment?: (source: EnvironmentId, id: string) => DraftComposerAttachment | undefined,
 ) {
   const copied =
     decodeComposerContextFragment(input.fragment) ?? decodeComposerContextClipboardHtml(input.html);
@@ -135,7 +136,7 @@ export async function importComposerContextClipboard(
       try {
         if (existingCount + attachments.length >= PROVIDER_SEND_TURN_MAX_ATTACHMENTS)
           throw new Error(m(msg("Attachment limit reached")));
-        const file = await importAttachment(record, fragment.source.environmentId, signal);
+        const file = await importAttachment(record, fragment.source.environmentId, signal, findRetainedAttachment);
         attachments.push(file);
         records.push({ ...record, attachmentId: file.id });
       } catch (error) {
@@ -168,10 +169,12 @@ async function importAttachment(
   record: Extract<ComposerContextRecord, { attachmentId: string }>,
   environmentId: EnvironmentId,
   signal: AbortSignal,
+  findRetainedAttachment?: (source: EnvironmentId, id: string) => DraftComposerAttachment | undefined,
 ): Promise<DraftComposerAttachment> {
   await waitForComposerDraftsLoaded();
   checkAborted(signal);
-  const local = findLocalComposerClipboardAttachment(
+  const local = findRetainedAttachment?.(environmentId, record.attachmentId) ??
+    findLocalComposerClipboardAttachment(
     appAtomRegistry
       .get(workspaceConnections.environmentsAtom)
       .map((environment) => environment.environmentId),

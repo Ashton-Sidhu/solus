@@ -6,7 +6,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { T, useGT } from "gt-react-native";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { encodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
 import { hasThreadLinks } from "@t3tools/shared/threadLinks";
@@ -36,6 +36,7 @@ import {
 import { importComposerContextClipboard } from "../lib/composerContextClipboard";
 import { startComposerDraftOperation } from "../state/composerDraftOperations";
 import { appAtomRegistry } from "../state/atom-registry";
+import { fileAccountScope } from "../state/mobile-host";
 import { enrichedModelDetails, enrichedModelReference } from "../lib/enrichedLinkPresentation";
 import { useModelMentions } from "../state/model-mentions";
 import { mobilePreferencesAtom } from "../state/preferences";
@@ -78,7 +79,11 @@ export function ComposerEditor({
   const preferredEnterBehavior = AsyncResult.isSuccess(preferencesResult)
     ? preferencesResult.value.composerEnterBehavior
     : undefined;
-  const contextHistory = createComposerDraftContextHistory();
+  const account = useAtomValue(fileAccountScope);
+  const resetGeneration = readResetGeneration();
+  const contextHistory = useMemo(createComposerDraftContextHistory, [
+    account, draftKey, environmentId, resetGeneration,
+  ]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- releases the attachment file leases held for native text undo when the history is replaced or unmounts
   useEffect(() => () => contextHistory.dispose(), [contextHistory]);
   const changeText = (text: string) => {
@@ -136,6 +141,11 @@ export function ComposerEditor({
         retained.context?.records.length ?? 0,
         environmentId,
         linkedEnvironments,
+        (source, id) =>
+          source === environmentId && appAtomRegistry.get(fileAccountScope) === account &&
+          readResetGeneration() === resetGeneration
+            ? contextHistory.findAttachment(source, id)
+            : undefined,
       );
       if (signal.aborted) return;
       if (!result) {

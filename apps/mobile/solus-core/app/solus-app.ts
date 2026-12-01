@@ -103,6 +103,7 @@ export interface PlatformAdapters {
   offlineCache?: OfflineCacheDatabase
   /** Where each host's session shell is kept (T3's `client_cache`, kind `shell`); absent keeps none. */
   sessionShellStore?: SessionShellStore
+  waitForSessionShellWrite?(): Promise<void> | undefined
 }
 
 /** Where the person was, restored on a returning launch once access is known. */
@@ -327,6 +328,7 @@ export class SolusApp {
     this.sessionCache = new MobileSessionCache(this.offlineCache, () => this.presumedScope ?? JSON.stringify([this.account.syncAccount, this.account.organizationId]))
     this.shells = new SessionShells({
       store: platform.sessionShellStore,
+      waitForWrite: platform.waitForSessionShellWrite,
       scope: () => this.sessionCache.scope(),
       connectionFor: (hostId) => this.connections.connection(hostId),
     })

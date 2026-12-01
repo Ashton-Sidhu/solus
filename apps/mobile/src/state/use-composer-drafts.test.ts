@@ -548,6 +548,12 @@ describe("mobile composer drafts", () => {
       try {
         changeText("");
         expect(getComposerDraftSnapshot(key).attachments).toEqual([]);
+        const host = EnvironmentId.make("environment");
+        expect(history.findAttachment(host, file.id)).toEqual(file);
+        if (uploaded) {
+          expect(history.findAttachment(host, file.uploadedAttachmentId!)).toEqual(file);
+          expect(history.findAttachment(EnvironmentId.make("foreign"), file.uploadedAttachmentId!)).toBeUndefined();
+        }
         await releaseUnusedComposerAttachmentFiles([file]);
         expect(composerAttachmentCleanupMocks.remove).not.toHaveBeenCalledWith(file.fileUri);
         changeText(original.text);

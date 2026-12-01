@@ -1,6 +1,13 @@
-import type { IssueCommentAudience } from "@t3tools/contracts";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import {
+  beginIssueCommentPost,
+  editIssueCommentDraft,
+  finishIssueCommentPost,
+  issueCommentDraftAtom,
+} from "@t3tools/client-runtime/state/issues";
+import type { EnvironmentId, IssueCommentAudience } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
-import { useRef, useState } from "react";
+import { useContext, useRef, useState } from "react";
 import { Platform, View } from "react-native";
 import Animated from "react-native-reanimated";
 
@@ -47,6 +54,10 @@ const EDITOR_LEADING_INSET = 14;
 export function IssueCommentComposer(props: {
   /** Names this draft to dictation, so a recording started here lands here. */
   readonly ownerKey: string;
+  readonly environmentId: EnvironmentId;
+  readonly issueUrl: string;
+  readonly accountScope: string;
+  readonly isCurrent: () => boolean;
   readonly label: string;
   readonly blocked: string | null;
   readonly posting: boolean;
@@ -60,15 +71,15 @@ export function IssueCommentComposer(props: {
 }) {
   const gt = useGT();
   const editorRef = useRef<ComposerEditorHandle>(null);
-  const [audience, setAudience] = useState<IssueCommentAudience>();
+  const registry = useContext(RegistryContext);
+  const draftAtom = issueCommentDraftAtom(props.environmentId, props.issueUrl, props.accountScope);
+  const { audience: chosenAudience, body: draft, posting } = useAtomValue(draftAtom);
+  const [defaultAudience, setDefaultAudience] = useState<IssueCommentAudience>();
+  const audience = chosenAudience ?? defaultAudience;
+  const setAudience = (audience: IssueCommentAudience) =>
+    editIssueCommentDraft(registry, draftAtom, { audience });
   const [contentHeight, setContentHeight] = useState(0);
-  const [draft, setDraft] = useState("");
-  // Read by dictation and by send after an await, when the render's `draft` may be stale.
-  const latestDraft = useRef(draft);
-  const changeDraft = (text: string) => {
-    latestDraft.current = text;
-    setDraft(text);
-  };
+  const changeDraft = (body: string) => editIssueCommentDraft(registry, draftAtom, { body });
   const [selection, setSelection] = useState<ComposerEditorSelection>({ start: 0, end: 0 });
   const bodyText = useComposerTextRole();
   const textStyle = useComposerTextStyle(bodyText);
@@ -79,7 +90,7 @@ export function IssueCommentComposer(props: {
   const voiceInput = useVoiceInputController({
     ownerKey: props.ownerKey,
     label: props.label,
-    readDraftMessage: () => latestDraft.current,
+    readDraftMessage: () => registry.get(draftAtom).body,
     selection,
     disabled: props.blocked !== null,
     hidden: props.blocked !== null,
@@ -91,7 +102,7 @@ export function IssueCommentComposer(props: {
     voiceInput.elapsedSeconds,
   );
   const dictating = voicePresentation.statusKind === "active";
-  const locked = props.posting || voiceInput.blocksSubmission;
+  const locked = props.posting || posting || voiceInput.blocksSubmission;
   const canSend =
     props.blocked === null &&
     !locked &&
@@ -101,14 +112,17 @@ export function IssueCommentComposer(props: {
   const sending = useRef(false);
   const flushAndSubmit = async () => {
     await editorRef.current?.flushPendingInput();
-    const submitted = latestDraft.current;
-    if (submitted.trim().length === 0) return;
-    if (
-      (await props.onSubmit(submitted, props.audiences ? audience : undefined)) &&
-      latestDraft.current === submitted
-    ) {
-      changeDraft("");
-      if (props.audiences) setAudience("internal");
+    if (!props.isCurrent()) return;
+    const currentAudience = registry.get(draftAtom).audience ?? defaultAudience;
+    if (props.audiences && currentAudience === undefined) return;
+    const pending = beginIssueCommentPost(registry, draftAtom, currentAudience);
+    if (pending === null) return;
+    let sent = false;
+    try {
+      sent = await props.onSubmit(pending.body, props.audiences ? pending.audience : undefined);
+      if (sent && props.audiences) setDefaultAudience("internal");
+    } finally {
+      finishIssueCommentPost(registry, draftAtom, pending, sent);
     }
   };
   const send = () => {
@@ -128,7 +142,7 @@ export function IssueCommentComposer(props: {
   const sendButton = (
     <ComposerActionButton
       size={chrome.controlSize}
-      accessibilityLabel={props.posting ? gt("Posting comment") : gt("Post comment")}
+      accessibilityLabel={props.posting || posting ? gt("Posting comment") : gt("Post comment")}
       icon="arrow.up"
       variant="primary"
       disabled={!canSend}

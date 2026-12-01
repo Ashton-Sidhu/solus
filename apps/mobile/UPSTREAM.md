@@ -117,6 +117,39 @@ The full comparison base stays at `620cf4770d992d642f822a13dc2539c2605a3500`.
   preview. Both iOS-only tests had failed under the Android configuration
   on captured main.
 
+### Follow-up on the same public revision
+
+Prepared against Solus main `f25c0abbbc788e4963a9964c6634a491a00f0fcc`.
+
+- **Session list scrolling (#46300).** Phone Home and the tablet sidebar
+  report drag and momentum through T3's shared scroll gate. The active
+  Solus `SessionShells` applies live `sessionShell.changed` replies as they
+  arrive. It defers serialization and SQLite writes during scrolling, then
+  saves the latest snapshot once per host. A scope change invalidates the
+  deferred write. Cold and warm reads use the existing shell store and
+  `sessionShellOpen` cursor. Both routes already receive action permissions
+  from their list state, so this does not add row subscriptions.
+- **Issue comment drafts (#46405).** Both layouts use the registered
+  `IssueRouteScreen` and T3's shared comment draft and post handlers.
+  Drafts are scoped by account, organization, host and issue. An interrupted
+  or failed post keeps the text and audience, and forgetting a host removes
+  its drafts. The Jira composer still requires an explicit first audience
+  and defaults to Internal note after a successful send. The selected host
+  still authorizes and posts via `issuesComment`.
+- **Cut and paste of composer files (#46398).** Saved sessions and drafts
+  use the same `ComposerEditor` and clipboard importer on phone and tablet.
+  The editor keeps its bounded undo history for the current draft. If the
+  cut removes the file's last chip, the importer can still copy its retained
+  local bytes without asking the host. The lookup belongs to that editor's
+  draft, host and account. A scope change cancels the import. The existing
+  upload registry still stages the file when the prompt goes to the host.
+
+The focused mobile tests passed 106 cases in each platform configuration.
+The shared issue suite passed 13 cases and two host shell test files passed
+on SQLite. The root and mobile frozen installs passed. Expo exported
+production Hermes bundles for both `sh.solus.mobile` configurations.
+Device timing was outside this check.
+
 Remaining work:
 
 - **Queued attachment edits (#46217).** The active composer saves through
@@ -125,9 +158,8 @@ Remaining work:
   structured composer context that associates an original inline chip
   with a queued attachment ID. The upstream
   `keptQueuedEditAttachments` and `resolveQueuedEditPayload` rely on
-  those records. The native cut-and-paste fix (#46398) also needs to follow
-  the Solus draft and account scope before it can reuse the file kept in
-  undo history.
+  those records. The host must preserve those bindings from the initial
+  send through queue reads and revisions.
 - **Linked sessions (#46702).** `LinkedThreads` in `IssueRouteScreen`
   and `usePullRequestThreads` read T3's `issues.linkedThreads` and
   `pullRequests.linkedThreads`. The Solus adapter does not supply those
@@ -138,11 +170,12 @@ Remaining work:
   its gaps by `gapSeamItemId`. The live Solus route uses
   `ConversationController` history paging. It does not expose the gap IDs
   or the detached history window expected by the upstream feed.
-- **Full merge.** Session shell sync and list scrolling (#46295, #46300),
-  issue comment drafts (#46405), and the wider native dependency and
-  provider changes still need integration. The full comparison found
-  overlapping app configuration, workspace manifests, native archives,
-  patches, and Solus route code. These changes remain pending.
+- **Full merge.** T3's connection and shell sync changes (#46295) use a
+  different subscription and reconnect protocol. Port any remaining gains
+  through the active Solus `sessionShellOpen` flow. The wider native
+  dependency and provider changes still need integration. The full comparison
+  found overlapping app configuration, workspace manifests, native archives,
+  patches, and Solus route code.
 
 The root and mobile frozen installs passed. The focused mobile tests
 passed 312 cases in the iOS configuration and 311 in the Android

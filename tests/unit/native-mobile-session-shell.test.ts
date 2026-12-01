@@ -304,6 +304,53 @@ describe('session shell record', () => {
     expect(ids(JSON.parse((await store.load('inst-a', 'old'))!).snapshot.rows)).toEqual(['theirs'])
   })
 
+  test('scrolling defers shell writes and keeps only the latest snapshot', async () => {
+    const store = memorySessionShellStore()
+    const timers = new ManualTimers()
+    const idle = Promise.withResolvers<void>()
+    const link = connection(() => ({ kind: 'snapshot', snapshot: snapshot(5, [row('s1', 1)]) }))
+    const shells = new SessionShells({
+      store, scope: () => 'account', connectionFor: () => link, waitForWrite: () => idle.promise,
+      setTimeoutFn: timers.setTimeoutFn, clearTimeoutFn: timers.clearTimeoutFn,
+    })
+    shells.follow('inst-a', 'A')
+    await flushPromises()
+    expect(shells.statusOf('inst-a')).toBe('live')
+
+    timers.runAll()
+    link.emit({ fromSequence: 5, cursor: cursor(6), changes: [{ kind: 'row.updated', row: row('s6', 6) }] })
+    expect(shells.snapshotOf('inst-a')?.cursor.sequence).toBe(6)
+    expect(timers.pending.size).toBe(0)
+    expect(await store.load('inst-a', 'account')).toBeNull()
+
+    idle.resolve()
+    await flushPromises()
+    expect(await store.load('inst-a', 'account')).toBe(saved('account', snapshot(6, [row('s6', 6), row('s1', 1)])))
+  })
+
+  test('a deferred shell write ends when its account changes', async () => {
+    const store = memorySessionShellStore()
+    const timers = new ManualTimers()
+    const idle = Promise.withResolvers<void>()
+    let scope = 'first'
+    const link = connection(() => ({ kind: 'snapshot', snapshot: snapshot(5, [row('s1', 1)]) }))
+    const shells = new SessionShells({
+      store, scope: () => scope, connectionFor: () => link, waitForWrite: () => idle.promise,
+      setTimeoutFn: timers.setTimeoutFn, clearTimeoutFn: timers.clearTimeoutFn,
+    })
+    shells.follow('inst-a', 'A')
+    await flushPromises()
+    expect(shells.statusOf('inst-a')).toBe('live')
+    timers.runAll()
+
+    scope = 'second'
+    shells.reset()
+    idle.resolve()
+    await flushPromises()
+    expect(await store.load('inst-a', 'first')).toBeNull()
+    expect(await store.load('inst-a', 'second')).toBeNull()
+  })
+
   test('a saved record of another scope is refused even under the current key', async () => {
     const store = memorySessionShellStore()
     await store.save('inst-a', 'new', saved('old', snapshot(5, [row('theirs', 1)])))

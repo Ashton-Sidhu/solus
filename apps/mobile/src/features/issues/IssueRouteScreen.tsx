@@ -42,7 +42,8 @@ import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { useEnvironmentServerConfig } from "../../state/entities";
 import { issueEnvironment, refreshIssueLists } from "../../state/issues";
 import { solusIssueActivity, type IssueProviderPullRequest, type ProviderIssueEvent } from "../../solus/source-control";
-import { hostQueryScope } from "../../state/host-query-scope";
+import { hostQueryScope, useHostQueryScope } from "../../state/host-query-scope";
+import { fileAccountScope } from "../../state/mobile-host";
 import { useEnvironmentQuery } from "../../state/query";
 import { environmentThreadShells } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -524,7 +525,8 @@ function IssueRoute({ params }: { readonly params: IssueParams }) {
   const historyRequest = useRef(0);
   const [loadingActivity, setLoadingActivity] = useState(false);
   const [olderActivityError, setOlderActivityError] = useState<string | null>(null);
-  const scopeOfHost = hostQueryScope(target.environmentId);
+  const scopeOfHost = useHostQueryScope(target.environmentId);
+  const accountScope = useAtomValue(fileAccountScope);
   const activityPage = history?.first === firstActivityPage && history?.scope === scopeOfHost
     ? history.later : firstActivityPage;
   const historyCursor = activityPage?.historyCursor;
@@ -609,6 +611,9 @@ function IssueRoute({ params }: { readonly params: IssueParams }) {
     setMutationError(null);
     const failure = issueCommandError(await command());
     setBusy(null);
+    if (registry.get(fileAccountScope) !== accountScope || hostQueryScope(target.environmentId) !== scopeOfHost) {
+      return failure === null;
+    }
     setMutationError(failure);
     // The list beside this issue shows its state and comment count, and reads only when asked.
     if (failure === null) refreshIssueLists(target.environmentId);
@@ -871,7 +876,12 @@ function IssueRoute({ params }: { readonly params: IssueParams }) {
                 <IssueCommentComposer
                   key={scopeOfHost}
                   audiences={detail?.capabilities.commentAudiences === true}
-                  ownerKey={`issue-comment:${issueParamsKey(params)}`}
+                  ownerKey={JSON.stringify(["issue-comment", accountScope.key, target.environmentId, detail.url])}
+                  environmentId={target.environmentId}
+                  issueUrl={detail.url}
+                  accountScope={accountScope.key}
+                  isCurrent={() => registry.get(fileAccountScope) === accountScope &&
+                    hostQueryScope(target.environmentId) === scopeOfHost}
                   label={issue?.displayKey ?? params.issueKey}
                   blocked={commentBlocked}
                   posting={busy === "comment"}
