@@ -5,7 +5,10 @@
     getSurfaceContext,
     getPullRequestsContext,
     issueSourcesStore,
+    accountStore,
   } from "../../../contexts";
+  import { organizationSelection } from "../../../contexts/connections/organization-selection.store.svelte";
+  import { commentDraftKey } from "../../../contexts/tasks/comment-drafts";
   import { localApi } from "@solus/client-core/local-api";
   import { serverConnections } from "@solus/client-core/server-connections";
   import { LOCAL_SERVER_ID } from "@solus/client-core/known-host";
@@ -161,6 +164,14 @@
   // requests in the checkout of a GitHub issue's repository on the task's
   // host, else in the input bar's project.
   const taskServerId = $derived(externalIssue ? null : store.get(taskId).serverId);
+  const draftKey = $derived.by(() => {
+    if (!task || !taskServerId) return null;
+    const account = accountStore.state;
+    return commentDraftKey(
+      serverConnections.resolveId(taskServerId), task.id, organizationSelection.activeOrganizationId,
+      account.kind === "signed-in" ? [account.consoleUrl, account.identity.sub] : [],
+    );
+  });
   const projectCwd = $derived(
     externalIssue ? undefined : (session.projectRootOfTask(taskId) ?? session.tasksProjectCwd ?? undefined),
   );
@@ -301,9 +312,10 @@
 
 
   async function comment(input: IssueCommentInput) {
+    const submittedDraftKey = draftKey;
     await commands.comment(input);
     await tick();
-    scrollViewport?.scrollTo({ top: scrollViewport.scrollHeight });
+    if (draftKey === submittedDraftKey) scrollViewport?.scrollTo({ top: scrollViewport.scrollHeight });
   }
 
   function openAssigneeMenu(): void {
@@ -386,11 +398,12 @@
 {/snippet}
 
 {#snippet bottomBar()}
-  {#if task && !externalIssue}
-    {#key task.id}
+  {#if task && draftKey}
+    {#key draftKey}
       <TaskBottomBar
         {stacked}
         {tab}
+        {draftKey}
         providerName={PROVIDER_NAMES[task.providerId]}
         taskRef={taskRef(task)}
         onComment={comment}

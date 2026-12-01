@@ -165,11 +165,18 @@ export function registerTasksHandlers(server: SolusServer, deps: { attachmentsOn
   })
 
   server.register('issuesComment', (args, ctx) => {
-    const [id, input] = args
-    const comment = typeof input === 'string'
-      ? { body: input }
-      : z.object({ body: z.string(), audience: z.enum(ISSUE_COMMENT_AUDIENCES) }).parse(input)
-    return commentOnTask(recordScopeOf(ctx.principal), id, { ...comment, by: attributionOf(ctx.actor) })
+    const [id, raw] = args
+    const audience = z.enum(ISSUE_COMMENT_AUDIENCES)
+    const input = z.union([
+      z.string().transform((body) => ({ body })),
+      z.object({ body: z.string(), audience }),
+      z.object({ draft: z.object({ body: z.string(), audience: audience.optional() }) }),
+    ]).parse(raw)
+    const by = attributionOf(ctx.actor)
+    const scope = recordScopeOf(ctx.principal)
+    const keepDraftOnFailure = 'draft' in input
+    const comment = keepDraftOnFailure ? input.draft : input
+    return commentOnTask(scope, id, { ...comment, by }, { keepDraftOnFailure })
   })
 
   server.register('issuesRetryComment', (args, ctx) => {

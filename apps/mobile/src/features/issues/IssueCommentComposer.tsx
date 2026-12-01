@@ -55,7 +55,7 @@ export function IssueCommentComposer(props: {
   /** Names this draft to dictation, so a recording started here lands here. */
   readonly ownerKey: string;
   readonly environmentId: EnvironmentId;
-  readonly issueUrl: string;
+  readonly issueId: string;
   readonly accountScope: string;
   readonly isCurrent: () => boolean;
   readonly label: string;
@@ -72,7 +72,7 @@ export function IssueCommentComposer(props: {
   const gt = useGT();
   const editorRef = useRef<ComposerEditorHandle>(null);
   const registry = useContext(RegistryContext);
-  const draftAtom = issueCommentDraftAtom(props.environmentId, props.issueUrl, props.accountScope);
+  const draftAtom = issueCommentDraftAtom(props.environmentId, props.issueId, props.accountScope);
   const { audience: chosenAudience, body: draft, posting } = useAtomValue(draftAtom);
   const [defaultAudience, setDefaultAudience] = useState<IssueCommentAudience>();
   const audience = chosenAudience ?? defaultAudience;
@@ -120,7 +120,7 @@ export function IssueCommentComposer(props: {
     let sent = false;
     try {
       sent = await props.onSubmit(pending.body, props.audiences ? pending.audience : undefined);
-      if (sent && props.audiences) setDefaultAudience("internal");
+      if (sent && props.audiences && props.isCurrent()) setDefaultAudience("internal");
     } finally {
       finishIssueCommentPost(registry, draftAtom, pending, sent);
     }

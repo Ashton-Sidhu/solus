@@ -131,11 +131,13 @@ Prepared against Solus main `f25c0abbbc788e4963a9964c6634a491a00f0fcc`.
   from their list state, so this does not add row subscriptions.
 - **Issue comment drafts (#46405).** Both layouts use the registered
   `IssueRouteScreen` and T3's shared comment draft and post handlers.
-  Drafts are scoped by account, organization, host and issue. An interrupted
+  Drafts are scoped by account, organization, host and the stable Solus issue
+  ID from the detail response. An interrupted
   or failed post keeps the text and audience, and forgetting a host removes
   its drafts. The Jira composer still requires an explicit first audience
   and defaults to Internal note after a successful send. The selected host
-  still authorizes and posts via `issuesComment`.
+  still authorizes and posts via `issuesComment`. It returns a posting error
+  to the composer so a rejected comment stays in the draft.
 - **Cut and paste of composer files (#46398).** Saved sessions and drafts
   use the same `ComposerEditor` and clipboard importer on phone and tablet.
   The editor keeps its bounded undo history for the current draft. If the

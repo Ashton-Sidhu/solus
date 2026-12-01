@@ -282,6 +282,23 @@ describe('reading one task', () => {
 })
 
 describe('a comment that the provider did not take', () => {
+  test('a composer can keep a rejected comment as a client draft and send it once on retry', async () => {
+    host.providers.answer(REPO, repoRead([githubIssue(1)]))
+    await readSources(REPO)
+    host.providers.failure = new Error('socket hang up')
+    const comment = { body: 'Try again later', by: BY }
+
+    await expect(tasks.commentOnTask('local', ISSUE, comment, { keepDraftOnFailure: true }))
+      .rejects.toThrow('socket hang up')
+    expect((await tasks.getTask('local', ISSUE)).comments).toEqual([])
+
+    host.providers.failure = null
+    const sent = await tasks.commentOnTask('local', ISSUE, comment, { keepDraftOnFailure: true })
+    expect(sent.comments).toMatchObject([{ body: comment.body }])
+    expect(sent.comments[0].unsent).toBeUndefined()
+    expect(host.providers.comments.get(ISSUE)?.map((entry) => entry.body)).toEqual([comment.body])
+  })
+
   test('stays on the host as unsent with the reason, is sent again on retry, and then is a provider comment', async () => {
     host.providers.answer(REPO, repoRead([githubIssue(1)]))
     await readSources(REPO)

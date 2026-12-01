@@ -1,9 +1,11 @@
 <script lang="ts">
-  import type { IssueCommentAudience, IssueCommentInput } from "@solus/contracts/task-types";
+  import type { IssueCommentInput } from "@solus/contracts/task-types";
   import { ArrowUp as ArrowUpIcon } from "@lucide/svelte";
   import { CommentPostingBar } from "../../ui/comment-posting-bar";
+  import { taskCommentDrafts } from "../../../contexts/tasks/comment-drafts";
 
   interface Props {
+    draftKey: string;
     onSubmit: (input: IssueCommentInput) => Promise<void>;
     commentAudiences: boolean;
     canComment: boolean;
@@ -18,6 +20,7 @@
   }
 
   let {
+    draftKey,
     onSubmit,
     commentAudiences,
     canComment,
@@ -27,23 +30,18 @@
   }: Props = $props();
 
   let bar: ReturnType<typeof CommentPostingBar>;
-  let audience = $state<IssueCommentAudience | "">("");
+  const draft = $derived(taskCommentDrafts.get(draftKey));
+  const audience = $derived(draft.audience);
+  const posting = $derived(draft.post !== undefined);
   const audienceLabel = $derived(
     audience === "internal" ? "Internal note" : audience === "public" ? "Reply to customer" : "Choose comment audience",
   );
 
-  let draft = $state("");
-  let posting = $state(false);
-
-  async function send(body: string) {
-    if (posting || !canComment || (commentAudiences && !audience)) return;
-    posting = true;
-    try {
-      await onSubmit(commentAudiences && audience ? { body, audience } : body);
-      audience = "";
-    } finally {
-      posting = false;
-    }
+  function chooseAudience(event: Event & { currentTarget: HTMLSelectElement }) {
+    const { value: audience } = event.currentTarget;
+    if (audience !== "public" && audience !== "internal") return;
+    taskCommentDrafts.edit(draftKey, { audience });
+    bar.focus();
   }
 </script>
 
@@ -54,9 +52,10 @@
      send's label and tooltip name where it goes. -->
 <CommentPostingBar
   bind:this={bar}
-  value={draft}
-  onValueChange={(value) => (draft = value)}
-  onSubmit={send}
+  value={draft.body}
+  onValueChange={(body) => taskCommentDrafts.edit(draftKey, { body })}
+  onSubmit={(body) => canComment && taskCommentDrafts.post(draftKey, body, commentAudiences, onSubmit)}
+  clearValueOnSubmit={false}
   disabled={posting}
   submitDisabled={!canComment || (commentAudiences && !audience)}
   {placeholder}
@@ -68,9 +67,9 @@
     {#if commentAudiences}
       <select
         aria-label="Comment audience"
-        bind:value={audience}
+        value={audience}
         disabled={posting}
-        onchange={() => bar.focus()}
+        onchange={chooseAudience}
         class="shrink-0 rounded-md bg-transparent px-1 py-1 text-workspace-chrome {audience === 'internal' ? 'text-(--warning)' : 'text-foreground'}"
       >
         <option value="" disabled>Choose audience</option>

@@ -117,8 +117,7 @@ export function createTaskPageCommands(input: TaskPageCommandsInput) {
       }
     },
 
-    /** Post a comment to the provider. A comment the provider did not take
-     *  stays in the feed as not sent; only a failure of the host throws. */
+    /** Report a rejected post and let the composer keep the draft for retry. */
     async comment(input: IssueCommentInput): Promise<void> {
       try {
         await task().comment(input)

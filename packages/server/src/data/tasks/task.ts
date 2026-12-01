@@ -412,15 +412,22 @@ async function sendComment(home: TaskHome, body: string, audience?: IssueComment
 }
 
 /**
- * Post a comment to the provider. A comment the provider did not take stays on
- * this host as `unsent` with the reason, and shows in the answer; a body with
- * an asset the provider cannot hold is refused, because it could never be sent.
+ * Post a comment to the provider. By default a rejected comment stays on this
+ * host as `unsent` with the reason. A composer can keep the draft itself and
+ * receive the error directly. Unsupported assets always return an error.
  */
-export function commentOnTask(scope: RecordScope, taskId: string, input: NewTaskComment): Promise<IssueDetails> {
-  return serializeTaskWrite(taskId, () => commentOnTaskNow(scope, taskId, input))
+export function commentOnTask(
+  scope: RecordScope,
+  taskId: string,
+  input: NewTaskComment,
+  { keepDraftOnFailure = false }: { keepDraftOnFailure?: boolean } = {},
+): Promise<IssueDetails> {
+  return serializeTaskWrite(taskId, () => commentOnTaskNow(scope, taskId, input, keepDraftOnFailure))
 }
 
-async function commentOnTaskNow(scope: RecordScope, taskId: string, input: NewTaskComment): Promise<IssueDetails> {
+async function commentOnTaskNow(
+  scope: RecordScope, taskId: string, input: NewTaskComment, keepDraftOnFailure: boolean,
+): Promise<IssueDetails> {
   const body = input.body.trim()
   if (!body) throw new Error('Task comment cannot be empty.')
   const { home } = await writableTask(taskId)
@@ -429,9 +436,10 @@ async function commentOnTaskNow(scope: RecordScope, taskId: string, input: NewTa
   try {
     await storeSentComment(taskId, { ...input, body }, await sendComment(home, body, input.audience))
   } catch (error) {
-    const sendError = taskWriteError(error).message
-    log.warn('task_comment_not_sent', { taskId, error: sendError })
-    await storeUnsentComment(taskId, { ...input, body }, sendError)
+    const failure = taskWriteError(error)
+    log.warn('task_comment_not_sent', { taskId, error: failure.message })
+    if (keepDraftOnFailure) throw failure
+    await storeUnsentComment(taskId, { ...input, body }, failure.message)
   }
   emitChanged(taskId)
   return taskDetails(scope, taskId)

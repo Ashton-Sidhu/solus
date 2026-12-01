@@ -337,10 +337,11 @@ export class Issue implements TaskRecord {
     await this.#api.issuesDelete(this.id)
   }
 
-  /** Post a comment to the provider. A comment the provider did not take comes
-   *  back in the details as `unsent`, with its error. */
+  /** A composer keeps rejected text in its draft. Legacy callers get an unsent comment. */
   async comment(input: IssueCommentInput): Promise<this> {
-    this.applyDetails(await this.#api.issuesComment(this.id, input))
+    const serverId = this.#serverId
+    const details = await this.#api.issuesComment(this.id, input)
+    if (this.#serverId === serverId) this.applyDetails(details)
     return this
   }
 

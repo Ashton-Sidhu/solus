@@ -11,13 +11,13 @@
    * the foot of the page: comment. Where only one section is on screen, the
    * move that section is for is the one the thumb should land on. Linked wants
    * a link, Sessions wants a run, and the composer steps aside for it. The
-   * composer is hidden rather than unmounted, so a half-written comment
-   * survives a trip through the other tabs.
+   * composer stays mounted to keep its editor state on the other tabs.
    */
   interface Props {
     /** True where one section is on screen at a time. */
     stacked: boolean;
     tab: TaskTabId;
+    draftKey: string;
     /** The provider a comment is posted to, as a person reads it. */
     providerName: string;
     /** The task as a row names it, for the composer's placeholder. */
@@ -31,7 +31,7 @@
     onOpenPicker: (() => void) | null;
   }
 
-  let { stacked, tab, providerName, taskRef, onComment, commentAudiences, canComment, onStartSession, onOpenPicker }: Props = $props();
+  let { stacked, tab, draftKey, providerName, taskRef, onComment, commentAudiences, canComment, onStartSession, onOpenPicker }: Props = $props();
 
   const tabAction = $derived(stacked && (tab === "linked" || tab === "sessions") ? tab : null);
 </script>
@@ -45,6 +45,7 @@
          and scrim are the second copy of a job already done, and they were
          what padded it into a floating card. -->
     <TaskCommentComposer
+      {draftKey}
       onSubmit={onComment}
       {commentAudiences}
       {canComment}
