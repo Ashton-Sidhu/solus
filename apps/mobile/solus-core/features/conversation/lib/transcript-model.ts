@@ -10,7 +10,7 @@ import type { McpAppReference } from '@solus/contracts/mcp-apps'
 import type { SessionFolder } from '@solus/contracts/codebases'
 import { stripSessionReferenceContext } from '@solus/contracts/injected-context'
 import type { BackgroundTask, BackgroundTaskKind, ContextCompaction, PermissionOption, PromptSender, PromptVia, RateLimitInfo, RequestExpiry, SessionStatus, StatusCardState, ToolProgress, WireNormalizedEvent } from '@solus/contracts/types'
-import type { SessionHistoryPage, WireSessionLoadMessage } from '@solus/contracts/session-history'
+import type { HistoryFindWindow, SessionHistoryPage, WireSessionLoadMessage } from '@solus/contracts/session-history'
 import { planKey } from '@solus/contracts/types'
 import { settleSetupCard } from '@solus/contracts/setup-card'
 import { AgentCards, isAgentConversationTool, type AgentItem, type UpdateLineNotice } from './agent-cards'
@@ -163,6 +163,40 @@ export class TranscriptModel {
   /** Cursor for the next older page; null when the start of history is loaded. */
   history: ThreadHistoryMeta = EMPTY_THREAD_HISTORY_META
   get olderCursor(): string | null { return this.history.historyCursor }
+  private detached: { window: HistoryFindWindow; rows: WireSessionLoadMessage[]; model: TranscriptModel } | null = null
+  private recentOrder: readonly string[] | undefined
+  private combinedOrder: readonly string[] = []
+  historySearchAnchor: { key: string; id: string } | null = null
+  get historyWindow(): HistoryFindWindow | null { return this.detached?.window ?? null }
+  get historyGapOrdinal(): number | null {
+    return this.detached?.window.newer ? this.detached.model.order.length : null
+  }
+  get visibleOrder(): readonly string[] {
+    if (!this.detached) return this.order
+    if (this.recentOrder !== this.order) {
+      this.recentOrder = this.order
+      this.combinedOrder = this.detached.model.order.concat(this.order)
+    }
+    return this.combinedOrder
+  }
+
+  visibleItem(id: string): TranscriptItem | undefined {
+    return this.items.get(id) ?? this.detached?.model.items.get(id)
+  }
+
+  applyFindWindow(page: SessionHistoryPage, direction?: 'older' | 'newer'): void {
+    if (!page.findWindow) return
+    const current = this.detached
+    if (!direction) this.historySearchAnchor = null
+    const rows = direction === 'older' && current ? page.messages.concat(current.rows)
+      : direction === 'newer' && current ? current.rows.concat(page.messages) : page.messages
+    const window = direction && current ? { ...current.window, [direction]: page.findWindow[direction] } : page.findWindow
+    const model = TranscriptModel.fromHistory(this.sessionId, { messages: rows, before: window.older }, 'find:')
+    this.detached = { rows, window, model }
+    this.recentOrder = undefined
+    this.orderChanged = true
+    this.metaChanged = true
+  }
 
   private nextId = 0
   /** Orchestration calls a card stands for: kept out of the feed unless they fail. */
@@ -192,13 +226,13 @@ export class TranscriptModel {
   /** The newest saved revision applied per artifact work, so a repeated update adds no card. */
   private readonly artifactUpdates = new Map<string, string>()
 
-  constructor(readonly sessionId: string) {}
+  constructor(readonly sessionId: string, private readonly idPrefix = '') {}
 
   // ─── History ───
 
   /** The first page. Rows of the page replace nothing: this is a fresh model. */
-  static fromHistory(sessionId: string, page: SessionHistoryPage): TranscriptModel {
-    const model = new TranscriptModel(sessionId)
+  static fromHistory(sessionId: string, page: SessionHistoryPage, idPrefix?: string): TranscriptModel {
+    const model = new TranscriptModel(sessionId, idPrefix)
     model.order = model.rowsToItems(page)
     model.indexPageTurns(model.order)
     model.history = { ...EMPTY_THREAD_HISTORY_META, historyCursor: page.before, hasMoreHistory: page.before !== null }
@@ -1229,7 +1263,7 @@ export class TranscriptModel {
 
   private mintId(prefix: string): string {
     this.nextId += 1
-    return `${prefix}${this.nextId}`
+    return `${this.idPrefix}${prefix}${this.nextId}`
   }
 }
 

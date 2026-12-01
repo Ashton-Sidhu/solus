@@ -1,5 +1,5 @@
 import { agentForProject } from '@solus/contracts/provider-instance-models'
-import type { SessionHistoryPage, WireSessionLoadMessage } from '@solus/contracts/session-history'
+import type { HistoryFindRequest, SessionHistoryPage, WireSessionLoadMessage } from '@solus/contracts/session-history'
 import { NEW_CHAT_DIRECTORY } from '@solus/contracts/chat'
 import { isSessionBusyStatus, type AgentId, type AgentMetadata, type IpcContext, type Message, type QueuedPromptSnapshot, type RunConfig, type Session, type StartInfo, type TurnSnapshot } from '@solus/contracts/types'
 import type { GitRefreshResult } from '../git/session-environment.store.svelte'
@@ -63,7 +63,7 @@ export interface WorkspaceLifecycleStoreDeps {
     serverId?: string
   }): Promise<{ messages: Session['messages']; progress: Session['progress']; planIds: string[]; truncated?: boolean; before?: string | null; pendingMessages?: WireSessionLoadMessage[] }>
   /** While a tab shows a session's cloud copy, its older pages come from there too. */
-  cloudHistory?(session: Session): { serverId: string; read(before: string): Promise<SessionHistoryPage> } | null
+  cloudHistory?(session: Session): { serverId: string; read(before: string): Promise<SessionHistoryPage>; find?(before: string, find: HistoryFindRequest): Promise<SessionHistoryPage> } | null
   rebuildAgentConversations(session: Session): void
 }
 
@@ -389,6 +389,42 @@ export class WorkspaceLifecycleStore {
     } finally {
       if (this.historyExpansions.get(tabId) === expansion) this.historyExpansions.delete(tabId)
     }
+  }
+
+  async readFindHistory(tabId: string, find: HistoryFindRequest, extension?: { direction: 'older' | 'newer'; rows: WireSessionLoadMessage[]; older: string | null }) {
+    const targetSession = this.deps.registry.sessionFor(tabId)
+    await this.historyExpansions.get(tabId)
+    const session = this.deps.registry.sessionFor(tabId)
+    if (session !== targetSession) return undefined
+    const before = session?.historyCursor
+    if (!session || !before) return undefined
+    const cloud = this.deps.cloudHistory?.(session)
+    const loadPath = checkoutGit(session.run)?.worktreePath || checkoutPlace(session.run).path
+    const provider = session.run.provider ?? this.deps.settings.activeAgent
+    const api = this.deps.apiFor(tabId)
+    const current = () => session === this.deps.registry.sessionFor(tabId)
+      && before === session.historyCursor && api === this.deps.apiFor(tabId)
+      && cloud?.serverId === this.deps.cloudHistory?.(session)?.serverId
+    const page = await (cloud?.find ? cloud.find(before, find) : api.loadSessionPage({
+      sessionId: session.id, projectPath: loadPath, provider, turnLimit: 1, before, find,
+      deferArtifactHtml: true, replyLayout: true,
+    }))
+    if (!current()) return undefined
+    if (!page.findWindow) return { page, transcript: null, before }
+    const rows = !extension ? page.messages
+      : extension.direction === 'older' ? page.messages.concat(extension.rows)
+      : extension.rows.concat(page.messages)
+    const history = Promise.resolve({
+      ...page, messages: rows, before: extension?.direction === 'newer' ? extension.older : page.before,
+    })
+    const transcript = await this.deps.loadTranscript({
+      sessionId: session.id, loadPath, displayCwd: checkoutPlace(session.run).path,
+      provider, ctx: this.deps.ctxFor(tabId), history,
+      serverId: cloud?.serverId,
+    })
+    if (!current()) return undefined
+    for (const planId of transcript.planIds) void this.deps.planStore.hydrateAnnotations(planId)
+    return { page, transcript, before, rows }
   }
 
   private async prependHistoryPage(tabId: string, session: Session, agentSessionId: string, before: string): Promise<void> {

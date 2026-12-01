@@ -1,18 +1,19 @@
+import { foldHistoryFindText } from "@solus/contracts/session-history";
+import type { SessionSearchTarget } from "@solus/contracts/session-search";
 import type { Message } from "@solus/contracts/types";
 import { isAgentNotice } from "../../../contexts/workspace/session.utils";
 
 export interface ConversationFindMatch {
   messageId: string;
   occurrence: number;
+  target?: SessionSearchTarget;
 }
 
 export const CONVERSATION_BREADCRUMB_OFFSET = 58;
 
 /** The text find compares. A phone keyboard types the curly apostrophe. Each
  *  one folds to one UTF-16 unit, so an offset in the fold is one in the text. */
-export function foldConversationFindText(text: string): string {
-  return text.toLocaleLowerCase().replace(/[\u2018\u2019]/g, "'");
-}
+export const foldConversationFindText = foldHistoryFindText;
 
 export function conversationFindTopInset(hasFloatingBreadcrumb: boolean): number {
   // The primary transcript is paint-contained below its floating breadcrumb, so

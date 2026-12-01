@@ -16,9 +16,9 @@ import type { WorkLiveManager } from '../../work-live/work-live-manager'
 import { registerCapabilityHandlers } from '../handlers/capability-handlers'
 import { recordScopeOf, type RecordScope } from '../../admission/principal'
 import { getSessionRecord } from '../../data/sessions/session-records'
-import { readTranscript, readTranscriptPage } from '../../data/sessions/transcript-reads'
+import { findTranscriptHistory, readTranscript, readTranscriptPage } from '../../data/sessions/transcript-reads'
 import { personMirrorScope, readerMirrorScope } from '../../data/sessions/mirror-scope'
-import { turnDiffsOfPage } from '../../data/sessions/turn-diffs'
+import { turnDiffsEndedIn, turnDiffsOfPage } from '../../data/sessions/turn-diffs'
 import { HistoryPageManifests } from '../../data/sessions/history-blocks'
 import { prepareHistoryPageResponse } from '../../data/sessions/history-page-response'
 import { deferSessionToolInputs, selectSessionToolInputs } from '../../data/sessions/session-tool-inputs'
@@ -110,22 +110,27 @@ export function registerSolusApiHandlers(server: SolusServer, deps: {
     const request = sessionHistoryPageRequestBaseSchema.parse(input)
     const cursor = readActivityPageCursor(request.before)
     const scope = await readerMirrorScope(ctx.principal, request.sessionId)
-    const page = await readHistoryThroughEntry(
+    const find = request.find && await findTranscriptHistory(scope, request.sessionId, request.find, cursor.before)
+    if (find?.kind === 'hits') return { messages: [], before: null, findHits: find.hits }
+    if (find?.kind === 'missing') return { messages: [], before: null, findWindow: null }
+    const page = find?.page ?? await readHistoryThroughEntry(
       before => readTranscriptPage(scope, request.sessionId, request.turnLimit, before), cursor.before, request.throughEntryId,
     )
+    const until = find?.until ?? cursor.at
     const [turnDiffs, activity] = await Promise.all([
-      turnDiffsOfPage(scope, request.sessionId, page, cursor.before),
-      sessionActivity(scope, request.sessionId, pageWindow(page, cursor.at)),
+      find ? turnDiffsEndedIn(scope, request.sessionId, { from: page.messages[0].timestamp, until: Number.isFinite(until) ? until : undefined })
+        : turnDiffsOfPage(scope, request.sessionId, page, cursor.before),
+      sessionActivity(scope, request.sessionId, pageWindow(page, until)),
     ])
     const { result } = await prepareHistoryPageResponse({
       manifests,
       providerKey: 'mirror',
-      request,
-      cursorAt: cursor.at,
+      request: find ? { ...request, knownHistoryBlocks: undefined } : request,
+      cursorAt: until,
       source: { ...page, turnDiffs },
       activity,
     })
-    return result
+    return find ? { ...result, findWindow: find.window, findAnchorId: find.anchorId } : result
   })
   server.register('loadSessionToolInputs', async ([request], ctx) => {
     if (request.keys.length > MAX_SESSION_TOOL_INPUTS || request.keys.some(key => !/^[a-f0-9]{64}$/.test(key))) throw new Error('Invalid session tool input keys')

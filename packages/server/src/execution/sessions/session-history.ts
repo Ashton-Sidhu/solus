@@ -1,4 +1,4 @@
-import { loadHistoryPage, type HistorySegment } from './history-page'
+import { loadHistoryPage, readProviderHistoryCursor, type HistorySegment } from './history-page'
 import { lineageSwitchDivider } from './thread-activity'
 import { selectSubagentHistory } from './subagent-history'
 import { createLogger } from '../../logger'
@@ -10,7 +10,7 @@ import { ANY_ORGANIZATION } from '../../admission/principal'
 import { getSessionRecord } from '../../data/sessions/session-records'
 import { sessionMetaFromRecord } from '@solus/contracts/session-record-meta'
 import type { AgentId, AgentUsageLimits, IpcContext, PlanDescriptor, PluginCommandsResult, SessionLineageResolution, SessionMeta, SessionDescription, ThreadGoal, ThreadGoalSetRequest } from '@solus/contracts/types'
-import { startsHistoryTurn, type SessionHistoryPageRequest, type SessionSubagentRequest, type ProviderHistoryPage, type SessionLoadMessage, type SessionPreviewResult } from '@solus/contracts/session-history'
+import { startsHistoryTurn, type HistoryFindRequest, type SessionHistoryPageRequest, type SessionSubagentRequest, type ProviderHistoryPage, type SessionLoadMessage, type SessionPreviewResult } from '@solus/contracts/session-history'
 import { type TurnSeat } from '../seats/seat-manager'
 import type { ProviderRuntime } from '../seats/provider-runtime'
 import type { SessionRuntime } from '../session-runtime'
@@ -157,6 +157,29 @@ export class SessionHistory {
       profile.sendersMs += performance.now() - providerAt
     }
     return page
+  }
+
+  /** A provider can seek directly within a single thread. Composite history uses the common reader. */
+  async findSessionHistory(request: SessionHistoryPageRequest, find: HistoryFindRequest, before: string | undefined) {
+    if (before === undefined) return undefined
+    const { provider, sessionId, projectPath } = request
+    const lineage = resolveSessionLineageById(sessionId)
+    const segments = historySegments(lineage, provider, sessionId, projectPath)
+    const segment = segments.length === 1 ? segments[0] : undefined
+    if (!segment?.sessionId) return undefined
+    const backend = this.rt.backendFor(segment.provider)
+    if (!backend.findSessionHistory) return undefined
+    const scope = JSON.stringify(lineage ? [lineage.sessionId] : [provider, sessionId])
+    const cursor = readProviderHistoryCursor(scope, segments, before)
+    if (!cursor.before) return undefined
+    const result = await backend.findSessionHistory(segment.sessionId, find, cursor.before)
+    if (result?.kind === 'window') {
+      if (lineage) for (const row of result.page.messages) {
+        if (row.forkPointId) row.sourceSessionId = segment.sessionId
+      }
+      await withPromptSenders(ANY_ORGANIZATION, lineage?.sessionId ?? sessionId, result.page.messages)
+    }
+    return result
   }
 
   /**

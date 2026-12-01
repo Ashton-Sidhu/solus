@@ -2,10 +2,12 @@ import { sessionExecutionStatus, type SessionExecution } from '@solus/contracts/
 import { clearActiveHistoryLoading } from "@t3tools/client-runtime/state/thread-history-merge"
 import type { MobileSessionCache } from "../threads/session-cache"
 import type { IssueSnapshot } from '@solus/contracts/task-types'
-import { startsHistoryTurn, type SessionHistoryPage } from '@solus/contracts/session-history'
+import { startsHistoryTurn, type HistoryFindRequest, type SessionHistoryPage } from '@solus/contracts/session-history'
 import type { SolusAPI } from '@solus/contracts/host-api'
 import { agentForProject } from '@solus/contracts/provider-instance-models'
 import type { SendOutbox } from '@solus/client-core/send-outbox'
+import { searchTargetMatches } from '@solus/contracts/session-search'
+import { historySearchMessageId, historySearchTarget } from './lib/history-search-target'
 import { sessionFeedHistoryOptions } from '@solus/contracts/session-feed-item'
 import { INITIAL_HISTORY_TURNS, OLDER_HISTORY_TURNS, loadSessionHistoryPage, sameHistoryPage } from '@solus/client-core/session-history-page'
 import type { AgentId, AgentMetadata, PermissionMode, ReasoningEffort, SessionDescription, SessionMeta, SessionStarterFromHost, SessionRecord, SessionStatus, StatusCardState, WatchSessionResult, GitCheckoutBranchResult, WireNormalizedEvent } from '@solus/contracts/types'
@@ -125,7 +127,7 @@ export interface ConversationDeps {
    *  newest head, and an open asks a host that is behind to sync. */
   runHosts?: Pick<SessionRunHosts, 'noteMeta' | 'noteTurnSettled' | 'promptFields' | 'opened' | 'prepareNewerCopy'>
   /** The session's read-only copy from Solus Cloud, while no host that holds it shows it. */
-  cloudHistory?: Pick<CloudHistory, 'read' | 'isCopy' | 'readOlder'>
+  cloudHistory?: Pick<CloudHistory, 'read' | 'isCopy' | 'readOlder' | 'find' | 'noteFindWindow'>
   onChange(changes: { items: string[]; order: boolean; meta: boolean }): void
 }
 
@@ -988,7 +990,68 @@ export class ConversationController {
     this.openingTurnsLeft = 0
     const generation = this.loadGeneration
     if (this.openingRead) await this.openingRead
-    if (!this.closed && generation === this.loadGeneration) await this.readOlder(OLDER_HISTORY_TURNS, throughEntryId)
+    if (this.closed || generation !== this.loadGeneration) return
+    const target = throughEntryId && (historySearchTarget(throughEntryId) ?? throughEntryId)
+    if (target && await this.readFindHistory({ kind: 'jump', target: typeof target === 'string' ? { entryId: target } : target })) return
+    if (!throughEntryId && this.model.historyWindow) return this.loadHistoryGap('older')
+    await this.readOlder(OLDER_HISTORY_TURNS, typeof target === 'string' ? target : undefined)
+  }
+
+  resolveHistoryJump(messageId: string): string {
+    const target = historySearchTarget(messageId)
+    if (!target) return messageId
+    const anchored = this.model.historySearchAnchor
+    if (anchored?.key === messageId) return anchored.id
+    for (const id of this.model.visibleOrder) {
+      const item = this.model.visibleItem(id)
+      if (!item || (item.kind !== 'user' && item.kind !== 'assistant')) continue
+      if (searchTargetMatches(target, { ...item, role: item.kind, content: item.text })) return id
+    }
+    return messageId
+  }
+
+  async loadHistoryGap(direction: 'older' | 'newer'): Promise<void> {
+    const cursor = this.model.historyWindow?.[direction]
+    if (cursor) await this.readFindHistory({ kind: 'gap', cursor }, direction)
+  }
+
+  private async readFindHistory(find: HistoryFindRequest, direction?: 'older' | 'newer'): Promise<boolean> {
+    const model = this.model
+    const before = model.olderCursor
+    if (!before || model.history.loading) return true
+    const generation = this.loadGeneration
+    const current = () => !this.closed && generation === this.loadGeneration && model === this.model && model.olderCursor === before
+    model.history = { ...model.history, loading: true, error: null }
+    this.flush(true)
+    try {
+      const cloud = this.deps.cloudHistory
+      const page = await (cloud?.isCopy(model) ? cloud.find(model, find) : this.deps.connection.api.loadSessionPage({
+        ...this.historySource, ...sessionFeedHistoryOptions, turnLimit: 1, before, find,
+      }))
+      if (!current()) return true
+      if (page.findWindow === undefined && !direction) {
+        if (model.historyWindow) throw new Error('The host could not open this message.')
+        return false
+      }
+      if (!page.findWindow || (find.kind === 'jump' && !page.findAnchorId)) {
+        throw new Error('The matching message is no longer available.')
+      }
+      model.applyFindWindow(page, direction)
+      if (page.turnDiffs) cloud?.noteFindWindow(model, page.turnDiffs)
+      if (find.kind === 'jump' && page.findAnchorId && !model.visibleItem(page.findAnchorId)) {
+        throw new Error('The matching message is no longer available.')
+      }
+      if (find.kind === 'jump' && !('entryId' in find.target) && page.findAnchorId) {
+        model.historySearchAnchor = { key: historySearchMessageId(find.target), id: page.findAnchorId }
+      }
+      return true
+    } catch (error) {
+      if (current()) model.history = { ...model.history, error: error instanceof Error ? error.message : 'Could not load activity.' }
+      return true
+    } finally {
+      model.history = clearActiveHistoryLoading(before, model.history)
+      if (current()) this.flush(true)
+    }
   }
 
   private async readOlder(turnLimit: number, throughEntryId?: string, beforeInsert?: () => Promise<void>): Promise<void> {

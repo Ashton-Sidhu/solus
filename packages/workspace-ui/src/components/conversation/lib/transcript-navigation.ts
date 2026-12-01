@@ -28,9 +28,9 @@ export async function revealTranscriptMatch(options: {
   elements: () => { messages: HTMLElement | null; scroll: HTMLElement | null }
   /** Paints the find highlights and returns the active match, when on screen. */
   highlight: (messages: HTMLElement | null) => Range | null
-}): Promise<void> {
+}): Promise<boolean> {
   const { match, turnId } = options
-  if (!turnId) return
+  if (!turnId) return false
   const turn = options.turns.find((candidate) => candidate.id === turnId)
   if (turn && !turn.live && turn.body.some((item) => 'message' in item
     ? item.message.id === match.messageId
@@ -43,9 +43,10 @@ export async function revealTranscriptMatch(options: {
   const target = options.highlight(messages) ?? messages?.querySelector<HTMLElement>(
     `[data-conversation-message-id="${CSS.escape(match.messageId)}"]`,
   )
-  if (!target || !scroll) return
+  if (!target || !scroll) return false
   const rect = target.getBoundingClientRect()
   const view = scroll.getBoundingClientRect()
   const offset = rect.top + rect.height / 2 - (view.top + view.height / 2)
   scroll.scrollBy({ top: offset, behavior: 'instant' })
+  return true
 }

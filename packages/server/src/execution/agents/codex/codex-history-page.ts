@@ -59,6 +59,12 @@ export function historyPageTurnId(before: string | undefined): string | undefine
   return before === undefined ? undefined : parseCursor(before).turn
 }
 
+/** A detached turn window can stop at this boundary if it is between turns. */
+export function historyPageWholeTurnId(before: string): string | undefined {
+  const cursor = parseCursor(before)
+  return cursor.skip === undefined ? cursor.turn : undefined
+}
+
 /** One item page of a turn, newest first. */
 async function readItemPage(threadId: string, turn: CodexTurnHistory, readItems: ReadItems, cursor: string | undefined): Promise<CodexItemsListResponse> {
   if (turn.itemsView === 'summary' || turn.itemsView === 'notLoaded') {

@@ -6,6 +6,36 @@ import type { Activity } from './activity'
 import type { User } from './user'
 import type { ArtifactLayout } from './artifact-page'
 import type { SavedMessageBody, SavedToolBody } from './session-feed-item'
+import type { SessionSearchTarget } from './session-search'
+
+const historyEntryId = z.string().min(1).max(16384)
+export const historySearchTargetSchema = z.object({
+  sourceSessionId: historyEntryId,
+  messageId: historyEntryId.nullable(),
+  role: z.string().max(32),
+  timestamp: z.number(),
+  text: z.string().max(16384),
+})
+export const historyFindRequestSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('search'), text: z.string().trim().min(1).max(1024) }),
+  z.object({ kind: z.literal('jump'), target: z.union([z.object({ entryId: historyEntryId }), historySearchTargetSchema]) }),
+  z.object({ kind: z.literal('gap'), cursor: historyEntryId }),
+])
+export type HistoryFindRequest = z.infer<typeof historyFindRequestSchema>
+
+export interface HistoryFindHit {
+  target: SessionSearchTarget
+  occurrences: number
+}
+
+export interface HistoryFindWindow {
+  older: string | null
+  newer: string | null
+}
+
+export function foldHistoryFindText(text: string): string {
+  return text.toLocaleLowerCase().replace(/[\u2018\u2019]/g, "'")
+}
 
 /** Opaque host cursor. A page is the `turnLimit` newest user turns before the
  * cursor, and it starts at a user turn. Once it holds `HISTORY_PAGE_ROWS` rows
@@ -24,6 +54,8 @@ export interface SessionHistoryPageRequest {
   before?: string
   /** Include contiguous older turns through this message when they fit in one bounded response. */
   throughEntryId?: string
+  /** Search or read a detached window before the normal history cursor. */
+  find?: HistoryFindRequest
   /** The client reads a saved `render_artifact` HTML from its work when the
    *  frame mounts, so the page leaves it out and names its `toolInputKey`.
    *  A compiled render is 100–300 KB, and a page carries every revision. */
@@ -53,6 +85,7 @@ export const sessionHistoryPageRequestBaseSchema = z.object({
   promptFiles: z.boolean().optional(),
   turnItems: z.boolean().optional(),
   throughEntryId: z.string().min(1).max(16384).optional(),
+  find: historyFindRequestSchema.optional(),
   knownHistoryBlocks: z.array(historyBlockHashSchema).max(128).optional(),
 })
 
@@ -114,6 +147,12 @@ export interface HistoryBlock {
 }
 
 export interface SessionHistoryPage {
+  /** Compact matches from the unloaded part of the transcript, in transcript order. */
+  findHits?: HistoryFindHit[]
+  /** An explicit null means the jump target could not be found. */
+  findWindow?: HistoryFindWindow | null
+  /** The projected id of the exact row selected for a jump. */
+  findAnchorId?: string
   /** Hash of the ordered blocks, earlier cursor and turn diffs. Stable across host restarts. */
   historyRevision?: string
   /** Live state for this connection only. Never persist it with the page. */

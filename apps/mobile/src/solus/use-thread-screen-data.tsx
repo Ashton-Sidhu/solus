@@ -378,15 +378,22 @@ export function useThreadScreenData({
   const fillOpeningHistory = meta.canFillOpeningHistory ? controller.fillOpeningHistory : undefined;
   const historyControls = useMemo(() => {
     const history = meta.history;
-    if (!history.hasMoreHistory && history.error === null) return undefined;
+    const window = controller.model.historyWindow;
+    const ordinal = meta.historyGapOrdinal;
+    const gaps = ordinal === null ? [] : [{ ordinal, seamItemId: "recent-history" }];
+    const hasMoreHistory = window ? !!window.older : history.hasMoreHistory;
+    if (!hasMoreHistory && history.error === null && gaps.length === 0 && !window) return undefined;
     return {
       ...history,
+      hasMoreHistory,
+      gaps,
+      onLoadGap: () => controller.loadHistoryGap("newer"),
       fillOpeningHistory,
       hasOpeningPage: meta.hasOpeningPage,
       onLoadEarlier: () => void controller.loadOlder(),
       onLoadThrough: (throughEntryId: string) => void controller.loadOlder(throughEntryId),
     };
-  }, [meta.history, meta.hasOpeningPage, controller, fillOpeningHistory]);
+  }, [meta.history, meta.historyGapOrdinal, meta.hasOpeningPage, controller, fillOpeningHistory]);
   const connectionState = env?.connectionState ?? "offline";
   const loadError = meta.phase.kind === "error" ? meta.phase : null;
   const hasDetail = !loadError?.noAccess && (feed.length > 0 || meta.phase.kind === "ready");
@@ -443,6 +450,7 @@ export function useThreadScreenData({
     connectionError: meta.phase.kind === "error" ? meta.phase.message : null,
     contentPresentation,
     historyControls,
+    resolveHistoryJump: (messageId) => MessageId.make(controller.resolveHistoryJump(messageId)),
     environmentLabel: env?.environmentLabel ?? null,
     connectionStateLabel: env?.connectionState ?? "offline",
     canOperateThread: controller.mayDrive,

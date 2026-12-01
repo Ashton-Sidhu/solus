@@ -165,11 +165,6 @@ Remaining work:
   `pullRequests.linkedThreads`. The Solus adapter does not supply those
   capability flags and scoped reply shapes. Updating the vendored
   navigation helper alone does not change the active Solus flow.
-- **Older search matches (#46285).** Upstream `ThreadRouteContent` can
-  request a detached history window with `loadEarlierHistory` and load
-  its gaps by `gapSeamItemId`. The live Solus route uses
-  `ConversationController` history paging. It does not expose the gap IDs
-  or the detached history window expected by the upstream feed.
 - **Full merge.** T3's connection and shell sync changes (#46295) use a
   different subscription and reconnect protocol. Port any remaining gains
   through the active Solus `sessionShellOpen` flow. The wider native
@@ -745,7 +740,13 @@ Project and thread lookups use T3's entity selectors on a snapshot for each pair
 
 Hosts can return composer file paths separately from prompt text on a saved history page. Live events and older pages use the same composer format. Hosts with the checkout status capability return T3's Git status fields in one read. File previews identify directories after the host checks the path scope. Older hosts retain the previous reads.
 
-A jump from search or a citation sends T3's `throughEntryId` with the current history cursor. The session host or cloud mirror returns contiguous turns toward that message. If the target is farther back than the bounded response, T3 continues from its cursor. Ordinary scrolling still requests one page. Older hosts can serve the same interaction one page at a time.
+Older search matches and citations use the T3 jump and gap controls from
+[#46285](https://github.com/pingdotgg/t3code/pull/46285). The Solus adapter
+supplies message matches from the selected host's session index. A jump reads
+a bounded window on the session host or cloud mirror. The latest rows stay
+in the feed and receive live updates. **Load skipped activity** requests the
+next page in the gap. An older host can still serve the jump through ordinary
+history pages.
 
 Chat uses the provider startup behavior from T3 Code PR #41928. Solus supplies
 the active provider and startup step through the session event stream. Claude

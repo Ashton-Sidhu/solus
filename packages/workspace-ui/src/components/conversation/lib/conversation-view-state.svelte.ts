@@ -1,5 +1,6 @@
 import type { Tab } from '@solus/contracts/types'
 import { SvelteMap } from 'svelte/reactivity'
+import { ConversationHistoryWindow } from './conversation-history-window.svelte'
 import { McpAppViews } from './mcp-app-views.svelte'
 import { TranscriptDisclosure } from './transcript-disclosure.svelte'
 import { TranscriptVirtualizer, type TranscriptPosition } from './transcript-virtualizer.svelte'
@@ -11,6 +12,7 @@ import { TranscriptVirtualizer, type TranscriptPosition } from './transcript-vir
  * lives outside the view and is handed back when the tab mounts again.
  */
 export class ConversationViewState {
+  readonly historyWindow = new ConversationHistoryWindow()
   readonly disclosure = new TranscriptDisclosure()
   readonly turnExpansion = new SvelteMap<string, boolean>()
   /** What the person set up for each MCP App card: closed, height, context, permissions, picture-in-picture. */

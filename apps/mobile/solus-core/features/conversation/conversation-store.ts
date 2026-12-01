@@ -40,6 +40,7 @@ export interface ConversationMeta {
   hasUnsentPrompts: boolean
   canFillOpeningHistory: boolean
   hasOpeningPage: boolean
+  historyGapOrdinal: number | null
   history: ThreadHistoryMeta
   /** The agent session on another host that started this one. */
   startedBy: SessionStarterFromHost | null
@@ -220,10 +221,12 @@ export class ConversationStore {
     return () => { this.hostChoiceListeners.delete(listener) }
   }
 
-  orderSnapshot = (): readonly string[] => this.controller.model.order
+  historyGapOrdinal = () => this.controller.model.historyGapOrdinal
+
+  orderSnapshot = (): readonly string[] => this.controller.model.visibleOrder
 
   item(id: string): TranscriptItem | undefined {
-    return this.controller.model.items.get(id)
+    return this.controller.model.visibleItem(id)
   }
 
   metaSnapshotOf = (): ConversationMeta => this.metaSnapshot
@@ -248,6 +251,7 @@ export class ConversationStore {
       canFillOpeningHistory: this.controller.canFillOpeningHistory,
       hasOpeningPage: this.controller.hasOpeningPage,
       history: model.history,
+      historyGapOrdinal: model.historyGapOrdinal,
       startedBy: this.controller.startedBy,
       pendingPlan: model.pendingPlan(),
       setupStep: setupActivityLabel(model.activeSetupCard()),

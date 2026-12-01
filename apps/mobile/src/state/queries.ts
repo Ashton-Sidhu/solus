@@ -8,6 +8,7 @@ import {
   withLinkedComposerPullRequestsFirst,
 } from "@t3tools/shared/composerPullRequestMatches";
 import { sameHostPath } from "@solus/contracts/host-path";
+import { hostThreadSearch } from "../solus/thread-search";
 import { searchFiles } from "../solus/checkout-files";
 import { useCheckoutAccess } from "../solus/use-checkout-files";
 import { useSearchFolders } from "../solus/use-session-controller";
@@ -81,7 +82,7 @@ const anyOlderSettledAtom = Atom.family((environmentIdsKey: string) =>
 const threadSearch = createThreadSearchResultsAtomFamily({
   getSearchAtom: (environmentId, input) =>
     input.olderSettledBefore === undefined
-      ? orchestrationEnvironment.threadSearch({ environmentId, input })
+      ? hostThreadSearch(JSON.stringify([environmentId, input]))
       : olderSettledThreads.searchAtom(environmentId, input),
   olderSettledBefore: olderSettledBeforeAtom,
   labelPrefix: "mobile:thread-search",

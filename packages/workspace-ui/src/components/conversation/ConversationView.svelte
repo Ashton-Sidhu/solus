@@ -56,6 +56,9 @@
   import type { TaskLinkContext } from "../tasks/link-control/lib/task-link-control";
   import TurnChangesSummary from "./TurnChangesSummary.svelte";
   import ConversationMinimap from "./ConversationMinimap.svelte";
+  import type { HistoryFindRequest } from "@solus/contracts/session-history";
+  import { searchTargetMatches, type SessionSearchTarget } from "@solus/contracts/session-search";
+  import HistoryGap from "./HistoryGap.svelte";
   import { FindBar } from "../ui/find-bar";
   import { createNavItemBuilder } from "./lib/minimap";
   import {
@@ -125,7 +128,7 @@
     paneId?: string;
   } = $props();
   // Read once: a view is mounted for one tab and keeps that tab's state.
-  const { disclosure, turnExpansion, virtualizer } = untrack(() => viewState);
+  const { disclosure, historyWindow, turnExpansion, virtualizer } = untrack(() => viewState);
   provideTranscriptDisclosure(disclosure);
 
   // The pool instance is on screen only while its tab is active; the split-pane
@@ -151,9 +154,15 @@
     () => sess?.messages ?? [],
     () => isTurnLive,
   );
+  const detachedHistory = $derived(historyWindow.forSession(sess));
+  const detachedTranscript = new TranscriptTurns(() => detachedHistory?.messages ?? [], () => false);
+  const recentFirstTurn = $derived(transcript.turns[0]?.id);
+  const visibleMessages = $derived(detachedHistory ? detachedHistory.messages.concat(sess?.messages ?? []) : sess?.messages ?? []);
+  const readFindHistory = (request: HistoryFindRequest, extension?: Parameters<typeof session.lifecycle.readFindHistory>[2]) =>
+    session.lifecycle.readFindHistory(tabId, request, extension);
   const indexArtifactRevisions = createArtifactRevisionIndexer();
   const artifactRevisions = $derived(
-    indexArtifactRevisions(transcript.segments.flatMap((segment) => segment.artifacts)),
+    indexArtifactRevisions(detachedTranscript.segments.concat(transcript.segments).flatMap((segment) => segment.artifacts)),
   );
   provideArtifactRevisions(() => artifactRevisions);
   const guideSessionId = $derived(sess?.id);
@@ -264,16 +273,44 @@
   }
   let hovered = $state(false);
   let findBarRef: FindBar | null = $state(null);
+  async function jumpToHistory(target: SessionSearchTarget, wanted: () => boolean) {
+    const current = sess;
+    if (!current || !wanted()) return "stale";
+    endFollow?.release();
+    const result = await historyWindow.jump(current, target, readFindHistory, () => sess === current && wanted());
+    await tick();
+    return result;
+  }
+
   const find = new ConversationFind(
     () => sess?.messages ?? [],
-    async (match) => {
+    () => visibleMessages,
+    async (match, wanted) => {
+      let messageId = match.messageId;
+      if (match.target) {
+        const target = match.target;
+        let message = visibleMessages.find((row) => searchTargetMatches(target, row));
+        if (!message) {
+          if (await jumpToHistory(target, () => isVisible && wanted()) !== "loaded") return null;
+          const anchorId = historyWindow.forSession(sess)?.anchorId;
+          message = visibleMessages.find((row) => row.id === anchorId)
+            ?? visibleMessages.find((row) => searchTargetMatches(target, row));
+        }
+        if (!message) return null;
+        messageId = message.id;
+      }
+      if (!wanted() || !isVisible) return null;
       endFollow?.release();
-      await revealTranscriptMatch({
-        match, turns, turnId: messageTurns.get(match.messageId), virtualizer,
+      find.show(match, messageId);
+      const resolved = { messageId, occurrence: match.occurrence };
+      const revealed = await revealTranscriptMatch({
+        match: resolved, turns, turnId: messageTurns.get(messageId), virtualizer,
         expand: (turn) => { turnExpansion.set(turn.id, true); void session.toolHistory.load(turn.tools); },
-        elements: () => ({ messages: messagesEl, scroll: scrollEl }),
-        highlight: (messages) => find.highlighter.update(messages, find.query, match),
+        elements: () => wanted() && isVisible ? { messages: messagesEl, scroll: scrollEl } : { messages: null, scroll: null },
+        highlight: (messages) => find.highlighter.update(messages, find.query, resolved),
       });
+      if (revealed && wanted() && isVisible) viewState.position = virtualizer.position();
+      return revealed ? messageId : null;
     },
   );
   $effect(() => () => find.destroy());
@@ -299,7 +336,7 @@
     follower: () => endFollow,
     openingSearch: () => searchNavigation.opening,
     pendingRowData: () => (sess ? session.lifecycle.pendingTurnSnapshots(sess.id) : undefined),
-    hasOlderHistory: () => hasOlderTurnsToLoad && !historyError,
+    hasOlderHistory: () => hasOlderTurnsToLoad && !historyError && !searchNavigation.opening,
     loadOlderHistory: () => session.lifecycle.expandHistory(tabId),
     onSettled: () => backfillShortTranscript(),
   });
@@ -322,9 +359,10 @@
     handleScroll();
   }
   const searchNavigation = new SearchMessageNavigation({
-    hostId: () => sessionHostId, sessionId: () => sess?.id ?? "",
+    hostId: () => sessionHostId ?? null, sessionId: () => sess?.id ?? "",
     ready: () => isVisible && !!sess && !sess.loadingHistory && !!scrollEl,
-    messages: () => sess?.messages ?? [], hasOlder: () => sess?.historyTruncated ?? false,
+    messages: () => visibleMessages, hasOlder: () => sess?.historyTruncated ?? false,
+    jump: (target) => jumpToHistory(target, () => isVisible),
     loadOlder: () => session.lifecycle.expandHistory(tabId),
     stillWanted: () => isVisible,
     reveal: async (messageId, word) => {
@@ -371,7 +409,7 @@
   // scroll that arrived there, so it does not ask where the scroller is.
   async function maybeLoadOlder(opts?: { force?: boolean }) {
     const el = scrollEl;
-    if (!el || loadingOlder || waitingForHistory || arrival.pending) return;
+    if (!el || loadingOlder || waitingForHistory || arrival.pending || searchNavigation.opening || (find.isOpen && !opts?.force)) return;
     if (!opts?.force && !nearTop(el)) return;
     if (!hasOlderTurnsToLoad || (historyError && !opts?.force)) return;
 
@@ -464,7 +502,14 @@
     }
   });
 
-  const hasOlderTurnsToLoad = $derived(sess?.historyTruncated ?? false);
+  const hasOlderTurnsToLoad = $derived(!detachedHistory && (sess?.historyTruncated ?? false));
+
+  function loadHistoryGap(direction: "older" | "newer") {
+    const current = sess;
+    if (!current) return;
+    endFollow?.hold();
+    void historyWindow.loadGap(current, direction, readFindHistory, () => sess === current);
+  }
 
   // The message navigator is a left-gutter rail in wide layouts only. The rail
   // itself hides when the gutter is too narrow.
@@ -507,8 +552,10 @@
   const showSessionActions = $derived(!!tab && showActions && !isHostAway);
   let activityReservedWidth = $state(0);
 
-  const turns = $derived(transcript.turns);
-  const messageTurns = $derived(transcript.messageTurns);
+  const turns = $derived(detachedHistory ? detachedTranscript.turns.concat(transcript.turns) : transcript.turns);
+  const messageTurns = {
+    get: (id: string) => detachedTranscript.messageTurns.get(id) ?? transcript.messageTurns.get(id),
+  };
   function navigationTop(id: string): number | undefined {
     const turnId = messageTurns.get(id);
     return turnId ? virtualizer.top(turnId) : undefined;
@@ -529,14 +576,6 @@
 
   async function openFind() {
     find.isOpen = true;
-    if (sess?.historyTruncated) {
-      expandingHistory = true;
-      try {
-        await session.lifecycle.expandHistory(tabId, { full: true });
-      } finally {
-        expandingHistory = false;
-      }
-    }
     await tick();
     await findBarRef?.focusInput();
   }
@@ -559,17 +598,49 @@
     requestInputFocus({ tabId });
   }
 
+  let pendingFind: Promise<void> | undefined;
   async function updateFindQuery(value: string) {
-    find.setQuery(value);
-    await tick();
-    if (find.matches.length > 0) await find.step(1);
-    else find.paint(messagesEl);
-    void findBarRef?.focusInput(false);
+    const revision = find.setQuery(value);
+    const current = sess;
+    const wanted = () => find.isCurrent(revision) && find.isOpen && isVisible && sess === current;
+    const text = value.trim();
+    const read = async () => {
+      if (current?.historyTruncated && text && text.length <= 1024) {
+        try {
+          const result = await readFindHistory({ kind: "search", text });
+          if (!wanted()) return;
+          if (result?.page.findHits) find.setEarlier(result.page.findHits);
+          else if (result) await session.lifecycle.expandHistory(tabId, { full: true });
+        } catch {
+          if (wanted()) toasts.error("Could not search earlier activity");
+        }
+      }
+      if (!wanted()) return;
+      await runFind(1);
+    };
+    const pending = read();
+    pendingFind = pending;
+    try {
+      await pending;
+    } finally {
+      if (pendingFind === pending) pendingFind = undefined;
+    }
+  }
+
+  async function runFind(direction: 1 | -1) {
+    try {
+      if (find.matches.length) await find.step(direction);
+      else find.paint(messagesEl);
+    } catch {
+      if (find.isOpen && isVisible) toasts.error("Could not open the matching message");
+    }
+    if (find.isOpen && isVisible) void findBarRef?.focusInput(false);
   }
 
   async function navigateFind(direction: 1 | -1) {
-    await find.step(direction);
-    void findBarRef?.focusInput(false);
+    const pending = pendingFind;
+    await pending;
+    if (find.isOpen && isVisible && (!pendingFind || pending === pendingFind)) await runFind(direction);
   }
 
   $effect(() => {
@@ -813,7 +884,12 @@
                above the list grows mid-scroll. The row leaves in the same
                update that renders the last page, which the virtualizer
                corrects. -->
-          {#if hasOlderTurnsToLoad || historyError}
+          {#if detachedHistory?.older}
+            <HistoryGap older loading={historyWindow.loading === "older"} busy={!!historyWindow.loading}
+              error={historyWindow.error?.direction === "older" ? historyWindow.error.message : undefined}
+              load={() => loadHistoryGap("older")} />
+          {/if}
+          {#if hasOlderTurnsToLoad || (!detachedHistory && historyError)}
             <div class="flex h-12 items-center justify-center">
               {#if expandingHistory}
                 <div class="flex w-full flex-col gap-2 px-3" role="status" aria-busy="true" aria-label="Loading earlier messages">
@@ -839,7 +915,7 @@
             </div>
           {/if}
 
-          {#if hostStarter && !hasOlderTurnsToLoad}
+          {#if hostStarter && !hasOlderTurnsToLoad && !detachedHistory?.older}
             <SessionOriginDivider origin={hostStarter} />
           {/if}
 
@@ -853,6 +929,11 @@
             bind:element={messagesEl}
           >
             {#snippet children(turn: Turn, turnIdx: number, burst: UserBurst)}
+              {#if detachedHistory?.newer && turn.id === recentFirstTurn}
+                <HistoryGap loading={historyWindow.loading === "newer"} busy={!!historyWindow.loading}
+                  error={historyWindow.error?.direction === "newer" ? historyWindow.error.message : undefined}
+                  load={() => loadHistoryGap("newer")} />
+              {/if}
               <ConversationTurn {turn} {burst} {tabId} index={turnIdx} total={turns.length}
                 nextStartedAt={turns[turnIdx + 1]?.startedAt ?? null}
                 expanded={turnExpansion.get(turn.id) ?? (turnIdx === turns.length - 1 && turn.end?.kind === "failed" && hasVisibleTurnBody(turn))}
