@@ -47,6 +47,19 @@
     "complexity": "error"
   },
   "overrides": [{
+    "files": ["packages/workspace-ui/src/components/ui/**"],
+    "rules": {
+      "no-restricted-imports": ["error", {
+        "patterns": [{
+          "regex": "^(\\.\\./)+contexts(/index(\\.ts)?)?$|^@solus/workspace-ui/contexts(/index(\\.ts)?)?$",
+          "message": "A UI primitive imports the context module it uses, never the contexts barrel: the barrel brings in every store and page of the app, so any surface that uses this primitive, such as the Solus Cloud console, builds the whole app."
+        }, {
+          "group": ["@typesafe-ai/sdk", "@typesafe-ai/sdk/*"],
+          "message": "Use @solus/server/typesafe/index so TypeSafe calls share one server interface."
+        }]
+      }]
+    }
+  }, {
     "files": ["packages/server/src/typesafe/index.ts"],
     "rules": { "no-restricted-imports": "off" }
   }, {

@@ -10,7 +10,10 @@
   import PromptEditor from "../PromptEditor.svelte";
   import SessionChip from "../../pickers/SessionChip.svelte";
   import { modelOptionsFor, type PickerSelection } from "../../pickers/lib/picker-selection";
-  import { getWorkspaceContext, getStatusBarContext, getAgentContext, hosts } from "../../../contexts";
+  import { getWorkspaceContext } from "../../../contexts/workspace/workspace.context.svelte";
+  import { getStatusBarContext } from "../../../contexts/app/status-bar.context.svelte";
+  import { getAgentContext } from "../../../contexts/app/agent.context.svelte";
+  import { hosts } from "../../../contexts/hosts/hosts.svelte";
   import { dictation } from "../../../lib/dictation.svelte";
   import { useKeybinding } from "../../../lib/keybindings/use-keybinding.svelte";
   import { comboHint } from "../../../lib/keybindings/manifest";

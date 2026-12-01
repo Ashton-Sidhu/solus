@@ -44,7 +44,7 @@
   import { ghostCompletion, showGhost } from "./lib/ghost-completion";
   import { voicePreview, showVoicePreview } from "./lib/voice-preview";
   import { needsInputSettle } from "./lib/input-settle";
-  import { runtime } from "../../../contexts";
+  import { runtime } from "../../../contexts/app/runtime.svelte";
   import {
     carriesSessionDrag,
     readSessionDrag,

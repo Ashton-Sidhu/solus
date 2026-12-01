@@ -2,7 +2,9 @@
   import type { PrReferenceToken } from "../editor/reference-tokens";
   import { untrack } from "svelte";
   import type { VoicePartial } from "@solus/contracts/voice-stream";
-  import { getPullRequestsContext, getWorkspaceContext, getPlanStore } from "../../contexts";
+  import { getPullRequestsContext } from "../../contexts/prs/pull-requests.context.svelte";
+  import { getWorkspaceContext } from "../../contexts/workspace/workspace.context.svelte";
+  import { getPlanStore } from "../../contexts/plans/plan.store.svelte";
   import type {
     AgentId,
     PlanReference,
