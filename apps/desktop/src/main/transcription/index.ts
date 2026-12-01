@@ -6,7 +6,7 @@ import { voiceTranscriptionOptionsSchema, type VoiceTranscriptionOptions } from 
 import { MAX_VOICE_SAMPLES } from '@solus/contracts/voice-audio'
 import { VOICE_WARM_LEASE_MS, type VoiceTranscript, type VoicePartial, type VoiceWarmRequest } from '@solus/contracts/voice-stream'
 import { createLogger } from '@solus/server/logger'
-import { ensureParakeetModel, getVoiceModelStatus, isParakeetModelReady, PARAKEET_MODEL_FILE } from '@solus/server/model-downloader'
+import { cancelParakeetModelDownload, ensureParakeetModel, getVoiceModelStatus, isParakeetModelReady, PARAKEET_MODEL_FILE } from '@solus/server/model-downloader'
 import { recordOtelDuration } from '@solus/server/otel'
 import { NativeVoiceWorker } from './native-worker'
 
@@ -249,4 +249,7 @@ export function disposeTranscription(): void {
   if (capture) endCapture(capture)
 }
 
-app.once('will-quit', disposeTranscription)
+app.once('will-quit', () => {
+  cancelParakeetModelDownload()
+  disposeTranscription()
+})
