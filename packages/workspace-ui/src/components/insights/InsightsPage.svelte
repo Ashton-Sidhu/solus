@@ -61,6 +61,8 @@
     type TimeSelection,
   } from "./lib/volume";
   import { insightsStore, type QueryForm, type QueryRunRecord } from "./insights.store.svelte";
+  import { organizationInsightsStore } from "./organization-insights.store.svelte";
+  import ScopeMenu from "./organization/ScopeMenu.svelte";
   import * as DropdownMenu from "../ui/dropdown-menu";
   import EventList from "./EventList.svelte";
   import InsightsRail from "./InsightsRail.svelte";
@@ -164,6 +166,8 @@
     // The marks a person put on turns, for the chips on the rows. Small, and
     // read once per host.
     void store.loadTurnFlags();
+    // The organizations this person owns, for the scope switch.
+    void organizationInsightsStore.loadOrganizations();
   });
 
   $effect(() => {
@@ -633,8 +637,15 @@
 {/snippet}
 
 <!-- The console owns the question's controls — the range lives on it. The head
-     keeps only the way back to the default question. -->
+     keeps the scope switch and the way back to the default question. -->
 {#snippet resetAction()}
+  <ScopeMenu
+    organizations={organizationInsightsStore.organizations ?? []}
+    currentOrganizationId={null}
+    machineName={serversStore.servers.find((server) => server.id === serverId)?.label ?? null}
+    onMachine={() => workspace.openInsights()}
+    onOrganization={(organizationId) => workspace.openOrganizationInsights(organizationId)}
+  />
   <button
     type="button"
     class="h-6 shrink-0 cursor-pointer rounded-md px-2 text-insights-chrome text-muted-foreground transition-colors hover:bg-[var(--wash-1)] hover:text-foreground"

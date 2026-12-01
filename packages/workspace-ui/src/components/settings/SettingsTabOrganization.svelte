@@ -259,10 +259,15 @@
           {/snippet}
         </SettingsRow>
         {#if isOwner}
-          <SettingsRow label="Audit log and observability" description="Who changed what, and how the organization's agents run. In the Solus console.">
+          <SettingsRow label="Audit log and Insights" description="Who changed what, in the Solus console, and every member's turns, in Insights.">
             {#snippet control()}
               <Button variant="outline" size="sm" class="pointer-coarse:min-h-11" onclick={() => openConsole("audit")}>Audit log</Button>
-              <Button variant="outline" size="sm" class="pointer-coarse:min-h-11" onclick={() => openConsole("observability")}>Observability</Button>
+              <Button
+                variant="outline"
+                size="sm"
+                class="pointer-coarse:min-h-11"
+                onclick={() => organizationId && session.openOrganizationInsights(organizationId)}>Insights</Button
+              >
             {/snippet}
           </SettingsRow>
         {/if}

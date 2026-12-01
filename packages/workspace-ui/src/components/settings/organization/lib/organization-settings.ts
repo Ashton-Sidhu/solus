@@ -40,7 +40,7 @@ export function organizationSettingsMessage(result: PolicyApiResult<unknown>): s
 }
 
 /** The Solus console page for one organization, for what Solus does not change itself. */
-export type OrganizationConsolePage = 'members' | 'invite' | 'audit' | 'observability' | 'leave' | 'delete'
+export type OrganizationConsolePage = 'members' | 'invite' | 'audit' | 'leave' | 'delete'
 
 export function organizationConsoleUrl(consoleUrl: string, organizationId: string, page: OrganizationConsolePage): string {
   return new URL(`/organizations/${encodeURIComponent(organizationId)}/${page}`, consoleUrl).toString()

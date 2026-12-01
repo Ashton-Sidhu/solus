@@ -12,7 +12,8 @@ Settings → Organization shows the settings of an organization that you are a m
 | Allow cloud hosts, allow personal hosts | Read | Change |
 | Default packages and default setup script for new cloud hosts | Read | Change |
 | Policy | Open Settings → Policy | Open Settings → Policy |
-| Audit log and observability | Not shown | Open the Solus console |
+| Audit log | Not shown | Open the Solus console |
+| Insights | Not shown | Open Insights in the organization scope ([Insights](user/insights.md#organization-scope)) |
 | Leave organization | Open the Solus console | Open the Solus console |
 | Delete organization | Not shown | Open the Solus console |
 
