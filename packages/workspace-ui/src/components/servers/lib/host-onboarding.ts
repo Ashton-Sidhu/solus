@@ -87,8 +87,8 @@ export interface ProviderRow {
   run?: () => void
   /** A quieter action a settled row still offers, drawn beside its check mark. */
   secondary?: { label: string; run: () => void }
-  /** A newer release of an installed provider, offered beside its sign-in action. */
-  update?: { label: string; run: () => void; disabled?: boolean; /** What the update changes, when that is more than the version. */ hint?: string }
+  /** Offer an update or a switch to an installation managed by Solus. */
+  update?: { label: string; run: () => void; disabled?: boolean; confirmation?: string }
   /** Where an installed provider comes from, and the switch to its other
    *  installation. A row with it draws its quieter actions in a menu. */
   installation?: {

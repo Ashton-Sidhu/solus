@@ -12,12 +12,13 @@ import {
 } from "@react-navigation/native";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { cloudHostSettingsUrl } from "@solus/client-core/known-host";
+import { AGENT_AUTO_UPDATES_LABEL } from "@solus/client-core/provider-update-text";
 import { parseVoiceDictionary } from "@solus/contracts/voice-dictionary";
 import {
   PROVIDERS,
   modelChoices,
 } from "@solus-mobile/features/conversation/lib/run-settings";
-import { hostLockMessage } from "@solus-mobile/features/policy/lib/policy-view";
+import { hostLockMessage, updatesLockMessage } from "@solus-mobile/features/policy/lib/policy-view";
 import { useListened } from "@solus-mobile/app/app-context";
 import { AppText, AppTextInput } from "../components/ui/AppText";
 import { ScreenScrollView } from "../components/ui/ScreenScrollView";
@@ -316,26 +317,21 @@ export function SolusHostDetail({
   const nav = useNavigation();
   const directory = useSolusWorkspace();
   const host = directory.hostsById[id];
-  const cloudSettingsUrl = cloudHostSettingsUrl(solus.registry.host(id)?.uplink);
+  const uplink = solus.registry.host(id)?.uplink;
+  const cloudSettingsUrl = cloudHostSettingsUrl(uplink);
   const canRename = solus.registry.canRename(id);
   const [renaming, setRenaming] = useState(false);
-  const connection = solus.connections.connection(id);
-  const subscribeToPolicy = useCallback((notify: () => void) => {
-    if (!connection) return () => {};
-    const stop = connection.facts.subscribe((key) => {
-      if (key === "policy") notify();
-    });
-    connection.facts.ensure("policy");
-    return stop;
-  }, [connection]);
-  const policies = useSyncExternalStore(subscribeToPolicy, () => connection?.facts.value("policy"));
+  const policies = useHostSettingsPolicies(id);
   const previewTunnelLock = hostLockMessage(policies, "previewTunnelEnabled");
+  const updatesLock = updatesLockMessage(policies);
   const state = useListened(solus.hostSettings.changes, () =>
     solus.hostSettings.stateOf(id),
   );
+  const isConnected = host?.connectionState === "connected";
+  const settings = isConnected && state.kind === "loaded" ? state.settings : null;
   useEffect(() => {
-    if (host?.connectionState === "connected") void solus.hostSettings.load(id);
-  }, [id, host?.connectionState]);
+    if (isConnected) void solus.hostSettings.load(id);
+  }, [id, isConnected]);
   function renameHost() {
     if (!host || renaming) return;
     Dialog.prompt({
@@ -403,7 +399,7 @@ export function SolusHostDetail({
       <HostRoutesSection hostId={id} />
       <HostAccessSection
         hostId={id}
-        isConnected={host?.connectionState === "connected"}
+        isConnected={isConnected}
         makeCode={route.params.pairCode === "new"}
       />
       <SettingsSection>
@@ -415,9 +411,9 @@ export function SolusHostDetail({
       </SettingsSection>
       <ReachedMachinesSection hostId={id} />
       <SettingsSection title="Host settings">
-        {host?.connectionState !== "connected" || state.kind !== "loaded" ? (
+        {!settings ? (
           <AppText className="px-4 py-3 text-foreground">
-            {host?.connectionState !== "connected"
+            {!isConnected
               ? "Reconnect to read host settings."
               : state.kind === "error"
                 ? state.message
@@ -431,15 +427,16 @@ export function SolusHostDetail({
                 "continueSessionsAfterHostRestart",
                 "Continue sessions after restart",
               ],
-              ["agentAutoUpdates", "Update agent packages automatically"],
+              ...(!uplink?.hasManagedCompute ? [["agentAutoUpdates", AGENT_AUTO_UPDATES_LABEL] as const] : []),
               ["analyticsEnabled", "Host analytics"],
             ] as const
           ).map(([key, label]) => (
             <SettingsSwitchRow
               key={key}
               label={label}
-              disabled={!solus.connections.may(id, "host.admin")}
-              value={state.settings[key]}
+              subtitle={key === "agentAutoUpdates" ? updatesLock ?? "Active turns keep their version." : undefined}
+              disabled={!solus.connections.may(id, "host.admin") || (key === "agentAutoUpdates" && !!updatesLock)}
+              value={settings[key]}
               onValueChange={(value) =>
                 void solus.hostSettings
                   .update(id, { [key]: value })
@@ -448,14 +445,12 @@ export function SolusHostDetail({
             />
           ))
         )}
-        {host?.connectionState === "connected" &&
-        state.kind === "loaded" &&
-        state.settings.previewTunnelEnabled !== undefined ? (
+        {settings?.previewTunnelEnabled !== undefined ? (
           <SettingsSwitchRow
             label="Preview tunnel"
             subtitle={previewTunnelLock ?? "Allow desktop clients to forward loopback ports from this host."}
             disabled={!!previewTunnelLock || !solus.connections.may(id, "host.admin")}
-            value={state.settings.previewTunnelEnabled}
+            value={settings.previewTunnelEnabled}
             onValueChange={(previewTunnelEnabled) =>
               void solus.hostSettings
                 .update(id, { previewTunnelEnabled })
@@ -466,4 +461,17 @@ export function SolusHostDetail({
       </SettingsSection>
     </SettingsPage>
   );
+}
+
+export function useHostSettingsPolicies(hostId: string) {
+  const connection = solus.connections.connection(hostId);
+  const subscribeToPolicy = useCallback((notify: () => void) => {
+    if (!connection) return () => {};
+    const stop = connection.facts.subscribe((key) => {
+      if (key === "policy") notify();
+    });
+    connection.facts.ensure("policy");
+    return stop;
+  }, [connection]);
+  return useSyncExternalStore(subscribeToPolicy, () => connection?.facts.value("policy"));
 }

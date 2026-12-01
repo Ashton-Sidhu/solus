@@ -3,7 +3,7 @@ import type { ProviderRow } from '../../servers/lib/host-onboarding'
 import type { SetupAgent } from '@solus/contracts/types'
 import { formatCheckedAt } from '../../settings/lib/update-status-text'
 import { isProviderUpdateActive } from '@solus/contracts/host-update-types'
-import { providerUpdateDetail } from '@solus/client-core/provider-update-text'
+import { MANAGE_PROVIDER_WITH_SOLUS_DESCRIPTION, providerInstallAction, providerUpdateDetail, providerUpdateManagementText } from '@solus/client-core/provider-update-text'
 import { setupAgentLabel } from '@solus/client-core/host-update-text'
 
 export function checkStatusLine(check: UpdateCheckState): string {
@@ -36,11 +36,8 @@ export interface ProviderRowActions {
 }
 
 /**
- * Adds each provider's version, its one update action, and its installation
- * to the rows. The line under the name stays short: the version and one state.
- * The check mark beside the name says the provider is signed in, so the line
- * says only "Not signed in". Where the agent comes from, and the switch to the
- * other installation, are in the row's menu.
+ * Shows the installed version and who updates it. The row offers one install
+ * action, and the menu can select the previous installation.
  */
 export function providerUpdateRows(rows: ProviderRow[], updates: ProviderUpdateStatus[], actions: ProviderRowActions): ProviderRow[] {
   for (const row of rows) {
@@ -56,19 +53,17 @@ export function providerUpdateRows(rows: ProviderRow[], updates: ProviderUpdateS
       if (status.installedVersion && row.detail === 'Installing…') row.detail = 'Updating…'
       continue
     }
-    // An installation that Solus does not manage (PATH, npm, Homebrew, WinGet)
-    // updates by a switch to a native package that Solus manages. The old copy stays.
-    const switchToNative = status.installation?.canUpdate === false
-    const offersUpdate = status.check.kind === 'available' && (!switchToNative || actions.maySelectInstallation)
-    row.detail = versionDetail(row, status, offersUpdate)
-    if (offersUpdate && status.check.kind === 'available') {
+    const isCloud = !actions.maySelectInstallation
+    const action = providerInstallAction(status, isCloud)
+    row.detail = versionDetail(row, status, isCloud, action?.kind)
+    if (action) {
       row.update = {
-        label: `${status.update?.phase === 'failed' ? 'Retry update to' : 'Update to'} ${status.check.latestVersion}`,
-        hint: switchToNative ? 'Solus installs its own copy. The current copy stays, and you can go back to it from the row menu.' : undefined,
+        label: action.label,
+        confirmation: action.kind === 'manage' ? MANAGE_PROVIDER_WITH_SOLUS_DESCRIPTION : undefined,
         disabled: !actions.mayUpdate,
         run: () => {
           if (!actions.mayUpdate) return
-          if (switchToNative) actions.selectInstallation(status.agent, 'native')
+          if (action.kind === 'manage') actions.selectInstallation(status.agent, 'native')
           else actions.update(status.agent)
         },
       }
@@ -78,13 +73,15 @@ export function providerUpdateRows(rows: ProviderRow[], updates: ProviderUpdateS
   return rows
 }
 
-/** "2.1.309 · Up to date", "2.1.309 · Not signed in", then a second line only for a failure or a command to run. */
-function versionDetail(row: ProviderRow, status: ProviderUpdateStatus, offersUpdate: boolean): string {
-  if (!status.installedVersion) return status.check.kind === 'error' ? `${row.detail}\n${status.check.message}` : row.detail
-  const state = row.state === 'available' ? 'Not signed in' : offersUpdate ? null : providerCheckLine(status.check)
-  const line = state ? `${status.installedVersion} · ${state}` : status.installedVersion
-  // With an Update button, the command to update by hand is noise; a failure is not.
-  const below = status.check.kind === 'error' ? status.check.message : offersUpdate && status.update?.phase !== 'failed' ? '' : providerUpdateDetail(status)
+function versionDetail(row: ProviderRow, status: ProviderUpdateStatus, isCloud: boolean, action?: 'manage' | 'update'): string {
+  const management = providerUpdateManagementText(status, isCloud)
+  const check = isCloud || action === 'update' || (management && status.check.kind === 'up-to-date')
+    || (row.state === 'available' && !management) || !status.installedVersion
+    ? null : providerCheckLine(status.check)
+  const signIn = status.installedVersion && row.state === 'available' ? 'Not signed in' : null
+  const line = [status.installedVersion ?? row.detail, management, signIn, check].filter(Boolean).join(' · ')
+  const below = isCloud ? '' : status.check.kind === 'error' ? status.check.message
+    : action && status.update?.phase !== 'failed' ? '' : providerUpdateDetail(status)
   return below ? `${line}\n${below}` : line
 }
 
@@ -114,7 +111,7 @@ function installationMenu(status: ProviderUpdateStatus, actions: ProviderRowActi
     ? { label, description, disabled: !actions.mayUpdate, run: () => { if (actions.mayUpdate) actions.selectInstallation(status.agent, to) } }
     : null
   if (!installation.managed) {
-    return { summary: installedWith(installation.method), path: installation.path, change: select('native', 'Use a copy managed by Solus', installation.path ? `Keeps ${installation.path}` : 'Keeps the current copy') }
+    return { summary: installedWith(installation.method), path: installation.path, change: null }
   }
   return { summary: 'Managed by Solus', path: installation.path, change: installation.existingPath ? select('existing', 'Go back to the PATH installation', `Uses ${installation.existingPath}`) : null }
 }

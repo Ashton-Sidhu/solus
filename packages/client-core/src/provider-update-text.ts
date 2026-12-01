@@ -1,9 +1,27 @@
 import type { ProviderUpdateOperation, ProviderUpdateStatus } from '@solus/contracts/host-update-types'
 
+export const AGENT_AUTO_UPDATES_LABEL = 'Automatically update Solus-managed agents'
+export const MANAGE_PROVIDER_WITH_SOLUS_DESCRIPTION = 'Solus will install and select its own copy. You can switch back to your current copy later.'
+
+export function providerUpdateManagementText(status: ProviderUpdateStatus, isCloud: boolean): string | null {
+  if (isCloud) return status.installedVersion ? 'Updated by Solus Cloud' : null
+  const installation = status.installation
+  if (!installation || installation.method === 'absent') return null
+  if (!installation.managed) return 'Updates outside Solus'
+  return installation.automatic ? 'Automatic updates on' : 'Automatic updates off'
+}
+
+export function providerInstallAction(status: ProviderUpdateStatus, isCloud: boolean): { kind: 'manage' | 'update'; label: string } | null {
+  if (isCloud || status.installation?.method === 'absent') return null
+  if (status.installation?.canUpdate === false) return { kind: 'manage', label: 'Manage with Solus' }
+  if (status.check.kind !== 'available') return null
+  const verb = status.update?.phase === 'failed' ? 'Retry update to' : 'Update to'
+  return { kind: 'update', label: `${verb} ${status.check.latestVersion}` }
+}
+
 /**
- * The lines a provider row adds below its version: only what the person must
- * know or do now. How the agent was installed stays out of a working row, and
- * so does a finished update: the new version and its check already show it.
+ * Update progress, failures, and instructions for a manual update.
+ * A finished update is reflected by the new version.
  */
 export function providerUpdateDetail(status: ProviderUpdateStatus): string {
   const operation = providerOperationText(status.update)

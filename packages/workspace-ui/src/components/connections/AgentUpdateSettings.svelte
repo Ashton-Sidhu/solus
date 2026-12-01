@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { AGENT_AUTO_UPDATES_LABEL } from '@solus/client-core/provider-update-text';
   import { hostSettingsStore } from '../../contexts/app/host-settings.store.svelte';
   import { hostUpdatesStore } from '../../contexts/updates/host-updates.store.svelte';
   import { hosts } from '../../contexts/hosts/hosts.svelte';
@@ -16,9 +17,9 @@
 
 {#if settings && status?.install !== 'cloud' && status?.providers.some((provider) => provider.installation)}
   <SettingsSection label="Agent updates">
-    <SettingsRow label="Automatic agent updates" description="Keep the agents that Solus manages up to date. Active turns keep their version." {managed} disabled={!mayEdit}>
+    <SettingsRow label={AGENT_AUTO_UPDATES_LABEL} description="Active turns keep their version." {managed} disabled={!mayEdit}>
       {#snippet control()}
-        <Switch checked={settings.agentAutoUpdates} disabled={settings.saving || !mayEdit} aria-label="Automatic agent updates" onCheckedChange={(enabled) => void hostSettingsStore.setAgentAutoUpdates(serverId, enabled)} />
+        <Switch checked={settings.agentAutoUpdates} disabled={settings.saving || !mayEdit} aria-label={AGENT_AUTO_UPDATES_LABEL} onCheckedChange={(enabled) => void hostSettingsStore.setAgentAutoUpdates(serverId, enabled)} />
       {/snippet}
     </SettingsRow>
     {#if settings.error}<p class="px-4 pb-3 text-workspace-chrome text-destructive" role="alert">{settings.error}</p>{/if}

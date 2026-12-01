@@ -32,28 +32,27 @@ test('an automatic update started by another client disables duplicate update ac
   expect(rows[0]?.update).toBeUndefined()
 })
 
-test('an installation Solus does not manage updates by a switch to a native package from its own row', () => {
-  // WHY: the row told the person to update the CLI by hand, while the button
-  // that does it was in another section under another name.
+test('an external installation shows who updates it and offers Solus management at any version', () => {
   const external = { ...provider, installation: { method: 'external' as const, managed: false, canUpdate: false, automatic: false, path: 'C:\\Users\\a\\.local\\bin\\claude.exe', remediation: 'Update claude at C:\\Users\\a\\.local\\bin\\claude.exe, then check again.', source: 'vendor' as const } }
   const row = () => [{ id: 'codex' as const, label: 'Codex', state: 'done' as const, detail: 'Installed and signed in' }]
   const calls: Array<[string, string]> = []
   const rows = providerUpdateRows(row(), [external], actions({ selectInstallation: (agent, to) => { calls.push([agent, to]) } }))
-  expect(rows[0]?.update?.label).toBe('Update to 0.171.0')
-  expect(rows[0]?.update?.hint).toContain('current copy stays')
-  expect(rows[0]?.detail).toBe('0.170.0')
+  expect(rows[0]?.update?.label).toBe('Manage with Solus')
+  expect(rows[0]?.detail).toBe('0.170.0 · Updates outside Solus · 0.171.0 available')
   rows[0]?.update?.run()
   expect(calls).toEqual([['codex', 'native']])
 
-  // A failed switch shows why.
-  const failed = providerUpdateRows(row(), [{ ...external, update: { phase: 'failed', version: '0.171.0', message: 'Download failed.', updatedAt: 1 } }], actions())
-  expect(failed[0]?.update?.label).toBe('Retry update to 0.171.0')
-  expect(failed[0]?.detail).toBe('0.170.0\nDownload failed.')
+  const current = providerUpdateRows(row(), [{ ...external, check: { kind: 'up-to-date', checkedAt: 0 } }], actions())
+  expect(current[0]?.update?.label).toBe('Manage with Solus')
+  expect(current[0]?.detail).toBe('0.170.0 · Updates outside Solus')
 
-  // A cloud host keeps the installer its image chose: no switch, only the command.
+  const failed = providerUpdateRows(row(), [{ ...external, update: { phase: 'failed', version: '0.171.0', message: 'Download failed.', updatedAt: 1 } }], actions())
+  expect(failed[0]?.update?.label).toBe('Manage with Solus')
+  expect(failed[0]?.detail).toBe('0.170.0 · Updates outside Solus · 0.171.0 available\nDownload failed.')
+
   const cloud = providerUpdateRows(row(), [external], actions({ maySelectInstallation: false }))
   expect(cloud[0]?.update).toBeUndefined()
-  expect(cloud[0]?.detail).toBe('0.170.0 · 0.171.0 available\nUpdate claude at C:\\Users\\a\\.local\\bin\\claude.exe, then check again.')
+  expect(cloud[0]?.detail).toBe('0.170.0 · Updated by Solus Cloud')
 })
 
 test('a native update says the version and Up to date once it finishes, with no lasting success line', () => {

@@ -87,22 +87,25 @@ function installed(agent: SetupAgent, installation: Partial<ProviderInstallation
   }
 }
 
-test('every installed agent shows where it comes from in its menu, with a switch only when there is somewhere to go', () => {
-  // WHY: the installations were a second card that repeated each agent, and its
-  // switch was the only way to update an agent that Solus did not install.
+test('managed rows show the effective setting and can return to a previous installation', () => {
   const row = (agent: SetupAgent) => ({ id: agent, label: agent, state: 'done' as const, detail: 'Installed and signed in' })
   const selected: Array<[SetupAgent, string]> = []
   const rows = providerUpdateRows([row('claude'), row('codex'), row('agy')], [
     installed('claude', { method: 'homebrew', managed: false, canUpdate: false }),
-    installed('codex', { existingPath: '/opt/homebrew/bin/codex' }),
+    installed('codex', { existingPath: '/opt/homebrew/bin/codex', automatic: true }),
     installed('agy', { existingPath: null }),
   ], actions({ selectInstallation: (agent, to) => { selected.push([agent, to]) } }))
   expect(rows.map(({ installation }) => [installation?.summary, installation?.change?.label ?? null, installation?.change?.description ?? null])).toEqual([
-    ['Installed with Homebrew', 'Use a copy managed by Solus', 'Keeps /bin/claude'],
+    ['Installed with Homebrew', null, null],
     ['Managed by Solus', 'Go back to the PATH installation', 'Uses /opt/homebrew/bin/codex'],
     ['Managed by Solus', null, null],
   ])
-  rows[0]!.installation!.change!.run()
+  expect(rows.map(({ detail }) => detail)).toEqual([
+    '1.0.0 · Updates outside Solus',
+    '1.0.0 · Automatic updates on',
+    '1.0.0 · Automatic updates off',
+  ])
+  rows[0]!.update!.run()
   rows[1]!.installation!.change!.run()
   expect(selected).toEqual([['claude', 'native'], ['codex', 'existing']])
 

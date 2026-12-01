@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { AlertDialog } from "bits-ui";
   import { ArrowLeftRight, Check as CheckIcon, Ellipsis, LoaderCircle as CircleNotchIcon, UserRound } from "@lucide/svelte";
   import * as DropdownMenu from "../ui/dropdown-menu";
   import ProviderConnectedCheck from "../settings/ProviderConnectedCheck.svelte";
@@ -20,17 +21,41 @@
 
 {#snippet actions(row: ProviderRow)}
   {#if row.state !== "busy" && row.update}
-    <Button
-      variant="outline"
-      size="sm"
-      class="shrink-0"
-      aria-label="{row.update.label} for {row.label}"
-      title={row.update.hint}
-      disabled={row.disabled || row.update.disabled}
-      onclick={row.update.run}
-    >
-      {row.update.label}
-    </Button>
+    {@const update = row.update}
+    {#if update.confirmation}
+      <AlertDialog.Root>
+        <AlertDialog.Trigger>
+          {#snippet child({ props })}
+            <Button {...props} variant="outline" size="sm" class="shrink-0 pointer-coarse:min-h-11" aria-label="{update.label} for {row.label}" disabled={row.disabled || update.disabled}>
+              {update.label}
+            </Button>
+          {/snippet}
+        </AlertDialog.Trigger>
+        <AlertDialog.Portal>
+          <AlertDialog.Overlay class="fixed inset-0 z-[10001] modal-backdrop" />
+          <AlertDialog.Content class="fixed inset-0 z-[10001] m-auto flex h-fit w-[min(26rem,calc(100vw-2rem))] flex-col gap-4 rounded-2xl bg-(--solus-popover-bg) p-5 text-workspace-chrome shadow-(--solus-popover-shadow)">
+            <AlertDialog.Title class="font-medium">Manage {row.label} with Solus?</AlertDialog.Title>
+            <AlertDialog.Description class="text-muted-foreground">{update.confirmation}</AlertDialog.Description>
+            <div class="flex justify-end gap-2">
+              <AlertDialog.Cancel>
+                {#snippet child({ props })}
+                  <Button {...props} variant="ghost" size="sm" class="pointer-coarse:min-h-11">Cancel</Button>
+                {/snippet}
+              </AlertDialog.Cancel>
+              <AlertDialog.Action>
+                {#snippet child({ props })}
+                  <Button {...props} size="sm" class="pointer-coarse:min-h-11" disabled={row.disabled || update.disabled} onclick={update.run}>Install with Solus</Button>
+                {/snippet}
+              </AlertDialog.Action>
+            </div>
+          </AlertDialog.Content>
+        </AlertDialog.Portal>
+      </AlertDialog.Root>
+    {:else}
+      <Button variant="outline" size="sm" class="shrink-0" aria-label="{update.label} for {row.label}" disabled={row.disabled || update.disabled} onclick={update.run}>
+        {update.label}
+      </Button>
+    {/if}
   {/if}
   {#if row.state !== "busy" && row.secondary && !row.installation}
     <Button
