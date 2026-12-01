@@ -58,6 +58,7 @@ export async function computeHighlightsData() {
     source.root,
     "languages.js",
   );
+  const { default: tokenTypes } = await importDist<{ default: readonly string[] }>(source.root, "token-types.js");
   const { prepareTheme } = await importDist<{ prepareTheme: (theme: unknown) => PreparedTheme }>(
     source.root,
     "theme.js",
@@ -81,7 +82,7 @@ export async function computeHighlightsData() {
     });
   }
 
-  return { source, languageIds, themeStyles };
+  return { source, languageIds, themeStyles, tokenTypes };
 }
 
 function renderHighlightsData(data: Awaited<ReturnType<typeof computeHighlightsData>>): string {
@@ -89,6 +90,8 @@ function renderHighlightsData(data: Awaited<ReturnType<typeof computeHighlightsD
     `// ${generatedBanner(data.source)}`,
     "",
     `export const HIGHLIGHTS_LANGUAGE_IDS: Readonly<Record<string, number>> = ${JSON.stringify(data.languageIds)};`,
+    "",
+    `export const HIGHLIGHTS_TOKEN_TYPES: readonly string[] = ${JSON.stringify(data.tokenTypes)};`,
     "",
     "/** `[color, fontStyle]` by token ID. fontStyle bits: italic 1, bold 2. */",
     `export const HIGHLIGHTS_THEME_STYLES: Readonly<Record<"light" | "dark", ReadonlyArray<readonly [string, number]>>> = ${JSON.stringify(data.themeStyles)};`,
@@ -180,10 +183,14 @@ async function generate() {
   }
 
   NodeFS.writeFileSync(NodePath.join(moduleRoot, "cpp/generated/id_ranges.inc"), renderIdRanges());
+}
+
+async function generateTables() {
   NodeFS.writeFileSync(generatedDataPath, renderHighlightsData(await computeHighlightsData()));
   NodeChildProcess.execFileSync("vp", ["fmt", generatedDataPath], { stdio: "inherit" });
 }
 
 if (import.meta.main) {
-  await generate();
+  if (!process.argv.includes("--tables-only")) await generate();
+  await generateTables();
 }

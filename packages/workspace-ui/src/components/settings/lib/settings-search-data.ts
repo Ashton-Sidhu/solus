@@ -134,6 +134,11 @@ export const appearanceSettings: SettingItem[] = [
     keywords: ["dark", "light", "appearance", "mode", "system"],
   },
   {
+    id: "syntax-theme",
+    ...settingsDefinitions["appearance.syntax-theme"],
+    keywords: ["syntax", "vscode", "import", "code", "diff", "json", "highlight"],
+  },
+  {
     id: "custom-css",
     ...settingsDefinitions["appearance.custom-css"],
     keywords: ["theme", "css", "style", "colors", "custom", "restyle"],

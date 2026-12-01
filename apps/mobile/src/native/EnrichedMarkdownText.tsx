@@ -1,3 +1,5 @@
+import type { SyntaxTheme } from "@solus/contracts/syntax-theme";
+import { useSyntaxTheme } from "../solus/use-syntax-theme";
 import { decodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
 import {
   collectComposerContextReferences,
@@ -49,6 +51,7 @@ function enrichedStyle(
   style: SelectableMarkdownTextProps["textStyle"],
   dark: boolean,
   fontScale: number,
+  syntax: SyntaxTheme | null,
 ): MarkdownStyle {
   const monospace = style.monoFontFamily;
   // Android only bolds fallback glyphs when the bold family is asked for at a bold weight (app.config.ts).
@@ -119,13 +122,14 @@ function enrichedStyle(
     },
     codeBlock: {
       ...body,
-      color: style.codeColor,
+      color: syntax?.foreground ?? style.codeColor,
       backgroundColor: style.codeBlockBackgroundColor,
       fontFamily: monospace,
       fontSize: style.fontSize * 0.9,
       ...block,
       padding: 12,
-      syntaxColors: dark
+      syntaxColors: {
+        ...(dark
         ? {
             keyword: "#ff7b72",
             string: "#a5d6ff",
@@ -149,7 +153,9 @@ function enrichedStyle(
             property: "#0550ae",
             tag: "#116329",
             attribute: "#0550ae",
-          },
+          }),
+        ...syntax?.colors,
+      },
     },
     blockquote: {
       ...body,
@@ -252,6 +258,7 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
   const { renderImage, resolveImageSource, fileEmbedLabel } = props;
   const gt = useGT();
   const { themeAppearance, mathRenderingEnabled } = useAppearancePreferences();
+  const syntax = useSyntaxTheme(themeAppearance);
   // The library fills in {n}, {content} and {speech} itself when VoiceOver or TalkBack speaks.
   const accessibilityLabels = useMemo<AccessibilityLabels>(
     () => ({
@@ -413,14 +420,14 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
   }, [props.contextClipboardFragment, props.markdown]);
   const { fontScale } = useWindowDimensions();
   const baseMarkdownStyle = useMemo(() => {
-    const style = enrichedStyle(props.textStyle, themeAppearance === "dark", fontScale);
+    const style = enrichedStyle(props.textStyle, themeAppearance === "dark", fontScale, syntax);
     return {
       ...style,
       paragraph: props.textAlign
         ? { ...style.paragraph, textAlign: props.textAlign }
         : style.paragraph,
     };
-  }, [props.textStyle, props.textAlign, themeAppearance, fontScale]);
+  }, [props.textStyle, props.textAlign, themeAppearance, fontScale, syntax]);
   // Link variants change as a message streams. The code renderer reads only the base style, so
   // it stays the same function and the library keeps its rendered blocks.
   const markdownStyle = useMemo(

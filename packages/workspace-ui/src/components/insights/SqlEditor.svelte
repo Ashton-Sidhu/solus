@@ -51,12 +51,12 @@
   // roles the transcript's code blocks use, so SQL does not read as a different
   // product.
   const highlight = HighlightStyle.define([
-    { tag: tags.keyword, color: "var(--solus-accent)" },
-    { tag: [tags.string, tags.special(tags.string)], color: "var(--solus-art-3)" },
-    { tag: tags.number, color: "var(--solus-art-5)" },
-    { tag: tags.comment, color: "var(--muted-foreground)", fontStyle: "italic" },
-    { tag: [tags.function(tags.variableName), tags.standard(tags.name)], color: "var(--solus-art-4)" },
-    { tag: tags.operator, color: "var(--muted-foreground)" },
+    { tag: tags.keyword, color: "var(--solus-imported-syntax-keyword, var(--solus-accent))" },
+    { tag: [tags.string, tags.special(tags.string)], color: "var(--solus-imported-syntax-string, var(--solus-art-3))" },
+    { tag: tags.number, color: "var(--solus-imported-syntax-number, var(--solus-art-5))" },
+    { tag: tags.comment, color: "var(--solus-imported-syntax-comment, var(--muted-foreground))", fontStyle: "italic" },
+    { tag: [tags.function(tags.variableName), tags.standard(tags.name)], color: "var(--solus-imported-syntax-function, var(--solus-art-4))" },
+    { tag: tags.operator, color: "var(--solus-imported-syntax-operator, var(--muted-foreground))" },
   ]);
 
   // The parts of the menu only the SQL completion draws: the icon tile, the

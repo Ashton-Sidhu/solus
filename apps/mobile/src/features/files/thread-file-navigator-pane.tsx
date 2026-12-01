@@ -1,3 +1,5 @@
+import { resolveHighlightTheme } from "../../lib/highlights";
+import { useSyntaxTheme } from "../../solus/use-syntax-theme";
 import { useCheckoutAccess } from "../../solus/use-checkout-files";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { AppBar } from "../../components/ui/AppBar";
@@ -26,7 +28,8 @@ export function ThreadFileNavigatorPane(props: {
   const [search, setSearch] = useState({ workspaceKey, query: "" });
   const searchQuery = search.workspaceKey === workspaceKey ? search.query : "";
   const setSearchQuery = (query: string) => setSearch({ workspaceKey, query });
-  const { themeAppearance: highlightTheme } = useAppearancePreferences();
+  const { themeAppearance } = useAppearancePreferences();
+  const highlightTheme = resolveHighlightTheme(themeAppearance, useSyntaxTheme(themeAppearance));
   const fileAccess = useCheckoutAccess(props.environmentId);
   const { canReadFiles } = fileAccess;
   const entriesQuery = useFileTreeEntries({

@@ -1,3 +1,5 @@
+import { resolveHighlightTheme } from "../../lib/highlights";
+import { useSyntaxTheme } from "../../solus/use-syntax-theme";
 import { useSessionController } from "../../solus/use-session-controller";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { TextInputWrapper } from "expo-paste-input";
@@ -80,6 +82,7 @@ export function ReviewCommentComposerSheet(props: ReviewCommentComposerSheetProp
   }
   const [previewFile, setPreviewFile] = useState<FilePreviewSource | null>(null);
 
+  const highlightTheme = resolveHighlightTheme(selectedTheme, useSyntaxTheme(selectedTheme));
   const { selectedLines, highlightedLinesById } = useMemo(() => {
     if (!target) return { selectedLines: NO_LINES, highlightedLinesById: NO_HIGHLIGHTS };
     const lines = getSelectedReviewCommentLines(target);
@@ -88,10 +91,10 @@ export function ReviewCommentComposerSheet(props: ReviewCommentComposerSheetProp
       highlightedLinesById: highlightReviewSelectedLines({
         filePath: target.filePath,
         lines,
-        theme: selectedTheme,
+        theme: highlightTheme,
       }),
     };
-  }, [selectedTheme, target]);
+  }, [highlightTheme, target]);
   const firstLine = selectedLines[0] ?? null;
   const lastLine = selectedLines[selectedLines.length - 1] ?? null;
   const firstNumber = firstLine ? getReviewUnifiedLineNumber(firstLine) : null;

@@ -1,4 +1,6 @@
 import type { Theme, ThemedToken } from '@pierre/highlights'
+import type { SyntaxTheme } from '@solus/contracts/syntax-theme'
+import { withImportedSyntax } from './highlights-theme'
 
 /** The HTML of each line of a code block, coloured for both themes. */
 export type CodeHighlighter = (code: string) => string[]
@@ -7,6 +9,18 @@ interface Highlights {
   codeToTokens: typeof import('@pierre/highlights').codeToTokens
   isSupportedLanguage: typeof import('@pierre/highlights').isSupportedLanguage
   themes: { light: Theme; dark: Theme }
+}
+
+const themedPalettes = new WeakMap<SyntaxTheme, Theme>()
+
+function palette(base: Theme, theme: SyntaxTheme | null): Theme {
+  if (!theme) return base
+  let resolved = themedPalettes.get(theme)
+  if (!resolved) {
+    resolved = withImportedSyntax(base, theme)
+    themedPalettes.set(theme, resolved)
+  }
+  return resolved
 }
 
 let highlightsPromise: Promise<Highlights> | undefined
@@ -45,12 +59,12 @@ const MAX_TOKENIZED_LINE_LENGTH = 1000
  *  block; the lexer is fast enough that a streamed block needs no grammar
  *  state between calls, and a line whose text did not change gives the same
  *  markup, so the block keeps that line's DOM. */
-export async function loadCodeHighlighter(language: string): Promise<CodeHighlighter | null> {
+export async function loadCodeHighlighter(language: string, light: SyntaxTheme | null = null, dark: SyntaxTheme | null = null): Promise<CodeHighlighter | null> {
   const { codeToTokens, isSupportedLanguage, themes } = await loadHighlights()
   const lang = language.toLowerCase().trim()
   if (PLAIN_LANGUAGES.has(lang) || !isSupportedLanguage(lang)) return null
   // Both themes as custom properties on each span; workspace.css picks one.
-  const options = { lang, themes, defaultColor: false, tokenizeMaxLineLength: MAX_TOKENIZED_LINE_LENGTH } as const
+  const options = { lang, themes: { light: palette(themes.light, light), dark: palette(themes.dark, dark) }, defaultColor: false, tokenizeMaxLineLength: MAX_TOKENIZED_LINE_LENGTH } as const
   return code => codeToTokens(code, options).tokens.map(lineHtml)
 }
 

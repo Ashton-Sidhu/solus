@@ -11,7 +11,7 @@ import { readEntry } from "../../solus/checkout-files";
 import { isVideoPreviewFile } from "./filePath";
 import { prepareSourceFileDocument } from "./source-file-document";
 import { sourceHighlightAtom } from "./sourceHighlightingState";
-import type { HighlightScheme } from "../../lib/highlights";
+import type { HighlightTheme } from "../../lib/highlights";
 
 const inFlightPreloads = new Map<string, Promise<void>>();
 const MAX_HIGHLIGHT_PRELOAD_CHARACTERS = 256 * 1024;
@@ -33,7 +33,7 @@ export function preloadWorkspaceFileContents(input: {
   readonly cwd: string;
   readonly environmentId: EnvironmentId;
   readonly relativePath: string;
-  readonly theme: HighlightScheme;
+  readonly theme: HighlightTheme;
 }): void {
   if (
     !appAtomRegistry.get(mobileHost(input.environmentId))?.canReadFiles ||

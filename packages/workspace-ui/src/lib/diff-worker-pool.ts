@@ -6,6 +6,8 @@ import {
   type WorkerStats,
 } from '@pierre/diffs/worker'
 import { canUseWASM } from '@pierre/diffs'
+import { getDiffThemeName } from './diff-syntax-theme.svelte'
+export { getDiffThemeName } from './diff-syntax-theme.svelte'
 
 // Highlights needs WebAssembly with SIMD. A browser without it (Safari before
 // 16.4) keeps Shiki in the workers, as the diffs docs recommend.
@@ -25,12 +27,6 @@ const POOL_OPTIONS: WorkerPoolOptions = {
 // files skip the worker round trip. Measured here, the round trip ends before
 // the first frame paints, and main-thread highlighting only paints a 35 KB
 // file later (23 ms to 31 ms; tests/benchmarks/diff-highlight.ts).
-
-type SolusDiffThemeName = 'github-dark-default' | 'github-light-default'
-
-export function getDiffThemeName(isDark: boolean): SolusDiffThemeName {
-  return isDark ? 'github-dark-default' : 'github-light-default'
-}
 
 // Token (word-level) diff highlighting. Persisted by DiffPanel under this key;
 // only an explicit "off" disables it. Read here so the pool initializes with the
@@ -56,7 +52,7 @@ function lineDiffTypeFor(tokenHighlight: boolean): 'word-alt' | 'none' {
 // render task, and forcing token transformation globally changes the worker AST
 // shape even for diffs that only need normal syntax colors.
 const HIGHLIGHTER_OPTIONS: WorkerInitializationRenderOptions = {
-  theme: getDiffThemeName(true),
+  theme: 'github-dark-default',
   lineDiffType: lineDiffTypeFor(storedTokenHighlight()),
   preferredHighlighter: HAS_WASM ? 'highlights' : 'shiki-js',
 }
@@ -81,8 +77,28 @@ export function isDiffWorkerPoolReady(): boolean {
   return pool == null || pool.isInitialized() || !pool.isWorkingPool()
 }
 
+let requestedTheme: ReturnType<typeof getDiffThemeName> = 'github-dark-default'
+let requestedLineDiffType = HIGHLIGHTER_OPTIONS.lineDiffType
+let pendingOptions: Promise<void> | undefined
+
+function updateRenderOptions(): Promise<void> {
+  const request = getDiffWorkerPool()?.setRenderOptions({
+    theme: requestedTheme,
+    lineDiffType: requestedLineDiffType,
+  })
+  if (!request) return Promise.resolve()
+  const pending = request.finally(() => {
+    if (pendingOptions === pending) pendingOptions = undefined
+  })
+  pendingOptions = pending
+  return pending
+}
+
 export async function setDiffWorkerPoolTheme(isDark: boolean): Promise<void> {
-  await getDiffWorkerPool()?.setRenderOptions({ theme: getDiffThemeName(isDark) })
+  const theme = getDiffThemeName(isDark)
+  if (theme === requestedTheme && pendingOptions) return pendingOptions
+  requestedTheme = theme
+  await updateRenderOptions()
 }
 
 // Toggle token (word-level) diff highlighting across every diff view. The pool's
@@ -90,7 +106,10 @@ export async function setDiffWorkerPoolTheme(isDark: boolean): Promise<void> {
 // CodeView option — is what actually flips the word-diff decorations. The pool
 // clears its AST caches and re-renders subscribed instances on change.
 export async function setDiffWorkerPoolLineDiffType(tokenHighlight: boolean): Promise<void> {
-  await getDiffWorkerPool()?.setRenderOptions({ lineDiffType: lineDiffTypeFor(tokenHighlight) })
+  const lineDiffType = lineDiffTypeFor(tokenHighlight)
+  if (lineDiffType === requestedLineDiffType && pendingOptions) return pendingOptions
+  requestedLineDiffType = lineDiffType
+  await updateRenderOptions()
 }
 
 export function onDiffWorkerPoolReady(callback: (pool: WorkerPoolManager) => void): () => void {

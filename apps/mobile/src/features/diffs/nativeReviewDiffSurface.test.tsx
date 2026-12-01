@@ -13,6 +13,7 @@ import { AsyncResult } from "effect/reactivity";
 import * as Cause from "effect/Cause";
 import type { HighlightNativeReviewDiffVisibleRowsInput } from "./nativeReviewDiffHighlighter";
 import type { NativeReviewDiffViewProps } from "./nativeReviewDiffSurface";
+import { parseVSCodeSyntaxTheme, type SyntaxTheme } from "@solus/contracts/syntax-theme";
 import type { NativeReviewDiffData } from "../review/nativeReviewDiffAdapter";
 
 const mocks = vi.hoisted(() => ({
@@ -21,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   tokenCompletion: null as Promise<boolean> | null,
   onDebug: undefined as NativeReviewDiffViewProps["onDebug"],
   autoViewport: false,
+  syntaxTheme: null as SyntaxTheme | null,
   contentResetKeyLandsLate: false,
   nativeMounts: 0,
   rows: vi.fn(),
@@ -99,6 +101,7 @@ function RawView({
 
 vi.mock("expo", () => ({ requireNativeView: () => RawView }));
 vi.mock("react-native", () => ({
+  Platform: { OS: "ios" },
   StyleSheet: { absoluteFill: {} },
   View: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
 }));
@@ -121,6 +124,10 @@ vi.mock("../../components/ui/EmptyState", () => ({
     </div>
   ),
 }));
+vi.mock("react-native-nitro-modules", () => ({
+  NitroModules: { hasHybridObject: () => false },
+}));
+vi.mock("../../solus/use-syntax-theme", () => ({ useSyntaxTheme: () => mocks.syntaxTheme }));
 vi.mock("./nativeReviewDiffHighlighter", () => ({
   highlightNativeReviewDiffVisibleRows: mocks.highlight,
 }));
@@ -158,6 +165,7 @@ function setup(integrated = false) {
   mocks.tokenCompletion = null;
   mocks.onDebug = undefined;
   mocks.autoViewport = false;
+  mocks.syntaxTheme = null;
   mocks.contentResetKeyLandsLate = false;
   mocks.nativeMounts = 0;
   mocks.rows.mockClear();
@@ -493,6 +501,25 @@ it("delivers the selected file first with a warm highlighter and no startup comm
   await screen.deliverPayloads();
   await screen.deliverPayloads();
   expect(screen.tokenRows).toBe("r900");
+});
+
+it("refreshes an open PR diff when the selected syntax palette changes", async () => {
+  using screen = setup(true);
+  await screen.mountPullRequest();
+  await screen.jump(0);
+  await screen.deliverPayloads();
+  expect(mocks.highlight.mock.calls[0]?.[0].scheme).toBe("light");
+
+  const theme = parseVSCodeSyntaxTheme(
+    '{"tokenColors":[{"scope":"keyword","settings":{"foreground":"#9f1234"}}]}',
+    "Example.json",
+  );
+  mocks.syntaxTheme = theme;
+  mocks.highlight.mockClear();
+  await screen.mountPullRequest();
+  await screen.deliverPayloads();
+  expect(mocks.highlight.mock.calls[0]?.[0].scheme).toMatchObject({ key: expect.stringMatching(/^light-/) });
+  expect(mocks.nativeMounts).toBe(1);
 });
 
 it("recognizes registration races for the installed native view name", async () => {

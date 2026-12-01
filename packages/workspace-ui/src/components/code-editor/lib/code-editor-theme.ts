@@ -142,7 +142,7 @@ const sharedTheme = EditorView.theme({
 const documentTheme = EditorView.theme({
   '&': { fontSize: '13.5px' },
   '.cm-scroller': { fontFamily: MONO, lineHeight: '1.75rem', overflow: 'auto' },
-  '.cm-content': { padding: '0.875rem 0 1.125rem', caretColor: 'var(--foreground)' },
+  '.cm-content': { padding: '0.875rem 0 1.125rem', caretColor: 'var(--foreground)', color: 'var(--solus-imported-syntax-foreground, inherit)' },
   '.cm-line': { padding: '0 1rem 0 0' },
   '.cm-gutters': { backgroundColor: 'transparent', border: 'none', color: 'var(--solus-text-muted)' },
   '.cm-lineNumbers .cm-gutterElement': { minWidth: '3.5rem', padding: '0 1.25rem 0 0', fontSize: '12px', textAlign: 'right' },
@@ -150,7 +150,7 @@ const documentTheme = EditorView.theme({
 
 const consoleTheme = EditorView.theme({
   '&': { fontSize: '0.8125rem' },
-  '.cm-content': { padding: '0', fontFamily: MONO },
+  '.cm-content': { padding: '0', fontFamily: MONO, color: 'var(--solus-imported-syntax-foreground, inherit)' },
   '.cm-line': { padding: '0 0 0 0.5rem', lineHeight: '1.5rem' },
   '.cm-gutters': {
     backgroundColor: 'transparent',
