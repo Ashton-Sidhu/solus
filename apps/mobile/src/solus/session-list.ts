@@ -154,7 +154,7 @@ export function createSessionListProjection(
         : facts.pendingQuestions?.has(key) === true;
       const readEvent = facts.viewedAt?.get(key);
       const viewedAt = readEvent === undefined ? (view?.viewedAt ?? null) : readEvent;
-      const hostLinks = facts.pullRequests?.get(key) ?? record.pullRequests;
+      const hostLinks = facts.pullRequests?.get(key)?.items ?? record.pullRequests;
       const codebase = record.codebaseId ? (codebaseOf(record.codebaseId, hostId) ?? null) : undefined;
       const held = cache.get(record);
       if (

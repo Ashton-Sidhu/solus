@@ -1,5 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
+  import { pullRequestIdentityOf } from "@solus/contracts/session-pull-requests";
+  import { canDriveSession } from "../../contexts/sharing/resource-roles";
   import { localApi } from "@solus/client-core/local-api";
   import {
     ArrowDownToLine as GitPullIcon,
@@ -134,7 +136,29 @@
   // A checkout to act on, and the right to change it here (permissions.md): a guest reads git and changes nothing.
   const canGit = $derived(!!env.branch && (hosts.get(detailServerId)?.me.may("host.git.write") ?? true));
   const hasGitStatus = $derived(!!status);
-  const prUrl = $derived(actions.prUrl || status?.prUrl || null);
+  const sessionId = $derived(session.sessionFor(sourceId)?.id ?? null);
+  const sessionServerId = $derived(session.serverIdFor(sourceId));
+  const mayEditSession = $derived(!!sessionId && canDriveSession(sessionServerId, sessionId, "edit"));
+  const checkoutPrUrl = $derived.by(() => {
+    const result = actions.lastResult?.pullRequest;
+    return status?.prUrl ?? (result && result.status !== "skipped" ? result.url : null);
+  });
+  const branchPullRequestDismissed = $derived(sessionPullRequestsStore.isDismissed(sessionId, checkoutPrUrl));
+  const prUrl = $derived(branchPullRequestDismissed ? null : checkoutPrUrl);
+
+  async function changePullRequestLink(url: string, linked: boolean) {
+    if (!sessionId || !mayEditSession) return;
+    const identity = pullRequestIdentityOf(url);
+    if (!identity) return;
+    try {
+      if (linked) await sessionPullRequestsStore.link(sessionServerId, sessionId, url);
+      else await sessionPullRequestsStore.unlink(sessionServerId, { sessionId, ...identity });
+    } catch (error) {
+      toasts.error(linked ? "Couldn't link pull request" : "Couldn't unlink pull request", {
+        description: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
 
   // One reading of the project's Git state backs every row and both menus, so a
   // row label and its menu can never report different states. It also carries
@@ -142,6 +166,7 @@
   // request row instead of committing into nowhere.
   const model = $derived(
     gitPublishModel(status, {
+      branchPullRequestDismissed,
       repository: repositorySetupStore.statusFor(detailServerId, env.cwd),
       githubConnected: repositorySetupStore.githubConnectedFor(
         detailServerId,
@@ -378,7 +403,8 @@
       : null,
   );
   const openPrs = $derived(
-    pullRequests.projects.at(prServerId, prProjectScope)?.openPrs ?? [],
+    (pullRequests.projects.at(prServerId, prProjectScope)?.openPrs ?? [])
+      .filter((pr) => !sessionPullRequestsStore.isDismissed(sessionId, pr.url)),
   );
   async function loadOpenPrs() {
     if (!hasGitStatus || !env.cwd) return;
@@ -410,7 +436,6 @@
   // its number, checks, watch, and next move. A pull
   // request of another repository is read through that repository, and the
   // card names the repository beside its number.
-  const sessionId = $derived(session.sessionFor(sourceId)?.id ?? null);
   // The section of the working directory lists each pull request that the
   // session links. The section of a session folder shows the pull request of
   // its own branch only.
@@ -721,6 +746,7 @@
       api={prApi}
       checks={checksFor(card)}
       {active}
+      onUnlink={mayEditSession ? () => void changePullRequestLink(card.pr.url, false) : undefined}
       onMerged={() => void loadOpenPrs()}
       onAgentDraft={openAgentDraft}
     />
@@ -851,6 +877,26 @@
           onclick: () => {
             closeRowMenu();
             void copyPrLink(prUrl);
+          },
+        })}
+        {#if mayEditSession && !activePr}
+          {@const url = prUrl}
+          {@render menuItem("Unlink from session", {
+            icon: XIcon,
+            onclick: () => {
+              closeRowMenu();
+              void changePullRequestLink(url, false);
+            },
+          })}
+        {/if}
+        <DropdownMenu.Separator />
+      {:else if branchPullRequestDismissed && checkoutPrUrl && mayEditSession}
+        {@const url = checkoutPrUrl}
+        {@render menuItem("Link pull request to session", {
+          icon: LinkIcon,
+          onclick: () => {
+            closeRowMenu();
+            void changePullRequestLink(url, true);
           },
         })}
         <DropdownMenu.Separator />

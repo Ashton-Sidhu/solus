@@ -18,7 +18,7 @@ import * as Dialog from "../../../components/ui/Dialog";
 import { ListRow } from "../../../components/ui/ListRow";
 import { ListSection } from "../../../components/ui/ListSection";
 import type { MessageResolver } from "../../../i18n/messages";
-import { useFolderGitStatus } from "../../../solus/CheckoutGit";
+import { useCheckoutPullRequest, useFolderGitStatus } from "../../../solus/CheckoutGit";
 import { codebaseFolders } from "../../../solus/codebase-folders";
 import { solus } from "../../../solus/runtime";
 import {
@@ -71,6 +71,7 @@ function repositoryRowDescription(
 
 const RepositoryRow = memo(function RepositoryRow(props: {
   readonly environmentId: EnvironmentId;
+  readonly sessionId: string;
   readonly section: SessionRepositorySection;
   readonly onOpen: (section: SessionRepositorySection) => void;
 }) {
@@ -78,6 +79,7 @@ const RepositoryRow = memo(function RepositoryRow(props: {
   // for line totals and no pull request read. The repository opened for actions reads them.
   const status = useFolderGitStatus(props.environmentId, props.section.cwd, false);
   const summary = repositorySectionSummary(status.data);
+  const { isDismissed } = useCheckoutPullRequest(props.environmentId, props.sessionId, status.data?.pr?.url);
   const resolve = useMessages();
   const mark = props.section.folder ? sessionFolderMark(props.section.folder) : null;
   return (
@@ -94,7 +96,7 @@ const RepositoryRow = memo(function RepositoryRow(props: {
       label={props.section.name}
       description={repositoryRowDescription(summary, status.error ?? null, resolve)}
       detail={
-        summary?.isRepository && summary.pullRequest
+        summary?.isRepository && summary.pullRequest && !isDismissed
           ? `#${summary.pullRequest.number}`
           : mark
             ? sessionFolderMarkText(mark, resolve)
@@ -282,6 +284,7 @@ export function ThreadRepositoryRows(props: {
         <RepositoryRow
           key={section.key}
           environmentId={threadRef.environmentId}
+          sessionId={threadRef.threadId}
           section={section}
           onOpen={props.onOpen}
         />

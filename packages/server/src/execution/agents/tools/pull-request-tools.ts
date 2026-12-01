@@ -298,7 +298,7 @@ const threadLinks: AgentTool<typeof threadLinkFields> = {
         if (!callerSessionId) throw new Error(SESSION_REQUIRED)
         const remote = await remoteTarget(input.environmentId, { sessionId: callerSessionId })
         if ('error' in remote) throw new Error(remote.error)
-        const links = await remote.host.call('list session pull requests', () => remote.host.api.sessionPullRequests(sessionId))
+        const { items: links } = await remote.host.call('list session pull requests', () => remote.host.api.sessionPullRequests(sessionId))
         return { ok: true, text: JSON.stringify(threadPullRequestPage(links, new Map(), input)), format: 'json' }
       }
       const permission = await authorize(caller.principal, 'read', { kind: 'session', id: sessionId }, {

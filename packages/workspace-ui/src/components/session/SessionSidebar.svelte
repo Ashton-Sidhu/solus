@@ -403,8 +403,7 @@
     session.prReview.warmPullRequest(prOpenTarget(choice), { serverId: row.serverId ?? undefined });
   }
 
-  /** Remove a pull request from the row that shows it, or null when the row
-   *  only reads it from its checkout and holds no link to remove. */
+  /** Remove a pull request from the row that shows it. */
   function unlinkRowPr(row: SidebarSession, choice: PrChoice): (() => void) | null {
     const unlink = sidebarStore.pullRequestUnlink(row.serverId, sidebarStore.sessionIdOfRow(row), choice);
     if (!unlink) return null;

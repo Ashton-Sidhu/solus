@@ -17,6 +17,8 @@ import { uuidv4 } from "../lib/uuid";
 import { useHostQueryRead, useHostSettingsRead } from "./use-host-settings-read";
 import { checkoutVcsQueries } from "./checkout-git-queries";
 import { useSettingsAction } from "./SettingsFeedback";
+import { isSessionPullRequestDismissed, pullRequestIdentityOf } from "@solus/contracts/session-pull-requests";
+import { resourceRoleAtLeast } from "@solus/contracts/sharing";
 import { sameHostPath } from "@solus/contracts/host-path";
 import {
   gitRepositoryRouteParams,
@@ -56,6 +58,29 @@ export function useFolderGitStatus(hostId: string, cwd: string, includeDetails =
   };
 }
 
+/** A session owns its dismissal. The checkout query is shared by every reader of the path. */
+export function useCheckoutPullRequest(hostId: string, sessionId: string, url?: string) {
+  const session = useListened(solus.threads.changes, () => solus.threads.thread(hostId, sessionId));
+  const state = useListened(solus.threadList.changes, () =>
+    session && solus.threadList.facts().pullRequests.get(session.key),
+  );
+  const isDismissed = isSessionPullRequestDismissed(
+    state ? state.dismissed : session?.record.dismissedPullRequests,
+    url,
+  );
+  const canEdit = useListened(solus.connections.changes, () =>
+    solus.connections.connection(hostId)?.state.readiness === "ready" &&
+    resourceRoleAtLeast(session?.record.role ?? "none", "editor"),
+  );
+  const setLinked = url && canEdit ? async (linked: boolean) => {
+    const identity = pullRequestIdentityOf(url);
+    if (!identity) return;
+    if (linked) await solus.threadList.linkPullRequest(hostId, sessionId, url);
+    else await solus.threadList.unlinkPullRequest(hostId, sessionId, identity);
+  } : null;
+  return { isDismissed, setLinked };
+}
+
 export function useCheckoutGitTarget(
   controller: ConversationController,
   params: GitTarget & GitRepositoryRouteParams,
@@ -79,6 +104,7 @@ export function useCheckoutGit(
     includeDetails,
   );
   const action = useSettingsAction(refresh);
+  const pullRequest = useCheckoutPullRequest(controller.hostId, controller.run.sessionId, data?.pr?.url);
   // The session still works in the folder of this sheet: its working directory, or a session folder that is still attached.
   const isCurrent = () =>
     repository === undefined
@@ -167,6 +193,7 @@ export function useCheckoutGit(
     });
   return {
     status: data ?? null,
+    pullRequest,
     repositoryStatus,
     refreshing: isRefreshing,
     error,
@@ -199,6 +226,7 @@ export function useCheckoutGitControls(
     currentBranch: git.repositoryStatus?.refName ?? null,
     checkoutIsRepo: git.repositoryStatus?.isRepo,
     gitStatus: git.status,
+    branchPullRequestDismissed: git.pullRequest.isDismissed,
     gitOperationLabel: git.busy ? "Working…" : null,
     canOpenFiles,
     canWriteGit: git.canWrite,

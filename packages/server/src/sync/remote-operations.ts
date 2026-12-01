@@ -39,11 +39,18 @@ export function remoteWorkspaceOperations(client: SolusApiClient): WorkspaceOper
     listSessions: (_context, query) => call(() => client.request('listSessions', { query })),
     searchSessions: (_context, query) => call(() => client.request('searchSessions', { query })),
     admitSession: (_context, input) => call(() => client.request('admitSession', { body: input })),
-    getSession: (_context, sessionId) => call(() => client.request('getSession', { id: sessionId })),
+    getSession: (_context, sessionId, includeProviderHistory, includeDismissals) => call(() => client.request('getSession', {
+      id: sessionId, query: includeProviderHistory || includeDismissals ? {
+        includeProviderHistory: includeProviderHistory ? 'true' : undefined,
+        includePullRequestDismissals: includeDismissals ? 'true' : undefined,
+      } : undefined,
+    })),
     admitSessionTurn: async (_context, sessionId) => { await call(() => client.request('admitSessionTurn', { id: sessionId, body: {} })) },
     updateSession: (_context, sessionId, input) => call(() => client.request('updateSession', { id: sessionId, body: input })),
     listSessionLinks: (_context, sessionId) => call(() => client.request('listSessionLinks', { id: sessionId })),
-    listSessionPullRequests: (_context, sessionId) => call(() => client.request('listSessionPullRequests', { id: sessionId })),
+    listSessionPullRequests: (_context, sessionId, includeDismissals) => call(() => client.request('listSessionPullRequests', {
+      id: sessionId, query: includeDismissals ? { includePullRequestDismissals: 'true' } : undefined,
+    })),
     putLink: (_context, input) => call(() => client.request('putLink', { body: input })),
     deleteLink: (_context, input) => call(() => client.request('deleteLink', { body: input })),
     listSessionMessages: (_context, sessionId, query) => call(() => client.request('listSessionMessages', { id: sessionId, query })),

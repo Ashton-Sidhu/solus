@@ -16,6 +16,15 @@ async function notFoundAsNull<T>(read: Promise<T>): Promise<T | null> {
   catch (error) { if (error instanceof WorkspaceRequestError && error.status === 404 && error.code !== 'MOVED') return null; throw error }
 }
 
+/** Older hosts reject the optional query field. Their active links still load. */
+async function withPullRequestDismissals<T>(read: (include: 'true' | undefined) => Promise<T>): Promise<T> {
+  try { return await read('true') }
+  catch (error) {
+    if (!(error instanceof WorkspaceRequestError) || error.status !== 400) throw error
+    return read(undefined)
+  }
+}
+
 /** A session list filter as the Solus API's query strings. */
 function sessionListFilters(filter: SessionRecordListFilter | undefined) {
   const flag = (value: boolean | undefined) => value === undefined ? undefined : value ? 'true' as const : 'false' as const
@@ -67,10 +76,11 @@ export function workspaceRecordMethods(client: SolusApiClient): RecordMethods {
       let completeRevision: string | undefined
       let order: 'activity' | undefined = 'activity'
       let includeProviderHistory: 'true' | undefined = 'true'
+      let includePullRequestDismissals: 'true' | undefined = 'true'
       const filters = sessionListFilters(filter)
       for (;;) {
         const opening = onFirstPage && !cursor && order && filter?.limit === undefined && !filter?.knownRevision
-        const query = { ...filters, limit: opening ? 32 : 200, cursor, order, includeProviderHistory }
+        const query = { ...filters, limit: opening ? 32 : 200, cursor, order, includeProviderHistory, includePullRequestDismissals }
         const key = JSON.stringify(query)
         const saved = pages.get(key)
         const disk = !cursor && filter?.limit === undefined && filter?.knownRevision
@@ -81,6 +91,10 @@ export function workspaceRecordMethods(client: SolusApiClient): RecordMethods {
           const input = { query, onEntityTag: (tag: string) => { revision = tag } }
           response = known ? await client.request('listSessions', { ...input, ifNoneMatch: known }) : await client.request('listSessions', input)
         } catch (error) {
+          if (includePullRequestDismissals && error instanceof WorkspaceRequestError && error.status === 400) {
+            includePullRequestDismissals = undefined
+            continue
+          }
           if (includeProviderHistory && error instanceof WorkspaceRequestError && error.status === 400) {
             includeProviderHistory = undefined
             continue
@@ -108,7 +122,9 @@ export function workspaceRecordMethods(client: SolusApiClient): RecordMethods {
     },
     async sessionRecordGet(sessionId) {
       try {
-        const result = await client.request('getSession', { id: sessionId, query: { includeProviderHistory: 'true' } }).catch(error => {
+        const result = await withPullRequestDismissals(includePullRequestDismissals =>
+          client.request('getSession', { id: sessionId, query: { includeProviderHistory: 'true', includePullRequestDismissals } }),
+        ).catch(error => {
           if (!(error instanceof WorkspaceRequestError) || error.status !== 400) throw error
           return client.request('getSession', { id: sessionId })
         })
@@ -125,7 +141,9 @@ export function workspaceRecordMethods(client: SolusApiClient): RecordMethods {
     // A session's home keeps its list state and its pull requests (docs/plans/session-archive.md).
     sessionUpdate: (sessionId, change) => client.request('updateSession', { id: sessionId, body: change }),
     async sessionPullRequests(sessionId) {
-      return (await client.request('listSessionPullRequests', { id: sessionId })).items
+      return withPullRequestDismissals(includePullRequestDismissals =>
+        client.request('listSessionPullRequests', { id: sessionId, query: { includePullRequestDismissals } }),
+      )
     },
     async sessionPullRequestPut(sessionId, url) {
       if (!pullRequestIdentityOf(url)) throw new Error('That URL does not name a pull request.')
@@ -137,12 +155,13 @@ export function workspaceRecordMethods(client: SolusApiClient): RecordMethods {
       await client.request('deleteLink', { body: { from: { kind: 'session', id: sessionId }, to: { kind: 'pr', url } } })
     },
     async sessionRecordSearch(query) {
-      const result = await client.request('searchSessions', { query: {
+      const result = await withPullRequestDismissals(includePullRequestDismissals => client.request('searchSessions', { query: {
+        includePullRequestDismissals,
         q: query.query, projectRoot: query.projectRoot, repositoryKey: query.repositoryKey, provider: query.provider, limit: query.limit, offset: query.offset,
         namesOnly: query.namesOnly === undefined ? undefined : query.namesOnly ? 'true' : 'false',
         chats: query.chats ? 'true' : undefined,
         activeSince: query.activeSince,
-      } })
+      } }))
       // A session found by its name alone has no passage: an empty snippet and no message.
       const hit = ({ snippet = '', timestamp, messageId = -1, rank, reason, target }: SessionSearchHitPart) => ({ snippet, ts: timestamp, messageId, rank, reason, target })
       return {

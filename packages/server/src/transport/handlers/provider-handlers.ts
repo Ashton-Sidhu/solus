@@ -768,6 +768,7 @@ export function registerProviderHandlers(server: SolusServer, deps: ProviderHand
         url: updated.url,
         title: updated.title,
         source: 'manual',
+        preserveDismissal: true,
         by: attributionOf(handlerCtx.actor),
       }).catch((error) => {
         log.warn('session_pr_link_failed', {

@@ -32,7 +32,7 @@ import {
 import { projectScriptMenuLabel } from "@t3tools/shared/projectScriptsCopy";
 import { compactMenuBranchLabel } from "./ThreadGitControls.logic";
 
-function compactMenuStatus(gitStatus: VcsStatusResult | null, resolve: MessageResolver): string {
+function compactMenuStatus(gitStatus: VcsStatusResult | null, resolve: MessageResolver, branchPullRequestDismissed = false): string {
   if (!gitStatus) {
     return resolve(msg("Checking status"));
   }
@@ -70,7 +70,7 @@ function compactMenuStatus(gitStatus: VcsStatusResult | null, resolve: MessageRe
       ),
     );
   }
-  if (gitStatus.pr?.state === "open") {
+  if (!branchPullRequestDismissed && gitStatus.pr?.state === "open") {
     const { shortLabel } = sourceControlClients.get(
       gitStatus.sourceControlProvider?.kind,
     ).changeRequest;
@@ -98,6 +98,7 @@ export type ThreadGitMenuProps = {
   readonly tracksRepositories?: boolean;
   readonly checkoutIsRepo?: boolean;
   readonly gitStatus: VcsStatusResult | null;
+  readonly branchPullRequestDismissed?: boolean;
   readonly gitOperationLabel: string | null;
   readonly onOpenFilesInspector?: () => void;
   readonly onOpenGitInspector?: () => void;
@@ -387,19 +388,21 @@ export function useThreadGitMenuDefinition(props: ThreadGitMenuProps): AppBarMen
               title: compactMenuBranchLabel(model.currentBranchLabel),
               icon: "point.topleft.down.curvedto.point.bottomright.up",
               disabled: true,
-              subtitle: compactMenuStatus(props.gitStatus, messages),
+              subtitle: compactMenuStatus(props.gitStatus, messages, props.branchPullRequestDismissed),
               onPress: () => {},
             },
-            {
-              id: "git-quick-action",
-              title: model.quickAction.label,
-              icon: model.quickActionIcon,
-              disabled: model.quickAction.disabled,
-              subtitle: model.quickActionHint ?? undefined,
-              onPress: () => {
-                void model.runQuickAction();
-              },
-            },
+            ...(props.branchPullRequestDismissed && model.quickAction.kind === "open_pr"
+              ? []
+              : [{
+                  id: "git-quick-action",
+                  title: model.quickAction.label,
+                  icon: model.quickActionIcon,
+                  disabled: model.quickAction.disabled,
+                  subtitle: model.quickActionHint ?? undefined,
+                  onPress: () => {
+                    void model.runQuickAction();
+                  },
+                }]),
           ]),
       {
         id: "git-review",

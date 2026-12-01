@@ -1115,6 +1115,12 @@ read-only.
   failure with `@solus/client-core/session-sync-card`, and a failed turn with
   `recovery: 'sync'` offers Retry (`retrySessionSync`).
 
+Branch pull request dismissal uses the Solus session's link state and the Git
+sheet to run the link and unlink operations used by Linked items. The T3 thread shell can suppress
+its own branch fallback (upstream PR #46662). Solus also reads live Git status
+for shared checkouts, so the Git header, sheet, and repository rows apply the
+same dismissal to that display. Git actions still use the full checkout status.
+
 ## VS Code syntax themes
 
 T3 Code PR #46111 applies imported VS Code syntax colors on the web. The

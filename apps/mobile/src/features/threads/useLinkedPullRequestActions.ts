@@ -34,7 +34,7 @@ export function useLinkedPullRequestActions(input: {
   const session = thread && solus.threads.thread(thread.environmentId, thread.id);
   const canEdit = connected && resourceRoleAtLeast(session?.record.role ?? "none", "editor");
   const canStartWatch = canEdit && thread !== null && canStartThreadPullRequestWatch(thread);
-  const links = session && (solus.threadList.facts().pullRequests.get(session.key) ?? session.record.pullRequests);
+  const links = session && (solus.threadList.facts().pullRequests.get(session.key)?.items ?? session.record.pullRequests);
   const isWatching = (link: ThreadPullRequestLink) =>
     links?.some(raw => raw.repository === `${link.host}/${link.repository}` && raw.number === link.number && raw.watch !== undefined) === true;
 

@@ -33,7 +33,7 @@ import { personOfMirrorScope, readerMirrorScope } from './mirror-scope'
 import { readTurnDiff } from './turn-diffs'
 import type { SessionTurnDiff } from '@solus/contracts/session-repositories'
 import { admitSession, SessionAdmissionConflict, type SessionAdmission } from './session-identity'
-import { onSessionPullRequestsChanged, readSessionPullRequests } from './session-pull-requests'
+import { onSessionPullRequestsChanged, readSessionPullRequests, readSessionPullRequestStates } from './session-pull-requests'
 import { asyncQuestionStore } from './async-questions'
 import { SessionShelf, SessionViewer } from './session-states'
 import { personalResourceState } from '../personal-state/schema'
@@ -91,12 +91,12 @@ function withinNameLimit(text: string | null): string | null {
 export class SessionApiOperations {
   constructor(private readonly shares: ShareManager) {}
 
-  private async records(context: WorkspaceRequestContext, records: SessionRecord[], includeProviderHistory = false): Promise<WorkspaceSession[]> {
+  private async records(context: WorkspaceRequestContext, records: SessionRecord[], includeProviderHistory = false, includeDismissals = false): Promise<WorkspaceSession[]> {
     const sessionIds = records.map(session => session.sessionId)
     const [executions, projects, links, access] = await Promise.all([
       readSessionExecutions(apiScope(context), sessionIds),
       projectIdsForKeys(context, records.flatMap(session => session.projectRemote ? [session.projectRemote] : [])),
-      readSessionPullRequests(apiScope(context), sessionIds),
+      readSessionPullRequestStates(apiScope(context), sessionIds, includeDismissals),
       this.shares.accessOf(context.principal, 'session', sessionIds),
     ])
     const isOwnerReading = isHostOwner(context.principal)
@@ -106,6 +106,7 @@ export class SessionApiOperations {
     const repositoryRows = records.length ? await getDatabase().all<SessionRepositoryRow>(sql`SELECT * FROM ${sessionRepositories} WHERE cloud_scope IN (${sql.join(cloudScopes.map(scope => sql`${scope}`), sql`, `)}) AND session_id IN (${sql.join(records.map(record => sql`${record.sessionId}`), sql`, `)})`) : []
     const repositoryByKey = new Map(repositoryRows.map(row => [`${row.cloud_scope}\0${row.session_id}`, row]))
     return records.map(session => {
+      const pullRequests = links.get(session.sessionId)
       const repository = repositoryByKey.get(`organization:${session.organizationId}\0${session.sessionId}`)
       const item: WorkspaceSession = {
         id: session.sessionId, home: context.home, organizationId: session.organizationId === 'local' ? null : session.organizationId,
@@ -125,7 +126,8 @@ export class SessionApiOperations {
         state: session.state ?? null,
         view: session.view ?? null,
         listed: session.listed ?? true,
-        pullRequests: links[session.sessionId] ?? [],
+        pullRequests: pullRequests?.items ?? [],
+        ...(pullRequests?.dismissed && { dismissedPullRequests: pullRequests.dismissed }),
       }
       if (includeProviderHistory && !isApiMode()) {
         const earlier = earlierSessionProviders(session.sessionId, session.provider)
@@ -148,10 +150,10 @@ export class SessionApiOperations {
   }
 
   /** One record with the caller's view, or 404. */
-  private async readOne(context: WorkspaceRequestContext, sessionId: string, includeProviderHistory: boolean): Promise<WorkspaceSession> {
+  private async readOne(context: WorkspaceRequestContext, sessionId: string, includeProviderHistory: boolean, includeDismissals: boolean): Promise<WorkspaceSession> {
     const [record] = await readSessionMetadataPage(sql.join([...this.visible(context), sql`session_records.session_id = ${sessionId}`], sql` AND `), 1, 'created_at', this.reader(context))
     if (!record) throw new SolusApiError(404, 'NOT_FOUND', 'Resource not found.')
-    return (await this.records(context, [record], includeProviderHistory))[0]
+    return (await this.records(context, [record], includeProviderHistory, includeDismissals))[0]
   }
 
   /** The person a view belongs to. A host and a runner are no person, so they have none. */
@@ -230,10 +232,10 @@ export class SessionApiOperations {
     return { items: links }
   }
 
-  async pullRequests(context: WorkspaceRequestContext, sessionId: string): Promise<WorkspaceSessionPullRequestList> {
+  async pullRequests(context: WorkspaceRequestContext, sessionId: string, includeDismissals = false): Promise<WorkspaceSessionPullRequestList> {
     requireScope(context, 'sessions:read')
     await requireResource(this.shares, context, { kind: 'session', id: sessionId }, 'read')
-    return { items: (await readSessionPullRequests(apiScope(context), [sessionId]))[sessionId] ?? [] }
+    return (await readSessionPullRequestStates(apiScope(context), [sessionId], includeDismissals)).get(sessionId) ?? { items: [] }
   }
 
   /** The records a caller may read: its scope, then what sharing and parentage let it see. */
@@ -281,10 +283,10 @@ export class SessionApiOperations {
     if (!record.privateToOwner) await this.shares.shareRunnerWrite({ kind: 'session', id: sessionId }, runnerPrincipalFor({ hostId, organizationId, ownerUserId: ownerKey, expiresAt: Date.now() }), ownerKey)
   }
 
-  async get(context: WorkspaceRequestContext, sessionId: string, includeProviderHistory = false): Promise<WorkspaceSession> {
+  async get(context: WorkspaceRequestContext, sessionId: string, includeProviderHistory = false, includeDismissals = false): Promise<WorkspaceSession> {
     requireScope(context, 'sessions:read')
     await requireResource(this.shares, context, { kind: 'session', id: sessionId }, 'read')
-    return this.readOne(context, sessionId, includeProviderHistory)
+    return this.readOne(context, sessionId, includeProviderHistory, includeDismissals)
   }
 
   async list(context: WorkspaceRequestContext, query: WorkspaceSessionQuery): Promise<WorkspaceSessionPage> {
@@ -316,7 +318,7 @@ export class SessionApiOperations {
     const records = query.scope === 'list' && !query.parentSessionId
       ? await readSessionListPage(where, query.limit + 1, time, reader)
       : await readSessionMetadataPage(where, query.limit + 1, time, reader)
-    const page = pageOf(await this.records(context, records, query.includeProviderHistory === 'true'), query.limit,
+    const page = pageOf(await this.records(context, records, query.includeProviderHistory === 'true', query.includePullRequestDismissals === 'true'), query.limit,
       item => ({ time: Date.parse(byActivity ? item.updatedAt : item.createdAt), id: item.id }))
     return { ...page, indexing: sessionRecordsIndexing() }
   }
@@ -338,7 +340,7 @@ export class SessionApiOperations {
     const ids = [...new Set(hits.map(hit => hit.sessionId))]
     const records = await readSessionMetadataPage(sql.join([...this.visible(context),
       sql`session_records.session_id IN (${sql.join(ids.map(id => sql`${id}`), sql`, `)})`], sql` AND `), ids.length, 'created_at', this.reader(context))
-    const sessions = new Map((await this.records(context, records)).map(session => [session.id, session]))
+    const sessions = new Map((await this.records(context, records, false, input.includePullRequestDismissals === 'true')).map(session => [session.id, session]))
     const items: WorkspaceSessionSearchResult['items'] = []
     for (const hit of hits) {
       const session = sessions.get(hit.sessionId)

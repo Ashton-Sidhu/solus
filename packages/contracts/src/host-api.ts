@@ -25,7 +25,7 @@ import type { PrDiffFileContents, PrDiffFileContentsRequest, PrDiffRequest, PrDi
 import type { IssueSource } from './task-sources'
 import type { PrepareSessionIssueRequest, PrepareSessionIssueResult, SessionExecutionHost, Issue, IssueAssigneeCandidate, IssueAttachments, IssueCommentInput, IssueCommentHit, IssueCommentSearchQuery, IssueCreateInput, IssueDetails, IssueForSessionResult, IssueLinkInput, IssueLinkKind, IssueLinkTarget, IssueLinkedIssue, IssueMoveTarget, IssueSessionLink, IssueSessionRole, IssueListRequest, IssueList, IssueSnapshot, IssueSourceOptions, IssueSourceState, IssueSummary, IssueUpdatePatch } from './task-types'
 import type { OutboxApplyResult, OutboxOp } from './outbox-types'
-import type { SessionPullRequestLink, SessionPullRequestWatchOutcome } from './session-pull-requests'
+import type { SessionPullRequestState, SessionPullRequestWatchOutcome } from './session-pull-requests'
 import type { SessionArtifacts } from './session-artifacts'
 import type { SessionMergeBackPrompt, SessionTree } from './session-digest'
 import type { SessionChange, SessionChanged } from './session-state'
@@ -439,7 +439,7 @@ export interface SolusAPI {
    *  and snooze it in the caller's own list. Answers where it is now. */
   sessionUpdate(sessionId: string, change: SessionChange): Promise<SessionChanged>
   /** The pull requests a session works on (`/v1/sessions/:sessionId/pull-requests`). */
-  sessionPullRequests(sessionId: string): Promise<SessionPullRequestLink[]>
+  sessionPullRequests(sessionId: string): Promise<SessionPullRequestState>
   /** Link a pull request to a session by its URL (`PUT /v1/links`). The same link again changes nothing. */
   sessionPullRequestPut(sessionId: string, url: string): Promise<void>
   /** Remove a pull request from a session. PR sync does not link it again. */

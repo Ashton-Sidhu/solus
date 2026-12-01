@@ -213,7 +213,8 @@ function GitOverviewSheetContent(
       : git.error || git.repositoryStatus
         ? gt("Git unavailable")
         : gt("Loading branches…"));
-  const currentStatusSummary = statusSummary(git.status, m);
+  const { isDismissed, setLinked } = git.pullRequest;
+  const currentStatusSummary = statusSummary(git.status, m, isDismissed);
   const currentWorktreePath = repository
     ? isolatedWorktreePath(folder)
     : controller.checkoutWorktree;
@@ -223,7 +224,9 @@ function GitOverviewSheetContent(
     canChangeThreadBranch = git.canWrite && controller.canChooseStart;
   const isRepo = !!git.repositoryStatus?.isRepo,
     hasPrimaryRemote = !!git.status?.hasPrimaryRemote;
-  const menuItems = git.status?.isRepo ? buildMenuItems(git.status, busy, hasPrimaryRemote, m) : [];
+  const menuItems = git.status?.isRepo
+    ? buildMenuItems(git.status, busy, hasPrimaryRemote, m).filter((item) => !isDismissed || item.kind !== "open_pr")
+    : [];
   const sheetMenuItems = menuItems.map((item) => ({
     item: {
       ...item,
@@ -355,6 +358,18 @@ function GitOverviewSheetContent(
               onPress={() => void onPressMenuItem(item)}
             />
           ))}
+          {setLinked && git.status?.pr?.state === "open" ? (
+            <ListRow
+              icon={isDismissed ? "link" : "xmark"}
+              label={isDismissed ? gt("Link to this thread") : gt("Unlink from thread")}
+              onPress={() => void setLinked(isDismissed).catch((error) =>
+                Dialog.alert(
+                  isDismissed ? gt("Couldn't link this pull request") : gt("Couldn't unlink this pull request"),
+                  error instanceof Error ? error.message : String(error),
+                ),
+              )}
+            />
+          ) : null}
           {behindCount > 0 ? (
             <ListRow
               icon="arrow.down.circle"

@@ -5,6 +5,7 @@ import { pullRequestIdentityOf } from '@solus/contracts/session-pull-requests'
 import type {
   SessionPullRequestLink,
   SessionPullRequestSource,
+  SessionPullRequestState,
   SessionPullRequestsBySession,
 } from '@solus/contracts/session-pull-requests'
 import type { IssuePrSnapshot } from '@solus/contracts/task-types'
@@ -53,6 +54,7 @@ const rowSchema = z.object({
   url: z.string(),
   title: z.string(),
   source: z.enum(SOURCES),
+  status: z.enum(['active', 'dismissed']),
   author: z.string().nullable(),
   created_at: z.number(),
   watch_started_at: z.number().nullable(),
@@ -61,7 +63,7 @@ const rowSchema = z.object({
 type Row = z.infer<typeof rowSchema>
 
 const ROW_COLUMNS = sql`resource_links.source_id AS session_id, resource_links.repository, resource_links.number, resource_links.url,
-  resource_links.title, resource_links.source, resource_links.author, resource_links.created_at, resource_links.watch_started_at, ${OBSERVATION_COLUMNS}`
+  resource_links.title, resource_links.source, resource_links.status, resource_links.author, resource_links.created_at, resource_links.watch_started_at, ${OBSERVATION_COLUMNS}`
 
 const sessionIdRowSchema = z.object({ session_id: z.string() })
 
@@ -103,6 +105,8 @@ export interface SessionPullRequestInput {
   url: string
   title?: string
   source: SessionPullRequestSource
+  /** A metadata update can register a PR but cannot undo an unlink. */
+  preserveDismissal?: boolean
   /** Who linked it. PR sync links as Solus itself. */
   by: Attribution
 }
@@ -135,20 +139,22 @@ export async function linkSessionPullRequest(sessionId: string, input: SessionPu
     const stored = storedRowSchema.nullish().parse(await db.get(sql`
       SELECT source, status FROM ${resourceLinks} WHERE ${named}
     `))
+    if (stored?.status === 'dismissed' && input.preserveDismissal) return false
     const source = nextSessionPullRequestSource(stored ? (stored.status === 'dismissed' ? 'dismissed' : stored.source) : null, input.source)
     if (!source) return false
     // The link reads the observation the organization already holds, if any.
     const observation = await latestObservation(db, organizationId, identity.repository, identity.number)
     const bit = keepsSession(observation?.state ?? null)
     if (stored) {
-      await db.run(sql`
+      const updated = await db.get(sql`
         UPDATE ${resourceLinks} SET
           source = ${source}, status = 'active', author = ${attributionJson(input.by)}, url = ${identity.url},
           created_at = ${now}, title = CASE WHEN ${title} = '' THEN resource_links.title ELSE ${title} END,
           authority_key = ${observation?.authorityKey ?? null}, keeps_session = ${bit}
-        WHERE ${named}
+        WHERE ${named} ${input.preserveDismissal ? sql`AND resource_links.status <> 'dismissed'` : sql``}
+        RETURNING source_id
       `)
-      return true
+      return !!updated
     }
     if (source === 'branch') {
       const ended = endedRowSchema.array().parse(await db.all(sql`
@@ -184,13 +190,32 @@ export async function linkSessionPullRequest(sessionId: string, input: SessionPu
 /**
  * Remove a pull request from a session. The row stays as a tombstone, so PR
  * sync does not link the pull request of the session's branch again; a
- * dismissed link keeps no session listed and is not watched. Returns false
- * when the session did not show the pull request.
+ * dismissed link keeps no session listed and is not watched. A session link
+ * delete can also name a checkout PR that PR sync did not store.
  */
-export async function unlinkSessionPullRequest(sessionId: string, repository: string, number: number): Promise<boolean> {
+export async function unlinkSessionPullRequest(
+  sessionId: string, repository: string, number: number,
+  checkout?: { url: string; by: Attribution; organizationId: string },
+): Promise<boolean> {
+  repository = repository.toLowerCase()
   const named = sql`${SESSION_PR} AND resource_links.source_id = ${sessionId}
-    AND resource_links.repository = ${repository.toLowerCase()} AND resource_links.number = ${number}`
+    AND resource_links.repository = ${repository} AND resource_links.number = ${number}`
   const removed = await getDatabase().transaction(async (db) => {
+    if (checkout) {
+      const createdBy = await creatorOf(checkout.by, () => sessionOwner(db, sessionId))
+      const inserted = await db.get(sql`
+        INSERT INTO ${resourceLinks}(
+          organization_id, source_kind, source_id, target_kind, target_scope, target_key, relation,
+          url, source, status, repository, number, author, created_by, created_at
+        ) VALUES (
+          ${checkout.organizationId}, 'session', ${sessionId}, 'pr', ${repository}, ${String(number)}, 'pull-request',
+          ${checkout.url}, 'branch', 'dismissed', ${repository}, ${number}, ${attributionJson(checkout.by)}, ${createdBy}, ${Date.now()}
+        )
+        ON CONFLICT (organization_id, source_kind, source_id, target_kind, target_scope, target_key) DO NOTHING
+        RETURNING source_id
+      `)
+      if (inserted) return { hadWatch: false }
+    }
     const live = z.object({ watch_id: z.string().nullable() }).nullish().parse(await db.get(sql`
       SELECT watch_id FROM ${resourceLinks} WHERE ${named} AND resource_links.status <> 'dismissed'
     `))
@@ -251,21 +276,35 @@ export async function readSessionPullRequests(
   scope: RecordScope,
   sessionIds?: readonly string[],
 ): Promise<SessionPullRequestsBySession> {
-  if (sessionIds && !sessionIds.length) return {}
+  const states = await readSessionPullRequestStates(scope, sessionIds, false)
+  return Object.fromEntries([...states].map(([sessionId, state]) => [sessionId, state.items]))
+}
+
+/** Read links and dismissals together so an explicit relink cannot appear in both. */
+export async function readSessionPullRequestStates(
+  scope: RecordScope,
+  sessionIds: readonly string[] | undefined,
+  includeDismissed: boolean,
+): Promise<Map<string, SessionPullRequestState>> {
+  const bySession = new Map<string, SessionPullRequestState>()
+  if (sessionIds && !sessionIds.length) return bySession
   const onlySessions = sessionIds
     ? sql` AND resource_links.source_id IN (${sql.join(sessionIds.map((sessionId) => sql`${sessionId}`), sql`, `)})`
     : sql``
   const rows = rowSchema.array().parse(await getDatabase().all(sql`
     SELECT ${ROW_COLUMNS} FROM ${resourceLinks} ${OBSERVATION_JOIN}
-    WHERE ${scopeClause(scope, sql`resource_links.organization_id`)} AND ${SESSION_PR} AND resource_links.status = 'active'${onlySessions}
+    WHERE ${scopeClause(scope, sql`resource_links.organization_id`)} AND ${SESSION_PR}
+      AND ${includeDismissed ? sql`resource_links.status IN ('active', 'dismissed')` : sql`resource_links.status = 'active'`}${onlySessions}
     ORDER BY resource_links.created_at DESC, resource_links.repository, resource_links.number DESC
   `))
-  const bySession: SessionPullRequestsBySession = {}
   for (const row of rows) {
-    const link = linkFromRow(row)
-    const links = bySession[row.session_id]
-    if (links) links.push(link)
-    else bySession[row.session_id] = [link]
+    let state = bySession.get(row.session_id)
+    if (!state) {
+      state = { items: [] }
+      bySession.set(row.session_id, state)
+    }
+    if (row.status === 'dismissed') (state.dismissed ??= []).push({ repository: row.repository, number: row.number })
+    else state.items.push(linkFromRow(row))
   }
   return bySession
 }

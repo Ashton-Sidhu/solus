@@ -40,6 +40,7 @@ export function statusSummary(
     readonly sourceControlProvider?: { readonly kind: string } | null;
   } | null,
   resolve: MessageResolver,
+  branchPullRequestDismissed = false,
 ): string {
   if (!gitStatus) {
     return resolve(msg("Loading branch status\u2026"));
@@ -80,7 +81,7 @@ export function statusSummary(
       ),
     );
   }
-  if (gitStatus.pr?.state === "open") {
+  if (!branchPullRequestDismissed && gitStatus.pr?.state === "open") {
     const term = changeRequestTermKind(
       sourceControlClients.get(gitStatus.sourceControlProvider?.kind).changeRequest,
     );

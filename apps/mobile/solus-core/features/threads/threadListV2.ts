@@ -1,7 +1,7 @@
 import type { SessionExecution } from "@solus/contracts/session-execution";
 import type { AgentActivity } from "@solus/contracts/agent-activity";
 import { hostPathBaseName, isAbsoluteHostPath } from "@solus/contracts/host-path";
-import type { SessionPullRequestLink, SessionPullRequestWatchOutcome } from "@solus/contracts/session-pull-requests";
+import type { SessionPullRequestState, SessionPullRequestWatchOutcome } from "@solus/contracts/session-pull-requests";
 import type { SessionState, SessionView } from "@solus/contracts/session-state";
 import { worktreeProjectRoot, type PinnedSession, type SessionPlace, type SessionRecord, type SessionStatus } from "@solus/contracts/types";
 import type { SolusThreadShell } from "./thread-directory";
@@ -154,6 +154,6 @@ export interface ThreadListV2Facts {
   readonly viewedAt?: ReadonlyMap<string, number | null>;
   /** Read state announced by each host, by thread key. */
   readonly unread?: ReadonlyMap<string, boolean>;
-  /** Pull request links by thread key, read again after the record. */
-  readonly pullRequests: ReadonlyMap<string, ReadonlyArray<SessionPullRequestLink>>;
+  /** Pull request state by thread key, read again after the record. */
+  readonly pullRequests: ReadonlyMap<string, SessionPullRequestState>;
 }
