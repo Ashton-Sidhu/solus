@@ -32,6 +32,9 @@
      *  passes the scope's own name ("Inbox"), so the crumb states which one is
      *  on screen; the switch that moves between them is on the row below. */
     pageLabel?: string;
+    /** A control right after the page name that says which records the page
+     *  reads (Insights' machine or organization). */
+    scope?: Snippet;
     /** A third, plain segment after the page — a position inside the page that
      *  is not itself a destination (Insights' current question). */
     trailingCrumb?: string;
@@ -53,6 +56,7 @@
   let {
     page,
     pageLabel,
+    scope,
     trailingCrumb,
     trail,
     actions,
@@ -116,6 +120,7 @@
     >
       {pageTitle}
     </h1>
+    {#if scope}{@render scope()}{/if}
     {#if trailingCrumb}
       <span
         class="shrink-0 px-px text-[15px] text-muted-foreground opacity-30"

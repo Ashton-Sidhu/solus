@@ -21,7 +21,7 @@ import {
   type InsightsOrganization,
 } from './lib/organization-insights'
 import { resolveRange, type ResolvedRange, type TimeRange } from './lib/time-range'
-import type { TurnSort, TurnStatusFilter } from './lib/turn-rows'
+import type { TurnRow, TurnSort, TurnStatusFilter } from './lib/turn-rows'
 import type { TimeSelection } from './lib/volume'
 
 /**
@@ -43,6 +43,15 @@ export type TurnTraceRead =
   | { status: 'loading' }
   | { status: 'ready'; value: OrganizationInsightsTrace }
   | { status: 'failed'; message: string }
+
+/** An organization's turn as the detail panel shows it: the page reads it from Solus Cloud and hands it over. */
+export interface OrganizationTurn {
+  read: TurnTraceRead | undefined
+  /** The turns on screen, for the turn's baselines and its session's prompts. */
+  rows: TurnRow[]
+  onOpenTurn: (traceId: string) => void
+  onOpenSpan: (spanId: string) => void
+}
 
 export interface OrganizationInsightsPorts {
   /** Null with no account on this client. */

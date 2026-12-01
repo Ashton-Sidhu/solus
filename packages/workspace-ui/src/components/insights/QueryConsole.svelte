@@ -17,6 +17,7 @@
   import type { TimeRange } from "./lib/time-range";
   import type { QueryForm, QueryRunRecord } from "./insights.store.svelte";
   import type { SavedMetricsQuery } from "@solus/contracts/observability-types";
+  import type { OrganizationQuestion } from "./lib/organization-insights";
   import SavedQueryContextMenu from "./SavedQueryContextMenu.svelte";
   import SqlEditor from "./SqlEditor.svelte";
   import TimeRangePicker from "./TimeRangePicker.svelte";
@@ -61,6 +62,11 @@
     onDeleteSaved: (id: string) => void;
     onSaveCurrent: () => void;
     onHistory: (run: QueryRunRecord) => void;
+    /** In an organization's scope, the questions Solus Cloud answers. The bar
+     *  then holds only them and the range: Ask, SQL, saved questions, history,
+     *  and the schema read this host's own metrics. Null on This machine. */
+    organizationQuestions?: OrganizationQuestion[] | null;
+    onOrganizationQuestion?: (question: OrganizationQuestion) => void;
   }
 
   let {
@@ -87,6 +93,8 @@
     onDeleteSaved,
     onSaveCurrent,
     onHistory,
+    organizationQuestions = null,
+    onOrganizationQuestion,
   }: Props = $props();
 
   let focused = $state(false);
@@ -453,7 +461,27 @@
 </section>
 {/snippet}
 
-{@render consoleSurface(false)}
+{#if organizationQuestions}
+  <section
+    class="flex h-12 w-full shrink-0 items-center gap-1 overflow-hidden rounded-xl bg-card pr-2 pl-2"
+    style="box-shadow:var(--insights-card-shadow)"
+    aria-label="Organization questions"
+  >
+    <div class="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto" data-sb>
+      {#each organizationQuestions as question (question.id)}
+        <button
+          type="button"
+          title={question.description}
+          class="h-6 shrink-0 cursor-pointer rounded-md px-2 text-insights-chrome whitespace-nowrap text-muted-foreground outline-none transition-[background-color,color,scale] hover:bg-[var(--wash-1)] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.96]"
+          onclick={() => onOrganizationQuestion?.(question)}>{question.label}</button
+        >
+      {/each}
+    </div>
+    <TimeRangePicker {range} {onRangeChange} />
+  </section>
+{:else}
+  {@render consoleSurface(false)}
+{/if}
 
 {#if editorPopoutOpen}
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->

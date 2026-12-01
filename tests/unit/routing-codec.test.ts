@@ -29,6 +29,7 @@ const SAMPLES: RouteRef[] = [
   { name: 'insights', params: { traceId: 'tr_9f2a41', spanId: 'sp_11' } },
   { name: 'insights', params: { organizationId: 'org_7' } },
   { name: 'insights', params: { organizationId: 'org_7', hostId: 'h_studio', traceId: 'tr_9f2a41' } },
+  { name: 'insights', params: { organizationId: 'org_7', hostId: 'h_studio', traceId: 'tr_9f2a41', spanId: 'sp_11' } },
   { name: 'reviewMode', params: {} as Record<string, never> },
   { name: 'settings', params: { tab: 'voice' } },
   { name: 'settings', params: { tab: 'chat' } },

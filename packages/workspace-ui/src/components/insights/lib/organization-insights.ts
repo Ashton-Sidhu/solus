@@ -5,7 +5,7 @@ import { DAY } from '../../../lib/duration'
 import { shortId } from './format'
 import type { TimeRange } from './time-range'
 import { turnHostChoices, type TurnHostChoice } from './turn-hosts'
-import type { TurnSortKey } from './turn-rows'
+import type { TurnSort, TurnSortKey } from './turn-rows'
 import type { TurnUserChoice } from './turn-users'
 
 // The Organization scope of Insights (docs/user/insights.md): an organization's
@@ -54,3 +54,16 @@ export function organizationHostChoices(summary: OrganizationInsightsSummary | n
 export function organizationMemberChoices(summary: OrganizationInsightsSummary | null): TurnUserChoice[] {
   return (summary?.users ?? []).map((user) => ({ id: user.id, label: user.label ?? shortId(user.id), count: user.count }))
 }
+
+/** A suggested question in an organization's scope: one Solus Cloud answers, as an order of the turn list. */
+export interface OrganizationQuestion {
+  id: string
+  label: string
+  description: string
+  sort: TurnSort
+}
+
+/** Of This machine's suggested questions, the ones the organization routes answer. */
+export const ORGANIZATION_QUESTIONS: OrganizationQuestion[] = [
+  { id: 'slowest', label: 'Slowest turns', description: 'The turns you can see, longest first', sort: { key: 'durationMs', dir: 'desc' } },
+]

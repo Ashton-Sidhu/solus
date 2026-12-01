@@ -365,7 +365,7 @@ export const ROUTES: RouteTable = {
   // open turn, so the page and the turn are one destination and one surface.
   // `session/<id>` opens a session's own page instead: every turn of one
   // session on one axis. `org/<id>` is the Organization scope, and
-  // `org/<id>/<host>/<trace>` one of its turns. The words are reserved; a trace
+  // `org/<id>/<host>/<trace>[/<span>]` one of its turns. The words are reserved; a trace
   // id is a hex hash and never reads "session" or "org".
   insights: {
     parse: (s) => {
@@ -375,14 +375,17 @@ export const ROUTES: RouteTable = {
       if (traceId === 'session') return spanId ? { sessionId: spanId } : {}
       if (traceId === 'org') {
         if (!spanId) return {}
-        const [hostId, orgTraceId] = rest
-        return hostId && orgTraceId ? { organizationId: spanId, hostId, traceId: orgTraceId } : { organizationId: spanId }
+        const [hostId, orgTraceId, orgSpanId] = rest
+        if (!hostId || !orgTraceId) return { organizationId: spanId }
+        return orgSpanId
+          ? { organizationId: spanId, hostId, traceId: orgTraceId, spanId: orgSpanId }
+          : { organizationId: spanId, hostId, traceId: orgTraceId }
       }
       return spanId ? { traceId, spanId } : { traceId }
     },
     serialize: (p) =>
       p.organizationId
-        ? `org/${p.organizationId}${p.hostId && p.traceId ? `/${p.hostId}/${p.traceId}` : ''}`
+        ? `org/${p.organizationId}${p.hostId && p.traceId ? `/${p.hostId}/${p.traceId}${p.spanId ? `/${p.spanId}` : ''}` : ''}`
         : p.sessionId
           ? `session/${p.sessionId}`
           : p.traceId
@@ -395,7 +398,7 @@ export const ROUTES: RouteTable = {
     // Keeps the console at the same fixed top measure as the other workspace
     // pages whether or not the session sidebar is showing.
     ownsTitlebarChrome: true,
-    component: () => import('../../../components/insights/InsightsRoute.svelte'),
+    component: () => import('../../../components/insights/InsightsPage.svelte'),
   },
   reviewMode: {
     parse: () => ({}),

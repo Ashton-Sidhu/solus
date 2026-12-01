@@ -12,7 +12,6 @@
     ListFilter as ListFilterIcon,
     Layers2 as StackSimpleIcon,
     MessageSquare as SessionIcon,
-    CircleDashed as RunningIcon,
     CloudDownload as FetchIcon,
   } from "@lucide/svelte";
   import * as Table from "../ui/table";
@@ -54,6 +53,9 @@
   import { turnHostValue, type TurnHostChoice } from "./lib/turn-hosts";
   import type { TurnUserChoice } from "./lib/turn-users";
   import { TURN_STATUS_CHOICES, statusFilterFor } from "./lib/rail-filters";
+  import { turnStatusMark } from "./lib/turn-status";
+  import InsightsPill from "./InsightsPill.svelte";
+  import TurnStatusMark from "./TurnStatusMark.svelte";
   import type { TurnFlag } from "@solus/contracts/observability-types";
   import { flagChoice, flagColor, flagTitle } from "./lib/turn-flags";
   import {
@@ -198,9 +200,9 @@
     { key: "startedAt", label: "Time", align: "start" },
     { key: "prompt", label: "Prompt", align: "start" },
     { key: "sessionId", label: "Session", align: "start" },
+    { key: "user", label: "Member", align: "start" },
     { key: "model", label: "Model", align: "start" },
     { key: "host", label: "Host", align: "start" },
-    { key: "user", label: "User", align: "start" },
     { key: "durationMs", label: "Duration", align: "end" },
     { key: "costUsd", label: "Cost", align: "end" },
     { key: "tokens", label: "Tokens", align: "end" },
@@ -210,7 +212,7 @@
   // a short session id, a model name, and measures no wider than their widest
   // value. They are only defaults — every column is resizable.
   const WIDTHS = {
-    startedAt: 124,
+    startedAt: 148,
     prompt: 360,
     sessionId: 184,
     model: 152,
@@ -259,6 +261,18 @@
       size: WIDTHS.sessionId,
       minSize: MIN_TRACK_PX,
     }),
+    ...(untrack(() => showUser)
+      ? [
+          columnHelper.accessor((row) => row.userEmail ?? undefined, {
+            id: "user",
+            header: "Member",
+            sortDescFirst: false,
+            sortUndefined: "last",
+            size: WIDTHS.user,
+            minSize: MIN_TRACK_PX,
+          }),
+        ]
+      : []),
     columnHelper.accessor((row) => row.model ?? undefined, {
       id: "model",
       header: "Model",
@@ -275,18 +289,6 @@
       size: WIDTHS.host,
       minSize: MIN_TRACK_PX,
     }),
-    ...(untrack(() => showUser)
-      ? [
-          columnHelper.accessor((row) => row.userEmail ?? undefined, {
-            id: "user",
-            header: "Member",
-            sortDescFirst: false,
-            sortUndefined: "last",
-            size: WIDTHS.user,
-            minSize: MIN_TRACK_PX,
-          }),
-        ]
-      : []),
     columnHelper.accessor((row) => row.durationMs ?? undefined, {
       id: "durationMs",
       header: "Duration",
@@ -415,24 +417,10 @@
     return () => column.toggleVisibility(false);
   }
 
-  /** Status only. The turn open in the panel is marked by an outline rather
-   *  than a fill: a wash on a row whose neighbours are all hoverable reads as
-   *  selection, and it competes with the two washes that carry real state. */
-  function rowBackground(row: TurnRow): string {
-    if (row.status === "error")
-      return "color-mix(in oklch, var(--failure) 7%, transparent)";
-    if (row.status === "interrupted")
-      return "color-mix(in oklch, var(--warning) 8%, transparent)";
-    if (isRunningTurn(row))
-      return "color-mix(in oklch, var(--primary) 5%, transparent)";
-    return "transparent";
-  }
-
-  function durationColor(row: TurnRow): string {
-    if (row.status === "error") return "var(--failure)";
-    if (p95 != null && row.durationMs != null && row.durationMs >= p95)
-      return "var(--warning)";
-    return "var(--foreground)";
+  /** A finished turn slower than 95% of the turns in the range. Its duration
+   *  reads amber, and says so on hover. */
+  function isSlow(row: TurnRow): boolean {
+    return p95 != null && row.durationMs != null && row.durationMs >= p95;
   }
 </script>
 
@@ -442,19 +430,14 @@
   <DropdownMenu.Root>
     <DropdownMenu.Trigger>
       {#snippet child({ props })}
-        <button
-          {...props}
-          type="button"
-          class="flex h-6.5 shrink-0 cursor-pointer items-center gap-2 rounded-full bg-background pr-2.5 pl-3 text-insights-chrome text-foreground outline-none shadow-[0_0_0_0.5px_color-mix(in_oklch,var(--foreground)_5%,transparent),0_2px_10px_color-mix(in_oklch,var(--foreground)_7%,transparent)] transition-[background-color,scale] hover:bg-[var(--wash-1)] focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.96] data-[state=open]:bg-[var(--wash-1)] pointer-coarse:tap-area"
-          aria-label={activeStatus ? `Filter by status: ${activeStatus.label}` : "Filter by status"}
-        >
+        <InsightsPill {...props} aria-label={activeStatus ? `Filter by status: ${activeStatus.label}` : "Filter by status"}>
           <ListFilterIcon class="size-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
           <span class="hidden sm:inline">{activeStatus?.label ?? "All statuses"}</span>
           {#if activeStatus}
             <span class="tabular-nums text-muted-foreground">{counts[activeStatus.value]}</span>
           {/if}
           <CaretDownIcon class="size-3.5 shrink-0 text-muted-foreground" strokeWidth={1.5} aria-hidden="true" />
-        </button>
+        </InsightsPill>
       {/snippet}
     </DropdownMenu.Trigger>
     <DropdownMenu.Content side="bottom" align="end" sideOffset={6} class="w-52">
@@ -478,15 +461,10 @@
   <DropdownMenu.Root>
     <DropdownMenu.Trigger>
       {#snippet child({ props })}
-        <button
-          {...props}
-          type="button"
-          class="flex h-6.5 max-w-48 shrink-0 cursor-pointer items-center gap-2 rounded-full bg-background pr-2.5 pl-3 text-insights-chrome text-foreground outline-none shadow-[0_0_0_0.5px_color-mix(in_oklch,var(--foreground)_5%,transparent),0_2px_10px_color-mix(in_oklch,var(--foreground)_7%,transparent)] transition-[background-color,scale] hover:bg-[var(--wash-1)] focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.96] data-[state=open]:bg-[var(--wash-1)] pointer-coarse:tap-area"
-          aria-label="Filter by host"
-        >
+        <InsightsPill {...props} class="max-w-48" aria-label="Filter by host">
           <span class="truncate">{activeHost?.label ?? "All hosts"}</span>
           <CaretDownIcon class="size-3.5 shrink-0 text-muted-foreground" strokeWidth={1.5} aria-hidden="true" />
-        </button>
+        </InsightsPill>
       {/snippet}
     </DropdownMenu.Trigger>
     <DropdownMenu.Content side="bottom" align="end" sideOffset={6} class="w-56">
@@ -509,15 +487,10 @@
   <DropdownMenu.Root>
     <DropdownMenu.Trigger>
       {#snippet child({ props })}
-        <button
-          {...props}
-          type="button"
-          class="flex h-6.5 max-w-48 shrink-0 cursor-pointer items-center gap-2 rounded-full bg-background pr-2.5 pl-3 text-insights-chrome text-foreground outline-none shadow-[0_0_0_0.5px_color-mix(in_oklch,var(--foreground)_5%,transparent),0_2px_10px_color-mix(in_oklch,var(--foreground)_7%,transparent)] transition-[background-color,scale] hover:bg-[var(--wash-1)] focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.96] data-[state=open]:bg-[var(--wash-1)] pointer-coarse:tap-area"
-          aria-label="Filter by member"
-        >
+        <InsightsPill {...props} class="max-w-48" aria-label="Filter by member">
           <span class="truncate">{activeUser?.label ?? "All members"}</span>
           <CaretDownIcon class="size-3.5 shrink-0 text-muted-foreground" strokeWidth={1.5} aria-hidden="true" />
-        </button>
+        </InsightsPill>
       {/snippet}
     </DropdownMenu.Trigger>
     <DropdownMenu.Content side="bottom" align="end" sideOffset={6} class="w-64">
@@ -535,26 +508,24 @@
 {/snippet}
 
 {#snippet groupToggle()}
-  <button
-    type="button"
-    class="flex h-6.5 shrink-0 cursor-pointer items-center gap-2 rounded-full px-3 text-insights-chrome text-foreground outline-none shadow-[0_0_0_0.5px_color-mix(in_oklch,var(--foreground)_5%,transparent),0_2px_10px_color-mix(in_oklch,var(--foreground)_7%,transparent)] transition-[background-color,scale] focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.96] pointer-coarse:tap-area {grouped
-      ? 'bg-[var(--wash-3)]'
-      : 'bg-background hover:bg-[var(--wash-1)]'}"
-    aria-pressed={grouped}
-    onclick={() => onGroupedChange(!grouped)}
-  >
+  <InsightsPill pressed={grouped} aria-pressed={grouped} onclick={() => onGroupedChange(!grouped)}>
     <StackSimpleIcon class="size-4" strokeWidth={1.5} aria-hidden="true" />
     <span class="hidden sm:inline">Group by session</span>
-  </button>
+  </InsightsPill>
 {/snippet}
 
 {#snippet turnCell(row: TurnRow, columnId: string, indent: number)}
   {#if columnId === "startedAt"}
-    <span
-      class="block truncate text-insights-table tabular-nums text-muted-foreground"
-      style="padding-left:{indent}px"
-    >
-      {spansDays ? formatDayClock(row.startedAt) : formatClock(row.startedAt)}
+    <!-- The status lane leads the time: a fixed slot, empty for a turn that
+         ended well, so the clocks line up on every row. -->
+    {@const mark = turnStatusMark(row)}
+    <span class="flex min-w-0 items-center gap-2" style="padding-left:{indent}px">
+      <span class="flex w-4 shrink-0 justify-center">
+        {#if mark}<TurnStatusMark {mark} />{/if}
+      </span>
+      <span class="truncate text-insights-table tabular-nums text-muted-foreground">
+        {spansDays ? formatDayClock(row.startedAt) : formatClock(row.startedAt)}
+      </span>
     </span>
   {:else if columnId === "prompt"}
     {@const flag = flags?.get(row.traceId)}
@@ -629,45 +600,38 @@
     >
   {:else if columnId === "durationMs"}
     {#if isRunningTurn(row)}
-      <!-- A turn with no end is still running. The state is a shape, not a
-           word, and the glyph is the rail's, so a running turn reads the same
-           in both. It does not animate: the row changes when the turn ends. -->
-      <span class="flex items-center justify-end text-(--primary)" role="img" aria-label="Running" title="Running">
-        <RunningIcon class="size-3.5 shrink-0" aria-hidden="true" />
-      </span>
+      <!-- A turn with no end is still running; its mark leads the row. -->
+      <span class="block text-right text-insights-table text-muted-foreground">Running</span>
     {:else}
+      {@const slow = isSlow(row)}
       <span
-        class="block text-right text-insights-table tabular-nums"
-        style="color:{durationColor(row)}">{formatDuration(row.durationMs)}</span
+        class="block text-right text-insights-table tabular-nums {row.durationMs == null ? 'text-muted-foreground' : ''}"
+        style:color={slow ? "var(--warning)" : undefined}
+        title={slow ? "Slower than 95% of turns in this range" : undefined}>{formatDuration(row.durationMs)}</span
       >
     {/if}
   {:else if columnId === "costUsd"}
-    <span class="block text-right text-insights-table tabular-nums"
+    <span class="block text-right text-insights-table tabular-nums {row.costUsd == null ? 'text-muted-foreground' : ''}"
       >{formatCost(row.costUsd)}</span
     >
   {:else if columnId === "tokens"}
-    <span class="block text-right text-insights-table tabular-nums"
-      >{formatTokens(
-        row.inputTokens == null && row.outputTokens == null
-          ? null
-          : (row.inputTokens ?? 0) + (row.outputTokens ?? 0),
-      )}</span
+    {@const tokens = row.inputTokens == null && row.outputTokens == null ? null : (row.inputTokens ?? 0) + (row.outputTokens ?? 0)}
+    <span class="block text-right text-insights-table tabular-nums {tokens == null ? 'text-muted-foreground' : ''}"
+      >{formatTokens(tokens)}</span
     >
   {/if}
 {/snippet}
 
 <!-- One turn, listed flat or under its session. The turn open in the panel
      takes a hairline outline in place of its own row rule: it says "this is the
-     one you are reading" without a fill that would read as selection, without
-     weight the neighbouring prompts cannot answer, and without a dot or an edge
-     rail. The error and interrupted washes stay: those are the row's state. -->
+     one you are reading" without a fill that would read as selection. A row has
+     no tint: its status is the mark at the start of the Time column. -->
 {#snippet turnRow(row: TurnRow, indent: number)}
   {@const current = row.traceId === selectedTraceId}
   <Table.Row
     class="group/turn h-10 cursor-pointer border-0 outline-none transition-[background-color,box-shadow] hover:bg-[color-mix(in_oklch,var(--foreground)_3.5%,transparent)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--primary) {current
       ? 'shadow-[inset_0_0_0_1px_color-mix(in_oklch,var(--solus-art-1)_55%,transparent)]'
       : 'shadow-[inset_0_-0.5px_0_var(--hairline)]'}"
-    style="background:{rowBackground(row)}"
     data-trace-row={row.traceId}
     aria-current={current ? "true" : undefined}
     tabindex={0}
@@ -729,11 +693,12 @@
     {#if pullError}
       <span class="shrink-0 text-insights-chrome text-muted-foreground" title={pullError}>Other hosts unavailable</span>
     {/if}
-    {#if hostChoices.length > 2 && onHostFilterChange}
+    <!-- "All hosts" is the first choice, so one more is one host to narrow to. -->
+    {#if hostChoices.length > 1 && onHostFilterChange}
       {@render hostMenu(onHostFilterChange)}
     {/if}
     <!-- A chosen member stays offered when alone in the window, so the filter can be cleared. -->
-    {#if onUserFilterChange && (userChoices.length > 1 || activeUser)}
+    {#if onUserFilterChange && (userChoices.length > 0 || activeUser)}
       {@render userMenu(onUserFilterChange)}
     {/if}
     {@render statusFilters()}

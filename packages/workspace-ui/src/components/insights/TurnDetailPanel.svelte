@@ -20,6 +20,7 @@
   import { turnStatusBadge } from "./lib/turn-status";
   import { downloadText } from "./lib/trace-export";
   import { insightsStore, type TurnChangeReading } from "./insights.store.svelte";
+  import type { OrganizationTurn } from "./organization-insights.store.svelte";
   import { turnHostLabel, turnHostServerId } from "./lib/turn-hosts";
   import TurnDetailSkeleton from "./TurnDetailSkeleton.svelte";
   import TurnFlagMenu from "./TurnFlagMenu.svelte";
@@ -46,6 +47,10 @@
    *
    * A turn still running is read again every few seconds until its root
    * closes, so Insights doubles as a monitor of the turn in progress.
+   *
+   * In an organization's scope (`organization`), the page reads the turn from
+   * Solus Cloud and hands it over. Its session, its issue, the marks on it, and
+   * its git change are on the host that ran it, so those controls are absent.
    */
   interface Props {
     traceId: string;
@@ -62,6 +67,8 @@
     position: number;
     total: number;
     onStep: (delta: number) => void;
+    /** An organization's turn, read by the page; absent on This machine. */
+    organization?: OrganizationTurn | null;
   }
 
   let {
@@ -74,6 +81,7 @@
     position,
     total,
     onStep,
+    organization = null,
   }: Props = $props();
 
   const workspace = getWorkspaceContext();
@@ -82,6 +90,7 @@
 
   $effect(() => {
     const id = traceId;
+    if (organization) return;
     loading = true;
     void insightsStore.loadTurnFlags();
     void insightsStore.loadTrace(id).then((trace) => {
@@ -108,18 +117,22 @@
     if (bodyEl) bodyEl.scrollTop = 0;
   });
 
-  const trace = $derived(insightsStore.trace(traceId));
+  const organizationRead = $derived(organization?.read);
+  const trace = $derived(
+    organization ? (organizationRead?.status === "ready" ? organizationRead.value.trace : null) : insightsStore.trace(traceId),
+  );
+  const isReading = $derived(organization ? !organizationRead || organizationRead.status === "loading" : loading);
   const view = $derived(buildTraceView(trace));
   const root = $derived(view?.root ?? null);
   const sessionId = $derived(root?.sessionId ?? null);
   /** A turn this person ran on another host and pulled here
    *  (docs/plans/insights-across-hosts.md): its session and its git change
    *  live on that host, which this client reaches only if it is connected. */
-  const pulledHostId = $derived(root?.hostId ?? null);
+  const pulledHostId = $derived(organization ? null : (root?.hostId ?? null));
   const sessionServerId = $derived(
     pulledHostId ? turnHostServerId(pulledHostId, serversStore.servers) : insightsStore.serverId,
   );
-  const session = $derived(sessionId ? insightsStore.sessionSummary(sessionId) : null);
+  const session = $derived(sessionId && !organization ? insightsStore.sessionSummary(sessionId) : null);
 
   /** A running turn: its root has not closed. Re-read on a short cadence
    *  until it does, and once more after, so the settled totals land. */
@@ -128,7 +141,7 @@
   let liveTimer: ReturnType<typeof setInterval> | null = null;
   $effect(() => {
     const id = traceId;
-    if (!isLive) return;
+    if (!isLive || organization) return;
     liveTimer = setInterval(() => void insightsStore.reloadTrace(id), LIVE_REFRESH_MS);
     return () => {
       if (liveTimer) clearInterval(liveTimer);
@@ -166,8 +179,9 @@
   // A root with no end is running whatever status it was opened with.
   const statusBadge = $derived(root ? turnStatusBadge(isLive ? "unknown" : root.status) : null);
 
-  const baselines = $derived(root ? turnBaselines(root, session, insightsStore.volumeRows) : []);
-  const prompts = $derived(promptsByTrace(insightsStore.volumeRows));
+  const listedRows = $derived(organization ? organization.rows : insightsStore.volumeRows);
+  const baselines = $derived(root ? turnBaselines(root, session, listedRows) : []);
+  const prompts = $derived(promptsByTrace(listedRows));
   const storedChange = $derived(insightsStore.turnChange(traceId));
   const pulledHostLabel = $derived(
     pulledHostId
@@ -179,18 +193,20 @@
       : null,
   );
   const turnChange = $derived<TurnChangeReading | null>(
-    pulledHostLabel ? { status: "elsewhere", host: pulledHostLabel } : storedChange,
+    organization ? null : pulledHostLabel ? { status: "elsewhere", host: pulledHostLabel } : storedChange,
   );
   // Git records a turn's change when the turn ends, so a running turn has none
   // to read yet; the host's announcement of the end clears the cached answer.
-  const sessionRecordCtx = $derived(sessionId && !pulledHostId ? workspace.ctxForSessionRecord(sessionId) : null);
+  const sessionRecordCtx = $derived(
+    sessionId && !pulledHostId && !organization ? workspace.ctxForSessionRecord(sessionId) : null,
+  );
   $effect(() => {
     if (!sessionRecordCtx || isLive || !root) return;
     void insightsStore.loadTurnChange(sessionRecordCtx, traceId);
   });
-  const flag = $derived(insightsStore.turnFlags.get(traceId) ?? null);
+  const flag = $derived(organization ? null : (insightsStore.turnFlags.get(traceId) ?? null));
 
-  const sessionName = $derived(sessionId ? insightsStore.sessionName(sessionId) : null);
+  const sessionName = $derived(sessionId && !organization ? insightsStore.sessionName(sessionId) : null);
 
   // A queue of one, or a turn the list is not showing (deep-linked, or the
   // query moved on) has nowhere to step to — offer the control only where it
@@ -198,13 +214,15 @@
   const canStepQueue = $derived(position > 0 && total > 1);
 
   function openTurn(id: string): void {
-    workspace.openInsightsTurn(id);
+    if (organization) organization.onOpenTurn(id);
+    else workspace.openInsightsTurn(id);
   }
 
   /** Lands the waterfall on one span: the route carries it, so a finding, a
    *  thought, and an outcome line all open the same way a deep link does. */
   function openSpan(id: string): void {
-    workspace.openInsightsTurn(traceId, id);
+    if (organization) organization.onOpenSpan(id);
+    else workspace.openInsightsTurn(traceId, id);
   }
 
   function openTask(taskId: string): void {
@@ -285,6 +303,7 @@
 <!-- Two rungs keep the row on one line as the panel narrows: below 44rem
      the session and task verbs are icons, below 30rem the mark is too. -->
 {#snippet turnActions()}
+  {#if !organization}
   <TurnFlagMenu {flag} onSet={setFlag} onClear={clearFlag} />
   <Button
     variant="ghost"
@@ -310,6 +329,7 @@
     <TaskIcon size={16} aria-hidden="true" />
     <span class="@max-[44rem]:hidden">Open issue</span>
   </Button>
+  {/if}
   <DropdownMenu.Root bind:open={moreOpen}>
     <DropdownMenu.Trigger>
       {#snippet child({ props })}
@@ -333,14 +353,16 @@
       sideOffset={6}
       class="w-56 max-w-[calc(100vw-2rem)] [&_.menu-row]:text-workspace-chrome"
     >
-      <DropdownMenu.Item
-        disabled={!sessionId || !prompt}
-        onSelect={() => void runMenuAction(() => void openPromptInComposer())}
-      >
-        <ComposeIcon size={14} />
-        <span class="whitespace-nowrap">Edit prompt in composer</span>
-      </DropdownMenu.Item>
-      <DropdownMenu.Separator />
+      {#if !organization}
+        <DropdownMenu.Item
+          disabled={!sessionId || !prompt}
+          onSelect={() => void runMenuAction(() => void openPromptInComposer())}
+        >
+          <ComposeIcon size={14} />
+          <span class="whitespace-nowrap">Edit prompt in composer</span>
+        </DropdownMenu.Item>
+        <DropdownMenu.Separator />
+      {/if}
       <DropdownMenu.Item onSelect={() => void runMenuAction(exportTrace)}>
         <ExportIcon size={14} />
         <span class="whitespace-nowrap">Export as JSON</span>
@@ -389,8 +411,12 @@
        reading recorded values. The detail body opts back in; the controls
        inside it opt out again so a drag over a row still activates it. -->
   <div class="@container min-h-0 flex-1 overflow-y-auto px-6 select-text" data-sb bind:this={bodyEl}>
-    {#if loading && !view}
+    {#if isReading && !view}
       <TurnDetailSkeleton />
+    {:else if organizationRead?.status === "failed"}
+      <div class="flex flex-col items-center gap-2 py-16 text-muted-foreground" role="alert">
+        <span class="text-insights-chrome">{organizationRead.message}</span>
+      </div>
     {:else if !view || !root || !trace}
       <div class="flex flex-col items-center gap-2 py-16 text-muted-foreground">
         <span class="text-insights-chrome">No spans recorded for this trace</span>
