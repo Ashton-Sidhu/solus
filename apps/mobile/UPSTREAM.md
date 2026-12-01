@@ -878,6 +878,10 @@ two-line composer, audience menu, and internal note label. Solus starts each
 comment with an empty audience. The selected host posts it with Solus task
 RPCs and retains any unsent comment and its audience for retry or discard.
 
+## Organization Insights link
+
+Approved Solus difference (maintainer, 2026-12-01). Upstream T3 has no Insights screen. Signed in, Settings → Solus account & sync (`SolusAccount` in `src/solus/SettingsPages.tsx`, a Solus page) has an Insights section with one row for each organization of the account, from the account session's directory read. A row opens the web Insights page in that organization's scope (`organizationInsightsPagePath`, `/insights/org/<id>` on the account origin) in the system browser. Solus Cloud shows each member the turns they may see (`docs/insights-visibility.md`). The phone adds no loader: the organizations are the ones the account page already reads.
+
 ## Checkout file downloads and folder links
 
 The Files menu and chat file links use the existing T3 native share action. For checkout files, the Solus asset adapter requests an attachment URL from the selected host. This applies to source and binary files as well as media. The T3 file tree uses the existing shallow directory query. The Solus host uses the checkout root to check folder links and exclude cycles. See [T3 Code #33827](https://github.com/pingdotgg/t3code/pull/33827) and [#44381](https://github.com/pingdotgg/t3code/pull/44381).
