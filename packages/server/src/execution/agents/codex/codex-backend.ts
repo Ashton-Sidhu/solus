@@ -8,7 +8,8 @@ import { requireActingScope } from '../../../vault/acting-scope'
 import { asyncQuestionStore } from '../../../data/sessions/async-questions'
 import { sameHostPath, trimTrailingSeparators } from '@solus/contracts/host-path'
 import { historyFileRevision, ProviderHistoryPages } from '../history-page-cache'
-import { historyPageTurnId, loadCodexHistoryPage } from './codex-history-page'
+import { historyPageTurnId, historyPageWholeTurnId, loadCodexHistoryPage } from './codex-history-page'
+import { readCodexHistoryFind } from './codex-history-find'
 import { BaseAgentBackend } from '../base-backend'
 import { randomUUID } from 'node:crypto'
 import type { AgentTool } from '../tools/agent-tool'
@@ -63,7 +64,7 @@ import type {
   ThreadGoalSetRequest,
   UsageWindow,
 } from '@solus/contracts/types'
-import type { ProviderHistoryPage, SessionLoadMessage, SessionPreviewResult } from '@solus/contracts/session-history'
+import type { HistoryFindRequest, ProviderHistoryPage, SessionLoadMessage, SessionPreviewResult } from '@solus/contracts/session-history'
 import { providerModelsFor } from '@solus/contracts/types'
 import { MemoryCache } from '@solus/contracts/cache'
 import {
@@ -1491,6 +1492,20 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
     const { sessionId, turnLimit, before, cachePage = false } = request
     const beforeTurnId = historyPageTurnId(before)
     return this.readHistoryPage(sessionId, (client) => loadCodexTurnWindow(client, sessionId, beforeTurnId, turnLimit), turnLimit, before, cachePage)
+  }
+
+  async findSessionHistory(sessionId: string, request: HistoryFindRequest, before: string) {
+    const endTurnId = historyPageWholeTurnId(before)
+    if (!endTurnId) return undefined
+    const client = await this.readerFor(sessionId, { startSeatClient: true })
+    const turns = await this.readThreadTurns(client, sessionId)
+    const result = await readCodexHistoryFind(sessionId, request, endTurnId, turns,
+      params => client.request<CodexItemsListResponse, CodexItemsListParams>('thread/items/list', params))
+    if (result?.kind === 'window') {
+      await this.reconcileCodexChildrenIfPresent(sessionId, result.page.messages, client)
+      asyncQuestionStore.restoreAnswers(sessionId, result.page.messages)
+    }
+    return result
   }
 
   /** Only the first turn's items are read; the turn list itself is a summary. */

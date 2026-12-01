@@ -886,3 +886,34 @@ it("projects a saved artifact from a combined tool history row (Codex) after its
   const artifactIndex = model.order.findIndex((id) => model.items.get(id)?.kind === "artifact");
   expect(artifactIndex).toBe(toolIndex + 1);
 });
+
+it("keeps a direct jump and later gap reads separate from live feed updates", () => {
+  const saved = (messageId: string, content: string, timestamp: number) =>
+    ({ messageId, role: "assistant", content, timestamp });
+  const model = TranscriptModel.fromHistory("session", {
+    before: "normal-cursor",
+    messages: [saved("recent", "Recent reply", 4000)],
+  });
+  const buildFeed = (order: readonly string[]) => conversationFeed({
+    item: id => model.visibleItem(id),
+    subscribeFeedItems: () => () => {},
+    historyGapOrdinal: () => model.historyGapOrdinal,
+  }, order, "session", () => null);
+  model.applyFindWindow({
+    before: null,
+    messages: [saved("match", "Old match", 1000)],
+    findWindow: { older: null, newer: "after-match" },
+  });
+  expect(model.olderCursor).toBe("normal-cursor");
+  expect(model.historyGapOrdinal).toBe(1);
+  expect(buildFeed(model.visibleOrder).get().map(row => row.id)).toEqual(["match", "recent"]);
+
+  model.apply({ type: "user_message", text: "Live prompt", clientPromptId: "live" });
+  model.applyFindWindow({
+    before: null,
+    messages: [saved("skipped", "Skipped reply", 2000)],
+    findWindow: { older: null, newer: null },
+  }, "newer");
+  expect(model.historyGapOrdinal).toBeNull();
+  expect(buildFeed(model.visibleOrder).get().map(row => row.id)).toEqual(["match", "skipped", "recent", "live"]);
+});

@@ -130,7 +130,7 @@ export function sessionCloudReadView(input: SessionCloudReadViewInput): SessionC
  */
 export async function readSessionCloudPage(
   api: Pick<HostApi, 'loadSessionPage'>,
-  request: Pick<SessionHistoryPageRequest, 'sessionId' | 'provider' | 'before' | 'throughEntryId' | 'replyLayout' | 'promptFiles' | 'turnItems'>,
+  request: Pick<SessionHistoryPageRequest, 'sessionId' | 'provider' | 'before' | 'throughEntryId' | 'find' | 'replyLayout' | 'promptFiles' | 'turnItems'>,
   cached?: { reader: Pick<SessionHistoryReader, 'open'>; serverId: string },
 ): Promise<SessionHistoryPage> {
   try {
@@ -138,9 +138,9 @@ export async function readSessionCloudPage(
       ...request,
       turnLimit: INITIAL_HISTORY_TURNS,
       deferArtifactHtml: true,
-      ...(!request.before && !request.throughEntryId && { knownHistoryBlocks: [] }),
+      ...(!request.before && !request.throughEntryId && !request.find && { knownHistoryBlocks: [] }),
     }
-    if (cached && !request.before && !request.throughEntryId) {
+    if (cached && !request.before && !request.throughEntryId && !request.find) {
       return await cached.reader.open(api, cached.serverId, fullRequest)
     }
     return await api.loadSessionPage(fullRequest)

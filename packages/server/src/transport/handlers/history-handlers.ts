@@ -23,7 +23,7 @@ import { sessionMetaFromRecord } from '@solus/contracts/session-record-meta'
 import { getSessionRecord, organizationOfSession, upsertSessionRecord } from '../../data/sessions/session-records'
 import { LOCAL_ORGANIZATION_ID } from '../../host/machine-kind'
 import { readSessionStorage } from '../../data/sessions/session-storage'
-import { readTranscript, readTranscriptPage, readTranscriptMessageWindow } from '../../data/sessions/transcript-reads'
+import { findTranscriptHistory, readTranscript, readTranscriptPage, readTranscriptMessageWindow } from '../../data/sessions/transcript-reads'
 import { isApiMode } from '../../host/api-mode'
 import { projectsVisibleTo } from './setup-handlers'
 import { generateSessionMetadata } from '../../execution/sessions/session-title'
@@ -35,6 +35,7 @@ import { emitSessionTasksChanged } from '../../data/tasks/task-sessions'
 import type { HostEventPublisher } from '../events/host-event-publisher'
 import { artifactLayoutStore } from '../../data/works/artifact-layout'
 import { readHistoryThroughEntry } from '../../data/sessions/history-through-entry'
+import { readHistoryFind } from '../../data/sessions/history-find'
 import { projectSessionHistory, serializedBytes, withExchangeProgress } from '../../data/sessions/result-projection'
 import { storePromptImages } from '../../data/assets/transcript-images'
 import { deferSessionToolInputs, selectSessionToolInputs } from '../../data/sessions/session-tool-inputs'
@@ -45,7 +46,7 @@ import { activityFor, historyWindow, mergeWindowActivity, pageWindow, readActivi
 const log = createLogger('main', 'history-handlers')
 
 /** The fields of a page request that decide whether it opens the session. */
-type OpeningRequest = Pick<SessionHistoryPageRequest, 'sessionId' | 'before' | 'throughEntryId' | 'openSession'>
+type OpeningRequest = Pick<SessionHistoryPageRequest, 'sessionId' | 'before' | 'throughEntryId' | 'openSession' | 'find'>
 
 /** A host page's rows as a client reads them: prompt images stored as assets, then projected. Adds each step's time to `profile`. */
 function projectHostPage(source: ProviderHistoryPage, profile: { promptImagesMs: number; projectionMs: number }): ProviderHistoryPage & { messages: WireSessionLoadMessage[] } {
@@ -222,7 +223,7 @@ export function registerHistoryHandlers(server: SolusServer, deps: HistoryDeps):
    * (docs/plans/running-turn-open.md).
    */
   const openSessionBesidePage = (request: OpeningRequest, mirrored: boolean, handlerCtx: HandlerCtx) => {
-    if (!request.openSession || request.before || request.throughEntryId || mirrored) return null
+    if (!request.openSession || request.before || request.throughEntryId || request.find || mirrored) return null
     const { sessionId } = request
     const description = server.handle('describeSession', [sessionId], handlerCtx)
     const watchedAt = Date.now()
@@ -265,22 +266,40 @@ export function registerHistoryHandlers(server: SolusServer, deps: HistoryDeps):
       const cursor = readActivityPageCursor(request.before)
       const readProfile: HistoryReadProfile = { lineageMs: 0, providerMs: 0, sendersMs: 0 }
       let runningTurnStartedAt: number | undefined
-      const source = await readHistoryThroughEntry(async before => {
-        if (mirrored) return readTranscriptPage(recordScopeOf(handlerCtx.principal), request.sessionId, request.turnLimit, before)
-        const page = await forkHistory(handlerCtx, request.sessionId, request.turnLimit, before)
-          ?? await sessionRuntime.history.loadSessionPage({ ...request, before }, readProfile, turnLeftOut)
+      const scope = recordScopeOf(handlerCtx.principal)
+      const read = async (before: string | undefined, turnLimit = request.turnLimit) => {
+        if (mirrored) return readTranscriptPage(scope, request.sessionId, turnLimit, before)
+        const page = await forkHistory(handlerCtx, request.sessionId, turnLimit, before)
+          ?? await sessionRuntime.history.loadSessionPage({ ...request, before, turnLimit }, readProfile, turnLeftOut)
         runningTurnStartedAt ??= page.runningTurnStartedAt
         return page
-      }, cursor.before, request.throughEntryId)
+      }
+      const readFind = async (find: NonNullable<SessionHistoryPageRequest['find']>) => {
+        if (mirrored) return findTranscriptHistory(scope, request.sessionId, find, cursor.before)
+        const forked = needsResponseFork(request.sessionId)
+        const direct = forked ? undefined : await sessionRuntime.history.findSessionHistory(request, find, cursor.before)
+        return direct ?? readHistoryFind(
+          request.sessionId, find,
+          () => forked ? historyOf(handlerCtx, request.provider, request.sessionId, request.projectPath)
+            : sessionRuntime.history.loadSession(request.provider, request.sessionId, request.projectPath),
+          () => cursor.before === undefined ? Promise.resolve({ messages: [] }) : read(cursor.before, 1),
+        )
+      }
+      const find = request.find && await readFind(request.find)
+      if (find?.kind === 'hits') return { messages: [], before: null, findHits: find.hits }
+      if (find?.kind === 'missing') return { messages: [], before: null, findWindow: null }
+      if (find?.kind === 'window' && find.page.messages.length === 0) return { messages: [], before: null, findWindow: find.window }
+      const source = find?.page ?? await readHistoryThroughEntry(read, cursor.before, request.throughEntryId)
+      const until = find?.until ?? cursor.at
       const withRunningTurn = (page: SessionHistoryPage): SessionHistoryPage => runningTurnStartedAt === undefined ? page : { ...page, runningTurnStartedAt }
       const historyReadyAt = performance.now()
-      const activity = await sessionActivityOf(handlerCtx, request.sessionId, pageWindow(source, cursor.at))
+      const activity = await sessionActivityOf(handlerCtx, request.sessionId, pageWindow(source, until))
       const activityReadAt = performance.now()
       const prepared = await prepareHistoryPageResponse({
         manifests,
         providerKey: mirrored ? 'mirror' : request.provider,
-        request,
-        cursorAt: cursor.at,
+        request: find ? { ...request, knownHistoryBlocks: undefined } : request,
+        cursorAt: until,
         source,
         activity,
         projectSource: mirrored ? undefined : projectHostPage,
@@ -306,7 +325,7 @@ export function registerHistoryHandlers(server: SolusServer, deps: HistoryDeps):
           durationMs: preparedAt - profileStartedAt,
         })
       }
-      return finishPage(withRunningTurn(result))
+      return finishPage(find ? { ...result, findWindow: find.window, findAnchorId: find.anchorId } : withRunningTurn(result))
     }
     try {
       return await readPage()

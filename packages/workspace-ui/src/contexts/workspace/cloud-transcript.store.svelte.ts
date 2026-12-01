@@ -1,6 +1,6 @@
 import { SvelteMap } from 'svelte/reactivity'
 import type { AgentId, Message, Session } from '@solus/contracts/types'
-import type { SessionHistoryPage, WireSessionLoadMessage } from '@solus/contracts/session-history'
+import type { HistoryFindRequest, SessionHistoryPage, WireSessionLoadMessage } from '@solus/contracts/session-history'
 import type { SessionTurnDiff } from '@solus/contracts/session-repositories'
 import { isSolusApiId, solusApiId } from '@solus/contracts/uplink'
 import type { SessionCloudHead, SessionHostTurns } from '@solus/client-core/session-heads'
@@ -87,7 +87,7 @@ export interface CloudTranscriptDeps {
   isCloudSyncOn(session: Session, runServerId: string): boolean | undefined
   /** False when the organization of the session keeps its sessions on their hosts: Solus Cloud has no copy of it, and the Solus API is not asked. */
   savesSessionsToCloud(session: Pick<Session, 'organizationId'>): boolean
-  readPage(apiServerId: string, request: { sessionId: string; provider: AgentId; before?: string }): Promise<SessionHistoryPage>
+  readPage(apiServerId: string, request: { sessionId: string; provider: AgentId; before?: string; find?: HistoryFindRequest; replyLayout?: boolean }): Promise<SessionHistoryPage>
   cachedPage?(apiServerId: string, request: { sessionId: string; provider: AgentId }): SessionHistoryPage | null
   readDiff(apiServerId: string, sessionId: string, turnIndex: number): Promise<SessionTurnDiff>
   /** Hear when the mirror gets rows or a turn diff of a session (`session.transcriptChanged`). Answers the stop. */
@@ -257,10 +257,20 @@ export class CloudTranscriptStore {
   }
 
   /** Where the tab's older pages come from while it shows the copy. */
-  reader(session: Session): { serverId: string; read(before: string): Promise<SessionHistoryPage> } | null {
+  reader(session: Session) {
     const copy = this.copies.get(session.id)
     if (!copy) return null
-    return { serverId: copy.apiServerId, read: (before) => this.readPage(session, copy, before) }
+    return {
+      serverId: copy.apiServerId,
+      read: (before: string) => this.readPage(session, copy, before),
+      find: async (before: string, find: HistoryFindRequest) => {
+        const page = await this.deps.readPage(copy.apiServerId, {
+          sessionId: session.id, provider: session.run.provider ?? 'claude-code', before, find, replyLayout: true,
+        })
+        if (this.copies.get(session.id) === copy && page.findWindow) copy.notePage(page)
+        return page
+      },
+    }
   }
 
   /** Read the diff of one turn of the copy, once; a failed read can be tried again. */

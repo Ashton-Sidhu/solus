@@ -10,7 +10,7 @@ export const SESSION_HISTORY_CACHE_WAIT_MS = 25
 
 export type HistoryCacheKeyRequest = Pick<
   SessionHistoryPageRequest,
-  'sessionId' | 'provider' | 'turnLimit' | 'before' | 'throughEntryId' | 'deferArtifactHtml' | 'replyLayout' | 'promptFiles' | 'turnItems'
+  'sessionId' | 'provider' | 'turnLimit' | 'before' | 'throughEntryId' | 'find' | 'deferArtifactHtml' | 'replyLayout' | 'promptFiles' | 'turnItems'
 >
 
 export type CachedHistorySource = SessionHistoryPage | (() => Promise<SessionHistoryPage | null>)
@@ -33,7 +33,7 @@ interface MemoryEntry {
 }
 
 function isCacheableRequest(request: HistoryCacheKeyRequest): boolean {
-  return !request.before && !request.throughEntryId
+  return !request.before && !request.throughEntryId && !request.find
 }
 
 function storageKey(scope: string, request: HistoryCacheKeyRequest): string {

@@ -169,3 +169,35 @@ describe('cloud history reads', () => {
     expect(await reads.readTranscriptPage('org2', 'paged', 10)).toEqual({ messages: [], before: null })
   })
 })
+
+test('an authorized mirror seeks to a distant message and fills the gap without crossing the recent page', async () => {
+  const hostId = 'runner-find'
+  const sessionId = 'find-in-mirror'
+  const items = Array.from({ length: 360 }, (_, position) => ({
+    ...row(position + 1, sessionId, position, position === 13 ? 'Find this 😀' : `row ${position}`, position % 2 ? 'assistant' : 'user'),
+  }))
+  // Keep the batches smaller than the runner intake limit.
+  for (let start = 0; start < items.length; start += 50) {
+    await deliver(runner(hostId), { hostId, items: items.slice(start, start + 50) })
+  }
+  const search = await reads.findTranscriptHistory('org1', sessionId, { kind: 'search', text: 'this 😀' }, '340')
+  if (search.kind !== 'hits') throw new Error('Expected matches')
+  expect(search.hits).toHaveLength(1)
+  const target = search.hits[0].target
+  expect(await reads.findTranscriptHistory('org2', sessionId, { kind: 'jump', target }, '340')).toEqual({ kind: 'missing' })
+  const result = await reads.findTranscriptHistory('org1', sessionId, { kind: 'jump', target }, '340')
+  if (result.kind !== 'window') throw new Error('Expected the historical match')
+  expect(result.page.messages.some(message => message.content === 'Find this 😀')).toBe(true)
+  expect(result.page.messages).toHaveLength(150)
+  let last = result.page.messages.at(-1)?.content
+  let next = result.window.newer
+  while (next) {
+    const gap = await reads.findTranscriptHistory('org1', sessionId, { kind: 'gap', cursor: next }, '340')
+    if (gap.kind !== 'window') throw new Error('Expected the next skipped range')
+    const first = gap.page.messages[0]?.content
+    expect(Number(first.slice(4))).toBe(Number(last?.slice(4)) + 1)
+    last = gap.page.messages.at(-1)?.content
+    next = gap.window.newer
+  }
+  expect(last).toBe('row 339')
+})

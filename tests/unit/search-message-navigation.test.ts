@@ -43,3 +43,23 @@ test('pending navigation belongs to one host and is consumed once', () => {
   expect(sessionSearchNavigation.take('a', 's')).toEqual(request)
   expect(sessionSearchNavigation.take('a', 's')).toBeUndefined()
 })
+
+test('a distant palette result uses one direct jump without paging the middle', async () => {
+  const target = { sourceSessionId: 's', messageId: 'old', role: 'assistant', timestamp: 1, text: 'old answer' }
+  const rows: Message[] = [{ id: 'recent', role: 'user', content: 'recent prompt', timestamp: 1000 }]
+  let jumps = 0
+  const revealed: string[] = []
+  expect(await openSearchMessage({ target, query: 'answer' }, {
+    messages: () => rows, hasOlder: () => true, stillWanted: () => true,
+    jump: async (requested) => {
+      expect(requested).toEqual(target)
+      jumps++
+      rows.unshift({ id: 'old', role: 'assistant', content: target.text, timestamp: target.timestamp })
+      return 'loaded'
+    },
+    loadOlder: async () => { throw new Error('opened an intervening page') },
+    reveal: async id => { revealed.push(id) },
+  })).toBe(true)
+  expect(jumps).toBe(1)
+  expect(revealed).toEqual(['old'])
+})

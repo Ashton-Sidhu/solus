@@ -123,7 +123,7 @@ const MAX_PREFETCHED_PER_HOST = 8
 
 function historyKey(request: SessionHistoryPageRequest, scope: string | undefined): string {
   return JSON.stringify([scope, request.sessionId, request.projectPath, request.provider,
-    request.turnLimit, request.before, request.throughEntryId, !!request.deferArtifactHtml, !!request.replyLayout, !!request.promptFiles, !!request.turnItems])
+    request.turnLimit, request.before, request.throughEntryId, request.find, !!request.deferArtifactHtml, !!request.replyLayout, !!request.promptFiles, !!request.turnItems])
 }
 
 function servesRequest(entry: PrefetchedHistory | undefined, key: string): entry is PrefetchedHistory {

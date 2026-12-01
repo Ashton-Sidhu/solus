@@ -1,7 +1,7 @@
 import { sessionFeedHistoryOptions } from '@solus/contracts/session-feed-item'
 import { readSessionCloudPage, readSessionTurnDiff } from '@solus/client-core/session-cloud-read'
 import { sessionCloudReadText } from '@solus/client-core/session-cloud-read-text'
-import type { SessionTurnDiffRef } from '@solus/contracts/session-history'
+import type { HistoryFindRequest, SessionTurnDiffRef } from '@solus/contracts/session-history'
 import type { SessionTurnDiff } from '@solus/contracts/session-repositories'
 import type { AgentId } from '@solus/contracts/types'
 import { Listeners } from '../../lib/listeners'
@@ -89,6 +89,25 @@ export class CloudHistory {
     if (copy && model.olderCursor) await this.readPage(model, copy, throughEntryId)
   }
 
+  async find(model: TranscriptModel, find: HistoryFindRequest) {
+    const copy = this.copies.get(model)
+    const connection = this.cloud.connection
+    if (!copy || !connection || !model.olderCursor) throw new Error('This history copy is no longer available.')
+    const page = await readSessionCloudPage(connection.api, {
+      ...sessionFeedHistoryOptions, sessionId: copy.sessionId, provider: copy.provider, before: model.olderCursor, find,
+    })
+    if (this.cloud.connection !== connection) throw new Error('This history copy is no longer available.')
+    return page
+  }
+
+  noteFindWindow(model: TranscriptModel, diffs: SessionTurnDiffRef[]): void {
+    const copy = this.copies.get(model)
+    if (!copy) return
+    const known = new Set(copy.turnDiffs.map(diff => diff.turnIndex))
+    copy.turnDiffs.push(...diffs.filter(diff => !known.has(diff.turnIndex)))
+    joinTurnDiffs(model, copy)
+  }
+
   diffOf = (sessionId: string, turnIndex: number): CloudTurnDiffState => this.diffs.get(diffKey(sessionId, turnIndex)) ?? IDLE
 
   /** Reads one turn's diff. A turn's diff never changes, so an answer is kept. */
@@ -159,8 +178,8 @@ export class CloudHistory {
  */
 function joinTurnDiffs(model: TranscriptModel, copy: CloudRead): void {
   const prompts: Array<{ id: string; startedAt: number }> = []
-  for (const id of model.order) {
-    const item = model.items.get(id)
+  for (const id of model.visibleOrder) {
+    const item = model.visibleItem(id)
     if (item?.kind === 'user' && item.timestamp !== undefined) prompts.push({ id, startedAt: item.timestamp })
   }
   copy.turnOfPrompt.clear()

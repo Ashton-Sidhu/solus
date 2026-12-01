@@ -233,3 +233,24 @@ export function applyHistoryPageMeta(
 export function shouldShowLoadEarlierControl(history: ThreadHistoryMeta): boolean {
   return history.hasMoreHistory || history.error !== null;
 }
+
+export type ThreadHistoryGapSeam = { readonly ordinal: number; readonly seamItemId: string };
+
+/** A folded row can cover multiple seams. A seam past the last rendered item goes in the footer. */
+export function historyGapSeamsByRow<Row extends { readonly id: string }>(
+  seams: ReadonlyArray<ThreadHistoryGapSeam> | undefined,
+  rows: ReadonlyArray<Row>,
+  endOrdinal: (row: Row) => number | undefined,
+): ReadonlyMap<string | null, ReadonlyArray<string>> {
+  const byRow = new Map<string | null, string[]>();
+  if (!seams?.length) return byRow;
+  const ordinals = rows.map(endOrdinal);
+  for (const seam of seams) {
+    const index = ordinals.findIndex((ordinal) => ordinal !== undefined && ordinal >= seam.ordinal);
+    const key = rows[index]?.id ?? null;
+    const existing = byRow.get(key);
+    if (existing) existing.push(seam.seamItemId);
+    else byRow.set(key, [seam.seamItemId]);
+  }
+  return byRow;
+}

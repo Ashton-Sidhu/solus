@@ -137,7 +137,7 @@ function htmlRenderRow(
 
 // The T3 list owns text messages. Rich cards subscribe to their own item on mount.
 export function conversationFeed(
-  store: Pick<ConversationStore, "item" | "subscribeFeedItems">,
+  store: Pick<ConversationStore, "item" | "subscribeFeedItems"> & Partial<Pick<ConversationStore, "historyGapOrdinal">>,
   id: string,
   renderCard: (key: string, liveAppOnly?: boolean) => ReactNode,
   resolveImagePath: (path: string, refresh?: boolean) => Promise<string>,
@@ -151,6 +151,7 @@ export function conversationFeed(
     {
       leadingRun: RunId | null;
       sources: ThreadFeedSourceRow[];
+      ordinal: number | undefined;
     }
   >();
   const monitorMessages = new WeakMap<OrchestrationV2TurnItem, {
@@ -359,21 +360,36 @@ export function conversationFeed(
     const observed = new Map<string, NonNullable<ReturnType<ConversationStore["item"]>>>();
     const rows = new Map<string, ThreadFeedSourceRow[]>();
     const leadingTools = new Set<string>();
+    const gap = store.historyGapOrdinal?.() ?? null;
     let hasPrompt = false;
-    for (const key of order) {
+    for (const [index, key] of order.entries()) {
+      if (index === gap) hasPrompt = false;
       const item = store.item(key);
       if (item?.kind === "user") hasPrompt = true;
       if (!hasPrompt && (item?.kind === "tool" || item?.kind === "agent")) leadingTools.add(key);
     }
+    const orderById = gap === null ? null : new Map(order.map((key, index) => [key, index]));
     const update = (key: string) => {
       const item = store.item(key);
       if (!item) return;
       if (item.kind === "setup" || item.kind === "compaction" || item.kind === "notice" || item.kind === "agent" || item.kind === "tool" || item.kind === "user" || item.kind === "assistant")
         observed.set(key, item);
-      const leadingRun = leadingTools.has(key) ? RunId.make("leading-work:" + order[0]) : null;
+      const ordinal = orderById?.get(key);
+      const runStart = gap !== null && ordinal !== undefined && ordinal >= gap ? gap : 0;
+      const leadingRun = leadingTools.has(key) ? RunId.make("leading-work:" + order[runStart]) : null;
       let held = cache.get(item);
-      if (!held || held.leadingRun !== leadingRun) {
-        held = { leadingRun, sources: project(key, item, leadingRun) };
+      if (!held || held.leadingRun !== leadingRun || held.ordinal !== ordinal) {
+        const projected = project(key, item, leadingRun);
+        const sources = ordinal === undefined ? projected : projected.map((row): ThreadFeedSourceRow => {
+          if (!row.item) return { hostEntries: row.hostEntries.map(entry => ({ ...entry, historyEndOrdinal: ordinal })) };
+          const body = { ...row.item, ordinal };
+          const monitor = monitorMessages.get(row.item);
+          if (monitor) monitorMessages.set(body, { ...monitor, message: { ...monitor.message, ordinal } });
+          const agent = subagentByItem.get(row.item);
+          if (agent) subagentByItem.set(body, agent);
+          return { ...row, item: body };
+        });
+        held = { leadingRun, ordinal, sources };
         cache.set(item, held);
       }
       rows.set(key, held.sources);

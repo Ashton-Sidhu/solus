@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm'
 import { z } from 'zod'
-import { historyPageIsFull, historyPageMustCut, startsHistoryTurn, type SessionHistoryPage, type WireSessionLoadMessage, type SessionMessageWindow, type SessionMessageWindowRequest } from '@solus/contracts/session-history'
+import { historyPageIsFull, historyPageMustCut, startsHistoryTurn, type HistoryFindRequest, type SessionHistoryPage, type WireSessionLoadMessage, type SessionMessageWindow, type SessionMessageWindowRequest } from '@solus/contracts/session-history'
 import { activitySchema, type Activity } from '@solus/contracts/activity'
 import { LINEAGE_SWITCH_ID_PREFIX } from '../activity/activity'
 import { getDatabase } from '../../db/database'
@@ -8,6 +8,7 @@ import type { RecordScope } from '../../admission/principal'
 import { scopeClause } from '../scope'
 import { sessionTranscripts } from './transcript-schema'
 import { agentIdSchema } from '@solus/contracts/types'
+import { HISTORY_FIND_WINDOW_ROWS, historyFindCursor, historyFindHits, historyFindWindow, type HistoryFindResult } from './history-find'
 
 /**
  * The workspace service's history reads (docs/plans/cloud-service-model.md §6):
@@ -170,6 +171,53 @@ function positionOf(cursor: string): number {
   const position = Number(cursor)
   if (!Number.isSafeInteger(position) || position < 0) throw new Error('Invalid history cursor')
   return position
+}
+
+/** Search the mirror's prose and seek directly to the matched row position. */
+export async function findTranscriptHistory(
+  scope: RecordScope, sessionId: string, request: HistoryFindRequest, before?: string,
+): Promise<HistoryFindResult<WireSessionLoadMessage>> {
+  const db = getDatabase()
+  const scoped = sql`${scopeClause(scope)} AND session_id = ${sessionId}`
+  const cursor = historyFindCursor(sessionId, request)
+  const end = cursor?.end ?? (before === undefined ? 0 : positionOf(before))
+  const field = (name: string) => db.engine === 'postgres'
+    ? sql`message::jsonb->>${name}` : sql`json_extract(message, ${'$.' + name})`
+  const prose = sql`${scoped} AND position < ${end} AND ${field('role')} IN ('user', 'assistant')
+    AND ${field('toolName')} IS NULL AND ${field('parentToolUseId')} IS NULL`
+  if (request.kind === 'search') {
+    // Only fields Find uses are read. Tool results and attachments can be large.
+    const rows = await db.all(sql`SELECT ${field('messageId')} AS "messageId", ${field('sourceSessionId')} AS "sourceSessionId",
+      ${field('role')} AS role, ${field('content')} AS content, ${field('timestamp')} AS timestamp
+      FROM ${sessionTranscripts} WHERE ${prose} ORDER BY position`)
+    const messages = z.array(z.object({
+      messageId: z.string().nullish(), sourceSessionId: z.string().nullish(),
+      role: z.string(), content: z.string(), timestamp: z.coerce.number(),
+    })).parse(rows).map(row => ({ ...row, messageId: row.messageId ?? undefined, sourceSessionId: row.sourceSessionId ?? undefined }))
+    return { kind: 'hits', hits: historyFindHits(sessionId, messages, request.text) }
+  }
+  let hit = cursor?.index
+  if (request.kind === 'jump') {
+    const target = request.target
+    const match = 'entryId' in target || target.messageId
+      ? sql`${field('messageId')} = ${'entryId' in target ? target.entryId : target.messageId}`
+      : sql`${field('role')} = ${target.role}
+        AND ABS(CAST(${field('timestamp')} AS BIGINT) - ${target.timestamp}) < 1000
+        AND substr(${field('content')}, 1, length(${target.text})) = ${target.text}`
+    const source = 'entryId' in target ? sql`` : sql`
+      AND COALESCE(${field('sourceSessionId')}, session_id) = ${target.sourceSessionId}`
+    const [row] = z.array(z.object({ position: z.number() })).parse(await db.all(sql`
+      SELECT position FROM ${sessionTranscripts} WHERE ${prose} AND (${match}) ${source} ORDER BY position LIMIT 1
+    `))
+    hit = row?.position
+  }
+  if (hit === undefined || hit >= end) return { kind: 'missing' }
+  const low = Math.max(0, hit - HISTORY_FIND_WINDOW_ROWS)
+  const high = Math.min(end, hit + HISTORY_FIND_WINDOW_ROWS)
+  const rows = rowSchema.array().parse(await db.all(sql`SELECT position, message FROM ${sessionTranscripts}
+    WHERE ${scoped} AND (position BETWEEN ${low} AND ${high} OR position = ${end - 1})`))
+  const byPosition = new Map(rows.map(row => [row.position, messageOf(sessionId, row.message)]))
+  return historyFindWindow(sessionId, hit, end, cursor, index => byPosition.get(index), byPosition.get(end - 1))
 }
 
 /** When the row that a page cursor names was written; undefined when the mirror has no such row. */

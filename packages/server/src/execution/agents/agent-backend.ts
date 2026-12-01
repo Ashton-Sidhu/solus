@@ -13,7 +13,8 @@ import type {
   ThreadGoal,
   ThreadGoalSetRequest,
 } from '@solus/contracts/types'
-import type { ProviderHistoryPage, SessionLoadMessage, SessionPreviewResult } from '@solus/contracts/session-history'
+import type { HistoryFindRequest, ProviderHistoryPage, SessionLoadMessage, SessionPreviewResult } from '@solus/contracts/session-history'
+import type { HistoryFindResult } from '../../data/sessions/history-find'
 import type { AgentRunRequest, AgentRunSessionState } from './agent-runner'
 import type { SessionFolderGate } from './session-folder-gate'
 import type { TurnSeat } from '../seats/seat-manager'
@@ -153,6 +154,7 @@ export interface AgentBackend extends EventEmitter {
   /** When `limit` is set, returns only the most recent `limit` messages (windowed load for fast hydration). */
   loadSession(sessionId: string, projectPath?: string, limit?: number): Promise<SessionLoadMessage[]>
   loadSessionPage?(request: ProviderPageRequest): Promise<ProviderHistoryPage>
+  findSessionHistory?(sessionId: string, request: HistoryFindRequest, before: string): Promise<HistoryFindResult<SessionLoadMessage> | undefined>
   /** The rows from the start of a transcript through its first turn, read from the start. */
   loadSessionFirstTurn?(sessionId: string, projectPath?: string): Promise<SessionLoadMessage[]>
   loadSessionPreview?(sessionId: string, projectPath?: string): Promise<SessionPreviewResult>
