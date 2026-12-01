@@ -22,7 +22,8 @@ export const works = defineTable('works', {
   content: text(),
   created_at: bigint(),
   updated_at: bigint(),
-  meta: json(),
+  /** The upstream doc link (`WorkExternalLink` JSON), as `plan_annotations.mirrored_doc`; null for a work with none. */
+  mirrored_doc: json(),
   organization_id: ORGANIZATION,
   /** The body's version (`Work.contentVersion`). A row from before versions starts at 1. */
   content_version: integer({ notNull: true, default: 1 }),

@@ -82,6 +82,6 @@ export async function patchActingAgentProfileDocument(change: AgentProfileDocume
   // Only keys are logged: the entries are the person's.
   if (ignored.length) log.info('agent_profile_document_entries_ignored', { keys: ignored.sort() })
   const updatedAt = Date.now()
-  await writePersonalDocument(SCOPE, { personKey, kind: 'agent-profile', content: JSON.stringify(entries), source: 'host', accountRevision: null, updatedAt })
+  await writePersonalDocument(SCOPE, { personKey, kind: 'agent-profile', content: JSON.stringify(entries), accountRevision: null, updatedAt })
   return { entries, updatedAt }
 }

@@ -49,7 +49,7 @@ export const session = defineTable('session_records', {
   is_worktree: integer({ notNull: true, default: 0 }),
   branch: text(),
   project_root: text(),
-  delegation_message_id: text(),
+  delegation_exchange_id: text(),
   delegation_depth: integer(),
   delegation_created_at: bigint(),
   /** `chat` or `project` (docs/plans/session-starter.md), written once when the host makes the session; null before. */
@@ -58,15 +58,13 @@ export const session = defineTable('session_records', {
   started_by: text(),
   // Shared shelf state (docs/plans/session-archive.md): every person sees it. A
   // person's own settle, archive, and snooze are in `personal_resource_state`.
-  /** When its pull requests or task settled the session. Null while it is active. */
+  /** When its pull requests or issue settled the session. Null while it is active. */
   settled_at: bigint(),
   auto_settle_disabled_at: bigint(),
-  /** What settled it: `pull-request`, `task`, or `idle`. */
+  /** What settled it: `pull-request`, `issue`, or `idle`. */
   settled_by: text(),
-  /** When a person made a settled session active again. Its pull requests settle it again only if they end after this time. */
-  unsettled_at: bigint(),
-  /** The last prompt the session received. */
-  last_prompt_at: bigint(),
+  /** When the session was last made active: its last prompt, or a person (or its reopened issue) unsettling it. Its pull requests settle it again only if they end after this time. */
+  active_since: bigint(),
   /** The execution preferences the session's last run carried (`ExecutionPreferences`; plans/018 §6). Person-derived but shared on purpose. */
   execution_preferences: json(),
   /** The codebase of the session (docs/plans/codebases.md decision 5). Null for a session with no codebase. */
@@ -103,7 +101,6 @@ export const sessionRepositories = defineTable('session_repositories', {
   synced_turn: integer({ notNull: true, default: 0 }),
   last_run_host_id: text(),
   running_host_id: text(),
-  running_since: bigint(),
   title: text(),
   provider: text(),
   model: text(),

@@ -36,7 +36,6 @@ const annotationRowSchema = z.object({
   plan_tool_use_id: z.string(),
   status: z.enum(['pending', 'accepted', 'rejected']),
   title: z.string(),
-  bookmarked: z.number(),
   bookmarked_at: z.number().nullable(),
   project_path: z.string(),
   cwd: z.string(),
@@ -48,7 +47,7 @@ const annotationRowSchema = z.object({
 type AnnotationRow = z.infer<typeof annotationRowSchema>
 
 const ANNOTATION_COLUMNS = sql`
-  session_id, plan_tool_use_id, status, title, bookmarked,
+  session_id, plan_tool_use_id, status, title,
   bookmarked_at, project_path, cwd, mirrored_doc, updated_at, organization_id
 `
 
@@ -66,7 +65,7 @@ function summaryFromRow(row: AnnotationRow, commentCount: number): PlanAnnotatio
     title: row.title,
     status: row.status,
     commentCount,
-    bookmarked: row.bookmarked === 1,
+    bookmarked: row.bookmarked_at !== null,
     updatedAt: row.updated_at,
   }
   if (row.bookmarked_at !== null) summary.bookmarkedAt = row.bookmarked_at
@@ -103,17 +102,16 @@ async function annotationRow(
 async function writeMetadata(db: Db, organizationId: string, ann: PlanAnnotationMetadata): Promise<void> {
   await db.run(sql`
     INSERT INTO ${planAnnotations} (
-      session_id, plan_tool_use_id, status, title, bookmarked,
+      session_id, plan_tool_use_id, status, title,
       bookmarked_at, project_path, cwd, mirrored_doc, updated_at, organization_id
     ) VALUES (
-      ${ann.sessionId}, ${ann.planToolUseId}, ${ann.status}, ${ann.title}, ${ann.bookmarked ? 1 : 0},
-      ${ann.bookmarkedAt ?? null}, ${ann.projectPath}, ${ann.cwd},
+      ${ann.sessionId}, ${ann.planToolUseId}, ${ann.status}, ${ann.title},
+      ${ann.bookmarked ? ann.bookmarkedAt ?? ann.updatedAt : null}, ${ann.projectPath}, ${ann.cwd},
       ${ann.mirroredDoc ? JSON.stringify(ann.mirroredDoc) : null}, ${ann.updatedAt}, ${organizationId}
     )
     ON CONFLICT(session_id, plan_tool_use_id) DO UPDATE SET
       status = excluded.status,
       title = excluded.title,
-      bookmarked = excluded.bookmarked,
       bookmarked_at = excluded.bookmarked_at,
       project_path = excluded.project_path,
       cwd = excluded.cwd,

@@ -30,8 +30,7 @@ const rowSchema = z.object({
   settled_at: z.number().nullable(),
   auto_settle_disabled_at: z.number().nullable(),
   settled_by: z.enum(['person', 'pull-request', 'issue', 'idle']).nullable(),
-  unsettled_at: z.number().nullable(),
-  last_prompt_at: z.number().nullable(),
+  active_since: z.number().nullable(),
 })
 type Row = z.infer<typeof rowSchema>
 
@@ -90,7 +89,7 @@ export function onSessionReadStateChanged(listener: ReadStateListener): () => vo
   return () => readStateListeners.delete(listener)
 }
 
-const COLUMNS = sql`session_id, auto_settle_disabled_at, settled_at, settled_by, unsettled_at, last_prompt_at`
+const COLUMNS = sql`session_id, auto_settle_disabled_at, settled_at, settled_by, active_since`
 
 /**
  * What every person sees of one session: the settle by its pull requests or
@@ -139,7 +138,7 @@ export class SessionShelf {
    * after this.
    */
   async unsettle(at = Date.now()): Promise<boolean> {
-    const changed = await this.update(sql`settled_at = NULL, settled_by = NULL, unsettled_at = ${at}`, sql`settled_at IS NOT NULL`)
+    const changed = await this.update(sql`settled_at = NULL, settled_by = NULL, active_since = ${at}`, sql`settled_at IS NOT NULL`)
     if (changed) await this.announce()
     return changed
   }
@@ -147,7 +146,7 @@ export class SessionShelf {
   /** A task was reopened: make the session active again if the task's finish
    *  settled it. A settle by a pull request stays. */
   async reopenFromTask(at = Date.now()): Promise<boolean> {
-    const changed = await this.update(sql`settled_at = NULL, settled_by = NULL, unsettled_at = ${at}`, sql`settled_by = 'issue'`)
+    const changed = await this.update(sql`settled_at = NULL, settled_by = NULL, active_since = ${at}`, sql`settled_by = 'issue'`)
     if (changed) await this.announce()
     return changed
   }
@@ -164,7 +163,7 @@ export class SessionShelf {
     if (!before) await ensureSessionRow(this.sessionId)
     await this.update(preservesSettlement
       ? sql`settled_at = NULL, settled_by = NULL`
-      : sql`last_prompt_at = ${at}, settled_at = NULL, settled_by = NULL`)
+      : sql`active_since = ${at}, settled_at = NULL, settled_by = NULL`)
     if (before?.settled_at != null) await this.announce()
     if (personKey) await new SessionViewer(this.sessionId, personKey).returnToList()
   }
@@ -383,8 +382,7 @@ const linkedSessionRowSchema = z.object({
   session_id: z.string(),
   open_links: z.coerce.number(),
   ended_at: z.string().nullable(),
-  unsettled_at: z.number().nullable(),
-  last_prompt_at: z.number().nullable(),
+  active_since: z.number().nullable(),
 })
 
 /**
@@ -399,8 +397,7 @@ export async function settleSessionsWithEndedPullRequests(isSessionBusy: (sessio
     SELECT resource_links.source_id AS session_id,
       SUM(resource_links.keeps_session) AS open_links,
       MAX(o.updated_at) AS ended_at,
-      MAX(session_records.unsettled_at) AS unsettled_at,
-      MAX(session_records.last_prompt_at) AS last_prompt_at
+      MAX(session_records.active_since) AS active_since
     FROM ${resourceLinks}
     JOIN ${session} ON session_records.session_id = resource_links.source_id
     ${OBSERVATION_JOIN}
@@ -412,8 +409,7 @@ export async function settleSessionsWithEndedPullRequests(isSessionBusy: (sessio
   for (const row of rows) {
     if (row.open_links > 0 || !row.ended_at || isSessionBusy(row.session_id)) continue
     const endedAt = Date.parse(row.ended_at)
-    const activeSince = Math.max(row.unsettled_at ?? 0, row.last_prompt_at ?? 0)
-    if (!Number.isFinite(endedAt) || endedAt < activeSince) continue
+    if (!Number.isFinite(endedAt) || endedAt < (row.active_since ?? 0)) continue
     if (await new SessionShelf(row.session_id).settle('pull-request')) settled.push(row.session_id)
   }
   return settled

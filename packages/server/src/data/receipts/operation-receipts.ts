@@ -19,6 +19,7 @@ import { operationReceipts } from './schema'
  * | `api-create-task|work|comment`       | request authority | the retry key           | 24 hours         | same fingerprint: the stored result id, read again  |
  * | `applied-operation`                  | `courier-owner`   | the outbox op id        | none             | the op is applied; the applier must not run         |
  * | `webhook-delivery`, `webhook-replay` | the webhook id    | delivery id, replay key | 25 hours, 7 days | a duplicate delivery; an expired key is taken again |
+ * | `asset-publication`                  | `<provider>:<target>` | the asset id        | none             | the asset is uploaded there: `result_id` is its URL |
  *
  * A row whose expiry has passed is replaced by the next claim of its identity;
  * `sweepExpiredReceipts` removes the rest in bounded batches. A receipt with no
@@ -126,6 +127,39 @@ export async function deleteWebhookReceipts(db: Db, webhookId: string): Promise<
   await db.run(sql`
     DELETE FROM ${operationReceipts}
     WHERE scope = ${webhookId} AND namespace IN (${WEBHOOK_NAMESPACES.delivery.namespace}, ${WEBHOOK_NAMESPACES.replay.namespace})
+  `)
+}
+
+// ─── Asset publications ───
+
+/**
+ * Which assets are already uploaded to which provider target. An upload is
+ * irreversible and the sync engine retries, so publishing must be idempotent.
+ * The asset id is a SHA-256 digest of the bytes, so a recorded URL is the same
+ * content by construction and is reused without a check. A provider id has no
+ * `:`, so the scope names one provider and one target.
+ */
+const ASSET_PUBLICATION_NAMESPACE = 'asset-publication'
+
+function assetPublicationIdentity(assetId: string, provider: string, targetKey: string): ReceiptIdentity {
+  return { scope: `${provider}:${targetKey}`, namespace: ASSET_PUBLICATION_NAMESPACE, key: assetId }
+}
+
+/** The URL an asset was uploaded to at a provider target; null when it never was. */
+export async function publishedAssetUrl(assetId: string, provider: string, targetKey: string, db: Db = getDatabase()): Promise<string | null> {
+  const row = z.object({ result_id: z.string() }).nullish().parse(await db.get(sql`
+    SELECT result_id FROM ${operationReceipts} WHERE ${identityIs(assetPublicationIdentity(assetId, provider, targetKey))}
+  `))
+  return row?.result_id ?? null
+}
+
+/** Records where an upload put an asset. A later upload of the same asset to the same target replaces the URL. */
+export async function recordAssetPublication(assetId: string, provider: string, targetKey: string, remoteUrl: string, db: Db = getDatabase()): Promise<void> {
+  const identity = assetPublicationIdentity(assetId, provider, targetKey)
+  await db.run(sql`
+    INSERT INTO ${operationReceipts} (scope, namespace, key, request_hash, result_id, expires_at)
+    VALUES (${identity.scope}, ${identity.namespace}, ${identity.key}, NULL, ${remoteUrl}, NULL)
+    ON CONFLICT (scope, namespace, key) DO UPDATE SET result_id = excluded.result_id
   `)
 }
 

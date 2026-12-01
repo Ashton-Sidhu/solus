@@ -18,7 +18,7 @@ export const planAnnotations = defineTable('plan_annotations', {
   plan_tool_use_id: text({ notNull: true }),
   status: text(),
   title: text(),
-  bookmarked: integer(),
+  /** When the person bookmarked the plan; null when it is not bookmarked. */
   bookmarked_at: bigint(),
   project_path: text(),
   cwd: text(),

@@ -58,7 +58,7 @@ export const appVersions = defineTable('app_versions', {
   has_ui: boolean({ notNull: true }),
   /** The SHA-256 of the build's `icon.svg`; null when the app has no icon. */
   icon_hash: text(),
-  /** `building`, `active`, `superseded`, or `failed`. */
+  /** `building`, `built`, or `failed`. A built version is `active` when it is `apps.active_version`, else `superseded` (`AppVersionState`). */
   state: text({ notNull: true }),
   error: text(),
   /** The end of the text of the host's build. */

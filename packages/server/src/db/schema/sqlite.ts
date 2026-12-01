@@ -27,7 +27,6 @@ export const issues = issuesSchema.issues.sqlite
 export const issue_sources = issuesSchema.issueSources.sqlite
 export const issue_source_items = issuesSchema.issueSourceItems.sqlite
 export const issue_source_access = issuesSchema.issueSourceAccess.sqlite
-export const asset_publications = issuesSchema.assetPublications.sqlite
 export const works = folioSchema.works.sqlite
 export const work_revisions = folioSchema.workRevisions.sqlite
 export const work_reviewers = folioSchema.workReviewers.sqlite

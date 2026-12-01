@@ -69,7 +69,7 @@ const recordRowSchema = z.object({
   is_worktree: z.number(),
   branch: z.string().nullable(),
   project_root: z.string().nullable(),
-  delegation_message_id: z.string().nullable(),
+  delegation_exchange_id: z.string().nullable(),
   delegation_depth: z.number().nullable(),
   delegation_created_at: z.number().nullable(),
   place: z.enum(['chat', 'project']).nullable().catch(null),
@@ -90,7 +90,7 @@ const storedRowSchema = recordRowSchema.extend({
 const RECORD_COLUMN_NAMES = [
   'session_id', 'organization_id', 'publication', 'created_by', 'provider', 'project_path', 'project_remote', 'runner_host_id', 'title', 'custom_title',
   'status', 'model', 'reasoning_effort', 'parent_session_id', 'root_session_id', 'created_at', 'last_activity_at', 'size',
-  'cwd', 'slug', 'is_worktree', 'branch', 'project_root', 'delegation_message_id', 'delegation_depth', 'delegation_created_at',
+  'cwd', 'slug', 'is_worktree', 'branch', 'project_root', 'delegation_exchange_id', 'delegation_depth', 'delegation_created_at',
   'place', 'started_by', 'codebase_id', 'attached_folders',
 ]
 const RECORD_COLUMNS = sql.raw(RECORD_COLUMN_NAMES.map((name) => `session_records.${name}`).join(', '))
@@ -205,8 +205,8 @@ function parseStoredAttachedFolders(stored: string): SessionAttachedFolder[] {
 }
 
 function delegationFromRow(row: RecordRow): SessionRecordDelegation | null {
-  if (row.delegation_message_id === null || row.delegation_depth === null || row.delegation_created_at === null) return null
-  return { messageId: row.delegation_message_id, depth: row.delegation_depth, createdAt: row.delegation_created_at }
+  if (row.delegation_exchange_id === null || row.delegation_depth === null || row.delegation_created_at === null) return null
+  return { messageId: row.delegation_exchange_id, depth: row.delegation_depth, createdAt: row.delegation_created_at }
 }
 
 function recordFromRow(row: RecordRow): SessionRecord {
@@ -581,7 +581,7 @@ async function upsertRecordNow(scope: RecordScope, input: SessionRecordUpsert, b
         session_id, organization_id, created_by, publication, started_at, provider, project_path, project_remote, runner_host_id,
         title, custom_title, status, model, reasoning_effort, parent_session_id, root_session_id,
         created_at, last_activity_at, size,
-        cwd, slug, is_worktree, branch, project_root, delegation_message_id, delegation_depth, delegation_created_at,
+        cwd, slug, is_worktree, branch, project_root, delegation_exchange_id, delegation_depth, delegation_created_at,
         place, started_by, codebase_id, attached_folders, settled_at, settled_by
       ) VALUES (
         ${merged.sessionId}, ${merged.organizationId}, ${merged.ownerKey}, ${merged.publication}, ${now}, ${merged.provider}, ${merged.projectPath},
@@ -614,7 +614,7 @@ async function upsertRecordNow(scope: RecordScope, input: SessionRecordUpsert, b
         is_worktree = excluded.is_worktree,
         branch = excluded.branch,
         project_root = excluded.project_root,
-        delegation_message_id = excluded.delegation_message_id,
+        delegation_exchange_id = excluded.delegation_exchange_id,
         delegation_depth = excluded.delegation_depth,
         delegation_created_at = excluded.delegation_created_at,
         place = COALESCE(session_records.place, excluded.place),

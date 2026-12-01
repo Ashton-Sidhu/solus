@@ -25,7 +25,6 @@ export const issues = issuesSchema.issues.pg
 export const issue_sources = issuesSchema.issueSources.pg
 export const issue_source_items = issuesSchema.issueSourceItems.pg
 export const issue_source_access = issuesSchema.issueSourceAccess.pg
-export const asset_publications = issuesSchema.assetPublications.pg
 export const works = folioSchema.works.pg
 export const work_revisions = folioSchema.workRevisions.pg
 export const work_reviewers = folioSchema.workReviewers.pg

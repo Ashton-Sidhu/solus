@@ -89,7 +89,6 @@ const NO_CREATOR: Record<string, string> = {
   issue_sources: 'read state of a task source, shared by each project that lists it',
   issue_source_items: 'where a source puts each of its tasks; a read of the source replaces the rows',
   issue_source_access: "one person's connection to one task source (`user_id`)",
-  asset_publications: 'cache of where an asset was published',
   work_revisions: 'child of a work; `author` is display attribution',
   work_reviewers: 'child of a work; `requested_by` is display attribution of who asked',
   work_live_docs: 'derived live state of a work',

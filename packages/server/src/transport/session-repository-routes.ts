@@ -148,9 +148,9 @@ async function updateHead(db: Db, scope: SessionCloudScope, request: SessionRepo
         return { row: current, conflict: current.synced_turn !== request.syncedTurn || current.head !== request.head, changed: false }
       }
     } else if (request.event === 'running') {
-      await tx.run(sql`UPDATE ${sessionRepositories} SET running_host_id = ${request.hostId}, running_since = ${Date.now()} WHERE cloud_scope = ${scope} AND session_id = ${request.sessionId}`)
+      await tx.run(sql`UPDATE ${sessionRepositories} SET running_host_id = ${request.hostId} WHERE cloud_scope = ${scope} AND session_id = ${request.sessionId}`)
     } else {
-      await tx.run(sql`UPDATE ${sessionRepositories} SET running_host_id = NULL, running_since = NULL WHERE cloud_scope = ${scope} AND session_id = ${request.sessionId} AND running_host_id = ${request.hostId}`)
+      await tx.run(sql`UPDATE ${sessionRepositories} SET running_host_id = NULL WHERE cloud_scope = ${scope} AND session_id = ${request.sessionId} AND running_host_id = ${request.hostId}`)
     }
     const row = (await readSessionRepository(tx, scope, request.sessionId))!
     return { row, conflict: false, changed: JSON.stringify(sessionRepositoryFacts(row)) !== JSON.stringify(sessionRepositoryFacts(before)) }

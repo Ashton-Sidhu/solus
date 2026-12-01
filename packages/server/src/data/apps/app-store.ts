@@ -267,7 +267,7 @@ const versionRowSchema = z.object({
   has_backend: flagSchema,
   has_ui: flagSchema,
   icon_hash: z.string().nullable(),
-  state: z.enum(['building', 'active', 'superseded', 'failed']),
+  state: z.enum(['building', 'built', 'failed']),
   error: z.string().nullable(),
   build_log: z.string().nullable(),
   build_ms: nullableNumberSchema,
@@ -275,6 +275,8 @@ const versionRowSchema = z.object({
   author: z.string(),
   created_at: timeSchema,
   activations: z.string(),
+  /** `apps.active_version` of the version's app, which decides whether a built version is `active` or `superseded`. */
+  app_active_version: nullableNumberSchema,
 })
 
 function versionFromRow(row: z.infer<typeof versionRowSchema>): AppVersionRecord {
@@ -287,7 +289,7 @@ function versionFromRow(row: z.infer<typeof versionRowSchema>): AppVersionRecord
     hasBackend: row.has_backend,
     hasUi: row.has_ui,
     iconHash: row.icon_hash,
-    state: row.state,
+    state: row.state === 'built' ? (row.number === row.app_active_version ? 'active' : 'superseded') : row.state,
     error: row.error,
     buildLog: row.build_log,
     buildMs: row.build_ms,
@@ -298,12 +300,23 @@ function versionFromRow(row: z.infer<typeof versionRowSchema>): AppVersionRecord
   }
 }
 
+/**
+ * A version is stored `building`, `built`, or `failed`. Which built version is
+ * `active` is the app's `active_version`; every other built one is `superseded`.
+ */
+function storedVersionState(state: AppVersionState): 'building' | 'built' | 'failed' {
+  return state === 'active' || state === 'superseded' ? 'built' : state
+}
+
+/** The version's columns and its app's active version, for `versionRowSchema`. */
+const VERSION_SELECT = sql`SELECT app_versions.*, apps.active_version AS app_active_version FROM ${appVersions} JOIN ${apps} ON apps.id = app_versions.app_id`
+
 export async function insertVersion(record: AppVersionRecord, db: Db = getDatabase()): Promise<void> {
   await db.run(sql`
     INSERT INTO ${appVersions} (app_id, number, source_commit, build_commit, descriptor, has_backend, has_ui, icon_hash, state, error, build_log, build_ms, message, author, created_at, activations)
     VALUES (
       ${record.appId}, ${record.number}, ${record.sourceCommit}, ${record.buildCommit}, ${JSON.stringify(record.descriptor)},
-      ${flag(db, record.hasBackend)}, ${flag(db, record.hasUi)}, ${record.iconHash}, ${record.state}, ${record.error}, ${record.buildLog}, ${record.buildMs}, ${record.message},
+      ${flag(db, record.hasBackend)}, ${flag(db, record.hasUi)}, ${record.iconHash}, ${storedVersionState(record.state)}, ${record.error}, ${record.buildLog}, ${record.buildMs}, ${record.message},
       ${attributionJson(record.createdBy)}, ${record.createdAt}, ${JSON.stringify(record.activations)}
     )
   `)
@@ -320,13 +333,13 @@ export async function saveVersionBuild(record: Pick<AppVersionRecord, 'appId' | 
 }
 
 export async function loadVersion(appId: string, number: number, db: Db = getDatabase()): Promise<AppVersionRecord | null> {
-  const row = await db.get(sql`SELECT * FROM ${appVersions} WHERE app_id = ${appId} AND number = ${number}`)
+  const row = await db.get(sql`${VERSION_SELECT} WHERE app_versions.app_id = ${appId} AND app_versions.number = ${number}`)
   return row ? versionFromRow(versionRowSchema.parse(row)) : null
 }
 
 /** The versions of an app, the newest first. */
 export async function listVersions(appId: string, db: Db = getDatabase()): Promise<AppVersionRecord[]> {
-  const rows = await db.all(sql`SELECT * FROM ${appVersions} WHERE app_id = ${appId} ORDER BY number DESC`)
+  const rows = await db.all(sql`${VERSION_SELECT} WHERE app_versions.app_id = ${appId} ORDER BY app_versions.number DESC`)
   return z.array(versionRowSchema).parse(rows).map(versionFromRow)
 }
 
@@ -336,8 +349,8 @@ export async function latestVersionNumber(appId: string, db: Db = getDatabase())
 }
 
 /**
- * Makes one version the active one: the version before it is superseded, in
- * the same transaction as the app's pointer. The version keeps when, by whom,
+ * Makes one version the active one: the app's pointer moves to it, so the
+ * version before it reads as superseded. The version keeps when, by whom,
  * and over which version it became active, so a rollback has a history.
  */
 export async function activateVersion(app: AppRecord, number: number, by: Attribution, db: Db = getDatabase()): Promise<void> {
@@ -345,9 +358,8 @@ export async function activateVersion(app: AppRecord, number: number, by: Attrib
     const row = z.object({ activations: z.string() }).optional().parse(await tx.get(sql`SELECT activations FROM ${appVersions} WHERE app_id = ${app.id} AND number = ${number}`))
     const activations = row ? activationsSchema.parse(JSON.parse(row.activations)) : []
     activations.push({ at: Date.now(), by, previous: app.activeVersion })
-    await tx.run(sql`UPDATE ${appVersions} SET state = 'superseded' WHERE app_id = ${app.id} AND state = 'active'`)
     await tx.run(sql`
-      UPDATE ${appVersions} SET state = 'active', error = NULL, activations = ${JSON.stringify(activations.slice(-MAX_ACTIVATIONS_PER_VERSION))}
+      UPDATE ${appVersions} SET state = 'built', error = NULL, activations = ${JSON.stringify(activations.slice(-MAX_ACTIVATIONS_PER_VERSION))}
       WHERE app_id = ${app.id} AND number = ${number}
     `)
     await saveApp({ ...app, activeVersion: number }, tx)
