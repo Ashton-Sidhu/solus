@@ -64,6 +64,9 @@ export function filePreviewKind(
   if (mime.startsWith("image/")) return "image";
   if (mime.startsWith("video/") && !generic) return "video";
   if (mime.startsWith("audio/")) return "audio";
+  // Linux also assigns these MIME types to Tiled tilesets and Genesis ROMs.
+  if (extension === ".tsx" && mime === "application/x-tiled-tsx") return "text";
+  if (extension === ".mdx" && mime === "application/x-genesis-32x-rom") return "markdown";
   if (generic) {
     if (extension === ".pdf") return "pdf";
     if (/^\.html?$/.test(extension)) return "html";
@@ -76,7 +79,7 @@ export function filePreviewKind(
     if (media?.startsWith("video/")) return "video";
     if (audioMimeTypeFromExtension(extension) !== null) return "audio";
     if (
-      /^\.(txt|log|json|jsonc|jsonl|ndjson|yaml|yml|toml|ini|conf|config|env|csv|tsv|xml|css|scss|sass|less|js|jsx|mjs|cjs|ts|tsx|mts|cts|py|pyi|rb|go|rs|swift|kt|kts|java|c|h|cc|cpp|hpp|cs|php|sh|bash|zsh|fish|sql|graphql|gql|vue|svelte|r|lua|ex|exs|erl|hs|clj|dart|diff|patch|lock|properties|gradle)$/.test(
+      /^\.(txt|log|json|jsonc|jsonl|ndjson|yaml|yml|toml|ini|conf|config|env|csv|tsv|xml|css|scss|sass|less|js|jsx|mjs|cjs|ts|tsx|mts|cts|py|pyi|rb|go|rs|swift|kt|kts|java|c|h|cc|cpp|hpp|cs|php|sh|bash|zsh|fish|csh|pl|pm|awk|sql|graphql|gql|vue|svelte|r|lua|ex|exs|erl|hs|clj|dart|diff|patch|lock|properties|gradle)$/.test(
         extension,
       ) ||
       /^(dockerfile|makefile|gemfile|rakefile|license|readme|\.gitignore|\.gitattributes|\.editorconfig|\.env)(\.|$)/i.test(
@@ -87,7 +90,7 @@ export function filePreviewKind(
   }
   if (
     mime.startsWith("text/") ||
-    /^(application\/(json|.*\+json|xml|.*\+xml|javascript|x-javascript|yaml|x-yaml|toml|sql))$/.test(
+    /^(application\/(json|.*\+json|xml|.*\+xml|javascript|x-javascript|typescript|yaml|x-yaml|toml|sql|x-shellscript|x-fishscript|x-perl|x-awk|x-csh))$/.test(
       mime,
     )
   )

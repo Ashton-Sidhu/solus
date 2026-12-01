@@ -13,6 +13,7 @@ import {
 } from '@solus/server/transport/handlers/attachment-handlers'
 import { serveAssetToken } from '@solus/server/data/assets/assets'
 import { signToken } from '@solus/server/admission/signed-token'
+import { readFilePreview } from '@solus/server/files/file-preview'
 import { MAX_VIDEO_UPLOAD_BYTES, attachmentKind } from '@solus/contracts/media-types'
 import { MAX_ATTACHMENT_UPLOAD_BYTES } from '@solus/contracts/rpc'
 import type { IpcContext } from '@solus/contracts/types'
@@ -156,6 +157,42 @@ describe('attachment upload handler', () => {
 
   afterEach(async () => {
     if (root) await rm(root, { recursive: true, force: true })
+  })
+
+  test.each([
+    ['deploy.sh', 'application/x-shellscript'],
+    ['init.fish', 'application/x-fishscript'],
+    ['App.tsx', 'application/x-tiled-tsx'],
+    ['guide.mdx', 'application/x-genesis-32x-rom'],
+    ['config.cts', 'application/typescript'],
+    ['report.pl', 'application/x-perl'],
+    ['Util.pm', 'application/x-perl'],
+    ['fields.awk', 'application/x-awk'],
+    ['setup.csh', 'application/x-csh'],
+  ])('previews uploaded %s from its host path with MIME type %s', async (name, mimeType) => {
+    const ctx = draftContext('source-preview')
+    const contents = Buffer.from('source text\n')
+    for (const reportedType of [mimeType, '', 'binary/octet-stream']) {
+      const file = { name, mimeType: reportedType, size: contents.length }
+      const { mimeType: mime } = attachmentKind(file)
+      expect(attachmentUploadRoute(file, { attachStreamUpload: true })).toBe('rpc')
+      const path = await writeAttachmentUpload(ctx, { name, mime, dataUrl: dataUrl(contents, mime) }, { attachmentsDir: root })
+      expect(await readFilePreview(ctx, { path, cwd: root })).toMatchObject({
+        ok: true, kind: 'text', contents: contents.toString(),
+      })
+    }
+  })
+
+  test('keeps an uploaded file with a source name and binary bytes out of the text preview', async () => {
+    const ctx = draftContext('source-preview')
+    const mime = 'application/x-genesis-32x-rom'
+    const bytes = Buffer.from([1, 0, 2])
+    const path = await writeAttachmentUpload(
+      ctx, { name: 'guide.mdx', mime, dataUrl: dataUrl(bytes, mime) }, { attachmentsDir: root },
+    )
+    expect(await readFilePreview(ctx, { path, cwd: root })).toMatchObject({
+      ok: true, kind: 'binary', size: bytes.length,
+    })
   })
 
   test('writes below the host attachment area in a per-session folder', async () => {
