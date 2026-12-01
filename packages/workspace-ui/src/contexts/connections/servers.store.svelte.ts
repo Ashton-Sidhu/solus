@@ -21,6 +21,7 @@ import { workspaceTarget, type KnownWorkspace } from '@solus/client-core/workspa
 import { hostCatalog, type AnswerState } from '@solus/client-core/host-catalog'
 import { windowOrganizationSelection } from '@solus/client-core/organization-selection'
 import { organizationSelection } from './organization-selection.store.svelte'
+import { taskCommentDrafts } from '../tasks/comment-drafts'
 import { SvelteMap, SvelteSet } from 'svelte/reactivity'
 import {
   getActiveServerId,
@@ -434,6 +435,7 @@ class ServersStore {
     hostCatalog.onForgotten((server) => {
       forgetSkewDismissals(server.id)
       sendOutbox.forgetHost(server.id)
+      taskCommentDrafts.forgetHost(server.id)
       void prDeviceCache.forgetHost(server.id)
     })
 

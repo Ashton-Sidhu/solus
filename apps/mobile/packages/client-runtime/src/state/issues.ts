@@ -59,8 +59,8 @@ function commentDraftEnvironmentPrefix(environmentId: EnvironmentId) {
   return `${JSON.stringify(environmentId)}:`;
 }
 
-export function issueCommentDraftAtom(environmentId: EnvironmentId, issueUrl: string, accountScope: string) {
-  return commentDraftFamily(commentDraftEnvironmentPrefix(environmentId) + JSON.stringify([accountScope, issueUrl]));
+export function issueCommentDraftAtom(environmentId: EnvironmentId, issueId: string, accountScope: string) {
+  return commentDraftFamily(commentDraftEnvironmentPrefix(environmentId) + JSON.stringify([accountScope, issueId]));
 }
 
 export function clearIssueCommentDraftsEnvironment(

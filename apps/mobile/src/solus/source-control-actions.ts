@@ -76,7 +76,7 @@ export const commentOnIssue = hostCommand(
   async (id, input: IssueCommentInput & { taskId?: string }, registry, check) => {
     const { api, detail } = await readIssueRecord(id, input, { cached: true });
     check();
-    await api.issuesComment(detail.task.id, input.audience ? { body: input.body, audience: input.audience } : input.body);
+    await api.issuesComment(detail.task.id, { draft: { body: input.body, audience: input.audience } });
     check();
     const { projectId, tracker, host, scope, key, taskId } = input;
     registry.refresh(solusIssueDetail({ environmentId: id, input: { projectId, tracker, host, scope, key, taskId } }));

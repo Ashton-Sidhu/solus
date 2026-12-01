@@ -234,8 +234,8 @@ it("reads service desk audiences and sends the selected audience through the sco
     commentAudiences: true,
     comments: [{ id: "note", body: "Internal", audience: "internal", createdAt: task.updatedAt }],
   };
-  host.issuesGet.mockResolvedValueOnce(reply).mockResolvedValueOnce(reply);
-  host.issuesComment.mockResolvedValueOnce(reply);
+  host.issuesGet.mockResolvedValueOnce(reply).mockResolvedValueOnce(reply).mockResolvedValueOnce(reply);
+  host.issuesComment.mockRejectedValueOnce(new Error("Jira refused the comment")).mockResolvedValueOnce(reply);
   const target = issueTarget({
     environmentId,
     projectId: "~",
@@ -251,15 +251,20 @@ it("reads service desk audiences and sends the selected audience through the sco
     expect(detail).toMatchObject({
       _tag: "Success",
       value: {
+        providerTaskId: task.id,
         capabilities: { comment: true, commentAudiences: true },
         viewerPermissions: { comment: true },
         comments: [{ id: "note", internal: true }],
       },
     });
-    expect(await runAtomCommand(registry, commentOnIssue, {
-      ...target, input: { ...target.input, body: "Private text", audience: "internal" },
-    }, { reportFailure: false })).toMatchObject({ _tag: "Success" });
-    expect(host.issuesComment).toHaveBeenCalledWith(task.id, { body: "Private text", audience: "internal" });
+    const comment = {
+      ...target, input: { ...target.input, body: "Private text", audience: "internal" as const },
+    };
+    expect(await runAtomCommand(registry, commentOnIssue, comment, { reportFailure: false }))
+      .toMatchObject({ _tag: "Failure", cause: expect.anything() });
+    expect(await runAtomCommand(registry, commentOnIssue, comment, { reportFailure: false }))
+      .toMatchObject({ _tag: "Success" });
+    expect(host.issuesComment).toHaveBeenCalledWith(task.id, { draft: { body: "Private text", audience: "internal" } });
   } finally {
     registry.dispose();
   }

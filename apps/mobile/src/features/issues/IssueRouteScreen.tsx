@@ -628,8 +628,8 @@ function IssueRoute({ params }: { readonly params: IssueParams }) {
     if (failure) setOlderCommentsError(gt("Older comments could not be read."));
   };
   const submitComment = (body: string, audience?: IssueCommentAudience) =>
-    access?.comment === true
-      ? run("comment", () => postComment({ ...target, input: { ...target.input, body, audience } }))
+    access?.comment === true && providerTaskId
+      ? run("comment", () => postComment({ ...target, input: { ...target.input, taskId: providerTaskId, body, audience } }))
       : Promise.resolve(false);
   const moveTo = (state: string) =>
     void run("state", () => setState({ ...target, input: { ...target.input, state } }));
@@ -856,7 +856,7 @@ function IssueRoute({ params }: { readonly params: IssueParams }) {
               </View>
             )}
           </NativeScrollView>
-          {showComposer ? (
+          {showComposer && providerTaskId ? (
             <KeyboardStickyView
               // On the unfolded Duo the sidebar's search shares the keyboard; follow it only for ours.
               enabled={deviceType !== "duo-unfolded" || composerFocused}
@@ -874,11 +874,11 @@ function IssueRoute({ params }: { readonly params: IssueParams }) {
                 }}
               >
                 <IssueCommentComposer
-                  key={scopeOfHost}
+                  key={JSON.stringify([scopeOfHost, providerTaskId])}
                   audiences={detail?.capabilities.commentAudiences === true}
-                  ownerKey={JSON.stringify(["issue-comment", accountScope.key, target.environmentId, detail.url])}
+                  ownerKey={JSON.stringify(["issue-comment", accountScope.key, target.environmentId, providerTaskId])}
                   environmentId={target.environmentId}
-                  issueUrl={detail.url}
+                  issueId={providerTaskId}
                   accountScope={accountScope.key}
                   isCurrent={() => registry.get(fileAccountScope) === accountScope &&
                     hostQueryScope(target.environmentId) === scopeOfHost}

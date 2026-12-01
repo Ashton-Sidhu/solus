@@ -119,6 +119,8 @@ describe('one person’s actions', () => {
     const task = await seedTask(githubIssue(1, { title: 'Ship it' }))
     const linked = await call<{ links: Array<{ createdBy: Attribution }>; activity: Array<{ kind: string; change?: string; by: Attribution }> }>('issuesLink', [task.id, { kind: 'work', targetKey: work.id }], ctx)
     const commented = await call<{ comments: Array<{ author?: Attribution }> }>('issuesComment', [task.id, 'Linked the spec'], ctx)
+    const posted = await call<{ comments: Array<{ author?: Attribution; body: string }> }>('issuesComment',
+      [task.id, { draft: { body: 'Posted from the composer' } }], ctx)
 
     // An automation they create.
     const automation = await call<{ id: string }>('automationCreate', ['Nightly', action, true, { type: 'manual' }], ctx)
@@ -129,6 +131,7 @@ describe('one person’s actions', () => {
     expect(linked.links[0]!.createdBy).toEqual(person)
     expect(linked.activity.find((entry) => entry.change === 'linked')!.by).toEqual(person)
     expect(commented.comments[0]!.author).toEqual(person)
+    expect(posted.comments.at(-1)).toMatchObject({ author: person, body: 'Posted from the composer' })
     expect((await automations.loadAutomation(automation.id))!.createdBy).toEqual(person)
   })
 

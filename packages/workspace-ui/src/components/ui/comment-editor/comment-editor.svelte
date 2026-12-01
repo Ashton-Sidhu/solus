@@ -198,14 +198,14 @@
     return uploadCount > 0;
   }
 
-  export function clear() {
+  export function clear({ keepValue = false } = {}) {
     for (const preview of previews) {
       URL.revokeObjectURL(preview.objectUrl);
     }
     previews.splice(0, previews.length);
     uploadError = "";
-    editor?.clearEditor();
-    onEmptyChange?.(true);
+    if (!keepValue) editor?.clearEditor();
+    onEmptyChange?.(!keepValue || value.trim().length === 0);
   }
 </script>
 

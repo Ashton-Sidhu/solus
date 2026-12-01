@@ -8,7 +8,8 @@
   interface Props {
     value: string;
     onValueChange: (value: string) => void;
-    onSubmit: (markdown: string) => void | Promise<void>;
+    onSubmit: (markdown: string) => void | boolean | Promise<void | boolean>;
+    clearValueOnSubmit?: boolean;
     placeholder?: string;
     submitLabel?: string;
     submitAriaLabel?: string;
@@ -26,6 +27,7 @@
     value,
     onValueChange,
     onSubmit,
+    clearValueOnSubmit = true,
     placeholder = "Leave a comment…",
     submitLabel = "Comment",
     submitAriaLabel = submitLabel,
@@ -53,9 +55,9 @@
   async function submit() {
     const markdown = editor?.getMarkdown().trim() ?? value.trim();
     if (!markdown || !canSubmit) return;
-    await onSubmit(markdown);
-    editor?.clear();
-    onValueChange("");
+    if (await onSubmit(markdown) === false) return;
+    editor?.clear({ keepValue: !clearValueOnSubmit });
+    if (clearValueOnSubmit) onValueChange("");
   }
 
 </script>

@@ -191,8 +191,11 @@ export type IssueMoveTarget =
 
 export const ISSUE_COMMENT_AUDIENCES = ['internal', 'public'] as const
 export type IssueCommentAudience = typeof ISSUE_COMMENT_AUDIENCES[number]
-/** Keep an explicit audience in the input object so older hosts refuse the entire write. */
-export type IssueCommentInput = string | { body: string; audience: IssueCommentAudience }
+/** A composer sends `draft` so a failed post returns an error and stays in the editor. */
+export type IssueCommentInput =
+  | string
+  | { body: string; audience: IssueCommentAudience }
+  | { draft: { body: string; audience?: IssueCommentAudience } }
 
 /** A comment on a task. Each comment is a provider comment; one that Solus
  *  could not send yet is `unsent` and stays on this host until it is sent or

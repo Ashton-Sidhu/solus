@@ -37,15 +37,15 @@ describe("issue comment drafts", () => {
     const registry = AtomRegistry.make();
     onTestFinished(() => registry.dispose());
     const host = EnvironmentId.make("local");
-    const url = "https://example.atlassian.net/browse/SUP-12";
-    const draft = issueCommentDraftAtom(host, url, "first");
-    const other = issueCommentDraftAtom(host, url, "second");
+    const issueId = "jira:site:12001";
+    const draft = issueCommentDraftAtom(host, issueId, "first");
+    const other = issueCommentDraftAtom(host, issueId, "second");
     editIssueCommentDraft(registry, draft, { body: "Keep this reply", audience: "public" });
     const pending = beginIssueCommentPost(registry, draft, undefined)!;
     expect(beginIssueCommentPost(registry, draft, undefined)).toBeNull();
     expect(registry.get(other).body).toBe("");
     finishIssueCommentPost(registry, draft, pending, false);
-    expect(registry.get(issueCommentDraftAtom(host, url, "first"))).toEqual({
+    expect(registry.get(issueCommentDraftAtom(host, issueId, "first"))).toEqual({
       body: "Keep this reply", audience: "public", posting: false,
     });
     const retry = beginIssueCommentPost(registry, draft, undefined)!;
@@ -59,14 +59,14 @@ describe("issue comment drafts", () => {
       const registry = AtomRegistry.make();
       const environmentId = EnvironmentId.make("local");
       const otherEnvironmentId = EnvironmentId.make("local:other");
-      const firstUrl = "https://example.atlassian.net/browse/SUP-12";
-      const draft = issueCommentDraftAtom(environmentId, firstUrl, "account-a");
+      const issueId = "jira:site:12001";
+      const draft = issueCommentDraftAtom(environmentId, issueId, "account-a");
       const otherIssue = issueCommentDraftAtom(
         environmentId,
-        "https://example.atlassian.net/browse/SUP-13",
+        "jira:site:12002",
         "account-a",
       );
-      const otherEnvironment = issueCommentDraftAtom(otherEnvironmentId, firstUrl, "account-a");
+      const otherEnvironment = issueCommentDraftAtom(otherEnvironmentId, issueId, "account-a");
       try {
         editIssueCommentDraft(registry, draft, { body: "Original reply", audience: "public" });
         editIssueCommentDraft(registry, otherIssue, { body: "Another issue" });
