@@ -8,7 +8,7 @@
 /** The part of the WHATWG WebSocket that client-core uses. Binary frames arrive as an ArrayBuffer, text frames as a string. */
 export interface ClientWebSocket {
   readonly readyState: number
-  send(data: string | Uint8Array): void
+  send(data: string): void
   close(code?: number, reason?: string): void
   addEventListener(type: 'open', listener: () => void): void
   addEventListener(type: 'message', listener: (event: { data: ArrayBuffer | string }) => void): void
