@@ -32,6 +32,10 @@ unsent. After the draft starts, the chip points to its conversation.
 
 ## Attachments
 
+On mobile, the composer shows a preview when the photo library returns a
+selected image. Solus prepares and uploads the image to the selected host.
+Pasted images and photos use the same preparation tile.
+
 On desktop and web, open an image in your draft. The preview shows the image
 name and its position among the draft's images. Use the arrows or the Left and
 Right arrow keys to go to the other images. Select the pencil, **Draw on

@@ -52,9 +52,9 @@ export interface ComposerAttachmentStripProps {
   readonly imageSize?: number;
   readonly imageBorderRadius?: number;
   readonly removeButtonPlacement?: "overlay" | "gutter";
-  /** Pasted images still being prepared, shown as placeholders after the attachments. */
+  /** Images still being prepared, shown as placeholders after the attachments. */
   readonly pendingImageCount?: number;
-  /** Solus: the files of those pasted images that the editor already wrote; their placeholders show them. */
+  /** The local files available for preview while preparation runs. */
   readonly pendingImageUris?: ReadonlyArray<string>;
 }
 
@@ -100,6 +100,30 @@ function TileProgress(props: {
         </Text>
       )}
     </Animated.View>
+  );
+}
+
+export function PreparingComposerImage(props: {
+  readonly uri?: string;
+  readonly size: number;
+  readonly radius: number;
+  readonly gutter?: number;
+}) {
+  const gt = useGT();
+  const style = { width: props.size, height: props.size, borderRadius: props.radius };
+  return (
+    <View
+      accessibilityLabel={gt("Preparing image")}
+      className="items-center justify-center bg-subtle"
+      style={{ ...style, marginTop: props.gutter }}
+    >
+      {props.uri ? (
+        <>
+          <Image source={{ uri: props.uri }} style={style} resizeMode="cover" />
+          <TileProgress borderRadius={props.radius} />
+        </>
+      ) : <AppActivityIndicator />}
+    </View>
   );
 }
 
@@ -379,7 +403,6 @@ export function ComposerAttachmentStrip(props: ComposerAttachmentStripProps) {
   const removeButtonGutter = removeButtonPlacement === "gutter" ? 10 : 0;
 
   const pendingImageCount = props.pendingImageCount ?? 0;
-  const pendingImageUris = (props.pendingImageUris ?? []).slice(0, pendingImageCount);
   if (props.attachments.length === 0 && pendingImageCount === 0) {
     return null;
   }
@@ -433,35 +456,14 @@ export function ComposerAttachmentStrip(props: ComposerAttachmentStripProps) {
               </Pressable>
             </View>
           ))}
-          {pendingImageUris.map((uri) => (
-            <View
-              key={`pending-${uri}`}
-              accessibilityLabel={gt("Preparing pasted image")}
-              style={{ marginTop: removeButtonGutter }}
-            >
-              <Image
-                source={{ uri }}
-                style={{ width: size, height: size, borderRadius: radius }}
-                className="bg-subtle"
-                resizeMode="cover"
-              />
-              <TileProgress borderRadius={radius} />
-            </View>
-          ))}
-          {Array.from({ length: pendingImageCount - pendingImageUris.length }, (_, index) => (
-            <View
-              key={`pending-${index}`}
-              accessibilityLabel={gt("Preparing pasted image")}
-              className="items-center justify-center bg-subtle"
-              style={{
-                width: size,
-                height: size,
-                borderRadius: radius,
-                marginTop: removeButtonGutter,
-              }}
-            >
-              <AppActivityIndicator />
-            </View>
+          {Array.from({ length: pendingImageCount }, (_, index) => (
+            <PreparingComposerImage
+              key={index}
+              uri={props.pendingImageUris?.[index]}
+              size={size}
+              radius={radius}
+              gutter={removeButtonGutter}
+            />
           ))}
         </View>
       </ScrollView>

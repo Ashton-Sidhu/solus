@@ -5,6 +5,9 @@ import {
 } from "@t3tools/contracts";
 import type { ComposerAttachmentUploadState } from "./composerAttachmentUploadQueue";
 
+const pickMedia = vi.hoisted(() => vi.fn());
+vi.mock("expo-image-picker", () => ({ launchImageLibraryAsync: pickMedia }));
+
 const files = new Map<
   string,
   { base64: string; deleted: boolean; text?: string; mimeType?: string }
@@ -73,6 +76,11 @@ vi.mock("expo-file-system", () => ({
       files.set(destination.uri, { ...entry });
     }
 
+    async move(destination: { readonly uri: string }): Promise<void> {
+      await this.copy(destination);
+      this.delete();
+    }
+
     async base64(): Promise<string> {
       const entry = files.get(this.uri);
       if (!entry || entry.deleted) {
@@ -106,14 +114,14 @@ vi.mock("expo-file-system", () => ({
   Directory: class {
     readonly uri: string;
 
-    constructor(parent: string, name: string) {
-      this.uri = `${parent}/${name}`;
+    constructor(parent: string | { readonly uri: string }, name: string) {
+      this.uri = `${typeof parent === "string" ? parent : parent.uri}/${name}`;
     }
 
     create(): void {}
   },
   FileMode: { ReadOnly: "r", WriteOnly: "w" },
-  Paths: { document: "file:///documents" },
+  Paths: { document: { uri: "file:///documents" }, cache: "file:///cache" },
 }));
 
 vi.mock("expo-crypto", () => ({
@@ -125,9 +133,47 @@ vi.mock("./uuid", () => ({
   uuidv4: () => "attachment-id",
 }));
 
-import { convertPastedImagesToAttachments, persistComposerAttachmentFile } from "./composerImages";
+import { convertPastedImagesToAttachments, persistComposerAttachmentFile, pickComposerMedia } from "./composerImages";
+import { takeComposerMedia } from "../solus/composer-media";
 
 const STORED = "file:///documents/t3-composer-attachments/attachment-id";
+
+it("publishes the selected HEIC preview before rendering its upload file", async () => {
+  const uri = "file:///cache/photo.heic";
+  pickMedia.mockResolvedValue({
+    canceled: false,
+    assets: [{ type: "image", uri, fileName: "photo.heic", mimeType: "image/heic" }],
+  });
+  manipulator.manipulate.mockClear();
+  const onImagesSelected = vi.fn(() => {
+    expect(manipulator.manipulate).not.toHaveBeenCalled();
+  });
+  const result = await pickComposerMedia({ existingCount: 0, onImagesSelected });
+  expect(onImagesSelected).toHaveBeenCalledExactlyOnceWith([uri]);
+  expect(result).toMatchObject({
+    attachments: [{ name: "photo.jpg", mimeType: "image/jpeg" }],
+    error: null,
+  });
+  const [upload] = await takeComposerMedia(result.attachments, () => true);
+  expect(upload).toMatchObject({
+    uri: "file:///cache/solus-composer-media/attachment-id-photo.jpg",
+    mimeType: "image/jpeg",
+  });
+  expect(files.get(upload!.uri)?.deleted).toBe(false);
+  expect(files.get(`${STORED}-photo.jpg`)?.deleted).toBe(true);
+});
+
+it("discards a prepared paste when the host connection changes before upload", async () => {
+  const uri = "file:///clipboard/pasted.png";
+  files.set(uri, { base64: "YWJj", deleted: false, mimeType: "image/png" });
+  const { attachments } = await convertPastedImagesToAttachments({ uris: [uri] });
+  const preparedUri = attachments[0]!.fileUri!;
+  const isCurrent = vi.fn().mockReturnValueOnce(true).mockReturnValue(false);
+
+  expect(await takeComposerMedia(attachments, isCurrent)).toEqual([]);
+  expect(files.get(preparedUri)?.deleted).toBe(true);
+  expect(files.get("file:///cache/solus-composer-media/attachment-id-pasted-image.png")?.deleted).toBe(true);
+});
 
 function oversizedPng(): string {
   const png = Buffer.alloc(PROVIDER_SEND_TURN_MAX_IMAGE_BYTES + 1);

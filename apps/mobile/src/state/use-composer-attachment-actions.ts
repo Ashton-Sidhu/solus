@@ -7,6 +7,7 @@ import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS, type ServerConfig } from "@t3tools/
 import { clampFileAttachmentUploadBytes } from "@t3tools/client-runtime/state/attachments";
 import { nextPastedTextFileName } from "@t3tools/client-runtime/text-paste";
 import type { ComposerTextPaste } from "../components/ComposerEditor";
+import type { PickComposerMedia } from "../features/threads/useSubmitAfterNativeImages";
 import {
   convertPastedImagesToAttachments,
   createPastedTextComposerAttachment,
@@ -67,20 +68,21 @@ export function useComposerAttachmentActions(props: {
     ];
     if (problems.length) Dialog.alert(title, problems.join("\n\n"));
   };
-  const onPickDraftMedia = async () => {
+  const onPickDraftMedia: PickComposerMedia = async (onImagesSelected) => {
     const key = props.draftKey;
-    if (!key || props.locked) return;
+    if (!key || props.locked) return false;
     const insertion = captureComposerDraftInsertion(key);
-    await withDraftOperation(key, async (signal) => {
+    return withDraftOperation(key, async (signal) => {
       const result = await pickComposerMedia({
         existingCount: countComposerDraftAttachmentsAfterSelection(key, insertion),
         maxVideoBytes: capabilities?.fileAttachments?.maxUploadBytes,
+        acceptSelection: () => !signal.aborted,
+        onImagesSelected,
       });
-      report(
-        m(msg("Could not attach photo or video")),
-        result.error,
-        await append(key, signal, result.attachments, insertion),
-      );
+      const rejected = await append(key, signal, result.attachments, insertion);
+      if (signal.aborted) return false;
+      report(m(msg("Could not attach photo or video")), result.error, rejected);
+      return result.attachments.length > 0 && !result.error && rejected === 0;
     });
   };
   const onPickDraftFiles = async () => {
