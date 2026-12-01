@@ -59,9 +59,11 @@ export function useIssueList(targets: ReadonlyArray<IssueListTarget>) {
     });
     return () => stops.forEach((stop) => stop());
   }, [hostsKey]);
-  const view = useAtomValue(mergedIssueLists.atom(scoped));
+  const list = mergedIssueLists.atom(scoped);
+  const view = useAtomValue(list);
   return {
     ...view,
+    readAnswers: () => appAtomRegistry.get(list).answers,
     refresh: () => mergedIssueLists.refresh(appAtomRegistry, scoped, "manual"),
   };
 }

@@ -229,6 +229,10 @@ packageExtensions:
   "@effect/vitest@*":
     dependencies:
       vite-plus: "catalog:"
+  # Our patch makes react-native-image-viewing's Android item import expo-image.
+  "react-native-image-viewing@*":
+    peerDependencies:
+      expo-image: "*"
 
 patchedDependencies:
   "@legendapp/list@3.9.0": patches/@legendapp__list@3.9.0.patch

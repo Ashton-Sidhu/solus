@@ -9,6 +9,7 @@ import type {
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  applyIssueContinuations,
   continueIssuePage,
   groupIssues,
   holdIssuePages,
@@ -94,6 +95,26 @@ describe("continueIssuePage", () => {
       issueCursorsForHost(next.nextCursors, "github.com"),
     );
     expect(done.nextCursors).toEqual({ "linear.app ENG": "l1" });
+  });
+});
+
+describe("applyIssueContinuations", () => {
+  it("rejects a late continuation after refresh and after a host leaves the scope", () => {
+    const nextCursors = { "github.com acme/api": "c1" };
+    const first = answer({ entries: [entry({ key: "1" })], nextCursors });
+    const refreshed = answer({ entries: [entry({ key: "2" })], nextCursors });
+    const pages = new Map([[environmentId, hold(first)]]);
+    const continuation = {
+      environmentId,
+      page: pages.get(environmentId)!,
+      result: answer({ entries: [entry({ key: "3" })] }),
+    };
+
+    for (const answers of [[], [[environmentId, refreshed] as const]]) {
+      expect(applyIssueContinuations(pages, answers, [continuation])).toBe(pages);
+    }
+    const continued = applyIssueContinuations(pages, [[environmentId, first]], [continuation]);
+    expect(continued.get(environmentId)?.entries.map((row) => row.key)).toEqual(["1", "3"]);
   });
 });
 

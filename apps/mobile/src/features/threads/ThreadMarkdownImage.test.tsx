@@ -334,6 +334,49 @@ it("does not parse an obsolete SVG response after its last reader unmounts", asy
   }
 });
 
+const inlineSvgXml =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="50"><rect id="demo" fill="#f00" width="200" height="50"/></svg>';
+it.each([
+  ["a base64 URL fragment", `data:image/svg+xml;base64,${btoa(inlineSvgXml)}#demo`],
+  ["an uppercase base64 marker", `data:image/svg+xml;BASE64,${btoa(inlineSvgXml)}`],
+  ["a literal # in percent-encoded XML", `data:image/svg+xml,${encodeURI(inlineSvgXml)}`],
+])("decodes an inline SVG data URL with %s", async (_name, uri) => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const registry = AtomRegistry.make({
+    scheduleTask: (task) => {
+      queueMicrotask(task);
+      return () => {};
+    },
+  });
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const parseSvg = vi.mocked(parse);
+  parseSvg.mockReset();
+  parseSvg.mockReturnValue({ props: {} } as ReturnType<typeof parse>);
+  try {
+    await act(async () =>
+      root.render(
+        <RegistryContext.Provider value={registry}>
+          <ThreadMarkdownImageView
+            uri={uri}
+            sourceKey={uri}
+            unavailable={false}
+            alt={null}
+            format="svg"
+            onPressPreview={() => {}}
+          />
+        </RegistryContext.Provider>,
+      ),
+    );
+    await act(async () => {});
+    expect(parseSvg.mock.calls).toEqual([[inlineSvgXml]]);
+    expect(container.textContent).not.toContain("Image unavailable");
+  } finally {
+    await act(async () => root.unmount());
+    registry.dispose();
+  }
+});
+
 const zoom = () => {
   const [{ translateX }, { translateY }, { scale }] = harness.contentStyle().transform!;
   // Clamping at fit can yield -0, which is the same position.
@@ -357,7 +400,24 @@ const markdownImage = (sourceKey: string, onPressPreview: () => void = () => {})
   </MarkdownImageAvailableWidthContext>
 );
 
-it("does not open the preview when a touch on the inline image pinches or pans it", async () => {
+const testsAndroid = process.env.T3_MOBILE_TEST_PLATFORM === "android";
+
+it.skipIf(!testsAndroid)("opens the full-screen preview on an Android tap", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const root = createRoot(document.createElement("div"));
+  const onPressPreview = vi.fn();
+  try {
+    await act(async () => root.render(markdownImage("hero", onPressPreview)));
+    await act(async () => harness.pressable.onPress?.({ nativeEvent: { identifier: 1 } }));
+    expect(onPressPreview).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "image", uri: "https://example.test/hero.png" }),
+    );
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it.skipIf(testsAndroid)("does not open the preview when a touch on the inline image pinches or pans it", async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   const root = createRoot(document.createElement("div"));
   const onPressPreview = vi.fn();
@@ -394,7 +454,7 @@ it("does not open the preview when a touch on the inline image pinches or pans i
   }
 });
 
-it("zooms the inline image around the pinch and keeps it until the source or frame changes", async () => {
+it.skipIf(testsAndroid)("zooms the inline image around the pinch and keeps it until the source or frame changes", async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   const root = createRoot(document.createElement("div"));
   const touchPan = () => {

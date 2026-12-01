@@ -1,7 +1,7 @@
 import { useAtom } from "@effect/atom-react";
 import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
 import {
-  continueIssuePage,
+  applyIssueContinuations,
   groupIssues,
   holdIssuePages,
   issueFilterScopes,
@@ -18,9 +18,9 @@ import type {
   IssueListSort,
   IssueListState,
 } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { msg, useGT, useMessages } from "gt-react-native";
-import { use, useRef, useState, type ReactNode } from "react";
+import { use, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Keyboard, Platform, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -42,7 +42,7 @@ import { issueEnvironment, useIssueList } from "../../state/issues";
 import { useDebouncedValue } from "../../state/queries";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { executeAtomQuery } from "@t3tools/client-runtime/state/runtime";
-import { useHostQueryTargets } from "../../state/host-query-scope";
+import { hostQueryScope, useHostQueryTargets } from "../../state/host-query-scope";
 import { useWorkspaceState } from "../../state/workspace";
 import { ListFilterMenu } from "../layout/workspace/ListFilterMenu";
 import { useSearchScrollRestoration } from "../layout/workspace/useSearchScrollRestoration";
@@ -168,9 +168,17 @@ export function IssuesScreen(
     .sort((left, right) => left.environmentId.localeCompare(right.environmentId));
   const list = useIssueList(targets);
 
-  const [pages, setPages] = useState<ReadonlyMap<EnvironmentId, HeldIssuePage>>(new Map());
+  const [pagesAtom] = useState(() => Atom.make<ReadonlyMap<EnvironmentId, HeldIssuePage>>(new Map()));
+  const [pages, setPages] = useAtom(pagesAtom);
   const held = holdIssuePages(list.answers, pages);
   const scopedTargets = useHostQueryTargets(targets);
+  const listKey = JSON.stringify(scopedTargets);
+  const activeListKey = useRef<string | null>(null);
+  // Keep late continuations out of a list that changed scope, filters or route.
+  useLayoutEffect(() => {
+    activeListKey.current = listKey;
+    return () => { activeListKey.current = null; };
+  }, [listKey]);
   const [loadingMore, setLoadingMore] = useState(false);
   const loading = useRef(false);
   const continuable = [...held].filter(([, page]) => Object.keys(page.nextCursors).length > 0);
@@ -184,29 +192,28 @@ export function IssuesScreen(
     const loaded = await Promise.all(
       continuable.map(async ([environmentId, page]) => {
         const target = scopedTargets.find((target) => target.environmentId === environmentId);
-        if (!target) return [environmentId, page] as const;
+        if (!target) return null;
         const result = await executeAtomQuery(appAtomRegistry, issueEnvironment.list({
           ...target,
           input: { ...listInput, cursors: page.nextCursors },
         }), { refresh: retry, reportFailure: false });
         const failure = AsyncResult.isFailure(result) ? squashAtomCommandFailure(result) : null;
-        return [
+        return {
           environmentId,
-          continueIssuePage(
-            page,
-            AsyncResult.isFailure(result)
-              ? {
-                  failure:
-                    failure instanceof Error ? failure.message : m(msg("The next page failed.")),
-                }
-              : result.value,
-          ),
-        ] as const;
+          page,
+          result: AsyncResult.isFailure(result)
+            ? { failure: failure instanceof Error ? failure.message : m(msg("The next page failed.")) }
+            : result.value,
+        };
       }),
     );
     loading.current = false;
     setLoadingMore(false);
-    setPages(new Map([...held, ...loaded]));
+    if (activeListKey.current !== listKey ||
+        scopedTargets.some(({ environmentId, scope }) => hostQueryScope(environmentId) !== scope)) return;
+    setPages((current) =>
+      applyIssueContinuations(current, list.readAnswers(), loaded.filter((result) => result !== null)),
+    );
   };
 
   const groups = groupIssues(held, query, projects, sort);

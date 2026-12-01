@@ -68,6 +68,90 @@ use the selected font. iOS defaults to the system family. Android
 defaults to DM Sans. The code font can use the system family or
 MesloLGS NF. This setting has no host operation.
 
+## Public T3 Code partial import through 2026-12-01
+
+Compared public main `89ba000739860234ab35d78ea70b9084c81d23c7` with full
+import `620cf4770d992d642f822a13dc2539c2605a3500` over `SOURCE_PATHS`.
+Prepared the selected changes against Solus main
+`19b6ccd4d0604443cbe5d875eba950c95799db5b`, which already includes the
+November 30 partial import, Text Appearance, and Continue on another host.
+The full comparison base stays at `620cf4770d992d642f822a13dc2539c2605a3500`.
+
+- **Search and archive (#46671, archive part of #46736).** The Android
+  phone toolbar and tablet sidebar toolbar use the shared `AppBar` and
+  `SearchField`. Late query updates cannot replace newer typed text. The
+  archive screen uses distinct menu keys for All environments and a host
+  named `all`. The registered archive route still reads snapshots through
+  `sessionRecordList` and restores through `listActions.unarchiveThread`
+  and the personal `sessionUpdate` operation.
+- **Issues (#46199).** Both workspace layouts mount `IssuesScreen`. It
+  reads the first pages with `useIssueList` and uses
+  `applyIssueContinuations` to accept a page only if its first page and
+  cursor still match. The Solus adapter also checks the current account and
+  connection scope before accepting a reply. The existing `issuePages`
+  adapter still reads `issuesList` or `issuesSearch` and retains the
+  explicit retry for a failed continuation.
+- **Pull requests and review (#46274, #43913, #45734).** The workspace PR
+  list uses the existing query and paging state. Its local search matches
+  canonically equivalent accents, and the filter menu and registered
+  filter search sheet show the correct colors for labels such as
+  `constructor` and `__proto__`. The scope check still clears cached
+  label colors on account change. The registered PR file route and
+  session review use the shared native diff adapter, which stops moving
+  obsolete comment anchors to the last line. Solus still resolves the PR
+  and its file reads on the selected host.
+- **Git, Markdown and previews (#46183, #46246, #46176, #46275, #46658,
+  #45321, #39530).** Both layouts use the same thread Git menu, which keeps
+  flag emoji whole in shortened branch names. The checkout actions keep
+  their host checks. Thread Markdown and the registered file reader use
+  shared parsing and preview components. File links with a pipe in a table
+  stay clickable. Inline SVGs accept base64 URL fragments, scientific
+  notation, and a single dimension with a viewBox. Previews keep the dot in
+  BMP, ICO and TIFF names. The shared Android full-screen viewer uses
+  `expo-image` when React Native cannot decode the image. The lockfile
+  adds that peer to the existing viewer patch. File and attachment paths
+  still use `readProjectFile` and scoped `assetCreateUrl`. The HTML preview
+  also uses the same full-screen viewer.
+- **Solus test fix.** The inline pinch and pan tests now run on iOS. An
+  Android test verifies that tapping the image opens its full-screen
+  preview. Both iOS-only tests had failed under the Android configuration
+  on captured main.
+
+Remaining work:
+
+- **Queued attachment edits (#46217).** The active composer saves through
+  `saveHostQueuedRunEdit` and `HostApi.sessionQueueChange`.
+  `QueuedPromptSnapshot` has prompt text and attachments. It has no
+  structured composer context that associates an original inline chip
+  with a queued attachment ID. The upstream
+  `keptQueuedEditAttachments` and `resolveQueuedEditPayload` rely on
+  those records. The native cut-and-paste fix (#46398) also needs to follow
+  the Solus draft and account scope before it can reuse the file kept in
+  undo history.
+- **Linked sessions (#46702).** `LinkedThreads` in `IssueRouteScreen`
+  and `usePullRequestThreads` read T3's `issues.linkedThreads` and
+  `pullRequests.linkedThreads`. The Solus adapter does not supply those
+  capability flags and scoped reply shapes. Updating the vendored
+  navigation helper alone does not change the active Solus flow.
+- **Older search matches (#46285).** Upstream `ThreadRouteContent` can
+  request a detached history window with `loadEarlierHistory` and load
+  its gaps by `gapSeamItemId`. The live Solus route uses
+  `ConversationController` history paging. It does not expose the gap IDs
+  or the detached history window expected by the upstream feed.
+- **Full merge.** Session shell sync and list scrolling (#46295, #46300),
+  issue comment drafts (#46405), and the wider native dependency and
+  provider changes still need integration. The full comparison found
+  overlapping app configuration, workspace manifests, native archives,
+  patches, and Solus route code. These changes remain pending.
+
+The root and mobile frozen installs passed. The focused mobile tests
+passed 312 cases in the iOS configuration and 311 in the Android
+configuration. Six host test files passed on SQLite. The mobile type
+check reported the same 63 errors on a clean copy of captured main before
+and after the import. Expo produced iOS and Android production Hermes
+bundles. Both identifiers are `sh.solus.mobile`. Device interactions and
+native builds were outside this check.
+
 ## Public T3 Code partial import through 2026-11-30
 
 The selected mobile changes were compared with full import

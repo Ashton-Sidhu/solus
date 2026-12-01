@@ -7,7 +7,11 @@ import { expect, it, vi } from "vite-plus/test";
 
 const harness = vi.hoisted(() => ({
   hostLabels: {
-    "": [{ name: "triage", color: "cccccc" }],
+    "": [
+      { name: "triage", color: "cccccc" },
+      { name: "constructor", color: null },
+      { name: "__proto__", color: null },
+    ],
     release: [{ name: "release-blocker", color: "d73a4a" }],
   } as Record<string, readonly PullRequestLabel[]>,
   setQuery: (_query: string) => {},
@@ -31,7 +35,7 @@ vi.mock("../../components/ui/SelectionRow", () => ({
   ),
 }));
 vi.mock("./PullRequestLabelDot", () => ({
-  PullRequestLabelDot: (props: { color: string | null }) => <span data-color={props.color ?? ""} />,
+  PullRequestLabelDot: (props: { color: string | null }) => <span data-color={props.color === null ? "" : String(props.color)} />,
 }));
 vi.mock("./PullRequestSearchSheet", () => ({
   PullRequestSearchSheet: (props: {
@@ -109,6 +113,9 @@ it("keeps a selected host label's color after the search that found it is cleare
 
   render();
   expect(container.querySelector('[aria-label="from-account-a"]')).not.toBeNull();
+  for (const label of ["constructor", "__proto__"]) {
+    expect(container.querySelector(`[aria-label="${label}"] span`)?.getAttribute("data-color")).toBe("");
+  }
   act(() => harness.setQuery("release"));
   expect(dot()).toBe("#d73a4a");
   act(() => harness.setQuery(""));
