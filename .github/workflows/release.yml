@@ -179,6 +179,8 @@ jobs:
           echo "VITE_POSTHOG_KEY=${{ secrets.VITE_POSTHOG_KEY }}" > .env.production
           echo "SOLUS_GOOGLE_CLIENT_ID=${{ secrets.SOLUS_GOOGLE_CLIENT_ID }}" >> .env.production
           echo "SOLUS_GOOGLE_CLIENT_SECRET=${{ secrets.SOLUS_GOOGLE_CLIENT_SECRET }}" >> .env.production
+          echo "SOLUS_GOOGLE_WORKSPACE_CLIENT_ID=${{ secrets.SOLUS_GOOGLE_WORKSPACE_CLIENT_ID }}" >> .env.production
+          echo "SOLUS_GOOGLE_WORKSPACE_CLIENT_SECRET=${{ secrets.SOLUS_GOOGLE_WORKSPACE_CLIENT_SECRET }}" >> .env.production
           echo "SOLUS_GITHUB_CLIENT_ID=${{ secrets.SOLUS_GITHUB_CLIENT_ID }}" >> .env.production
           echo "SOLUS_ATLASSIAN_CLIENT_ID=${{ secrets.SOLUS_ATLASSIAN_CLIENT_ID }}" >> .env.production
           echo "SOLUS_ATLASSIAN_CLIENT_SECRET=${{ secrets.SOLUS_ATLASSIAN_CLIENT_SECRET }}" >> .env.production
@@ -344,6 +346,8 @@ jobs:
           SOLUS_VOICE_CACHE_HIT: ${{ steps.voice-cache.outputs.cache-hit }}
           SOLUS_GOOGLE_CLIENT_ID: ${{ (github.ref_type == 'tag' || inputs.release_tag) && secrets.SOLUS_GOOGLE_CLIENT_ID || '' }}
           SOLUS_GOOGLE_CLIENT_SECRET: ${{ (github.ref_type == 'tag' || inputs.release_tag) && secrets.SOLUS_GOOGLE_CLIENT_SECRET || '' }}
+          SOLUS_GOOGLE_WORKSPACE_CLIENT_ID: ${{ (github.ref_type == 'tag' || inputs.release_tag) && secrets.SOLUS_GOOGLE_WORKSPACE_CLIENT_ID || '' }}
+          SOLUS_GOOGLE_WORKSPACE_CLIENT_SECRET: ${{ (github.ref_type == 'tag' || inputs.release_tag) && secrets.SOLUS_GOOGLE_WORKSPACE_CLIENT_SECRET || '' }}
           SOLUS_GITHUB_CLIENT_ID: ${{ (github.ref_type == 'tag' || inputs.release_tag) && secrets.SOLUS_GITHUB_CLIENT_ID || '' }}
           SOLUS_ATLASSIAN_CLIENT_ID: ${{ (github.ref_type == 'tag' || inputs.release_tag) && secrets.SOLUS_ATLASSIAN_CLIENT_ID || '' }}
           SOLUS_ATLASSIAN_CLIENT_SECRET: ${{ (github.ref_type == 'tag' || inputs.release_tag) && secrets.SOLUS_ATLASSIAN_CLIENT_SECRET || '' }}
@@ -431,6 +435,8 @@ jobs:
           SOLUS_VOICE_CACHE_HIT: ${{ steps.voice-cache.outputs.cache-hit }}
           SOLUS_GOOGLE_CLIENT_ID: ${{ (github.ref_type == 'tag' || inputs.release_tag) && secrets.SOLUS_GOOGLE_CLIENT_ID || '' }}
           SOLUS_GOOGLE_CLIENT_SECRET: ${{ (github.ref_type == 'tag' || inputs.release_tag) && secrets.SOLUS_GOOGLE_CLIENT_SECRET || '' }}
+          SOLUS_GOOGLE_WORKSPACE_CLIENT_ID: ${{ (github.ref_type == 'tag' || inputs.release_tag) && secrets.SOLUS_GOOGLE_WORKSPACE_CLIENT_ID || '' }}
+          SOLUS_GOOGLE_WORKSPACE_CLIENT_SECRET: ${{ (github.ref_type == 'tag' || inputs.release_tag) && secrets.SOLUS_GOOGLE_WORKSPACE_CLIENT_SECRET || '' }}
           SOLUS_GITHUB_CLIENT_ID: ${{ (github.ref_type == 'tag' || inputs.release_tag) && secrets.SOLUS_GITHUB_CLIENT_ID || '' }}
           SOLUS_ATLASSIAN_CLIENT_ID: ${{ (github.ref_type == 'tag' || inputs.release_tag) && secrets.SOLUS_ATLASSIAN_CLIENT_ID || '' }}
           SOLUS_ATLASSIAN_CLIENT_SECRET: ${{ (github.ref_type == 'tag' || inputs.release_tag) && secrets.SOLUS_ATLASSIAN_CLIENT_SECRET || '' }}

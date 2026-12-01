@@ -12,7 +12,7 @@
   import SettingsSection from "./SettingsSection.svelte";
   import SettingsRow from "./SettingsRow.svelte";
   import { managedSetting } from "./policy/managed-setting.svelte";
-  import SettingsTextField from "./SettingsTextField.svelte";
+  import EditorField from "../code-editor/EditorField.svelte";
   import {
     workerModelAgents,
     workerModelFor,
@@ -156,13 +156,12 @@
     visible={isVisible("delegation-instructions")}
   >
     {#snippet body()}
-      <SettingsTextField
+      <EditorField language="markdown"
         label="Delegation instructions"
         value={delegationInstructionsDraft}
-        onValueChange={(text) => (delegationInstructionsDraft = text)}
+        onChange={(text) => (delegationInstructionsDraft = text)}
         onBlur={commitDelegationInstructions}
         placeholder="Send frontend work to Claude Opus and backend work to Codex. Ask before you start more than three workers."
-        class="rounded-lg border border-input bg-white dark:bg-input/30 px-3 [--plain-editor-line-height:1.5] [--plain-editor-padding:0.625rem_0] transition-[border-color,box-shadow] focus-within:border-(--solus-accent) focus-within:shadow-[0_0_0_0.125rem_color-mix(in_srgb,var(--solus-accent)_30%,transparent)] [&_.cm-content]:![min-height:4.5rem] [&_.cm-content]:![font-weight:400] [&_.cm-placeholder]:text-workspace-chrome"
       />
     {/snippet}
   </SettingsRow>

@@ -8,6 +8,7 @@ import type { AgentBackend, PermissionResponder, RunHandle } from '@solus/server
 import type { AgentRunRequest, AgentRunSessionState } from '@solus/server/execution/agents/agent-runner'
 import type { AgentConversationUpdate, AgentId, AgentMetadata, IpcContext, NormalizedEvent, SessionRunInput } from '@solus/contracts/types'
 import { ORCHESTRATION_LIMITS, parseOrchestrationItems, type SessionReport } from '@solus/contracts/session-exchange'
+import { parseSessionHref } from '@solus/contracts/session-link'
 import type { Activity } from '@solus/contracts/activity'
 import { lastTurnEnding } from '@solus/server/execution/orchestration/exchange-reports'
 import type { SessionLoadMessage } from '@solus/contracts/types'
@@ -312,7 +313,7 @@ describe('session orchestration', () => {
       backend.complete('thread-2', 'coordinated')
       await backend.run(isReportFor('thread-2'))
       expect(reportsIn(reportRuns(backend, 'thread-2')[0]!)).toEqual([
-        { messageId: sent.exchangeId, sessionId: 'solus-target', provider: 'codex', model: 'gpt-test', status: 'completed', durationMs: expect.any(Number), outputs: [], reply: 'second' },
+        { messageId: sent.exchangeId, sessionId: 'solus-target', link: expect.stringContaining('sessionId=solus-target'), provider: 'codex', model: 'gpt-test', status: 'completed', durationMs: expect.any(Number), outputs: [], reply: 'second' },
       ])
     } finally {
       plane.shutdown()
@@ -632,7 +633,8 @@ describe('session orchestration', () => {
       backend.complete('thread-2')
       await backend.run(isReportFor('thread-2'))
       const prompt = reportRuns(backend, 'thread-2')[0]!
-      expect(prompt.length).toBeLessThan(ORCHESTRATION_LIMITS.reply + 1_000)
+      // The guidance, the head, and the session's link go with the cut reply.
+      expect(prompt.length).toBeLessThan(ORCHESTRATION_LIMITS.reply + 1_500)
       expect(reportsIn(prompt)[0]!.reply).toContain(`read_session_exchange exchange_id=${sent.exchangeId}`)
     } finally {
       plane.shutdown()
@@ -928,6 +930,115 @@ test('an idle parent receives a child report while another child is still workin
   } finally {
     plane.shutdown()
   }
+})
+
+// WHY: a parent that starts sessions together must not spend one model turn on
+// each session that ends (docs/plans/meta-thread.md). The reports of one
+// start_sessions call reach it in one prompt, when the last session ends, and
+// that prompt asks for the final report. A session that needs the person does
+// not wait: it wakes the parent at once, and the reports that waited go along.
+describe('the sessions of one start_sessions call', () => {
+  const order = (prompt: string) => ({ prompt, provider: 'codex' as const, modelId: 'gpt-test', reasoningEffort: 'medium' as const, contextWindow: null, cwd: projectDir, codebaseId: null })
+
+  /** Two children of solus-sender on thread-3 and thread-4, started as one batch; the sender's own turn has ended. */
+  async function batch() {
+    const started = await sessions()
+    const { backend, orchestrator } = started
+    const [first, second] = await Promise.all([
+      orchestrator.spawn('solus-sender', order('part one'), 0, undefined, undefined, 'batch-1'),
+      orchestrator.spawn('solus-sender', order('part two'), 0, undefined, undefined, 'batch-1'),
+    ])
+    await backend.started(4)
+    backend.complete('thread-2', 'workers started')
+    const threadOf = (sessionId: string) => backend.threads[backend.requests.findIndex((request) => request.prompt.includes(sessionId === first!.sessionId ? 'part one' : 'part two'))]!
+    return { ...started, first: first!, second: second!, threadOf }
+  }
+
+  test('wake the parent once, together, when the last one ends', async () => {
+    const { backend, plane, orchestrator, updates, first, second, threadOf } = await batch()
+    try {
+      backend.complete(threadOf(first.sessionId), 'Update: finished part one.\none done')
+      await until(() => updates.some((update) => update.phase === 'settled'))
+      // The card shows the session done; the parent's model is not woken for it.
+      expect(orchestratorRuns(backend, 'thread-2')).toEqual([])
+      // The person sees the line the session wrote for them, live and after a reload, while its report waits.
+      expect(updates.find((update) => update.phase === 'settled')).toMatchObject({ messageId: first.exchangeId, updateLine: 'finished part one.' })
+      expect(orchestrator.progressOf(first.exchangeId)).toEqual({ state: 'reply_queued', updateLine: 'finished part one.' })
+      expect(orchestrator.standingOf('solus-sender')).toContain('done: finished part one.')
+      expect(orchestrator.isWaitingForAgents('solus-sender')).toBe(true)
+
+      backend.complete(threadOf(second.sessionId), 'Update: finished part two.\ntwo done')
+      await orchestratorRun(backend, 'thread-2')
+      const [prompt, ...more] = orchestratorRuns(backend, 'thread-2')
+      expect(more).toEqual([])
+      expect(reportsIn(prompt!).map((report) => [report.messageId, report.reply])).toEqual([
+        [first.exchangeId, 'Update: finished part one.\none done'],
+        [second.exchangeId, 'Update: finished part two.\ntwo done'],
+      ])
+      expect(prompt).toContain('All your sessions are done: give the final report.')
+      // The last session's report wakes the parent, so the parent tells the person: no line shows for it.
+      expect(updates.filter((update) => update.phase === 'settled').map((update) => update.phase === 'settled' && update.updateLine)).toEqual(['finished part one.', undefined])
+      expect(reportsIn(prompt!).map((report) => report.updateShown)).toEqual([true, undefined])
+    } finally {
+      plane.shutdown()
+    }
+  })
+
+  test('a question wakes the parent at once, with the report that waited and what still works', async () => {
+    const { backend, plane, updates, first, second, threadOf } = await batch()
+    try {
+      backend.complete(threadOf(first.sessionId), 'one done')
+      await until(() => updates.some((update) => update.phase === 'settled'))
+      backend.send(threadOf(second.sessionId), { type: 'question_request', questionId: 'q1', questions: [{ id: 'db', question: 'Which database?', options: [{ label: 'SQLite' }], multiSelect: false }] })
+      await orchestratorRun(backend, 'thread-2')
+      const prompt = orchestratorRuns(backend, 'thread-2')[0]!
+      expect(parseOrchestrationItems(prompt)?.map((item) => item.type)).toEqual(['report', 'notice'])
+      expect(prompt).toContain('1 of your sessions still works: give a short update')
+    } finally {
+      plane.shutdown()
+    }
+  })
+
+  test('a parent that stops the last session of the batch itself still gets the report that waited', async () => {
+    const { backend, plane, orchestrator, updates, first, second } = await batch()
+    try {
+      const threadOfFirst = backend.threads[backend.requests.findIndex((request) => request.prompt.includes('part one'))]!
+      backend.complete(threadOfFirst, 'one done')
+      await until(() => updates.some((update) => update.phase === 'settled'))
+      expect(orchestrator.stop('solus-sender', second.sessionId)).toBe(true)
+      await orchestratorRun(backend, 'thread-2')
+      expect(reportsIn(orchestratorRuns(backend, 'thread-2')[0]!).map((report) => report.messageId)).toEqual([first.exchangeId])
+    } finally {
+      plane.shutdown()
+    }
+  })
+
+  test('a stopped parent is not told later about a report that waited', async () => {
+    const { backend, plane, orchestrator, updates, first, threadOf } = await batch()
+    try {
+      backend.complete(threadOf(first.sessionId), 'one done')
+      await until(() => updates.some((update) => update.phase === 'settled'))
+      expect(orchestrator.progressOf(first.exchangeId)?.state).toBe('reply_queued')
+      orchestrator.cancelSentBy('solus-sender')
+      await until(() => orchestrator.progressOf(first.exchangeId)?.state === 'settled')
+      expect(orchestratorRuns(backend, 'thread-2')).toEqual([])
+    } finally {
+      plane.shutdown()
+    }
+  })
+
+  test('each report names its session with the link that shows as the session chip', async () => {
+    const { backend, plane, first, second, threadOf } = await batch()
+    try {
+      backend.complete(threadOf(first.sessionId), 'one done')
+      backend.complete(threadOf(second.sessionId), 'two done')
+      await orchestratorRun(backend, 'thread-2')
+      const links = reportsIn(orchestratorRuns(backend, 'thread-2')[0]!).map((report) => report.link)
+      expect(links.map((link) => parseSessionHref(/\((session:[^)]+)\)$/.exec(link ?? '')?.[1] ?? '')?.sessionId)).toEqual([first.sessionId, second.sessionId])
+    } finally {
+      plane.shutdown()
+    }
+  })
 })
 
 /** Resolves once the orchestrator has woken the sender's model. */
@@ -1293,7 +1404,9 @@ describe('how a turn ended', () => {
 describe('rate limits', () => {
   const inAnHour = () => Math.ceil((Date.now() + 3_600_000) / 1000) * 1000
 
-  test('a child parked on a limit shows it, tells the parent once, and resumes on its own', async () => {
+  // WHY: a limit resumes on its own, so it needs no judgment from the parent.
+  // The card shows it; the parent's model is not woken for it.
+  test('a child parked on a limit shows it on the card, wakes nobody, and resumes on its own', async () => {
     const { backend, plane, orchestrator, updates, senderQueue } = await sessions()
     try {
       const sent = await orchestrator.send('solus-sender', 'solus-target', { prompt: 'long job', delivery: 'queue', notify: true })
@@ -1315,14 +1428,14 @@ describe('rate limits', () => {
       // queue for the reset — not on a decision nobody at the child's tab makes.
       expect(updates.some((update) => update.phase === 'settled')).toBe(false)
       expect(parkedForReset).toHaveLength(1)
-      await until(() => senderQueue.size === 1)
+      expect(senderQueue.size).toBe(0)
 
-      // The limit ends: the same message runs again, and the unread notice goes.
+      // The limit ends: the same message runs again.
       expect(plane.rateLimitPark.resolveRateLimit({ session: { sessionId: 'solus-target' } } as IpcContext, 'send_now', HOST_ACTOR)).toBe(true)
       await backend.started(4)
       const parkedAt = updates.findIndex((update) => update.phase === 'rate_limited')
       await until(() => updates.findLastIndex((update) => update.phase === 'accepted' && update.state === 'running') > parkedAt)
-      await until(() => senderQueue.size === 0)
+      expect(senderQueue.size).toBe(0)
       backend.complete('thread-1', 'finished after the reset')
       await until(() => updates.some((update) => update.phase === 'settled'))
       expect(updates.find((update) => update.phase === 'settled')).toMatchObject({ messageId: sent.exchangeId, status: 'completed', replyText: 'finished after the reset' })
@@ -1385,18 +1498,30 @@ describe('rate limits', () => {
     }
   })
 
-  test('an idle parent reads the limit notice, with the reset time', async () => {
-    const { backend, plane, orchestrator } = await sessions()
+  // WHY: the person sees each session's card and update line. When they talk
+  // to the parent, its model must know the same facts, or it contradicts the
+  // thread: a limit it was not woken for, and a report that waits for its batch.
+  test("the parent's own turn is told where its sessions stand", async () => {
+    const { backend, plane, orchestrator, updates } = await sessions()
     try {
+      expect(orchestrator.standingOf('solus-sender')).toBeNull()
       await orchestrator.send('solus-sender', 'solus-target', { prompt: 'long job', delivery: 'queue', notify: true })
       backend.complete('thread-2', 'waiting')
       backend.complete('thread-1', 'first')
       await backend.started(3)
+      expect(orchestrator.standingOf('solus-sender')).toContain('sessionId=solus-target')
+      expect(orchestrator.standingOf('solus-sender')).toContain('still works')
       backend.rateLimit('thread-1', inAnHour())
-      await orchestratorRun(backend, 'thread-2')
-      expect(parseOrchestrationItems(orchestratorRuns(backend, 'thread-2')[0]!)).toEqual([{ type: 'notice', notice: expect.objectContaining({
-        kind: 'rate_limited', sessionId: 'solus-target', limitType: 'Codex 5h', resetsAt: expect.any(Number),
-      }) }])
+      await until(() => updates.some((update) => update.phase === 'rate_limited'))
+      expect(orchestrator.standingOf('solus-sender')).toContain('paused by a rate limit until')
+      // No prompt woke the parent for the limit.
+      expect(orchestratorRuns(backend, 'thread-2')).toEqual([])
+
+      // The person's own message to the parent carries it.
+      await plane.runTurn({ target: { kind: 'session', sessionId: 'solus-sender' }, sessionId: 'solus-sender', input: input(), tools: [], options: { prompt: 'how is it going?', promptSource: 'user' } })
+      const asked = await backend.run((request) => request.prompt === 'how is it going?')
+      expect(asked.systemPrompt).toContain('Sessions you started, as the user sees them now:')
+      expect(asked.systemPrompt).toContain('paused by a rate limit until')
     } finally {
       plane.shutdown()
     }

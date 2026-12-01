@@ -143,8 +143,6 @@
 {@const hasSummaryRow =
   !live &&
   (body.length > 0 || turn.end?.kind === "failed")}
-<!-- The parent's message about its children is one entry: its subject line
-   and its words stay together, so what the turn ran follows the words. -->
 {@const relayTurn = isRelayTurn(turn)}
 {#snippet turnContent()}
 {#if settledSetupCard}
@@ -167,7 +165,7 @@
       : undefined}
   />
 {/snippet}
-{#if hasSummaryRow && !relayTurn}
+{#if hasSummaryRow}
   {@render summaryRow()}
 {/if}
 <!-- One keyed list for the whole turn: ending or folding it changes a
@@ -190,7 +188,7 @@
         hidden={folds && !live && !expanded}
         class:is-open={itemIdx < body.length && !live && expanded}
       >
-        {#if hasSummaryRow && !relayTurn && itemIdx === body.length}<div class="turn-rule"></div>{/if}
+        {#if hasSummaryRow && itemIdx === body.length}<div class="turn-rule"></div>{/if}
         <TurnBody visible={!folds || live || expanded}>
           {#if item.kind === "tool-group"}
             <!-- §16 — the transcript keeps its order, but the row at
@@ -242,12 +240,9 @@
     {/each}
   </div>
 {/if}
-{#if hasSummaryRow && relayTurn}
-  {@render summaryRow()}
-{/if}
 {/snippet}
-<!-- The parent's message about its children is one entry of the meta thread:
-   a rail runs down its head, its words, and what the turn ran. -->
+<!-- The parent's reply about its sessions reads as any reply; a question a
+   session still waits on shows below it. -->
 {#if relayTurn && turn.lead?.kind === "system"}
   <RelayEntry message={turn.lead.message} {tabId}>{@render turnContent()}</RelayEntry>
 {:else}

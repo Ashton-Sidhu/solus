@@ -44,9 +44,10 @@ export class ProviderHandoffs {
     yield* this.previousWork.get(sessionId)?.values() ?? []
   }
 
+  /** The task list has work, or a backend reports work of a thread of the session. */
   hasBackgroundWork(sessionId: string): boolean {
+    if (this.rt.backgroundTasks.isRunning(sessionId)) return true
     for (const session of this.backgroundSessions(sessionId)) {
-      if (session.backgroundTaskIds?.size) return true
       const threadId = session.agentSessionId
       if (threadId && this.rt.backendFor(session.backendId).hasBackgroundTasks?.(threadId)) return true
     }
@@ -250,7 +251,7 @@ export class ProviderHandoffs {
     this.rt.orchestration?.senderTurnEnded(sessionId)
     this.rt.orchestration?.backgroundEnded(sessionId)
     const backend = this.rt.backendFor(fromProvider)
-    if (session && (session.backgroundTaskIds?.size || backend.hasBackgroundTasks?.(oldAgentSessionId)
+    if (session && (this.rt.backgroundTasks.ofThread(sessionId, oldAgentSessionId).length || backend.hasBackgroundTasks?.(oldAgentSessionId)
       || backend.isSessionRunning(oldAgentSessionId))) {
       const previous = this.previousWork.get(sessionId) ?? new Map()
       previous.set(oldAgentSessionId, session)

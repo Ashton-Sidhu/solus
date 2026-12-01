@@ -123,7 +123,7 @@ describe('integration OAuth', () => {
     const probe = await probeAddress(url)
     if (probe.outcome !== 'oauth') throw new Error('Expected Google OAuth.')
     expect(probe.auth.registration).toBe('client-required')
-    expect(probe.auth.firstParty).toBeUndefined()
+    expect(probe.auth.firstParty).toBe('google-workspace')
     const checked: string[] = []
     const { oauth, finished, store } = setup(Date.now, (async (input: string | URL | Request, init?: RequestInit) => {
       const href = String(input)
@@ -167,6 +167,34 @@ describe('integration OAuth', () => {
       expect(checked).toEqual(['server/discover', 'tools/list'])
       expect(finished.at(-1)?.event.outcome).toBe('connected')
       expect(store.get(integration.id, ALICE.personKey)?.label).toBe('ada@example.com')
+    } finally {
+      integration = original
+    }
+  })
+
+  test('without an owner client, a Google-hosted server signs in only through the Solus account', async () => {
+    const { probeAddress } = await import('@solus/server/integrations/integration-create')
+    const { IntegrationSignIn } = await import('@solus/contracts/integrations/integration-sign-in')
+    const original = integration
+    const url = 'https://calendarmcp.googleapis.com/mcp/v1'
+    const probe = await probeAddress(url)
+    if (probe.outcome !== 'oauth') throw new Error('Expected Google OAuth.')
+    const { oauth } = setup(Date.now, (async (input: string | URL | Request) => {
+      expect(String(input)).toBe('https://accounts.google.com/.well-known/openid-configuration')
+      return Response.json({ issuer: 'https://accounts.google.com', authorization_endpoint: 'https://accounts.google.com/o/oauth2/v2/auth', token_endpoint: 'https://oauth2.googleapis.com/token', response_types_supported: ['code'] })
+    }) as typeof fetch)
+    integration = { ...original, name: 'Google Calendar', url, auth: probe.auth }
+    try {
+      // WHY: Solus's Workspace client secret is confidential, so only Solus Cloud holds it; the client form is not required.
+      expect(new IntegrationSignIn(integration).signsInOnHost).toBe(false)
+      expect(new IntegrationSignIn(integration).needsOwnerClient).toBe(false)
+      // A development build has no Workspace client: a signed-out sign-in on the host says what to do.
+      await expect(startAs(ALICE, oauth)).rejects.toThrow('Sign in to Solus to connect with Solus for Google Workspace')
+      // The owner's own client takes its place on the host, and removing that client gives Solus's back.
+      integration.auth = await oauth.withOwnerClient(integration, { clientId: 'agent-client', clientSecret: 'agent-secret' })
+      expect(new IntegrationSignIn(integration).signsInOnHost).toBe(true)
+      integration.auth = await oauth.withOwnerClient(integration, null)
+      expect(new IntegrationSignIn(integration).firstParty).toBe('google-workspace')
     } finally {
       integration = original
     }

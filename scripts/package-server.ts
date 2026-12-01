@@ -191,6 +191,8 @@ export async function bundleServerEntry(entry: string, outfile: string): Promise
     '--define:import.meta.url=__filename',
     `--define:process.env.SOLUS_GOOGLE_CLIENT_ID=${JSON.stringify(process.env.SOLUS_GOOGLE_CLIENT_ID ?? '')}`,
     `--define:process.env.SOLUS_GOOGLE_CLIENT_SECRET=${JSON.stringify(process.env.SOLUS_GOOGLE_CLIENT_SECRET ?? '')}`,
+    `--define:process.env.SOLUS_GOOGLE_WORKSPACE_CLIENT_ID=${JSON.stringify(process.env.SOLUS_GOOGLE_WORKSPACE_CLIENT_ID ?? '')}`,
+    `--define:process.env.SOLUS_GOOGLE_WORKSPACE_CLIENT_SECRET=${JSON.stringify(process.env.SOLUS_GOOGLE_WORKSPACE_CLIENT_SECRET ?? '')}`,
     `--define:process.env.SOLUS_GITHUB_CLIENT_ID=${JSON.stringify(process.env.SOLUS_GITHUB_CLIENT_ID ?? '')}`,
     `--define:process.env.SOLUS_ATLASSIAN_CLIENT_ID=${JSON.stringify(process.env.SOLUS_ATLASSIAN_CLIENT_ID ?? '')}`,
     `--define:process.env.SOLUS_ATLASSIAN_CLIENT_SECRET=${JSON.stringify(process.env.SOLUS_ATLASSIAN_CLIENT_SECRET ?? '')}`,

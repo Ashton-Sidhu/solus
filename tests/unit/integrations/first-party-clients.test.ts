@@ -9,6 +9,7 @@ mock.module('node:sqlite', () => ({ DatabaseSync }))
 mock.module('@solus/server/providers/github/client-id', () => ({ GITHUB_CLIENT_ID: 'solus-github' }))
 mock.module('@solus/server/google/client-id', () => ({ GOOGLE_CLIENT_ID: 'solus-google' }))
 mock.module('@solus/server/google/client-secret', () => ({ GOOGLE_CLIENT_SECRET: 'desktop-secret' }))
+mock.module('@solus/server/google/workspace-client', () => ({ GOOGLE_WORKSPACE_CLIENT_ID: 'solus-workspace', GOOGLE_WORKSPACE_CLIENT_SECRET: 'workspace-desktop-secret' }))
 
 /**
  * First-party clients (docs/plans/mcp-integrations.md §13.1). What matters: a
@@ -63,6 +64,45 @@ describe('the registry', () => {
     expect(new IntegrationSignIn(GITHUB_MCP).needsOwnerClient).toBe(false)
     expect(new IntegrationSignIn(GITHUB_MCP).setupNeed).toBeNull()
     expect(new IntegrationSignIn({ auth: { kind: 'oauth', discover: 'x', registration: 'client-required' }, url: 'https://x.example/mcp' }).needsOwnerClient).toBe(true)
+  })
+})
+
+describe('Solus for Google Workspace', () => {
+  test('serves only Google\'s Workspace MCP servers; a signed-out sign-in on the host uses the build\'s own Desktop client', async () => {
+    const workspace = firstPartyClientById('google-workspace')
+    expect(workspace.serves('https://gmailmcp.googleapis.com/mcp/v1')).toBe(true)
+    // WHY: a token of Solus's Workspace app must never reach another server.
+    expect(workspace.serves('https://mcp.example.com/mcp')).toBe(false)
+    expect(workspace.signsInThroughAccount).toBe(true)
+    const { firstPartyOAuthClient } = await import('@solus/server/integrations/first-party')
+    // WHY: kept apart from the Google connection's app, so disconnecting Gmail can revoke its grant without ending that connection.
+    expect(firstPartyOAuthClient('google-workspace')).toMatchObject({ clientId: 'solus-workspace', clientSecret: 'workspace-desktop-secret' })
+    expect(firstPartyOAuthClient('google-workspace')?.clientId).not.toBe(firstPartyOAuthClient('google')?.clientId)
+  })
+})
+
+describe('a signed-out sign-in to a Google Workspace server', () => {
+  test('runs on the host with the build\'s Workspace client, Google\'s scopes, and no resource', async () => {
+    const { IntegrationOAuth } = await import('@solus/server/integrations/oauth')
+    const { googleWorkspaceAuth } = await import('@solus/server/integrations/google-workspace')
+    const { withActingScope } = await import('@solus/server/vault/acting-scope')
+    const { HOST_IDENTITY } = await import('@solus/server/execution/seats/acting-identity')
+    const url = 'https://gmailmcp.googleapis.com/mcp/v1'
+    const gmail: Integration = { ...GITHUB_MCP, id: 'int-gmail', slug: 'gmail', name: 'Gmail', url, auth: googleWorkspaceAuth(url)! }
+    const oauth = new IntegrationOAuth({
+      // SAFETY: a start reads only the saved client (none), the record, and discovery; nothing is saved before the callback.
+      connections: {} as never, integrations: { get: () => gmail }, vault: { save: () => {} }, clients: { client: () => null } as never,
+      events: { connectionChanged: () => {}, authFinished: () => {} },
+      fetch: async () => Response.json({ issuer: 'https://accounts.google.com', authorization_endpoint: 'https://accounts.google.com/o/oauth2/v2/auth', token_endpoint: 'https://oauth2.googleapis.com/token', response_types_supported: ['code'] }),
+    })
+    // No callback origin: the browser cannot reach the host, so the person pastes the loopback address it lands on.
+    const flow = await withActingScope({ identity: HOST_IDENTITY, personKey: 'local:owner' }, () => oauth.start(gmail, { fallbackHost: '127.0.0.1', fallbackPort: 4100 }))
+    if (flow.kind !== 'waiting') throw new Error(`expected waiting, got ${flow.kind}`)
+    const params = new URL(flow.url).searchParams
+    expect(params.get('client_id')).toBe('solus-workspace')
+    expect(params.get('scope')).toContain('https://www.googleapis.com/auth/gmail.modify')
+    expect(params.get('access_type')).toBe('offline')
+    expect(params.has('resource')).toBe(false)
   })
 })
 

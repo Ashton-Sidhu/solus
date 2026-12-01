@@ -3,6 +3,7 @@
   import { ArrowUp as ArrowUpIcon, MessageSquare as CommentIcon } from "@lucide/svelte";
   import * as TooltipUI from "@solus/workspace-ui/components/ui/tooltip";
   import { Button } from "../ui/button";
+  import { PAGE_PILL_ICON_BTN } from "../../lib/page-chrome";
   import DocumentShell from "../document-shell/DocumentShell.svelte";
   import { googleQuoteRange } from "../work/lib/google-comment-quote";
   import { ExternalCommentHighlights, updateExternalCommentHighlights, externalCommentRange } from "../work/lib/external-comment-highlights";
@@ -305,29 +306,26 @@
   placeholder="Start writing…"
 >
   {#snippet documentMeta()}
-    <!-- This snippet renders inside the shell's own verb cluster, so it wears
-         that cluster's raised pill, type rung and hover wash rather than a
-         look of its own — `doc-shell-header-btn` is scoped to the
-         shell and cannot reach markup passed in from here. Mobile puts the same
-         snippet in the compact toolbar row, whose buttons are 40px, and those
-         are keyed to the shell's own 767px query, so this matches it. -->
-    {#if readOnly}<span class="whitespace-nowrap text-[length:var(--text-chrome-dense)] text-(--solus-text-tertiary)" title={readOnlyReason}>Read-only</span>{/if}
-    <!-- A pill like the verbs either side of it: the glyph says what the
-         number counts, so the count needs no unit spelled out. The rail
-         appearing beside the page is the state, so the pill does not change. -->
+    <!-- This snippet renders inside the shell's editor controls pill, so its
+         items take that pill's item shape: a ghost pill button with the
+         pressed wash, as the file tree toggle beside a file has. -->
+    {#if readOnly}<span class="whitespace-nowrap px-2 text-[length:var(--text-chrome-dense)] text-(--solus-text-tertiary)" title={readOnlyReason}>Read-only</span>{/if}
+    <!-- The glyph says what the number counts, so the count needs no unit
+         spelled out. -->
     {#if workId && (comments.length > 0 || externalThreads.length > 0)}
-      <button
-        type="button"
-        class="inline-flex h-6.5 shrink-0 items-center gap-1.5 rounded-full bg-background px-2.5 text-workspace-chrome text-foreground tabular-nums shadow-[0_0_0_0.5px_color-mix(in_oklch,var(--foreground)_5%,transparent),0_2px_10px_color-mix(in_oklch,var(--foreground)_7%,transparent)] transition-colors hover:bg-[var(--wash-1)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--solus-accent-border) max-md:h-10 max-md:px-3.5"
+      <Button
+        variant="ghost"
+        size="sm"
+        class="{PAGE_PILL_ICON_BTN} h-7 cursor-pointer gap-1.5 px-2.5 text-workspace-chrome font-normal tabular-nums"
         onclick={() => (railOpen = !railOpen)}
         data-testid="toggle-comments"
         title={railOpen ? "Hide comments" : "Show comments"}
         aria-label={`${openThreadCount} open comment${openThreadCount === 1 ? "" : "s"} — ${railOpen ? "hide" : "show"}`}
         aria-pressed={railOpen}
       >
-        <CommentIcon class="size-[15px]" strokeWidth={1.5} aria-hidden="true" />
+        <CommentIcon strokeWidth={1.5} class="size-4" aria-hidden="true" />
         {openThreadCount}
-      </button>
+      </Button>
     {/if}
   {/snippet}
 

@@ -38,7 +38,8 @@
           commitCompletedRetentionDays(Number((event.target as HTMLInputElement).value));
           (event.target as HTMLInputElement).value = String(settings.sidebarCompletedRetentionDays);
         }}
-        class="h-auto w-9 rounded-none border-0 bg-transparent p-0 text-center text-xs font-medium tabular-nums shadow-none focus-visible:ring-0 dark:bg-transparent [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+        bare
+        class="w-9 text-center text-xs font-medium tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
       />
       <span class="mr-1 text-xs text-(--solus-text-tertiary)">d</span>
       <button

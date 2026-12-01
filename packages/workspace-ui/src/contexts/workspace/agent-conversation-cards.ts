@@ -1,6 +1,6 @@
 import type { AgentConversationRef, AgentConversationUpdate, AgentExchange, AgentExchangeStatus, AgentId, ExchangeProgress, Message, Session } from '@solus/contracts/types'
 import type { AgentConversationResultProjection } from '@solus/contracts/session-history'
-import { isSessionStartTool, orchestrationToolOf, parseOrchestrationItems, promptTitle, relaySourceOfUpdate, relaySourcesOf, type ExchangeOutcome, type OrchestrationItem, type RelaySource, type SessionOutput, type SessionReport } from '@solus/contracts/session-exchange'
+import { isSessionStartTool, orchestrationToolOf, parseOrchestrationItems, promptTitle, relaySourceOfUpdate, relaySourcesOf, tidyUpdateLine, updateLineOf, type ExchangeOutcome, type OrchestrationItem, type RelaySource, type SessionOutput, type SessionReport } from '@solus/contracts/session-exchange'
 import { z } from 'zod'
 import { isAgentNotice, nextMsgId } from './session.utils'
 import { agentIdSchema } from '@solus/contracts/types'
@@ -64,10 +64,16 @@ class CardIndex {
   private cardByExchange = new Map<string, Message>()
   /** Session id → its cards' exchange count; indices never renumber. */
   private countBySession = new Map<string, number>()
+  /** The ids of the update line rows in the transcript: a line shows once. */
+  private updateLineIds = new Set<string>()
+  /** Lines whose reports still wait for this conversation's model, read from a
+   *  saved transcript: they are its newest news, so they go at its end. */
+  private waitingLines: Message[] = []
 
   constructor(private readonly messages: Message[]) {
     for (const message of messages) {
       if (message.role === 'user' && !isAgentNotice(message.content)) this.currentBySession.clear()
+      if (message.updateLine) this.updateLineIds.add(message.id)
       const ref = message.agentConversationRef
       if (!ref) continue
       this.currentBySession.set(ref.sessionId, message)
@@ -152,6 +158,11 @@ class CardIndex {
     return this.cardByExchange.get(messageId)
   }
 
+  /** The card that started the session in this transcript, if this one did. */
+  startedCard(sessionId: string): Message | undefined {
+    return this.messages.find((message) => message.agentConversationRef?.sessionId === sessionId && message.agentConversationRef.origin === 'created')
+  }
+
   latestCard(sessionId: string): Message | undefined {
     for (let i = this.messages.length - 1; i >= 0; i--) {
       if (this.messages[i]!.agentConversationRef?.sessionId === sessionId) return this.messages[i]
@@ -159,22 +170,43 @@ class CardIndex {
     return undefined
   }
 
-  /** The source as its card knows it: its name, its host, and when this
-   *  conversation sent the message the update answers. */
+  /** Adds the row that tells the person what a session did, in the line the
+   *  session wrote for them: once for each reply, and none for a reply with no
+   *  line or a session with no card here (docs/plans/meta-thread.md). With
+   *  `atEnd`, the row waits for `showWaitingLines`. */
+  showUpdateLine(sessionId: string, messageId: string | undefined, text: string | null, timestamp: number, atEnd = false): void {
+    const id = `update-line:${messageId ?? sessionId}`
+    const ref = ((messageId && this.card(messageId)) || this.latestCard(sessionId))?.agentConversationRef
+    if (!text || !ref || this.updateLineIds.has(id)) return
+    this.updateLineIds.add(id)
+    // The card that started the session carries the session's own name.
+    const title = this.startedCard(sessionId)?.agentConversationRef?.title ?? ref.title
+    const row: Message = {
+      id, role: 'system', content: '', timestamp,
+      updateLine: { sessionId, provider: ref.provider, title, text: tidyUpdateLine(text, title), ...(ref.serverId && { serverId: ref.serverId }) },
+    }
+    if (atEnd) this.waitingLines.push(row)
+    else this.messages.push(row)
+  }
+
+  /** The end of a saved transcript: the lines that waited for it. */
+  showWaitingLines(): void {
+    this.messages.push(...this.waitingLines)
+    this.waitingLines = []
+  }
+
+  /** The source as its card knows it: its name, and the card that holds its open question. */
   named(source: RelaySource): RelaySource {
     const card = (source.messageId && this.card(source.messageId)) || this.latestCard(source.sessionId)
     const ref = card?.agentConversationRef
     if (!card || !ref) return source
-    const exchange = ref.exchanges.find((candidate) => candidate.messageId === source.messageId)
-    return {
-      ...source, title: ref.title, provider: source.provider ?? ref.provider, cardId: card.id,
-      ...(ref.serverId && { serverId: ref.serverId }),
-      ...(exchange && { since: exchange.dispatchedAt }),
-      ...(exchange?.settledAt !== undefined && { until: exchange.settledAt }),
-    }
+    // A card that a message opened is named after that message; the card that
+    // started the session carries the session's own name.
+    const title = this.startedCard(source.sessionId)?.agentConversationRef?.title ?? ref.title
+    return { ...source, title, provider: source.provider ?? ref.provider, cardId: card.id }
   }
 
-  /** The row that leads the parent's message about these sessions. */
+  /** The row that leads the parent's reply about these sessions. */
   relayRow(sources: readonly RelaySource[], id: string, timestamp: number): Message | null {
     return sources.length ? { id, role: 'system', content: '', relay: sources.map((source) => this.named(source)), timestamp } : null
   }
@@ -342,6 +374,7 @@ export class AgentConversationCards {
     if (ref) ref.starting = undefined
     exchange.toolCallCount = update.toolCallCount
     exchange.settledAt = update.settledAt
+    index.showUpdateLine(update.sessionId, update.messageId, update.updateLine ?? null, update.settledAt)
   }
 
   private stopped(index: CardIndex, sessionId: string): void {
@@ -435,7 +468,18 @@ export class TranscriptAgentConversations {
       })
       applyProgress(exchange, result?.progress)
       this.settleWaited(exchange, result, timestamp)
+      this.showWaitingLine(input.session_id, result, timestamp)
     }
+  }
+
+  /** The line of a reply that no row of this transcript carries: its report still waits, or none is sent. */
+  private showWaitingLine(sessionId: string, result: AgentConversationResultProjection | undefined, timestamp: number): void {
+    this.index.showUpdateLine(sessionId, result?.messageId, result?.progress?.updateLine ?? null, timestamp, true)
+  }
+
+  /** The transcript is read to its end: the lines that waited for it go there. */
+  finish(): void {
+    this.index.showWaitingLines()
   }
 
   /** One card for each session a start_sessions row started; each result names its place in the list. */
@@ -457,6 +501,7 @@ export class TranscriptAgentConversations {
       })
       applyProgress(exchange, result.progress)
       this.settleWaited(exchange, result, timestamp)
+      this.showWaitingLine(result.sessionId, result, timestamp)
     }
   }
 
@@ -490,6 +535,8 @@ export class TranscriptAgentConversations {
     if (ref && report.provider) ref.provider = report.provider
     settle(exchange, report)
     exchange.settledAt = timestamp
+    // Only a report that did not wake this conversation showed its line to the person.
+    this.index.showUpdateLine(report.sessionId, report.messageId, report.updateShown ? updateLineOf(report.reply) : null, timestamp)
     // The same turn answered these messages too; the report stands for them.
     for (const messageId of report.alsoMessageIds ?? []) {
       const answered = this.index.exchange(messageId, report.sessionId)

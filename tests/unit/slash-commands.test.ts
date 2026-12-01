@@ -1,10 +1,16 @@
 import { describe, expect, mock, test } from 'bun:test'
 import { asHostApi } from '@solus/client-core/host-api'
 import type { SlashCommandRunContext } from '@solus/workspace-ui/components/input/slash-commands'
+import type { AgentAuthTarget } from '@solus/contracts/agent-auth'
 
 // The sign-in commands use renderer stores. Parsing and clearing a draft do not.
+const started: Array<{ serverId: string; sessionId: string; target: AgentAuthTarget }> = []
 mock.module('@solus/workspace-ui/contexts', () => ({
-  agentAuthStore: {}, seatsStore: {}, seatProviderOf: () => null,
+  agentAuthStore: {
+    start: (serverId: string, sessionId: string, target: AgentAuthTarget) => { started.push({ serverId, sessionId, target }) },
+  },
+  seatsStore: {},
+  seatProviderOf: (provider: string | null) => provider,
 }))
 const { SLASH_COMMANDS, parseReviewCommand } = await import('@solus/workspace-ui/components/input/slash-commands')
 
@@ -45,5 +51,50 @@ describe('Solus slash commands', () => {
     clear?.run?.(context)
 
     expect(clearedConversations).toBe(1)
+  })
+
+  // WHY: a person signs in to Claude Design or an MCP server before their first
+  // message, from the new-session draft. The card stands where the command ran,
+  // and a draft's session takes the draft's id, so keying the flow by that id
+  // keeps the card on screen when the draft becomes a conversation.
+  describe('a sign-in command run from a draft', () => {
+    const fromDraft = (argument: string): SlashCommandRunContext & { notices: string[] } => {
+      const notices: string[] = []
+      return {
+        notices,
+        api: asHostApi({}),
+        argument,
+        serverId: 'host-1',
+        sessionId: null,
+        draftId: 'draft-1',
+        provider: 'claude-code',
+        // SAFETY: the sign-in commands read only the working directory of the IPC context.
+        ipcContext: { session: { workingDirectory: '/repo' } } as never,
+        clearCurrentConversation: () => {},
+        addSystemMessage: (message) => notices.push(message),
+        appendGlobalInstructions: () => {},
+        requestInputFocus: () => {},
+      }
+    }
+    const command = (name: string) => SLASH_COMMANDS.find((each) => each.command === name)!
+
+    test('/design-login starts the sign-in for the draft', () => {
+      started.length = 0
+      const context = fromDraft('')
+      command('/design-login').run?.(context)
+      expect(started).toEqual([{ serverId: 'host-1', sessionId: 'draft-1', target: { kind: 'claude-design' } }])
+      expect(context.notices).toEqual([])
+    })
+
+    test('/mcp login starts the sign-in for the draft', () => {
+      started.length = 0
+      const context = fromDraft('sentry')
+      command('/mcp login').run?.(context)
+      expect(started).toEqual([{
+        serverId: 'host-1',
+        sessionId: 'draft-1',
+        target: { kind: 'mcp', provider: 'claude-code', server: 'sentry', cwd: '/repo' },
+      }])
+    })
   })
 })

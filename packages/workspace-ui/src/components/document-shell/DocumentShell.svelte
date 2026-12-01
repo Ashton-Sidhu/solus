@@ -46,6 +46,8 @@
   import { createHtmlBlockExtension } from "../editor/htmlBlockExtension";
   import { createMermaidBlockExtension } from "../editor/mermaidBlockExtension";
   import EditorVoiceControl from "../input/EditorVoiceControl.svelte";
+  import { Button } from "../ui/button";
+  import { PAGE_PILL_GROUP, PAGE_PILL_ICON_BTN } from "../../lib/page-chrome";
   import ParentPageCrumb from "../ui/list-page/ParentPageCrumb.svelte";
 
   interface Props {
@@ -743,14 +745,19 @@
     <!-- Right: verbs only. Word count moved to the document's own byline and
          find is ⌘F — neither is a button here any more. -->
     <div class="doc-shell-header-actions flex shrink-0 items-center gap-1.5">
-      {@render voiceControl()}
-      <button
-        type="button"
-        class="doc-shell-header-btn"
-        onclick={() => editorRef?.toggleMode()}
-        title={editorMode === "rich" ? "View raw markdown" : "View rendered editor"}
-      >{editorMode === "rich" ? "Markdown" : "Editor"}</button>
-      {@render documentMeta?.()}
+      <!-- The editor's own controls share one pill, the same shape as the
+           document actions' pill beside them. -->
+      <div role="group" aria-label="Editor controls" class={PAGE_PILL_GROUP}>
+        {@render voiceControl()}
+        <Button
+          variant="ghost"
+          size="sm"
+          class="{PAGE_PILL_ICON_BTN} h-7 cursor-pointer px-2.5 text-workspace-chrome font-normal"
+          onclick={() => editorRef?.toggleMode()}
+          title={editorMode === "rich" ? "View raw markdown" : "View rendered editor"}
+        >{editorMode === "rich" ? "Markdown" : "Editor"}</Button>
+        {@render documentMeta?.()}
+      </div>
       {@render toolbarActions()}
     </div>
     {:else}
@@ -763,18 +770,21 @@
     <div class="doc-shell-toolbar-row flex items-center gap-1">
       {#if renaming}
       {@render renameField()}
+      {@render documentMeta?.()}
       {:else}
       <button type="button" disabled={readOnly} class="doc-shell-toolbar-btn" class:active={overflowOpen} aria-pressed={overflowOpen} onclick={() => (overflowOpen = !overflowOpen)} title="Formatting" aria-label="Formatting"><TextAaIcon size={14} /></button>
 
       <div class="min-w-2 flex-auto"></div>
 
       {#if contentsOpensFromHeader}{@render contentsTrigger()}{/if}
-      {@render voiceControl()}
-      <button type="button" class="doc-shell-header-btn doc-shell-header-btn--icon" onclick={() => editorRef?.toggleMode()} title={editorMode === "rich" ? "View raw markdown" : "View rendered editor"} aria-label="Toggle markdown view">
-        {#if editorMode === "rich"}<MarkdownLogoIcon size={14} />{:else}<TextAaIcon size={14} />{/if}
-      </button>
+      <div role="group" aria-label="Editor controls" class={PAGE_PILL_GROUP}>
+        {@render voiceControl()}
+        <Button variant="ghost" size="icon-sm" class="{PAGE_PILL_ICON_BTN} cursor-pointer" onclick={() => editorRef?.toggleMode()} title={editorMode === "rich" ? "View raw markdown" : "View rendered editor"} aria-label="Toggle markdown view">
+          {#if editorMode === "rich"}<MarkdownLogoIcon strokeWidth={1.5} class="size-4" />{:else}<TextAaIcon strokeWidth={1.5} class="size-4" />{/if}
+        </Button>
+        {@render documentMeta?.()}
+      </div>
       {/if}
-      {@render documentMeta?.()}
       {@render toolbarActions()}
     </div>
 
@@ -1020,65 +1030,21 @@
     outline-offset: 0.125rem;
     border-radius: 0.25rem;
   }
-  /* The header's own verbs are raised pills, as tall as the grouped pills
-     WorkHeaderActions puts beside them. */
-  .doc-shell-header-btn {
-    flex-shrink: 0;
-    height: 2rem;
-    padding: 0 0.625rem;
-    border-radius: 9999px;
-    font-size: var(--text-workspace-chrome);
-    font-weight: 400;
-    background: var(--background);
-    color: var(--foreground);
-    box-shadow:
-      0 0 0 0.5px color-mix(in oklch, var(--foreground) 5%, transparent),
-      0 2px 10px color-mix(in oklch, var(--foreground) 7%, transparent);
-    border: none;
-    cursor: pointer;
-    transition:
-      background var(--duration-quick) var(--ease-premium),
-      color var(--duration-quick) var(--ease-premium);
-  }
-  .doc-shell-header-btn:hover {
-    background: var(--wash-1);
-  }
-  /* The compact row's Markdown toggle: a glyph on the microphone's circle. */
-  .doc-shell-header-btn--icon {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 2rem;
-    padding: 0;
-  }
-  .doc-shell-header-btn--icon :global(svg) {
-    width: 15px;
-    height: 15px;
-    stroke-width: 1.5;
-  }
-  /* The microphone is the input bar's control, so the header gives it the
-     row's pill from here rather than changing it everywhere. */
+  /* The microphone is the input bar's control, so the header fits it to the
+     pill's items from here rather than changing it everywhere. Its recording
+     states keep their own fills. */
   .doc-shell-voice :global(.rc-bar-mic) {
-    width: 2rem;
-    height: 2rem;
+    width: 1.75rem;
+    height: 1.75rem;
     border-radius: 9999px;
-    background: var(--background);
-    color: var(--foreground);
-    box-shadow:
-      0 0 0 0.5px color-mix(in oklch, var(--foreground) 5%, transparent),
-      0 2px 10px color-mix(in oklch, var(--foreground) 7%, transparent);
   }
   .doc-shell-voice :global(.rc-bar-mic svg) {
-    width: 15px;
-    height: 15px;
+    width: 1rem;
+    height: 1rem;
     stroke-width: 1.5;
   }
   .doc-shell-voice :global(.rc-bar-mic:enabled:hover) {
-    background: var(--wash-1);
-  }
-  .doc-shell-header-btn:focus-visible {
-    outline: 0.125rem solid var(--solus-accent-border);
-    outline-offset: 0.0625rem;
+    background: var(--muted);
   }
   .doc-shell-header-actions {
     /* Reserve the room the pane's floating chrome cluster occupies so the
@@ -1288,10 +1254,6 @@
       height: 2.5rem;
       border-radius: 0.5rem;
     }
-    .doc-shell-header-btn--icon {
-      width: 2.5rem;
-      height: 2.5rem;
-    }
     .doc-shell-toolbar-btn :global(svg) {
       width: 1.1875rem;
       height: 1.1875rem;
@@ -1313,8 +1275,7 @@
 
   @media (prefers-reduced-motion: reduce) {
     .doc-shell-contents-btn,
-    .doc-shell-toolbar-btn,
-    .doc-shell-header-btn {
+    .doc-shell-toolbar-btn {
       transition: none !important;
     }
     .doc-shell-toolbar-btn:active {

@@ -998,7 +998,8 @@ export interface SolusAPI {
   /** Interrupt a session, by Solus's id or the provider thread a card holds. */
   stopSession(sessionId: string): Promise<boolean>
   /** Stop the background tasks a session's agent left running, without
-   *  interrupting its turn. False when there is nothing to stop. */
+   *  interrupting its turn. True when nothing runs, after it tells the clients
+   *  so; false when work still runs. */
   stopBackgroundTasks(sessionId: string): Promise<boolean>
   stopSessionSubagent(sessionId: string, toolId: string): Promise<boolean>
   /** Stop the worktree setup that runs now and start its prompt in the project

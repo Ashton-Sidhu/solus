@@ -178,38 +178,47 @@
   data-testid="diff-toolbar"
 >
   <div class="toolbar-section toolbar-left">
-    {#if commitSha}
-      <TooltipUI.Root>
-        <TooltipUI.Trigger>
-          {#snippet child({ props: tooltipProps })}
-            <button
-              {...tooltipProps}
-              type="button"
-              onclick={onClearCommitScope}
-              disabled={!onClearCommitScope}
-              aria-label={`Showing commit ${commitSha.slice(0, 7)}. View all changes`}
-              class="no-drag inline-flex shrink-0 cursor-pointer items-center gap-1.5 border-0 h-6.5 rounded-full bg-background px-2.5 text-workspace-chrome shadow-[0_0_0_0.5px_color-mix(in_oklch,var(--foreground)_5%,transparent),0_1px_6px_color-mix(in_oklch,var(--foreground)_6%,transparent)] transition-colors hover:bg-[var(--wash-1)] font-mono text-(--solus-accent) focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--solus-accent-border) disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:tap-area"
-            >
-              <GitCommitIcon size={15} strokeWidth={1.5} />
-              <span>{commitSha.slice(0, 7)}</span>
-            </button>
-          {/snippet}
-        </TooltipUI.Trigger>
-        <TooltipUI.Content value={"View all changes"} />
-      </TooltipUI.Root>
-    {/if}
+    <!-- The commit and the change summary share one pill, the same shape as
+         the actions pill on the right. It may shrink, so the summary
+         truncates first. -->
+    <div
+      role="group"
+      aria-label="Diff scope"
+      class="no-drag pointer-events-auto flex min-w-0 items-center gap-0.5 rounded-full bg-background p-0.5 shadow-[0_0_0_0.5px_color-mix(in_oklch,var(--foreground)_5%,transparent),0_1px_6px_color-mix(in_oklch,var(--foreground)_6%,transparent)]"
+    >
+      {#if commitSha}
+        <TooltipUI.Root>
+          <TooltipUI.Trigger>
+            {#snippet child({ props: tooltipProps })}
+              <button
+                {...tooltipProps}
+                type="button"
+                onclick={onClearCommitScope}
+                disabled={!onClearCommitScope}
+                aria-label={`Showing commit ${commitSha.slice(0, 7)}. View all changes`}
+                class="no-drag inline-flex shrink-0 cursor-pointer items-center gap-1.5 border-0 h-7 rounded-full bg-transparent px-2.5 text-workspace-chrome transition-colors hover:bg-[var(--wash-1)] font-mono text-(--solus-accent) focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--solus-accent-border) disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:tap-area"
+              >
+                <GitCommitIcon strokeWidth={1.5} class="size-4" />
+                <span>{commitSha.slice(0, 7)}</span>
+              </button>
+            {/snippet}
+          </TooltipUI.Trigger>
+          <TooltipUI.Content value={"View all changes"} />
+        </TooltipUI.Root>
+      {/if}
 
-    <ChangeSummaryPopover
-      branchLabel={branchLabel || "Changed files"}
-      additions={headerStats?.additions ?? 0}
-      deletions={headerStats?.deletions ?? 0}
-      files={changedFiles}
-      baseLabel={targetBranch}
-      scopeLabel={mode === "working-tree" ? "working tree" : selectedTurnLabel}
-      {selectedKinds}
-      {onSelectKinds}
-      {onOpenFile}
-    />
+      <ChangeSummaryPopover
+        branchLabel={branchLabel || "Changed files"}
+        additions={headerStats?.additions ?? 0}
+        deletions={headerStats?.deletions ?? 0}
+        files={changedFiles}
+        baseLabel={targetBranch}
+        scopeLabel={mode === "working-tree" ? "working tree" : selectedTurnLabel}
+        {selectedKinds}
+        {onSelectKinds}
+        {onOpenFile}
+      />
+    </div>
     {#if viewedStatus}
       <span
         class="min-w-0 truncate text-xs tabular-nums {viewedStatus.error ? 'text-destructive' : 'text-(--solus-text-tertiary)'}"
@@ -381,10 +390,10 @@
       <button
         type="button"
         onclick={onOpenFiles}
-        class="no-drag hidden shrink-0 cursor-pointer items-center gap-1.5 border-0 h-6.5 rounded-full bg-background px-2.5 text-workspace-chrome text-foreground shadow-[0_0_0_0.5px_color-mix(in_oklch,var(--foreground)_5%,transparent),0_1px_6px_color-mix(in_oklch,var(--foreground)_6%,transparent)] transition-colors hover:bg-[var(--wash-1)] font-secondary focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--solus-accent-border) pointer-coarse:tap-area max-md:flex [-webkit-tap-highlight-color:transparent]"
+        class="no-drag hidden shrink-0 cursor-pointer items-center gap-1.5 border-0 h-8 rounded-full bg-background px-2.5 text-workspace-chrome text-foreground shadow-[0_0_0_0.5px_color-mix(in_oklch,var(--foreground)_5%,transparent),0_1px_6px_color-mix(in_oklch,var(--foreground)_6%,transparent)] transition-colors hover:bg-[var(--wash-1)] font-secondary focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--solus-accent-border) pointer-coarse:tap-area max-md:flex [-webkit-tap-highlight-color:transparent]"
         aria-label="Browse changed files"
       >
-        <SidebarSimpleIcon size={15} strokeWidth={1.5} />
+        <SidebarSimpleIcon strokeWidth={1.5} class="size-4" />
         <span class="tabular-nums">{filesCount}</span>
       </button>
     {/if}

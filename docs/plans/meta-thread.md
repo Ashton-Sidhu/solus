@@ -2,10 +2,13 @@
 
 A person who starts work in many sessions from one conversation must hear about
 that work in that conversation. The parent session hears from each child, and
-the parent's model tells the person in its own words. The thread reads as the
-parent reporting to the person: each of its messages about a child has a subject
-line, "Mobile reported back · 11:21 AM", and the parent's words follow at once. The
-child never speaks in the parent's thread.
+the parent's model tells the person in its own words, in an ordinary reply that
+names each session with the session chip. When a session ends and its report
+does not wake the parent, the thread shows one update line at once, with no turn
+of the parent's model: the session chip, then the rest of the sentence, which
+the session wrote for the person: "`Mobile` finished the offline queue and
+opened a pull request." The parent's model runs only when it must, so a batch of
+sessions costs one turn, not one turn for each session.
 
 ## Terms
 
@@ -20,12 +23,22 @@ child never speaks in the parent's thread.
 - **Relay** — the parent's reply to an update. It is in the parent's own words:
   what the child did, what the parent did about it, and what the person must
   decide, with a recommendation.
-- **Subject line** — the head of the parent's message about updates from its
-  children: each child as the agent card's row shows it (`AgentLinkRow`), with
-  its avatar, its name, what it did and when as the detail line ("Reported back
-  · 11:21 AM", `RELAY_STATE_VERBS`), its state mark at the row's edge, and the
-  chips of what it linked during the turn the update is about. The parent's
-  words follow it as the parent's reply. It is a system row with `relay`.
+- **Batch** — the sessions that one `start_sessions` call starts. A call that
+  starts one session makes no batch.
+- **Session link** — the markdown link of a session, `[title](session://ref?…)`,
+  which every client shows as the session chip. Each report and notice gives it
+  to the parent's model on a `Session:` line (`sessionLinkOf`).
+- **Update line** — what a session tells the person when its turn ends. The
+  session starts its reply with `Update: ` and the rest of a sentence that
+  begins with its name (`ANSWERING_ANOTHER_SESSION`, `updateLineOf`). The
+  thread shows the session chip, then that text, in the type of a reply. The
+  client makes it one sentence: no leading session name, a small first letter,
+  and a full stop (`tidyUpdateLine`). A parent gives each session a name of one
+  to three words, so the sentence reads well (the `title` of `start_sessions`).
+- **Relay row** — a system row with `relay` that leads the parent's reply to
+  updates. It draws nothing. It makes the reply a turn of its own, names the
+  sessions the reply is about for the message rail, and finds their open
+  questions.
 
 ## Decisions
 
@@ -50,47 +63,122 @@ child never speaks in the parent's thread.
 5. **A message up the tree is not part of the request it answers.** A child that
    messages its parent gets the reply, but its own report does not wait for that
    reply. Before, this was refused unless the agent set `report: false`.
-6. **The relay wording is sent with each update**: at most three short
-   sentences, the outcome first, with no branch names, commit ids, test counts,
-   or file names unless the person must act on them (`PARENT_PROMPT_GUIDANCE` in
+6. **The relay wording is sent with each update** (`PARENT_PROMPT_GUIDANCE` in
    `packages/contracts/src/session-exchange.ts`), so it works the same on every
-   provider. The runtime instructions say only that each child wakes the parent.
-7. **The subject line needs no new host data.** The delivered prompt is in the
-   parent's transcript as structured items. Each client reads it with
+   provider. The parent names each session with its session link, copied from
+   the `Session:` line, and says what the session did or that it is done. It
+   uses at most three short sentences for each session, the outcome first, with
+   no branch names, commit ids, test counts, or file names unless the person
+   must act on them. The link has no working directory, because the parent's
+   model writes it again in each reply and a client finds the session by its id.
+7. **A batch reports once.** The report of a session that ended well waits
+   while another session of its batch still works (`batchStillWorks`,
+   `ParentDelivery.hold`). It wakes nobody. The last report of the batch wakes
+   the parent with all of them in one prompt.
+   - A report of a failed or stopped session does not wait, so the parent can
+     start the work again while the others run.
+   - A question, a plan, or a permission does not wait: it wakes the parent at
+     once, as before. A card that is not a plain question (a secret, a sign-in,
+     a form or a link of an MCP server, a machine) is a question too; its notice
+     says what the session needs and that only the person can give it
+     (`CARD_ASKS`, `SessionNotice.ask`).
+   - A rate limit wakes nobody. The turn resumes on its own, and the card shows
+     the limit. A parent that waits in its tool call still hears it there.
+   - Each prompt for the parent carries every report that waits, so each turn
+     of the parent tells all the news.
+   - A parent that needs one result early starts that session in a call of its
+     own. The tool description and the runtime instructions say so.
+   - A message with `send_session` is not part of a batch: its report wakes the
+     sender when it is ready.
+   - A parent that stops the last session of a batch itself gets no report for
+     that session. The reports that waited go then (`ParentDelivery.release`).
+   - A person who stops the parent ends its wait: the reports that waited are
+     not delivered (`ParentDelivery.discardHeld`).
+   - The batch is not saved. A restart ends each open exchange, so every report
+     that was pending goes at once then.
+8. **Each prompt says if sessions still work.** After the guidance, the prompt
+   has one line: "2 of your sessions still work: give a short update, and keep
+   the summary for the final report", or "All your sessions are done: give the
+   final report" (`formatParentPrompt`, `openSessionsOf`). The line is before
+   the items, so a client that reads the prompt back takes no part of it for a
+   session's reply.
+9. **A session's update line shows when the session ends and its report does
+   not wake the parent.** The session writes it; the host adds no model call. A
+   reply with no `Update:` first line shows no line.
+   - The host decides (`settle`): the line shows when the report waits for its
+     batch, and for an independent session, which sends no report. A report
+     that wakes the parent shows no line, because the parent's reply tells the
+     person at once. The report records it (`SessionReport.updateShown`, the
+     head field `update_shown=1`), and the guidance tells the parent not to
+     repeat the line of such a report.
+   - Live: the `settled` update carries the line (`updateLine`), and each
+     client shows it (`CardIndex.showUpdateLine`; on mobile
+     `AgentCards.updateLine`). The parent's tab gets its unread mark.
+   - On reload: from a report with `update_shown=1` in the parent's transcript.
+     While a report still waits, and for an independent session, no row carries
+     the line, so the host gives it with the exchange's progress
+     (`ExchangeProgress.updateLine`). Desktop and web put such a line at the end
+     of the transcript, because it is the newest news (`showWaitingLines`).
+   - A line shows once for each reply (the row's id names the exchange).
+   - Desktop and web: `UpdateLine.svelte`, a system row with `updateLine`. It
+     moves in and shows its time on hover as a reply does, and it is a stop on
+     the message rail. A line that arrives while the parent's turn runs stays
+     in view when that turn folds (`isUpdateLine` in `turns.ts`). The session
+     record page shows it too.
+   - The session's own thread shows its reply without the `Update:` mark
+     (`replyWithoutUpdateMark`, desktop and web).
+   - Mobile: T3's info notice, "{session} {text}" (`apps/mobile/UPSTREAM.md`).
+10. **The thread shows nothing else for an update.** The delivered prompt is in
+   the parent's transcript as structured items. Each client reads it with
    `parseOrchestrationItems`, live from the `session-report` user message and
-   on reload from the history row, and names each session from its card
-   (`relaySourcesOf`). The report itself never shows as a message.
-   - Desktop and web: `RelaySubject.svelte`. The row leads a turn of its own,
-     so the parent's words are that turn's answer and stay in view when the
-     turn ends (`turns.ts`). The turn's own spacing sets the entry apart. In such
-     a turn the work row ("Worked for 7s") goes after the words, with no rule,
-     so the subject line and the words stay one entry (`isRelayTurn`,
-     `ConversationTurn.svelte`). The chips are the agent card's
-     (`RelayChips`, `ArtifactChipRow`), from the same list, with only what the
-     child linked during this turn (`turnArtifacts`): from when the parent sent
-     the message until the exchange settled, both on the host's clock, from the
-     card. A click on the row opens the session; Cmd-click opens it beside the
-     conversation. Each subject line
-     is a stop on the message rail ("Mobile reported back"). The session record
-     page shows the line without chips.
-   - Mobile: T3's info system notice, "{session} {verb}", above the parent's
-     reply (`apps/mobile/UPSTREAM.md`). The phone shows no linked chips
-     anywhere, so it gets none here.
-8. **A subject line goes where the parent's model read the update.** An update
-   that a waiting tool call received is in that call's result, not in a prompt.
-   - Live: the host marks the `settled`, `awaiting_input`, or `rate_limited`
-     update that ended the wait (`endedWait`), and the client adds the subject
-     line then (`relaySourceOfUpdate`).
-   - On reload: the result projection keeps the report or the notice that the
-     call received (`AgentConversationResultProjection.report` and `notice`),
-     and the client adds the subject line after the call's card.
+   on reload from the history row. The report itself never shows as a message.
+   - Desktop and web: the relay row leads a turn of its own
+     (`ConversationTurn.svelte`, `isRelayTurn`), which draws as any turn.
+     `RelayEntry.svelte` adds, below the parent's reply, any question, plan, or
+     approval that a session's card still waits on (`relayRequests`, through
+     `RelaySource.cardId`), to answer there; it goes once it is answered
+     anywhere. The card then shows no controls of its own, so they show one
+     time (`isAskedBelow`). Each relay row is a stop on the message rail
+     ("Mobile finished", `RELAY_STATE_VERBS`). The session record page shows no row for it.
+   - Mobile: a report or a notice adds no item to the thread but the update
+     line. The parent's reply names the session.
+11. **An update that a waiting tool call received is in that call's result,**
+    not in a prompt. Desktop and web put the relay row where the parent's model
+    read it.
+    - Live: the host marks the `settled`, `awaiting_input`, or `rate_limited`
+      update that ended the wait (`endedWait`), and the client adds the row
+      then (`relaySourceOfUpdate`).
+    - On reload: the result projection keeps the report or the notice that the
+      call received (`AgentConversationResultProjection.report` and `notice`),
+      and the client adds the row after the call's card.
 
 ## Cost
 
-Each update costs one turn of the parent's model. Updates that arrive while a
-prompt waits merge into that prompt. If this costs too much, a host setting can
-change rule 1 (for example, wake only when all children are done or one needs
-the person) with no change to the agent.
+The parent's model runs one turn for each batch, one for each session that
+fails while others work, and one for each notice. Updates that arrive while a
+prompt waits merge into that prompt. A notice that is withdrawn from a waiting
+prompt leaves the reports that went with it, so the parent can get one early
+update then.
+
+Known limits:
+
+- While a report waits for its batch, a reload reads its exchange as
+  `reply_queued`. The card shows the session as done from its execution, with
+  no line of its reply until the parent reads the report.
+- A session on another host has no record on this host, so its report has no
+  session link and the parent names it in plain words. Its update line still
+  shows, from its card.
+- A session that runs a host older than this change writes no `Update:` line,
+  so it shows none.
+- A person's own message to the parent does not carry the reports that wait.
+  It carries where each session stands, in one line each, with the update line
+  of a session that is done (`standingOf`, added to the system prompt of a turn
+  that no report started), so the parent does not contradict the thread.
+- A session that fails for lack of a sign-in to its provider shows the sign-in
+  notice on its card (`SeatNeededNotice`), on a host that gives the person a
+  seat. On a personal host the person signs in with `/login` in a tab.
+- Mobile shows the session's name in the update line as text, and the session's
+  own reply with its `Update:` mark. Both need a change to the upstream feed.
 
 ## Stored data
 
@@ -101,7 +189,7 @@ runner protocol, and the Solus API schema have no `intent`.
 
 A reader of the transcript mirror (`transcript-reads.ts`) keeps only the
 correlation facts of an orchestration result, not its report or notice. Such a
-reader shows no subject line for a waited update, and the card of that update does
+reader has no relay row for a waited update, and the card of that update does
 not settle. This was so before this change.
 
 ## Not in this change

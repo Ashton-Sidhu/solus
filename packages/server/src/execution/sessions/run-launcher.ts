@@ -310,7 +310,7 @@ export class RunLauncher {
       // is what ends the work the agent left running, held or not. A run that
       // is still live after a first Stop takes the second one (a force stop).
       if (session?.backendId === backend.id && session.agentSessionId && session.agentSessionId === handle.agentSessionId
-        && (isSessionBusyStatus(session.status) || hasOpenBackgroundQuery(session) || backend.isSessionRunning(session.agentSessionId))
+        && (isSessionBusyStatus(session.status) || hasOpenBackgroundQuery(session, this.rt.backgroundTasks) || backend.isSessionRunning(session.agentSessionId))
         && backend.cancelSession(session.agentSessionId)) return true
       // Before `session_init` the run has no thread to cancel by.
       if (!backend.getPendingHandles().includes(handle)) return false
@@ -321,7 +321,7 @@ export class RunLauncher {
       releaseRun()
       const session = this.rt.activeSessions.get(sessionId)
       const threadId = session?.agentSessionId
-      if (session?.backendId === backend.id && threadId && threadId === handle.agentSessionId && hasOpenBackgroundQuery(session)) {
+      if (session?.backendId === backend.id && threadId && threadId === handle.agentSessionId && hasOpenBackgroundQuery(session, this.rt.backgroundTasks)) {
         turn.onStop(() => backend.cancelSession(threadId))
       } else turn.closeStop()
     }
@@ -1296,6 +1296,10 @@ export class RunLauncher {
     if (request.exchangeIds?.length) {
       options.systemPrompt = [options.systemPrompt, ANSWERING_ANOTHER_SESSION].filter(Boolean).join('\n\n')
     }
+    // A turn that no report started must know what the person sees of the
+    // sessions it started: a report prompt says it itself.
+    const standing = options.via === 'session-report' ? null : this.rt.orchestration?.standingOf(sessionId)
+    if (standing) options.systemPrompt = [options.systemPrompt, standing].filter(Boolean).join('\n\n')
 
     // Confirm identified prompts to the sender too: its busy state can differ
     // from ours, leaving a pending steer instead of an optimistic message.

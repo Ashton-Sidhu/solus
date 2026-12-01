@@ -571,10 +571,10 @@ export function toolActivityTarget(name: string, input?: string): string {
 /** Formats elapsed activity time for the right-hand rail. */
 export function formatActivityDuration(ms: number): string {
   if (!Number.isFinite(ms) || ms < 0) return ''
-  const seconds = ms / 1000
-  if (seconds < 60) return `${Math.round(seconds)}s`
-  const minutes = Math.floor(seconds / 60)
-  return `${minutes}m ${Math.round(seconds % 60)}s`
+  // Round once, before the split: 25m 59.6s is 26m 0s, never "25m 60s".
+  const seconds = Math.round(ms / 1000)
+  if (seconds < 60) return `${seconds}s`
+  return `${Math.floor(seconds / 60)}m ${seconds % 60}s`
 }
 
 /** When a tool's work actually stopped. A backgrounded tool's `toolCompletedAt`

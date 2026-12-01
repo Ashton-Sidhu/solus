@@ -463,7 +463,8 @@
           aria-label="Search MCP servers"
           disabled={isOffline}
           onkeydown={onSearchKeydown}
-          class="h-10 min-w-0 flex-1 rounded-none border-0 bg-transparent p-0 text-workspace-chrome shadow-none focus-visible:ring-0 dark:bg-transparent"
+          bare
+          class="h-10 min-w-0 flex-1 text-workspace-chrome"
         />
         {#if catalog.query}
           <Button variant="ghost" size="icon-sm" class="shrink-0 text-muted-foreground" onclick={() => { catalog.setQuery(""); searchEl?.focus(); }} aria-label="Clear the search"><X size={14} /></Button>

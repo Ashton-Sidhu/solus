@@ -187,28 +187,28 @@
           aria-label={action ? `#${number}: ${action.title}` : `#${number}`}
         >
           {#if running}
-            <CircleNotchIcon size={13} class="shrink-0 animate-spin [animation-duration:0.9s]" aria-hidden="true" />
+            <CircleNotchIcon strokeWidth={1.5} class="size-4 shrink-0 animate-spin [animation-duration:0.9s]" aria-hidden="true" />
           {:else if layout === "band" && action}
             <!-- The glyph is what survives once the label drops, so it names the
                  move, not the pull request. -->
             {#if action.glyph === "merge" || action.glyph === "auto-merge"}
-              <GitMergeIcon class="size-[15px] shrink-0" strokeWidth={1.5} aria-hidden="true" />
+              <GitMergeIcon class="size-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
             {:else if action.glyph === "ready"}
-              <CircleCheckIcon class="size-[15px] shrink-0" strokeWidth={1.5} aria-hidden="true" />
+              <CircleCheckIcon class="size-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
             {:else if action.glyph === "update"}
-              <RefreshIcon class="size-[15px] shrink-0" strokeWidth={1.5} aria-hidden="true" />
+              <RefreshIcon class="size-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
             {:else if action.glyph === "conflict"}
-              <TriangleAlertIcon class="size-[15px] shrink-0" strokeWidth={1.5} aria-hidden="true" />
+              <TriangleAlertIcon class="size-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
             {:else if action.glyph === "checks"}
-              <HammerIcon class="size-[15px] shrink-0" strokeWidth={1.5} aria-hidden="true" />
+              <HammerIcon class="size-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
             {:else if action.glyph === "workflows"}
-              <ShieldCheckIcon class="size-[15px] shrink-0" strokeWidth={1.5} aria-hidden="true" />
+              <ShieldCheckIcon class="size-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
             {:else if action.glyph === "closed"}
-              <CircleXIcon class="size-[15px] shrink-0" strokeWidth={1.5} aria-hidden="true" />
+              <CircleXIcon class="size-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
             {:else if action.glyph === "blocked"}
-              <CircleAlertIcon class="size-[15px] shrink-0" strokeWidth={1.5} aria-hidden="true" />
+              <CircleAlertIcon class="size-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
             {:else}
-              <ClockIcon class="size-[15px] shrink-0" strokeWidth={1.5} aria-hidden="true" />
+              <ClockIcon class="size-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
             {/if}
           {/if}
           {#if action}

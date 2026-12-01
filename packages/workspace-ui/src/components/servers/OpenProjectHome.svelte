@@ -74,7 +74,8 @@
     <Input
       bind:ref={inputEl}
       bind:value={store.homeQuery}
-      class="h-auto min-w-0 flex-1 rounded-none border-0 bg-transparent p-0 text-sm text-foreground shadow-none focus-visible:ring-0 dark:bg-transparent"
+      bare
+      class="min-w-0 flex-1 text-sm text-foreground"
       placeholder="Search projects or paste a repository URL"
       spellcheck={false}
       autocomplete="off"

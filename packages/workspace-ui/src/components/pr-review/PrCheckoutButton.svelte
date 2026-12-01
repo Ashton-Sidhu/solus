@@ -24,11 +24,11 @@
       >
         {#if preparingComposer}
           <CircleNotchIcon
-            class="size-3 animate-spin [animation-duration:0.9s]"
+            class="size-4 animate-spin [animation-duration:0.9s]"
             aria-hidden="true"
           />
         {:else}
-          <GitPullRequestIcon class="size-[15px]" aria-hidden="true" />
+          <GitPullRequestIcon class="size-4" strokeWidth={1.5} aria-hidden="true" />
         {/if}
         <span class="@max-[54rem]/band:hidden">
           {preparingComposer ? "Preparing…" : "Check out"}

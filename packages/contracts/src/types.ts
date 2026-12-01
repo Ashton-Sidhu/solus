@@ -1528,11 +1528,16 @@ export interface Message {
   /** A system row that marks a context compaction. Live from the
    *  `context_compaction` stop event, and read back with the history. */
   compaction?: ContextCompaction
-  /** A system row that leads the parent's message about updates from sessions
-   *  it started: the subject line that names each session and what happened to
-   *  it. Built by the client from the report or notice the host delivered
+  /** A system row that leads the parent's reply about updates from sessions it
+   *  started. It draws nothing: it names the sessions the reply is about, so
+   *  the reply is a turn of its own and shows their open questions. Built by
+   *  the client from the report or notice the host delivered
    *  (docs/plans/meta-thread.md). */
   relay?: import('./session-exchange').RelaySource[]
+  /** A system row that tells the person what a session this one started did:
+   *  the session chip, then the line the session wrote for the person. Built by
+   *  the client when the session's turn ends (docs/plans/meta-thread.md). */
+  updateLine?: import('./session-exchange').UpdateLine
   /** A system row that is one activity the host recorded (plans/012 §5): a stop,
    *  a decision, a rename. Live from the `activity` event, and read back with the
    *  history, so it survives a reload. */
@@ -2095,6 +2100,10 @@ export interface ExchangeProgress {
   request?: ExchangeRequest
   /** While `rate_limited`: when the turn resumes. */
   resetsAt?: number
+  /** The line the session wrote for the person, when the sender's thread shows
+   *  it and no row of the sender's transcript carries it: the report still
+   *  waits for the sender, or the session is independent and sends none. */
+  updateLine?: string
 }
 
 /** Structured agent-conversation lifecycle updates, broadcast to the sender's
@@ -2116,7 +2125,9 @@ export type AgentConversationUpdate =
   /** The target's turn is parked on a provider limit and resumes on its own at
    *  `resetsAt`; `accepted` with `running` follows when it does. */
   | { phase: 'rate_limited'; sessionId: string; messageId: string; resetsAt?: number; limitType?: string; endedWait?: boolean }
-  | { phase: 'settled'; sessionId: string; messageId: string; status: ExchangeOutcome; replyText: string; outputs?: SessionOutput[]; issueId?: string; durationMs?: number; toolCallCount?: number; settledAt: number; endedWait?: boolean }
+  /** `updateLine`: the line the session wrote for the person, when its report
+   *  does not wake the sender now, so the sender's thread shows it (docs/plans/meta-thread.md). */
+  | { phase: 'settled'; sessionId: string; messageId: string; status: ExchangeOutcome; replyText: string; updateLine?: string; outputs?: SessionOutput[]; issueId?: string; durationMs?: number; toolCallCount?: number; settledAt: number; endedWait?: boolean }
   | { phase: 'stopped'; sessionId: string }
 
 // ─── Canonical Events (normalized from raw stream) ───
@@ -2557,18 +2568,6 @@ export interface BackendSession {
   gitContext?: GitCheckout
   lastActivityAt: number
   promptCount: number
-  /** Task IDs of run_in_background sub-agents/tools still in flight. The SDK
-   *  query stays open servicing the background work and will only truly exit
-   *  once it settles. Which of them hold the session in 'background' is
-   *  `backgroundWorkHolds` (docs/background-work.md). */
-  backgroundTaskIds?: Set<string>
-  /** What each task in `backgroundTaskIds` is, for the clients' background row. */
-  backgroundTasks?: Map<string, BackgroundTask>
-  lineageTaskIds?: Map<string, string>
-  /** Tasks in flight that hold the session only while awaited: Claude's shells and Monitors. */
-  awaitableTaskIds?: Set<string>
-  /** Tasks the agent marked with `background_wait`: it acts on their result when they wake it. */
-  awaitedTaskIds?: Set<string>
 }
 
 export interface RuntimeSessionInfo {

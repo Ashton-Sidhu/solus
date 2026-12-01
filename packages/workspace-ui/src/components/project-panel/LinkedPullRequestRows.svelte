@@ -31,6 +31,7 @@
   import { prStatusGlyph, prStatusOf } from "../prs/lib/prs-list-view";
   import { buildPrChecksFixPrompt } from "../pr-review/lib/pr-input-drafts";
   import { nextMoveLabel, nextMoveOpensDraft } from "./lib/linked-pull-request-row";
+  import { prReferenceParts } from "./lib/card-pull-requests";
   import { watchRefusal } from "../conversation/lib/pull-request-card";
   import * as DropdownMenu from "../ui/dropdown-menu";
   import * as TooltipUI from "../ui/tooltip";
@@ -392,6 +393,8 @@
 
   // --- The second line -------------------------------------------------------
   const status = $derived(prStatusGlyph(prStatusOf(pr)));
+  // `site#52` for a pull request of another repository, `#52` in this one.
+  const reference = $derived(prReferenceParts(pr.number, otherRepository));
   const StatusIcon = $derived(status.icon);
 
   // The next move, as one short verb. It is absent while the next step is
@@ -509,7 +512,10 @@
      drops the number (the title's card names it) and the indent; the checks
      button drops its word a rung earlier. -->
 <div class="flex h-6 min-w-0 items-center gap-0.5 pr-0.5 pl-8 text-chrome-dense text-(--solus-text-tertiary) @max-[15rem]/rail:pl-1">
-  <span class="mr-0.5 shrink-0 tabular-nums @max-[15rem]/rail:hidden">#{pr.number}</span>
+  {#if reference.repository}
+    <span class="min-w-0 truncate @max-[15rem]/rail:hidden">{reference.repository}</span>
+  {/if}
+  <span class="mr-0.5 shrink-0 tabular-nums @max-[15rem]/rail:hidden">{reference.number}</span>
   {#if checks && checks.state !== "none"}
     <PullRequestChecksButton {checks} summary={checksSummary} onOpenChecks={() => openPr("activity")} />
   {/if}

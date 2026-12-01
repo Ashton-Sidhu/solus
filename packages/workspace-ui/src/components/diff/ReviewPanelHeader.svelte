@@ -211,7 +211,7 @@
             aria-label={`${commentsCount} pending comments`}
             onclick={onToggleComments}
           >
-            <ChatCircleTextIcon size={15} strokeWidth={1.5} class="shrink-0" />
+            <ChatCircleTextIcon strokeWidth={1.5} class="size-4 shrink-0" />
             <span class="font-mono tabular-nums">{commentsCount}</span>
           </button>
         {/snippet}
@@ -220,31 +220,40 @@
     </TooltipUI.Root>
   {/if}
 
-  {#if repository && onSelectRepository && hasRepositoryChoice(repositories)}
-    <!-- Which repository, before which change of it: the scope, the turns and
-         the summary beside this control all belong to the repository it names. -->
-    <ReviewRepositoryPicker {repositories} {repository} onSelect={onSelectRepository} />
-  {/if}
+  <!-- What the review covers — repository, scope, and the change summary —
+       shares one pill, the same shape as the actions pill beside it. It may
+       shrink, so the summary truncates before the actions are pushed off. -->
+  <div
+    role="group"
+    aria-label="Review scope"
+    class="no-drag pointer-events-auto flex min-w-0 items-center gap-0.5 rounded-full bg-background p-0.5 shadow-[0_0_0_0.5px_color-mix(in_oklch,var(--foreground)_5%,transparent),0_1px_6px_color-mix(in_oklch,var(--foreground)_6%,transparent)]"
+  >
+    {#if repository && onSelectRepository && hasRepositoryChoice(repositories)}
+      <!-- Which repository, before which change of it: the scope, the turns and
+           the summary beside this control all belong to the repository it names. -->
+      <ReviewRepositoryPicker {repositories} {repository} onSelect={onSelectRepository} />
+    {/if}
 
-  {#if reviewScope && onSelectScope}
-    <!-- One control, three consequences: the map re-areas, the guide re-reads
-         and the diff re-hunks off the same scope. That is why it is on the band
-         and not in the menu. -->
-    <ReviewScopePicker scope={reviewScope} {turns} {selectedTurnIndex} onSelect={onSelectScope} />
-  {/if}
+    {#if reviewScope && onSelectScope}
+      <!-- One control, three consequences: the map re-areas, the guide re-reads
+           and the diff re-hunks off the same scope. That is why it is on the band
+           and not in the menu. -->
+      <ReviewScopePicker scope={reviewScope} {turns} {selectedTurnIndex} onSelect={onSelectScope} />
+    {/if}
 
-  <ChangeSummaryPopover
-    {branchLabel}
-    {branchTitle}
-    {additions}
-    {deletions}
-    files={changedFiles}
-    {selectedKinds}
-    {onSelectKinds}
-    {baseLabel}
-    {scopeLabel}
-    {onOpenFile}
-  />
+    <ChangeSummaryPopover
+      {branchLabel}
+      {branchTitle}
+      {additions}
+      {deletions}
+      files={changedFiles}
+      {selectedKinds}
+      {onSelectKinds}
+      {baseLabel}
+      {scopeLabel}
+      {onOpenFile}
+    />
+  </div>
 
   <!-- The tree toggle, the view's menu and the window controls share one pill.
        A plain group, not ButtonGroup: that primitive squares the inner corners

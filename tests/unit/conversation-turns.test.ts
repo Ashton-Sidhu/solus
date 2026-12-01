@@ -1017,6 +1017,65 @@ describe('an activity after the answer', () => {
   })
 })
 
+// WHY: a slash command's answer ("Name a server: /mcp login <server>") is a
+// notice Solus writes after the turn. It is news, like an activity: it must not
+// push the agent's answer behind the fold, and it must not hide the turn's end.
+describe('a Solus notice after the answer', () => {
+  const notice = () => msg({ role: 'system', content: 'Name a server: /mcp login <server>' })
+
+  test('keeps the answer on screen', () => {
+    const [turn] = turnsFor([
+      msg({ role: 'user', content: 'which token should I use?' }),
+      tool('Read', '{"file_path":"server.ts"}'),
+      msg({ role: 'assistant', content: 'A fine-grained personal access token.' }),
+      notice(),
+    ])
+
+    expect(turn.body.map((item) => item.kind)).toEqual(['tool-group'])
+    expect(turn.tail.map((item) => item.kind)).toEqual(['assistant', 'system'])
+  })
+
+  test('still lets the notice before it end the turn', () => {
+    const [turn] = turnsFor([
+      msg({ role: 'user', content: 'which token should I use?' }),
+      tool('Read', '{"file_path":"server.ts"}'),
+      msg({ role: 'system', content: '[Request interrupted by user]' }),
+      notice(),
+    ])
+
+    expect(turn.end?.kind).toBe('stopped')
+    expect(turn.tail.map((item) => item.kind)).toEqual(['system'])
+  })
+})
+
+// WHY: an update line tells the person what a session did. One that arrives
+// while the parent still works is news for the person, not a step of the
+// parent's work, so it stays in view when that turn folds.
+test('an update line that arrives in the middle of a turn stays in view when the turn folds', () => {
+  const [turn] = turnsFor([
+    msg({ role: 'user', content: 'ship offline mode' }),
+    tool('Read', '{"file_path":"queue.ts"}'),
+    msg({ role: 'system', content: '', updateLine: { sessionId: 's1', provider: 'codex', title: 'Mobile', text: 'finished the offline queue.' } }),
+    tool('Read', '{"file_path":"sync.ts"}'),
+    msg({ role: 'assistant', content: 'Mobile is done. API still works.' }),
+  ])
+
+  expect(turn.visibleWhenCollapsed.map((item) => item.kind === 'system' && item.message.updateLine?.title)).toEqual(['Mobile'])
+  expect(turn.tail.map((item) => item.kind)).toEqual(['assistant'])
+})
+
+test('an update line that arrives after the answer stays below it and does not end the turn', () => {
+  const [turn] = turnsFor([
+    msg({ role: 'user', content: 'ship offline mode' }),
+    tool('Read', '{"file_path":"queue.ts"}'),
+    msg({ role: 'assistant', content: 'I started three sessions.' }),
+    msg({ role: 'system', content: '', updateLine: { sessionId: 's1', provider: 'codex', title: 'Mobile', text: 'finished the offline queue.' } }),
+  ])
+
+  expect(turn.tail.map((item) => item.kind)).toEqual(['assistant', 'system'])
+  expect(turn.end).toBeNull()
+})
+
 describe('withoutProviderRoundTrips', () => {
   // WHY: switching Claude → Codex → Claude before any message changes nothing,
   // so the reader must not see two dividers that cancel out.

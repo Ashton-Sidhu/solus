@@ -56,7 +56,7 @@
      for running prose. -->
 <span data-testid="activity-row" data-activity={activity.kind} class={short ? "inline-flex max-w-full min-w-0 items-center gap-1 align-top" : ""}
   >{#if line.person}<UserChip user={line.person} {short} />{" "}{:else if line.who}{line.who}{" "}{/if}{#if models}<span
-      class="inline-flex max-w-full min-w-0 items-center gap-1.5 align-middle leading-none"
+      class="inline-flex max-w-full min-w-0 items-center gap-1.5 align-middle"
       ><span class="inline-flex min-w-0 items-center gap-1"
         >{@render agentGlyph(models.fromProvider)}<span class="truncate">{models.from}</span></span
       ><ArrowRightIcon size={12} class="flex-shrink-0 text-(--solus-text-tertiary)" /><span

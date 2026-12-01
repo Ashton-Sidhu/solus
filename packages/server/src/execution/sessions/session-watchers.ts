@@ -63,7 +63,7 @@ export class SessionWatchers {
     // Same order a separate bind would follow: drained, joined, then replayed.
     const runtime = setupRuntime ?? (agentSessionId || this.rt.activeSessions.get(sessionId)?.status === 'connecting'
       ? this.attachRuntime(sessionId, agentSessionId ?? null, clientId, undefined, after)
-      : null) ?? (after === undefined ? this.previousWorkRuntime(sessionId) : null)
+      : null) ?? (after === undefined ? this.backgroundWorkRuntime(sessionId) : null)
     if (after !== undefined && !runtime) this.dropWatch(sessionId, clientId)
     // A replay from the start names its turn, so the history read beside it leaves that turn out.
     const runningTurnStartedAt = runtime && after === undefined ? this.rt.promptTimeIn(this.rt.turnLog.get(sessionId) ?? []) : undefined
@@ -170,10 +170,10 @@ export class SessionWatchers {
     const agentSessionId = ctx.session.agentSessionId
     const restoredQueue = this.rt.scheduler.queuedPromptsForSession(ctx.session.sessionId)
     if (restoredQueue.length && !this.rt.activeSessions.has(ctx.session.sessionId)) {
-      return this.previousWorkRuntime(ctx.session.sessionId)
+      return this.backgroundWorkRuntime(ctx.session.sessionId)
         ?? { modelConfig: null, permissionMode: null, status: 'idle', queuedPrompts: restoredQueue, rateLimitInfo: null }
     }
-    if (!agentSessionId) return this.previousWorkRuntime(ctx.session.sessionId)
+    if (!agentSessionId) return this.backgroundWorkRuntime(ctx.session.sessionId)
 
     const sessionId = ctx.session.sessionId
     if (!sessionId) return null
@@ -181,23 +181,24 @@ export class SessionWatchers {
     // on it. Opening a headless session's card is watching it.
     if (!this.watches.get(sessionId)?.has(clientId)) this.watchSession({ sessionId }, clientId)
     return this.attachRuntime(sessionId, agentSessionId, clientId, actingPreferences(ctx.session.organizationId).rateLimitBehavior ?? DEFAULT_EXECUTION_PREFERENCES.rateLimitBehavior)
-      ?? this.previousWorkRuntime(sessionId)
+      ?? this.backgroundWorkRuntime(sessionId)
   }
 
   private backgroundSnapshot(sessionId: string): Pick<RuntimeSessionInfo, 'backgroundWorkRunning' | 'backgroundTaskIds' | 'backgroundTasks'> {
-    const sessions = [...this.rt.handoffs.backgroundSessions(sessionId)]
     const backgroundWorkRunning = this.rt.handoffs.hasBackgroundWork(sessionId)
     return {
       backgroundWorkRunning,
       ...(backgroundWorkRunning && {
-        backgroundTaskIds: sessions.flatMap((session) => [...(session.backgroundTaskIds ?? [])]),
-        backgroundTasks: sessions.flatMap((session) => [...(session.backgroundTasks?.values() ?? [])]),
+        backgroundTaskIds: this.rt.backgroundTasks.tasksOf(sessionId).map((task) => task.taskId),
+        backgroundTasks: this.rt.backgroundTasks.list(sessionId),
       }),
     }
   }
 
-  private previousWorkRuntime(sessionId: string): RuntimeSessionInfo | null {
-    if (!this.rt.handoffs.previousWork.has(sessionId)) return null
+  /** The runtime of a session with no run record whose background work still runs:
+   *  work of a previous provider thread, or tasks that outlived their record. */
+  private backgroundWorkRuntime(sessionId: string): RuntimeSessionInfo | null {
+    if (!this.rt.handoffs.previousWork.has(sessionId) && !this.rt.backgroundTasks.isRunning(sessionId)) return null
     const background = this.backgroundSnapshot(sessionId)
     if (!background.backgroundWorkRunning) return null
     return {
@@ -271,7 +272,7 @@ export class SessionWatchers {
     // no sign of a running turn.
     const status = pendingRateLimitEvent
       ? 'rate_limited'
-      : isRuntimeRunning && session.status === 'completed' && !session.backgroundTaskIds?.size
+      : isRuntimeRunning && session.status === 'completed' && !this.rt.backgroundTasks.ofThread(sessionId, session.agentSessionId).length
         ? 'running'
         : session.status
 

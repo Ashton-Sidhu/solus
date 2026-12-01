@@ -3,8 +3,9 @@
    *  cut by the bottom right corner of the pane, in the colours of the sky
    *  scene. It is one painted box: the scene's two colours as a gradient, shown
    *  only where three masks agree (the dots, the shape of the mark, and a fade
-   *  at the top). So it costs no elements for the dots, and nothing here
-   *  animates. The composer clears its own ground over it (`draft-clearing`
+   *  at the top). So it costs no elements for the dots. A change of scene
+   *  moves the two colours to the new scene's over `--solus-sky-fade`; nothing
+   *  else animates. The composer clears its own ground over it (`draft-clearing`
    *  in SessionDraftPane), so the clearing follows the composer's real box. The dots keep one size at every pane
    *  size; only the mark grows. The colours go over the page's own background,
    *  so the mark follows the theme (docs/plans/sidebar-places-and-sky.md). */
@@ -28,6 +29,10 @@
     /* The mark is about half of the pane's width, held to its height so a
        short pane does not fill with it. */
     --draft-mark-size: clamp(22rem, min(54cqw, 118cqh), 62rem);
+    /* Registered as colours in workspace.css, so they interpolate. */
+    transition:
+      --draft-mark-near var(--solus-sky-fade) ease-in-out,
+      --draft-mark-far var(--solus-sky-fade) ease-in-out;
     background: linear-gradient(
       to right,
       var(--draft-mark-near) 15%,

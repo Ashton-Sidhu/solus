@@ -266,7 +266,8 @@
       <div class="flex min-w-0 flex-1 items-center">
         <div class="min-w-0 flex-1 [--rc-mic-right:-0.25rem]">
           <Input
-            class="h-auto rounded-none border-0 bg-transparent p-0 text-insights-query shadow-none focus-visible:ring-0 dark:bg-transparent"
+            bare
+            class="text-insights-query"
             placeholder="Which sessions were slowest after 21:00?"
             value={question}
             oninput={(event) => onQuestionChange(event.currentTarget.value)}

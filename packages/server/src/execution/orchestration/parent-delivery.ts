@@ -8,6 +8,10 @@ const log = createLogger('orchestration', 'parent-delivery.ts')
  * Everything the orchestrator puts in front of a parent's model: reports when a
  * child's turn ends and notices when a child needs a person or is blocked.
  *
+ * A report of a session whose batch still works is held: it wakes nobody, and
+ * it goes with the next item given for the parent, so each turn of the parent
+ * carries all the news that waits (docs/plans/meta-thread.md).
+ *
  * An idle parent is woken at once. The runtime can steer child reports into a
  * busy Claude turn. Items that wait merge into one queued prompt, so it wakes
  * once for all of them. A notice that goes stale before the parent reads it — the
@@ -72,11 +76,15 @@ interface Outbox {
 export class ParentDelivery {
   /** Parent session → the prompt waiting in its queue. */
   private readonly outboxes = new Map<string, Outbox>()
+  /** Parent session → the reports held until its next item. */
+  private readonly held = new Map<string, DeliveryEntry[]>()
   private readonly chains = new Map<string, Promise<void>>()
 
   constructor(
     private readonly runtime: ParentDeliveryRuntime,
     private readonly recordDelivery: (exchangeIds: string[], state: 'queued' | 'accepted' | 'disposed', queueId?: string) => void,
+    /** How many sessions that report to the parent still work: each prompt tells the parent. */
+    private readonly openSessions: (parentSessionId: string) => number,
     private readonly schedule: RetrySchedule = scheduleRetry,
   ) {}
 
@@ -85,10 +93,44 @@ export class ParentDelivery {
     this.outboxes.set(parentSessionId, { queueId, entries })
   }
 
-  /** Items can resolve their facts asynchronously. Delivery preserves their order. */
+  /** Items can resolve their facts asynchronously. Delivery preserves their
+   *  order. The reports held for the parent go first, in the same prompt. */
   deliver(parentSessionId: string, entry: DeliveryEntry | Promise<DeliveryEntry>): void {
     this.serialize(parentSessionId, async () => {
-      await this.putOrRetry(parentSessionId, [await entry], 0)
+      const item = await entry
+      const waiting = this.held.get(parentSessionId) ?? []
+      this.held.delete(parentSessionId)
+      await this.putOrRetry(parentSessionId, [...waiting, item], 0)
+    })
+  }
+
+  /** Keeps a report until the next item given for the parent. It wakes nobody. */
+  hold(parentSessionId: string, entry: DeliveryEntry): void {
+    this.serialize(parentSessionId, async () => {
+      const waiting = this.held.get(parentSessionId)
+      if (waiting) waiting.push(entry)
+      else this.held.set(parentSessionId, [entry])
+      log.info('session_report_held', { parentSessionId, exchangeId: entry.exchangeId })
+    })
+  }
+
+  /** Sends the reports held for the parent now: their batch ended with no report to carry them. */
+  release(parentSessionId: string): void {
+    this.serialize(parentSessionId, async () => {
+      const waiting = this.held.get(parentSessionId)
+      if (!waiting) return
+      this.held.delete(parentSessionId)
+      await this.putOrRetry(parentSessionId, waiting, 0)
+    })
+  }
+
+  /** The parent stopped waiting: the reports held for it are never delivered. */
+  discardHeld(parentSessionId: string): void {
+    this.serialize(parentSessionId, async () => {
+      const waiting = this.held.get(parentSessionId)
+      if (!waiting) return
+      this.held.delete(parentSessionId)
+      this.recordDelivery(reportIds(waiting), 'disposed')
     })
   }
 
@@ -106,7 +148,7 @@ export class ParentDelivery {
       const entries = outbox.entries.filter((entry) => entry.noticeKey !== noticeKey)
       if (entries.length === 0) {
         if (this.runtime.cancelQueuedPrompt(parentSessionId, outbox.queueId)) this.outboxes.delete(parentSessionId)
-      } else if (this.runtime.replaceQueuedPrompt(parentSessionId, outbox.queueId, promptFor(entries), reportIds(entries), continuationIds(entries))) {
+      } else if (this.runtime.replaceQueuedPrompt(parentSessionId, outbox.queueId, this.promptFor(parentSessionId, entries), reportIds(entries), continuationIds(entries))) {
         outbox.entries = entries
       }
       log.info('session_notice_withdrawn', { parentSessionId, noticeKey, remaining: entries.length })
@@ -137,14 +179,14 @@ export class ParentDelivery {
     const outbox = this.waitingOutbox(parentSessionId)
     if (outbox) {
       const merged = [...outbox.entries, ...entries]
-      if (this.runtime.replaceQueuedPrompt(parentSessionId, outbox.queueId, promptFor(merged), reportIds(merged), continuationIds(merged))) {
+      if (this.runtime.replaceQueuedPrompt(parentSessionId, outbox.queueId, this.promptFor(parentSessionId, merged), reportIds(merged), continuationIds(merged))) {
         outbox.entries = merged
         this.recordDelivery(reportIds(entries), 'queued', outbox.queueId)
         log.info('session_report_merged', { parentSessionId, exchangeId: last.exchangeId, items: merged.length })
         return
       }
     }
-    const result = await this.runtime.promptSession(parentSessionId, promptFor(entries), 'queue', {
+    const result = await this.runtime.promptSession(parentSessionId, this.promptFor(parentSessionId, entries), 'queue', {
       via: 'session-report',
       reportExchangeIds: reportIds(entries),
       exchangeIds: continuationIds(entries),
@@ -165,6 +207,10 @@ export class ParentDelivery {
     return outbox
   }
 
+  private promptFor(parentSessionId: string, entries: readonly DeliveryEntry[]): string {
+    return formatParentPrompt(entries.map((entry) => entry.item), this.openSessions(parentSessionId))
+  }
+
   private serialize(parentSessionId: string, work: () => Promise<void>): void {
     const previous = this.chains.get(parentSessionId) ?? Promise.resolve()
     const next = previous.then(work).catch((error) => {
@@ -175,10 +221,6 @@ export class ParentDelivery {
       if (this.chains.get(parentSessionId) === next) this.chains.delete(parentSessionId)
     })
   }
-}
-
-function promptFor(entries: readonly DeliveryEntry[]): string {
-  return formatParentPrompt(entries.map((entry) => entry.item))
 }
 
 function reportIds(entries: readonly DeliveryEntry[]): string[] {

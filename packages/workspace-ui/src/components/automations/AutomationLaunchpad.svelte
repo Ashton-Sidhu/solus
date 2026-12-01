@@ -331,7 +331,8 @@
             }}
             placeholder="Describe the automation…"
             aria-label="Describe the automation"
-            class="h-full min-w-0 flex-1 rounded-none border-0 bg-transparent! px-0 py-0 pr-8 caret-[var(--primary)] shadow-none outline-none placeholder:text-muted-foreground focus-visible:border-0 focus-visible:ring-0"
+            bare
+            class="h-full min-w-0 flex-1 pr-8 caret-[var(--primary)] outline-none placeholder:text-muted-foreground"
           />
         </div>
         <button

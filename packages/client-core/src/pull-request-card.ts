@@ -14,6 +14,9 @@ export interface PullRequestCard {
   stateLabel: string | null
   /** `owner/repo #123`. */
   reference: string
+  /** `owner/repo`. */
+  repositoryName: string
+  number: number
   title: string
   /** The author's login, once a full read of the pull request answered. */
   author: string | null
@@ -89,6 +92,8 @@ export function pullRequestCard(link: SessionPullRequestLink, pullRequest: PullR
     state,
     stateLabel: state ? STATE_LABEL[state] : null,
     reference: `${repositoryName(link.repository)} #${link.number}`,
+    repositoryName: repositoryName(link.repository),
+    number: link.number,
     title: read?.title || link.title || `#${link.number}`,
     ...readFacts(pullRequest),
     watch: link.watch ? 'watching' : isWatchable ? 'available' : 'unavailable',
@@ -99,26 +104,15 @@ export function pullRequestCard(link: SessionPullRequestLink, pullRequest: PullR
 export interface PullRequestGroupSummary {
   /** `3 pull requests`. */
   title: string
-  /** `1 open · 1 draft · 1 merged`, in the order of a pull request's life;
-   *  empty until PR sync answers for one of them. */
-  status: string
   /** `15 files` for all of them; null until the code host counted each one. */
   filesLabel: string | null
 }
 
-const GROUP_STATE_ORDER = ['open', 'draft', 'merged', 'closed', 'missing'] as const satisfies readonly PullRequestChipState[]
-
 export function pullRequestGroupSummary(cards: readonly PullRequestCard[]): PullRequestGroupSummary {
-  const status = GROUP_STATE_ORDER
-    .map((state) => ({ state, count: cards.filter((card) => card.state === state).length }))
-    .filter(({ count }) => count > 0)
-    .map(({ state, count }) => `${count} ${STATE_LABEL[state].toLowerCase()}`)
-    .join(' · ')
   // A total that leaves one out would be a smaller number that looks right.
   const isCounted = cards.every((card) => card.fileCount !== null)
   return {
     title: `${cards.length} pull requests`,
-    status,
     filesLabel: isCounted ? filesLabel(cards.reduce((sum, card) => sum + (card.fileCount ?? 0), 0)) : null,
   }
 }

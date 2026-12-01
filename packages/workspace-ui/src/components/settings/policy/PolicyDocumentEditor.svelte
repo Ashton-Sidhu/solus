@@ -6,14 +6,14 @@
    *  blocks, with the JSON one click away. Read-only shows the text, the
    *  limit, and Export. */
   import type { Snippet } from "svelte";
-  import { Code as CodeIcon, Download as DownloadIcon, Upload as UploadIcon } from "@lucide/svelte";
+  import { CircleAlert as ProblemIcon, Code as CodeIcon, Download as DownloadIcon, Upload as UploadIcon } from "@lucide/svelte";
   import type { PolicyDocument, PolicyKind } from "@solus/contracts/policy";
   import { POLICY_EXPORT_FORMATS, type PolicyExportFormat } from "@solus/client-core/policy-export";
   import { downloadText } from "../../insights/lib/trace-export";
   import { requestInputFocus } from "../../../lib/inputFocus";
   import { Button } from "../../ui/button";
   import * as DropdownMenu from "../../ui/dropdown-menu";
-  import { Textarea } from "../../ui/textarea";
+  import EditorField from "../../code-editor/EditorField.svelte";
   import PolicyBlocksEditor from "./PolicyBlocksEditor.svelte";
   import PolicyOutsideApps from "./PolicyOutsideApps.svelte";
   import { checkPolicyText, differenceLine, policyText } from "./lib/policy-editor";
@@ -37,6 +37,9 @@
 
   const check = $derived(checkPolicyText(text, kind));
   const changes = $derived(base === undefined ? [] : editDifferences(base, check));
+  const problemStatus = $derived(
+    check.ok ? null : { tone: "problem" as const, text: check.issues.length === 1 ? "1 problem" : `${check.issues.length} problems` },
+  );
   let pendingImport = $state<PendingImport | null>(null);
   let exportError = $state<string | null>(null);
   let fileInput = $state<HTMLInputElement | null>(null);
@@ -73,14 +76,7 @@
     <PolicyBlocksEditor {kind} {text} {onChange} />
   {/if}
   {#if showsJson}
-    <Textarea
-      aria-label={label}
-      value={text}
-      readonly={readOnly}
-      spellcheck={false}
-      oninput={(event) => onChange?.((event.currentTarget as HTMLTextAreaElement).value)}
-      class="min-h-48 font-mono text-xs leading-relaxed"
-    />
+    <EditorField {label} language="json" value={text} onChange={readOnly ? undefined : onChange} status={problemStatus} />
   {/if}
 
   <div class="flex flex-col gap-1 text-xs" aria-live="polite">
@@ -89,7 +85,7 @@
     {:else}
       <ul class="flex flex-col gap-0.5 text-destructive" role="alert">
         {#each check.issues as issue (issue)}
-          <li class="font-mono">{issue}</li>
+          <li class="flex items-start gap-1.5 font-mono"><ProblemIcon size={13} class="mt-px shrink-0" aria-hidden="true" />{issue}</li>
         {/each}
       </ul>
     {/if}

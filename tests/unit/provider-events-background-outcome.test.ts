@@ -5,6 +5,7 @@ import type { BackendSession, NormalizedEvent, SessionStatus } from '@solus/cont
 import type { AgentBackend } from '@solus/server/execution/agents/agent-backend'
 import type { SessionRuntime } from '@solus/server/execution/session-runtime'
 import { Turns } from '@solus/server/execution/sessions/turns'
+import { BackgroundTasks } from '@solus/server/execution/sessions/background-work'
 
 mock.module('node:sqlite', () => ({ DatabaseSync }))
 
@@ -54,6 +55,7 @@ function setup() {
     activity: { observe: () => {} },
     rateLimitPark: { currentRateLimitEvent: () => null },
     handoffs: { previousThreads: new Set<string>(), handoffCarry: { settle: () => {} }, hasBackgroundWork: () => false },
+    backgroundTasks: new BackgroundTasks(() => {}),
     // The provider events give each event to the session folders, and attach the folders of a turn at its end.
     sessionFolders: { observe: () => {}, attachObserved: async () => {} },
     scheduler: { hasReadyQueuedRequest: () => false, processQueueForSession: (sessionId: string) => queueRuns.push(sessionId) },

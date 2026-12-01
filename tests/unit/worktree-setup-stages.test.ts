@@ -125,6 +125,32 @@ describe('the stages of a new worktree', () => {
     expect(exec.git(['rev-parse', 'HEAD'], checkout.worktreePath!)).toBe(exec.git(['rev-parse', 'main'], directory))
   })
 
+  test('a local branch that origin does not have skips the fetch without a warning', async () => {
+    // WHY: a branch that was never pushed has nothing to fetch. The local branch
+    // is the newest copy, so a "fetch failed" warning would be false.
+    const clone = cloneOf(repository())
+    fixtureGit(['switch', '-q', '-c', 'local-only'], clone)
+    writeFileSync(join(clone, 'local.txt'), 'local\n')
+    fixtureGit(['add', 'local.txt'], clone)
+    fixtureGit(['commit', '-q', '-m', 'Local'], clone)
+    fixtureGit(['switch', '-q', 'main'], clone)
+    const stages = recorder()
+    const checkout = await worktreeManager.createWorktree(clone, 'local-only', { onStage: stages.onStage })
+    expect(stages.updates.some((update) => update.status === 'warning')).toBe(false)
+    expect(stages.updates.find((update) => update.stage === 'fetch' && update.status === 'skipped')?.detail).toBe('Local branch; not on origin')
+    expect(exec.git(['rev-parse', 'HEAD'], checkout.worktreePath!)).toBe(exec.git(['rev-parse', 'local-only'], clone))
+  })
+
+  test('a local branch is still a warning when origin cannot be reached', async () => {
+    // WHY: an unreachable origin may hold a newer copy, so the base may be old.
+    const directory = repository()
+    fixtureGit(['remote', 'add', 'origin', join(base, 'no-such-remote')], directory)
+    const stages = recorder()
+    await worktreeManager.createWorktree(directory, 'main', { onStage: stages.onStage })
+    expect(stages.updates.find((update) => update.stage === 'fetch')?.status).toBe('active')
+    expect(stages.updates.filter((update) => update.stage === 'fetch').at(-1)?.status).toBe('warning')
+  })
+
   test('a base commit that the host has skips the fetch', async () => {
     // WHY: a child session starts from its parent's commit. That commit has no
     // origin/<commit> ref, so a fetch step would always end in a false warning.

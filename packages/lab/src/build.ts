@@ -48,6 +48,8 @@ export async function buildLabHost(): Promise<{ entry: string; durationMs: numbe
       'import.meta.url': '__filename',
       'process.env.SOLUS_GOOGLE_CLIENT_ID': '""',
       'process.env.SOLUS_GOOGLE_CLIENT_SECRET': '""',
+      'process.env.SOLUS_GOOGLE_WORKSPACE_CLIENT_ID': '""',
+      'process.env.SOLUS_GOOGLE_WORKSPACE_CLIENT_SECRET': '""',
       'process.env.SOLUS_GITHUB_CLIENT_ID': '""',
       'process.env.SOLUS_ATLASSIAN_CLIENT_ID': '""',
       'process.env.SOLUS_ATLASSIAN_CLIENT_SECRET': '""',

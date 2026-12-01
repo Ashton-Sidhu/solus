@@ -14,7 +14,7 @@
   import { Button } from "../ui/button";
   import { Input } from "../ui/input";
   import { Switch } from "../ui/switch";
-  import { Textarea } from "../ui/textarea";
+  import EditorField from "../code-editor/EditorField.svelte";
   import { consolePageUrl } from "../session/lib/account-menu";
   import { organizationSearchWords as searchWords } from "./lib/settings-search-data";
   import {
@@ -79,8 +79,10 @@
   }
 
   async function saveScript() {
-    if (scriptDraft === null) return;
-    if (await saveRules({ defaultSetupScript: scriptDraft })) scriptDraft = null;
+    const sent = scriptDraft;
+    if (sent === null) return;
+    // Typing goes on while the save is out; only the text that was sent becomes the saved one.
+    if (await saveRules({ defaultSetupScript: sent }) && scriptDraft === sent) scriptDraft = null;
   }
 
   function selectOrganization(id: string) {
@@ -226,18 +228,23 @@
         <SettingsRow {...settingsDefinitions["organization.default-setup-script"]}>
           {#snippet body()}
             {#if isOwner}
-              <Textarea
-                class="min-h-22 font-mono text-xs"
-                aria-label="Default setup script"
-                spellcheck={false}
-                dictation={false}
-                disabled={ready.isSaving}
+              <EditorField
+                label="Default setup script"
+                language="shell"
+                fileName="setup.sh"
                 value={scriptDraft ?? ready.settings.hostRules.defaultSetupScript ?? ""}
-                oninput={(event) => (scriptDraft = event.currentTarget.value)}
-                onblur={() => void saveScript()}
+                onChange={(text) => (scriptDraft = text)}
+                placeholder="bun install --frozen-lockfile"
+                onBlur={() => void saveScript()}
               />
             {:else if ready.settings.hostRules.defaultSetupScript}
-              <pre class="overflow-x-auto rounded-lg bg-(--wash-1) px-3 py-2.5 font-mono text-xs whitespace-pre-wrap text-(--solus-text-secondary)">{ready.settings.hostRules.defaultSetupScript}</pre>
+              <EditorField
+                label="Default setup script"
+                language="shell"
+                fileName="setup.sh"
+                value={ready.settings.hostRules.defaultSetupScript}
+                readOnlyReason="Set by an owner"
+              />
             {:else}
               <p class="text-xs text-(--solus-text-secondary)">None</p>
             {/if}

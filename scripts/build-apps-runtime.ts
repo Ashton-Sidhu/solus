@@ -18,7 +18,7 @@ const repoRoot = resolve(import.meta.dir, '..')
 const output = join(repoRoot, 'dist', 'apps-runtime')
 
 /** The server modules name these at build time. The image is public, so each one is empty here whatever the build machine has. */
-const NO_BUILD_SECRETS = ['SOLUS_GOOGLE_CLIENT_ID', 'SOLUS_GOOGLE_CLIENT_SECRET', 'SOLUS_GITHUB_CLIENT_ID', 'SOLUS_ATLASSIAN_CLIENT_ID', 'SOLUS_ATLASSIAN_CLIENT_SECRET']
+const NO_BUILD_SECRETS = ['SOLUS_GOOGLE_CLIENT_ID', 'SOLUS_GOOGLE_CLIENT_SECRET', 'SOLUS_GOOGLE_WORKSPACE_CLIENT_ID', 'SOLUS_GOOGLE_WORKSPACE_CLIENT_SECRET', 'SOLUS_GITHUB_CLIENT_ID', 'SOLUS_ATLASSIAN_CLIENT_ID', 'SOLUS_ATLASSIAN_CLIENT_SECRET']
 
 function run(command: string, args: string[]): Promise<void> {
   return new Promise((done, fail) => {

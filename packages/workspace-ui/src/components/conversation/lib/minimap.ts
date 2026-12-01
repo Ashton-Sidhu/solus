@@ -5,7 +5,7 @@
 import type { ConversationWidth } from "@solus/contracts/settings";
 import type { PromptVia } from "@solus/contracts/types";
 import { hostNoticeKind } from "@solus/client-core/host-notice";
-import type { RelaySource } from "@solus/contracts/session-exchange";
+import type { RelaySource, UpdateLine } from "@solus/contracts/session-exchange";
 import { RELAY_STATE_VERBS } from "@solus/contracts/session-exchange";
 import { relayTitle } from "../agent-conversation/lib/relay";
 
@@ -114,8 +114,10 @@ interface NavSourceMessage {
   role: string;
   content: string;
   via?: PromptVia;
-  /** The subject line of the parent's message about its children: a stop too. */
+  /** The row that leads the parent's reply about its sessions: a stop too. */
   relay?: RelaySource[];
+  /** What a session told the person when it ended: a stop too. */
+  updateLine?: UpdateLine;
 }
 
 /** A subject line's hover label: "Mobile finished". */
@@ -150,13 +152,15 @@ export function createNavItemBuilder(): (messages: readonly NavSourceMessage[]) 
     const next: NavItem[] = [];
     let matchesPrevious = true;
     for (const message of messages) {
-      if (message.role !== "user" && !message.relay) continue;
+      if (message.role !== "user" && !message.relay && !message.updateLine) continue;
       const cached = cache.get(message);
       let item: NavItem | null;
       if (cached && cached.content === message.content) {
         item = cached.item;
       } else {
-        item = message.relay
+        item = message.updateLine
+          ? { id: message.id, label: `${message.updateLine.title} ${message.updateLine.text}` }
+          : message.relay
           ? { id: message.id, label: relayLabel(message.relay) }
           : hostNoticeKind(message)
             ? null

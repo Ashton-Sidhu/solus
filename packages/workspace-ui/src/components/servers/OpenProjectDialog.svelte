@@ -5,13 +5,11 @@
   import {
     ArrowLeft as ArrowLeftIcon,
     ChevronDown as CaretDownIcon,
-    Check as CheckIcon,
     HardDrive as DesktopTowerIcon,
     X as XIcon,
   } from "@lucide/svelte";
   import { Button } from "../ui/button";
   import Kbd from "../ui/Kbd.svelte";
-  import * as DropdownMenu from "../ui/dropdown-menu";
   import { getPopoverLayer } from "../popoverLayer.svelte";
   import { portal } from "../portal";
   import {
@@ -20,6 +18,8 @@
   } from "../../lib/inputFocus";
   import { abbreviateHome, truncateMiddle } from "../../lib/paths";
   import { hosts, runtime, serversStore } from "../../contexts";
+  import HostMenu from "./HostMenu.svelte";
+  import NewProjectForm from "./NewProjectForm.svelte";
   import OpenProjectDestination from "./OpenProjectDestination.svelte";
   import OpenProjectHome from "./OpenProjectHome.svelte";
   import { openProjectStore as store } from "./open-project.store.svelte";
@@ -88,6 +88,8 @@
 
   const isGithub = $derived(store.step === "destination" && store.source === "github");
   const isNewProject = $derived(store.source === "new");
+  // The new project step draws its own title, machine, and actions.
+  const isNewProjectForm = $derived(store.step === "destination" && isNewProject);
   const rootLabel = $derived(truncateMiddle(abbreviateHome(store.projectsRoot), 22));
   const destination = $derived(store.destinationPreview);
   const title = $derived.by(() => {
@@ -100,7 +102,7 @@
   // does not, and home sits between them.
   const panelWidth = $derived.by(() => {
     if (store.step === "home") return "42rem";
-    if (isNewProject) return "42rem";
+    if (isNewProject) return "35rem";
     return isGithub ? "45rem" : "39rem";
   });
   const tailLogLine = $derived(store.logLines[store.logLines.length - 1] ?? "");
@@ -143,6 +145,11 @@
   function goBack() {
     highlightedIndex = 0;
     store.back();
+  }
+
+  function changeNewProjectFolder() {
+    store.beginBrowse();
+    onBrowse();
   }
 
   function selectHost(host: (typeof machines)[number]) {
@@ -252,11 +259,7 @@
       trapFocus(e);
       return;
     }
-    if (multiHost && store.step !== "cloning" && e.altKey && e.code === "KeyH") {
-      claim(e);
-      hostMenuOpen = true;
-      return;
-    }
+    if (e.altKey && handleOptionKey(e)) return;
     // Escape steps back through the flow before it dismisses it, the same way
     // the command palette leaves a sub-page first. A clone in flight is not
     // stepped back into — it keeps running, and the tab opens when it lands.
@@ -308,6 +311,21 @@
     }
   }
 
+  /** ⌥H picks the machine; ⌥F picks the folder a new project goes in. */
+  function handleOptionKey(e: KeyboardEvent): boolean {
+    if (e.code === "KeyH" && multiHost && store.step !== "cloning") {
+      claim(e);
+      hostMenuOpen = true;
+      return true;
+    }
+    if (e.code === "KeyF" && isNewProjectForm && !store.creatingProject) {
+      claim(e);
+      changeNewProjectFolder();
+      return true;
+    }
+    return false;
+  }
+
   /** Only keys the flow acts on are taken; everything else still reaches the field. */
   function claim(e: KeyboardEvent) {
     e.preventDefault();
@@ -350,6 +368,7 @@
       tabindex="-1"
       transition:fly={{ y: 10, duration: 220, easing: expoOut }}
     >
+      {#if !isNewProjectForm}
       <header class="flex h-14 shrink-0 items-center gap-3 px-5">
         {#if store.step !== "home"}
           <Button
@@ -373,53 +392,28 @@
              reachable from every screen instead. One machine is not a choice,
              so the chip only appears once there is something to switch to. -->
         {#if multiHost && store.step !== "cloning"}
-          <DropdownMenu.Root bind:open={hostMenuOpen}>
-            <DropdownMenu.Trigger>
-              {#snippet child({ props })}
-                <button
-                  {...props}
-                  type="button"
-                  class="flex h-6 max-w-44 shrink-0 items-center gap-1.5 rounded-md px-2  text-muted-foreground
-                    [transition:background-color_var(--duration-quick)_var(--ease-premium)] motion-reduce:transition-none
-                    hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--solus-accent)"
-                  aria-label="Run on {store.hostLabel || 'this machine'}"
-                >
-                  {#if selectedHost?.os || hostIsCloud(selectedHost)}
-                    <HostOperatingSystemIcon os={selectedHost?.os} cloud={hostIsCloud(selectedHost)} size={11} class="shrink-0" />
-                  {:else if store.hostIsLocal}
-                    <DesktopTowerIcon size={11} class="shrink-0" />
-                  {:else}
-                    <HostOperatingSystemIcon size={11} class="shrink-0" />
-                  {/if}
-                  <span class="truncate">{store.hostLabel || "This computer"}</span>
-                  <Kbd variant="hint" class="hidden sm:inline-flex">{hostKey}</Kbd>
-                  <CaretDownIcon size={9} class="shrink-0" />
-                </button>
-              {/snippet}
-            </DropdownMenu.Trigger>
-            <!-- Portalled into the same layer as the modal: the layer is its own
-                 stacking context at z-10010, so a menu left on `document.body`
-                 loses to it no matter how high its own z-index is. -->
-            <DropdownMenu.Content
-              portalProps={{ to: layer.el ?? undefined }}
-              side="bottom"
-              align="end"
-              sideOffset={6}
-              class="w-[11.5rem]"
-            >
-              <DropdownMenu.Label>Run on</DropdownMenu.Label>
-              {#each machines as host (host.id)}
-                {@const bound = host.id === store.serverId}
-                <DropdownMenu.Item
-                  data-menu-current={bound ? "" : undefined}
-                  onSelect={() => selectHost(host)}
-                >
-                  <CheckIcon size={12} class="shrink-0 text-primary {bound ? '' : 'opacity-0'}" />
-                  <span class="min-w-0 flex-1 truncate">{host.label}</span>
-                </DropdownMenu.Item>
-              {/each}
-            </DropdownMenu.Content>
-          </DropdownMenu.Root>
+          <HostMenu
+            {machines}
+            currentId={store.serverId}
+            bind:open={hostMenuOpen}
+            layerEl={layer.el}
+            onSelect={selectHost}
+            triggerLabel="Run on {store.hostLabel || 'this machine'}"
+            triggerClass="flex h-6 max-w-44 shrink-0 items-center gap-1.5 rounded-md px-2  text-muted-foreground
+              [transition:background-color_var(--duration-quick)_var(--ease-premium)] motion-reduce:transition-none
+              hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--solus-accent)"
+          >
+            {#if selectedHost?.os || hostIsCloud(selectedHost)}
+              <HostOperatingSystemIcon os={selectedHost?.os} cloud={hostIsCloud(selectedHost)} size={11} class="shrink-0" />
+            {:else if store.hostIsLocal}
+              <DesktopTowerIcon size={11} class="shrink-0" />
+            {:else}
+              <HostOperatingSystemIcon size={11} class="shrink-0" />
+            {/if}
+            <span class="truncate">{store.hostLabel || "This computer"}</span>
+            <Kbd variant="hint" class="hidden sm:inline-flex">{hostKey}</Kbd>
+            <CaretDownIcon size={9} class="shrink-0" />
+          </HostMenu>
         {/if}
 
         <Button
@@ -432,6 +426,7 @@
           <XIcon size={11} />
         </Button>
       </header>
+      {/if}
 
       <!-- One panel that grows into each step rather than four dialogs of
            different sizes flashing past each other. -->
@@ -473,6 +468,18 @@
                 Keep working — the project opens as soon as the checkout finishes.
               </p>
             </div>
+          {:else if isNewProjectForm}
+            <NewProjectForm
+              {store}
+              bind:inputEl
+              {machines}
+              bind:hostMenuOpen
+              layerEl={layer.el}
+              onSelectHost={selectHost}
+              onCreate={() => void submit()}
+              onChangeFolder={changeNewProjectFolder}
+              onBack={goBack}
+            />
           {:else}
             <OpenProjectDestination
               {store}
@@ -502,15 +509,12 @@
         </div>
       {/if}
 
-      {#if store.step === "destination"}
+      {#if store.step === "destination" && !isNewProject}
         <footer class="flex h-14 shrink-0 items-center gap-3 border-t border-border px-4
           max-md:h-auto max-md:flex-wrap max-md:py-3 max-md:pb-[max(0.75rem,env(safe-area-inset-bottom,0))]">
           <!-- Where the primary button commits, spelled out — the clone lands
                under the host's projects root unless a folder was chosen. -->
-          {#if isNewProject}
-            <!-- The field already says where the project goes. -->
-            <span class="flex-1"></span>
-          {:else if store.cloneFailure}
+          {#if store.cloneFailure}
             {@const failure = store.cloneFailure}
             <span class="min-w-0 flex-1">
               <span class="block text-pretty  font-medium leading-relaxed text-(--solus-status-error)">
@@ -556,7 +560,7 @@
               {destination ? abbreviateHome(destination) : `${rootLabel}/…`}
             </span>
           {/if}
-          {#if !isNewProject && store.logLines.length > 0}
+          {#if store.logLines.length > 0}
             <Button
               variant="ghost"
               class="shrink-0 text-sm font-normal text-muted-foreground"
@@ -574,14 +578,10 @@
           </Button>
           <Button
             class="shrink-0 px-3.5 text-sm max-md:h-11 max-md:flex-1"
-            disabled={isNewProject ? !store.canCreate : !store.canSubmit}
+            disabled={!store.canSubmit}
             onclick={() => void submit()}
           >
-            {#if isNewProject}
-              {store.creatingProject ? "Creating…" : "Create project"}
-            {:else}
-              Clone
-            {/if}
+            Clone
           </Button>
         </footer>
       {/if}

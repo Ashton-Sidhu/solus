@@ -3,7 +3,7 @@ import type { PullRequest } from '@solus/contracts/providers'
 import type { SessionPullRequestLink } from '@solus/contracts/session-pull-requests'
 import type { IssuePrSnapshot } from '@solus/contracts/task-types'
 import { pullRequestCard, pullRequestGroupSummary } from '@solus/client-core/pull-request-card'
-import { pullRequestCardMeta } from '../../packages/workspace-ui/src/components/conversation/lib/pull-request-card'
+import { pullRequestCardMeta, pullRequestRowTarget } from '../../packages/workspace-ui/src/components/conversation/lib/pull-request-card'
 
 const baseRepo = { host: 'github.com', owner: 'modem-dev', repo: 'hunk' }
 
@@ -47,6 +47,8 @@ describe('a pull request card', () => {
       state: 'open',
       stateLabel: 'Open',
       reference: 'modem-dev/hunk #1285',
+      repositoryName: 'modem-dev/hunk',
+      number: 1285,
       title: 'feat(review): run a review session headless',
       author: 'benvinegar',
       openedAt: Date.parse('2026-11-13T09:56:00Z'),
@@ -96,24 +98,23 @@ describe('the card line under the title', () => {
 })
 
 describe('the line of a group card', () => {
-  test('counts the pull requests and their states in the order of a pull request life', () => {
-    // WHY: the folded line is all a reader sees of the group, so it must say
-    // what needs a look (open work) before what is finished.
+  test('counts the pull requests', () => {
+    // WHY: each row shows its own state, so the line gives only the count.
     const cards = [
       pullRequestCard(link({ number: 1, snapshot: snapshot('merged') }), null),
       pullRequestCard(link({ number: 2 }), read()),
-      pullRequestCard(link({ number: 3, snapshot: snapshot('open', undefined, true) }), null),
     ]
-    expect(pullRequestGroupSummary(cards)).toMatchObject({ title: '3 pull requests', status: '1 open · 1 draft · 1 merged' })
+    expect(pullRequestGroupSummary(cards)).toEqual({ title: '2 pull requests', filesLabel: null })
+  })
+
+  test('a row names the number before the repository', () => {
+    // WHY: a narrow row truncates the end of its target, and the number is what tells two rows apart.
+    expect(pullRequestRowTarget(pullRequestCard(link(), null))).toBe('#1285 · modem-dev/hunk')
   })
 
   test('totals the files only when the host counted every pull request', () => {
     // WHY: a total that leaves one pull request out is a smaller number that looks right.
     expect(pullRequestGroupSummary([pullRequestCard(link(), read()), pullRequestCard(link(), read({ changedFiles: 1 }))]).filesLabel).toBe('32 files')
     expect(pullRequestGroupSummary([pullRequestCard(link(), read()), pullRequestCard(link(), null)]).filesLabel).toBeNull()
-  })
-
-  test('states nothing it does not know yet', () => {
-    expect(pullRequestGroupSummary([pullRequestCard(link(), null), pullRequestCard(link(), null)]).status).toBe('')
   })
 })

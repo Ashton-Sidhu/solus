@@ -31,11 +31,11 @@
       <button
         {...props}
         type="button"
-        class="no-drag flex shrink-0 cursor-pointer items-center gap-1.5 border-0 h-8 rounded-full bg-background px-2.5 text-workspace-chrome text-foreground shadow-[0_0_0_0.5px_color-mix(in_oklch,var(--foreground)_5%,transparent),0_1px_6px_color-mix(in_oklch,var(--foreground)_6%,transparent)] transition-colors hover:bg-[var(--wash-1)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[color-mix(in_srgb,var(--solus-accent)_50%,transparent)] pointer-coarse:tap-area aria-expanded:bg-[var(--wash-1)]"
+        class="no-drag flex shrink-0 cursor-pointer items-center gap-1.5 border-0 h-7 rounded-full bg-transparent px-2.5 text-workspace-chrome text-foreground transition-colors hover:bg-[var(--wash-1)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[color-mix(in_srgb,var(--solus-accent)_50%,transparent)] pointer-coarse:tap-area aria-expanded:bg-[var(--wash-3)]"
         aria-label={`Repository: ${repository.name}`}
         data-testid="review-repository-picker"
       >
-        <RepositoryIcon class="size-[15px] shrink-0 text-(--solus-text-tertiary)" strokeWidth={1.5} aria-hidden="true" />
+        <RepositoryIcon class="size-4 shrink-0 text-(--solus-text-tertiary)" strokeWidth={1.5} aria-hidden="true" />
         <span class="max-w-40 truncate text-(--solus-text-primary) @max-[30rem]/band:max-w-24">{repository.name}</span>
         <CaretDownIcon class="size-3.5 shrink-0 text-(--solus-text-tertiary)" strokeWidth={1.5} aria-hidden="true" />
       </button>

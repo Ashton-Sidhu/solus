@@ -7,6 +7,7 @@ import { toasts } from '../../lib/toasts'
 /** One Claude Design or MCP server sign-in, shown in the conversation that asked for it. */
 export interface AgentAuthFlowView {
   serverId: string
+  /** The conversation, or the id of the draft that asked: its session takes that id. */
   sessionId: string
   /** What is being signed in to: "Claude Design" or the MCP server's name. */
   title: string

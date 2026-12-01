@@ -1075,46 +1075,53 @@ describe('native saved artifacts', () => {
   })
 })
 
-// WHY: the parent tells the person what each child did. On the phone, T3's
-// system notice above the parent's reply says which session it is about and
-// what happened to it, live and from history; the child never speaks in the
-// parent's thread (docs/plans/meta-thread.md).
-describe('native subject line of a child report', () => {
+// WHY: only the parent speaks in its thread (docs/plans/meta-thread.md). A
+// report from a child is input for the parent's model, and the parent's reply
+// names the session. On the phone the report adds nothing to the thread, live
+// or from history: no notice above the reply, and never a bubble.
+describe('a child report in the native thread', () => {
   const report = formatParentPrompt([{ type: 'report', report: { messageId: 'm1', sessionId: 'child-1', provider: 'codex', status: 'failed', outputs: [], reply: 'two tests fail' } }])
-  const notices = (model: TranscriptModel) => [...model.items.values()].filter((item) => item.kind === 'notice')
+  const shown = (model: TranscriptModel) => [...model.items.values()].filter((item) => item.kind === 'notice' || item.kind === 'user')
 
-  test('live, once, with the title of its card', () => {
+  test('adds nothing live, delivered or read in a call that waited', () => {
     const model = new TranscriptModel('s')
     model.apply({ type: 'agent_conversation_update', update: { phase: 'dispatched', sessionId: 'child-1', messageId: 'm1', origin: 'created', prompt: 'Add a preview', provider: 'codex', title: 'Authenticated preview', cwd: '', dispatchedAt: 1 } })
-    const delivered = { type: 'user_message' as const, text: report, via: 'session-report' as const, clientPromptId: 'report-1' }
-    model.apply(delivered)
-    model.apply(delivered)
-    expect(notices(model)).toEqual([{ kind: 'notice', id: 'report-1', text: 'Authenticated preview failed', tone: 'info' }])
+    model.apply({ type: 'agent_conversation_update', update: { phase: 'settled', sessionId: 'child-1', messageId: 'm1', status: 'failed', replyText: 'two tests fail', settledAt: 2, endedWait: true } })
+    model.apply({ type: 'user_message', text: report, via: 'session-report', clientPromptId: 'report-1' })
+    expect(shown(model)).toEqual([])
   })
 
-  test('after a call that waited for the report, live and from history', () => {
+  // WHY: the person hears what each session did when it ends, with no turn of
+  // the parent's model. On the phone it is T3's info notice: the session's
+  // name, then the line the session wrote for them, once. The host gives the
+  // line only when the session's report does not wake the parent.
+  test('shows the line the session wrote for the person, live once and from history', () => {
+    const reply = 'Update: finished the preview and opened a pull request.\nBranch feat/preview.'
     const live = new TranscriptModel('s')
     live.apply({ type: 'agent_conversation_update', update: { phase: 'dispatched', sessionId: 'child-1', messageId: 'm1', origin: 'created', prompt: 'Add a preview', provider: 'codex', title: 'Authenticated preview', cwd: '', dispatchedAt: 1 } })
-    live.apply({ type: 'agent_conversation_update', update: { phase: 'settled', sessionId: 'child-1', messageId: 'm1', status: 'failed', replyText: 'two tests fail', settledAt: 2, endedWait: true } })
-    expect(notices(live).map((item) => item.kind === 'notice' && item.text)).toEqual(['Authenticated preview failed'])
+    const settled = { type: 'agent_conversation_update' as const, update: { phase: 'settled' as const, sessionId: 'child-1', messageId: 'm1', status: 'completed' as const, replyText: reply, updateLine: 'Finished the preview and opened a pull request', settledAt: 2 } }
+    live.apply(settled)
+    live.apply(settled)
+    const notice = { kind: 'notice', id: 'update-line:m1', text: 'Authenticated preview finished the preview and opened a pull request.', tone: 'info' }
+    expect(shown(live)).toEqual([notice])
 
     const saved = new TranscriptModel('s')
     saved.prependHistory({ before: null, messages: [
       { role: 'tool', toolId: 'start', toolName: 'start_sessions', toolInput: JSON.stringify({ sessions: [{ prompt: 'Add a preview', title: 'Authenticated preview' }] }), content: '', timestamp: 1,
-        agentConversationResults: [{ sessionId: 'child-1', messageId: 'm1', item: 0, report: { messageId: 'm1', sessionId: 'child-1', status: 'failed', outputs: [], reply: 'two tests fail' } }] },
+        agentConversationResults: [{ sessionId: 'child-1', messageId: 'm1', item: 0 }] },
+      { role: 'user', content: formatParentPrompt([{ type: 'report', report: { messageId: 'm1', sessionId: 'child-1', provider: 'codex', status: 'completed', outputs: [], reply, updateShown: true } }]), timestamp: 2 },
     ] })
-    expect(notices(saved).map((item) => item.kind === 'notice' && item.text)).toEqual(['Authenticated preview failed'])
+    expect(shown(saved)).toEqual([notice])
   })
 
-  test('from history, in place of the report row, never as a bubble', () => {
+  test('adds nothing from history', () => {
     const model = new TranscriptModel('s')
     model.prependHistory({ before: null, messages: [
       { role: 'tool', toolId: 'start', toolName: 'start_sessions', toolInput: JSON.stringify({ sessions: [{ prompt: 'Add a preview', title: 'Authenticated preview' }] }), content: '', timestamp: 1,
         agentConversationResults: [{ sessionId: 'child-1', messageId: 'm1', item: 0 }] },
       { role: 'user', content: report, timestamp: 2 },
     ] })
-    expect(notices(model).map((item) => item.kind === 'notice' && item.text)).toEqual(['Authenticated preview failed'])
-    expect([...model.items.values()].some((item) => item.kind === 'user')).toBe(false)
+    expect(shown(model)).toEqual([])
   })
 })
 

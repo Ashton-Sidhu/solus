@@ -171,8 +171,10 @@ describe('runtime instructions', () => {
       expect(prompt).toContain('This catalog does not establish native subagent support')
       expect(prompt).toContain('Use a native subagent for foreground work')
       expect(prompt).toContain('if the requested provider, model, or reasoning level is unavailable')
-      // WHY: the host wakes the parent for each child; the agent only ends its turn.
-      expect(prompt).toContain('Each child wakes you when it finishes, fails, or needs the user')
+      // WHY: the host wakes the parent; the agent only ends its turn. A batch wakes
+      // it once, so the agent must know to start alone a session whose result it needs early.
+      expect(prompt).toContain('The sessions of one start_sessions call wake you together, when the last one finishes')
+      expect(prompt).toContain('Start a session in a call of its own when you need its result before the others end')
       expect(prompt).toContain('Review all required results before reporting completion')
       expect(prompt).toContain('Use send_session to continue an existing session')
       expect(prompt).toContain('Reuse request_id only to retry the same request')

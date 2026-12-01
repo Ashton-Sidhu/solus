@@ -546,6 +546,7 @@ export function materializeSessionTranscript(
     messages.push(msg)
   }
 
+  agentConversations.finish()
   const progress = progressFromMessages(messages)
   measureOpenStep('materializeTranscript', materializeStartedAt, {
     sessionId: args.sessionId, olderPage: !!args.before, messageCount: messages.length,

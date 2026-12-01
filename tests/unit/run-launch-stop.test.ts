@@ -362,7 +362,7 @@ describe('Stop once the provider runs', () => {
     // The provider started its thread and left a background command when it exited.
     const session = plane.activeSessions.get(sessionId)!
     session.agentSessionId = 'thread-1'
-    session.backgroundTaskIds = new Set(['command-1'])
+    plane.backgroundTasks.start(sessionId, { taskId: 'command-1', threadId: 'thread-1', backendId: backend.id, awaitable: false })
     await backend.endRun()
 
     backend.hasWorkToCancel = true
@@ -375,7 +375,7 @@ describe('Stop once the provider runs', () => {
       options: { prompt: 'again', promptSource: 'typed' },
     })
     void next.done.catch(() => {})
-    plane.activeSessions.get(sessionId)!.backgroundTaskIds = undefined
+    plane.backgroundTasks.settle(sessionId, 'command-1', 'completed', 'provider')
     await backend.endRun()
     expect(plane.turns.stoppable(sessionId)).toBeUndefined()
     expect(plane.stopSession(sessionId, HOST_ACTOR)).toBe(false)

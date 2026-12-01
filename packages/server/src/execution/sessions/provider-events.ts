@@ -17,7 +17,7 @@ import { eventHasQuestionId } from './input-requests'
 import type { PendingStart } from './run-launcher'
 import type { BackgroundSessionTitleRequest } from './background-session-title'
 import { linkPreparedTask } from './run-task-context'
-import { backgroundWorkHolds } from './background-work'
+import type { TrackedTask } from './background-work'
 import type { TurnOutcome } from './derived-status'
 import type { ActivityKind } from '@solus/contracts/activity'
 import { turnActivity } from '../../git/turn-activity'
@@ -32,21 +32,15 @@ function exitOutcome(isStopped: boolean, code: number | null, signal: string | n
   return code === null ? 'dead' : 'failed'
 }
 
-function trackBackgroundTask(session: BackendSession, event: Extract<NormalizedEvent, { type: 'background_task_started' }>): void {
-  ;(session.backgroundTaskIds ??= new Set()).add(event.taskId)
-  if (event.kind) (session.backgroundTasks ??= new Map()).set(event.taskId, { taskId: event.taskId, kind: event.kind, ...(event.description && { description: event.description }) })
-  if (event.lineageTask) (session.lineageTaskIds ??= new Map()).set(event.toolUseId ?? event.taskId, event.taskId)
-  if (event.awaitable) (session.awaitableTaskIds ??= new Set()).add(event.taskId)
-}
+type BackgroundTaskStarted = Extract<NormalizedEvent, { type: 'background_task_started' }>
 
-function removeBackgroundTask(session: BackendSession, taskId: string): boolean {
-  for (const [toolId, trackedTaskId] of session.lineageTaskIds ?? []) {
-    if (trackedTaskId === taskId) session.lineageTaskIds?.delete(toolId)
+function trackedTask(event: BackgroundTaskStarted, threadId: string, backend: AgentBackend): Omit<TrackedTask, 'awaited'> {
+  return {
+    taskId: event.taskId, threadId, backendId: backend.id, awaitable: !!event.awaitable,
+    ...(event.kind && { kind: event.kind }),
+    ...(event.description && { description: event.description }),
+    ...(event.lineageTask && { lineageToolUseId: event.toolUseId ?? event.taskId }),
   }
-  session.backgroundTasks?.delete(taskId)
-  session.awaitableTaskIds?.delete(taskId)
-  session.awaitedTaskIds?.delete(taskId)
-  return session.backgroundTaskIds?.delete(taskId) ?? false
 }
 
 /**
@@ -85,11 +79,11 @@ export class ProviderEvents {
    *  session has replaced its record before this runs. */
   endBackgroundWait(sessionId: string): void {
     const session = this.rt.activeSessions.get(sessionId)
-    if (session?.status !== 'background' || backgroundWorkHolds(session)) return
+    if (session?.status !== 'background' || this.rt.backgroundTasks.holds(sessionId, session.agentSessionId)) return
     if (this.rt.statuses.holdsOutsideRun(sessionId)) return
     // The turn's outcome shows now: completed, or failed when its run failed while the work ran.
     this.rt.statuses.refresh(sessionId)
-    if (!session.backgroundTaskIds?.size) this.rt.activeSessions.delete(sessionId)
+    if (!this.rt.backgroundTasks.ofThread(sessionId, session.agentSessionId).length) this.rt.activeSessions.delete(sessionId)
     this.rt.orchestration?.backgroundEnded(sessionId)
   }
 
@@ -119,18 +113,16 @@ export class ProviderEvents {
     return sessionId ? this.rt.handoffs.previousWork.get(sessionId)?.get(threadId) : undefined
   }
 
-  private releasePreviousWork(session: BackendSession, threadId: string, backend: AgentBackend, ended = false): void {
+  /** Let a previous thread go once nothing of it runs, or when its run ended.
+   *  Its tasks that are still listed end with it. */
+  private releasePreviousWork(sessionId: string, threadId: string, backend: AgentBackend, ended = false): void {
     if (backend.hasBackgroundTasks?.(threadId)) return
-    if (!ended && (session.backgroundTaskIds?.size || backend.isSessionRunning(threadId))) return
-    const work = this.rt.handoffs.previousWork.get(session.sessionId)
+    const taskIds = this.rt.backgroundTasks.ofThread(sessionId, threadId)
+    if (!ended && (taskIds.length || backend.isSessionRunning(threadId))) return
+    const work = this.rt.handoffs.previousWork.get(sessionId)
     work?.delete(threadId)
-    if (!work?.size) this.rt.handoffs.previousWork.delete(session.sessionId)
-    for (const taskId of session.backgroundTaskIds ?? []) {
-      this.rt.publish(session.sessionId, { type: 'background_task_settled', taskId, status: 'killed' })
-    }
-    if (session.backgroundTaskIds?.size && !this.rt.handoffs.hasBackgroundWork(session.sessionId)) {
-      this.rt.publish(session.sessionId, { type: 'background_work', running: false })
-    }
+    if (!work?.size) this.rt.handoffs.previousWork.delete(sessionId)
+    for (const taskId of taskIds) this.rt.backgroundTasks.settle(sessionId, taskId, 'killed', 'host')
   }
 
   /** Previous threads can update their own background tasks. Their result,
@@ -139,15 +131,11 @@ export class ProviderEvents {
     const session = this.previousSession(threadId)
     if (!session) return
     if (event.type === 'background_task_started') {
-      trackBackgroundTask(session, event)
+      this.rt.backgroundTasks.start(session.sessionId, trackedTask(event, threadId, backend))
       this.rt.publish(session.sessionId, event)
-      this.rt.publish(session.sessionId, { type: 'background_work', running: true })
     } else if (event.type === 'background_task_settled') {
-      if (removeBackgroundTask(session, event.taskId)) this.rt.publish(session.sessionId, event)
-      if (!this.rt.handoffs.hasBackgroundWork(session.sessionId)) {
-        this.rt.publish(session.sessionId, { type: 'background_work', running: false })
-      }
-      this.releasePreviousWork(session, threadId, backend)
+      if (this.rt.backgroundTasks.settle(session.sessionId, event.taskId, event.status, 'provider')) this.rt.publish(session.sessionId, event)
+      this.releasePreviousWork(session.sessionId, threadId, backend)
     } else if (event.type === 'task_complete') {
       const handle = backend.getSessionHandle(threadId)
       if (handle) handle.resultText = event.result
@@ -160,37 +148,29 @@ export class ProviderEvents {
     if (!threadId || !this.rt.handoffs.previousThreads.has(threadId)) return false
     backend.permissions.clearPendingForSession(threadId)
     const session = this.previousSession(threadId)
-    if (session) this.releasePreviousWork(session, threadId, backend, true)
+    if (session) this.releasePreviousWork(session.sessionId, threadId, backend, true)
     return true
   }
 
-  forgetBackgroundTask(session: BackendSession, backend: AgentBackend, taskId: string, status: 'failed' | 'killed'): void {
-    const { sessionId, agentSessionId } = session
-    if (!session.backgroundTaskIds?.has(taskId)) return
-    const event = { type: 'background_task_settled', taskId, status } as const
-    if (this.rt.activeSessions.get(sessionId) !== session) {
-      if (agentSessionId && this.previousSession(agentSessionId) === session) this.previousEvent(agentSessionId, backend, event)
+  /** End a task that its provider will not report: Stop found it missing, or could not stop it. */
+  forgetBackgroundTask(sessionId: string, task: TrackedTask, status: 'failed' | 'killed'): void {
+    if (!this.rt.backgroundTasks.settle(sessionId, task.taskId, status, 'host')) return
+    const backend = this.rt.backendFor(task.backendId)
+    if (this.rt.handoffs.previousThreads.has(task.threadId)) {
+      this.releasePreviousWork(sessionId, task.threadId, backend)
       return
     }
-    this.settleBackgroundTask(session, event, agentSessionId ? backend.getSessionHandle(agentSessionId) : undefined, true)
-    this.rt.publish(sessionId, event)
+    this.afterTaskSettled(sessionId, backend.getSessionHandle(task.threadId), true)
   }
 
-  private settleBackgroundTask(
-    session: BackendSession,
-    event: Extract<NormalizedEvent, { type: 'background_task_settled' }>,
-    eventHandle: RunHandle | undefined,
-    endsWait: boolean,
-  ): void {
-    if (removeBackgroundTask(session, event.taskId) && !this.rt.handoffs.hasBackgroundWork(session.sessionId)) {
-      this.rt.publish(session.sessionId, { type: 'background_work', running: false })
-    }
-    log.info('task_settled', { taskId: event.taskId, status: event.status, sessionId: session.sessionId, inFlight: session.backgroundTaskIds?.size ?? 0 })
+  private afterTaskSettled(sessionId: string, eventHandle: RunHandle | undefined, endsWait: boolean): void {
     // Claude's open query settles the session on its next result or exit.
     if (eventHandle) return
-    if (endsWait) this.endBackgroundWait(session.sessionId)
-    if (!session.backgroundTaskIds?.size && !isSessionBusyStatus(session.status) && session.status !== 'background') {
-      this.rt.activeSessions.delete(session.sessionId)
+    if (endsWait) this.endBackgroundWait(sessionId)
+    const session = this.rt.activeSessions.get(sessionId)
+    if (session && !this.rt.backgroundTasks.ofThread(sessionId, session.agentSessionId).length
+      && !isSessionBusyStatus(session.status) && session.status !== 'background') {
+      this.rt.activeSessions.delete(sessionId)
     }
   }
 
@@ -438,6 +418,16 @@ export class ProviderEvents {
         this.rt.sessionFolders.observe(sessionId, event)
         this.rt.sessionEmitter.onEvent(sessionId, event)
       }
+      // The task list does not need the run record: a task that settles after
+      // its record was deleted still leaves the list, and the row with it.
+      if (sessionId && event.type === 'background_task_started') {
+        this.rt.backgroundTasks.start(sessionId, trackedTask(event, agentSessionId, backend))
+        log.info('task_started', { taskId: event.taskId, sessionId, inFlight: this.rt.backgroundTasks.tasksOf(sessionId).length, awaitable: !!event.awaitable })
+      }
+      if (sessionId && event.type === 'background_task_settled') {
+        this.rt.backgroundTasks.settle(sessionId, event.taskId, event.status, 'provider')
+        log.info('task_settled', { taskId: event.taskId, status: event.status, sessionId, inFlight: this.rt.backgroundTasks.tasksOf(sessionId).length })
+      }
       const session = sessionId ? this.rt.activeSessions.get(sessionId) : undefined
       if (session) {
         session.lastActivityAt = Date.now()
@@ -519,20 +509,15 @@ export class ProviderEvents {
         // Both task lifecycle events fall through to delivery below: an async
         // sub-agent's card can only track the agent through them, since the SDK
         // answers its tool call at launch rather than at completion.
-        if (event.type === 'background_task_started') {
-          const wasRunning = !!session.backgroundTaskIds?.size
-          trackBackgroundTask(session, event)
-          if (!wasRunning) this.rt.publish(session.sessionId, { type: 'background_work', running: true })
-          log.info('task_started', { taskId: event.taskId, sessionId: session.sessionId, inFlight: session.backgroundTaskIds?.size ?? 0, awaitable: !!event.awaitable })
-          // A task can be backgrounded after the turn already settled to idle;
-          // pull the session back to running so it reflects the in-flight work.
-          if (!isSessionBusyStatus(session.status) && this.runWorks(session.sessionId, backend, eventHandle)) {
-            this.rt.statuses.refresh(session.sessionId)
-          }
+        // A task can be backgrounded after the turn already settled to idle;
+        // pull the session back to running so it reflects the in-flight work.
+        if (event.type === 'background_task_started' && !isSessionBusyStatus(session.status)
+          && this.runWorks(session.sessionId, backend, eventHandle)) {
+          this.rt.statuses.refresh(session.sessionId)
         }
 
         if (event.type === 'background_task_settled') {
-          this.settleBackgroundTask(session, event, eventHandle, event.status === 'stopped' || event.status === 'killed')
+          this.afterTaskSettled(session.sessionId, eventHandle, event.status === 'stopped' || event.status === 'killed')
         }
 
         if (event.type === 'task_complete') {
@@ -555,9 +540,10 @@ export class ProviderEvents {
           // the query stays open for that work (docs/background-work.md). The
           // sessions the agent sent work to hold it too, until they report.
           const isAwaitingReplies = this.rt.statuses.holdsOutsideRun(session.sessionId)
-          if (isAwaitingReplies || session.backgroundTaskIds?.size) {
-            const holds = isAwaitingReplies || backgroundWorkHolds(session)
-            log.info('turn_complete_tasks_in_flight', { sessionId: session.sessionId, inFlight: session.backgroundTaskIds?.size ?? 0, isAwaitingReplies, holds })
+          const inFlight = this.rt.backgroundTasks.ofThread(session.sessionId, session.agentSessionId).length
+          if (isAwaitingReplies || inFlight) {
+            const holds = isAwaitingReplies || this.rt.backgroundTasks.holds(session.sessionId, session.agentSessionId)
+            log.info('turn_complete_tasks_in_flight', { sessionId: session.sessionId, inFlight, isAwaitingReplies, holds })
             // Work that holds gives 'background': the settlement goes out when the wait ends.
             this.rt.statuses.endTurn(session.sessionId, 'completed', endedTurn)
             this.rt.scheduler.processQueueForSession(session.sessionId)
@@ -711,12 +697,12 @@ export class ProviderEvents {
         // Codex tasks outlive the turn; keep their wait policy until they end.
         const exited = this.rt.activeSessions.get(sessionId)
         const hasBackgroundWork = !!agentSessionId && !!backend.hasBackgroundTasks?.(agentSessionId)
-        // A Claude task that the exit killed sends no settle: its row leaves here.
-        if (exited?.backgroundTaskIds?.size && !hasBackgroundWork) {
-          exited.backgroundTaskIds.clear()
-          exited.backgroundTasks?.clear()
-          exited.awaitedTaskIds = exited.awaitableTaskIds = undefined
-          if (!this.rt.handoffs.hasBackgroundWork(sessionId)) this.rt.publish(sessionId, { type: 'background_work', running: false })
+        // A Claude task that the exit killed sends no settle: it ends here.
+        if (!hasBackgroundWork) {
+          const exitedThreadId = agentSessionId ?? run?.agentSessionId ?? exited?.agentSessionId
+          for (const taskId of this.rt.backgroundTasks.ofThread(sessionId, exitedThreadId)) {
+            this.rt.backgroundTasks.settle(sessionId, taskId, 'killed', 'host')
+          }
         }
         this.rt.sessionEmitter.recordTerminal(
           sessionId,
@@ -799,7 +785,7 @@ export class ProviderEvents {
     backend.on('background-work-ended', (agentSessionId: string) => {
       if (this.rt.handoffs.previousThreads.has(agentSessionId)) {
         const session = this.previousSession(agentSessionId)
-        if (session) this.releasePreviousWork(session, agentSessionId, backend)
+        if (session) this.releasePreviousWork(session.sessionId, agentSessionId, backend)
         return
       }
       const sessionId = this.rt.agentSessionToSession.get(agentSessionId)

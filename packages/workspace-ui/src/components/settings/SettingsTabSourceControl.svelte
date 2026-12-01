@@ -8,6 +8,7 @@
   import type { HostApi } from "@solus/client-core/host-api";
   import {
     DEFAULT_SOURCE_CONTROL_WRITING,
+    SOLUS_TOOL_AGENT_IDS,
     type SourceControlWritingMode,
     type SourceControlWritingPreferences,
     type TextGenerationModelSelection,
@@ -27,7 +28,9 @@
   import { Button } from "../ui/button";
   import * as DropdownMenu from "../ui/dropdown-menu";
   import { Switch } from "../ui/switch";
-  import { Textarea } from "../ui/textarea";
+  import EditorField from "../code-editor/EditorField.svelte";
+  import SessionChip from "../pickers/SessionChip.svelte";
+  import type { PickerSelection } from "../pickers/lib/picker-selection";
   import * as TooltipUI from "../ui/tooltip";
   import SettingsRow from "./SettingsRow.svelte";
   import { managedSetting } from "./policy/managed-setting.svelte";
@@ -53,7 +56,7 @@
 
   let { serverId, api, projectCwd, searchQuery = "" }: Props = $props();
   const isVisible = (id: string) => settingVisible(searchQuery, sourceControlSettings, id);
-  let customInstructionsElement = $state<HTMLTextAreaElement | null>(null);
+  let customInstructionsElement = $state<ReturnType<typeof EditorField> | null>(null);
   let customInstructionsDraft = $state("");
   let customInstructionsSource = $state<string | null>(null);
 
@@ -102,6 +105,18 @@
     });
   });
 
+  // The choice is the person's; the host snapshot only says which models it offers.
+  let writerPickerSelection = $state<PickerSelection>();
+  $effect(() => {
+    if (!writerModel) return;
+    if (!writerPickerSelection) {
+      writerPickerSelection = { provider: writerModel.provider, modelId: writerModel.model, reasoningEffort: "high", fastMode: false };
+      return;
+    }
+    writerPickerSelection.provider = writerModel.provider;
+    writerPickerSelection.modelId = writerModel.model;
+  });
+
   $effect(() => {
     const savedInstructions = style.customInstructions;
     if (savedInstructions === customInstructionsSource) return;
@@ -129,7 +144,7 @@
     saveStyle({ ...style, mode });
     if (mode !== "custom") return;
     await tick();
-    customInstructionsElement?.focus({ preventScroll: true });
+    customInstructionsElement?.focus();
   }
 
   function setFollowTemplates(enabled: boolean): void {
@@ -147,9 +162,11 @@
     requestInputFocus();
   }
 
-  function selectWriterModel(option: ModelOption): void {
-    settings.setPersonal("sourceControlWriterModel", { provider: option.provider, model: option.model });
-    requestInputFocus();
+  function selectWriterModel(selection: PickerSelection): void {
+    // The picker offers only the agents that can run Solus tools.
+    const provider = SOLUS_TOOL_AGENT_IDS.find((id) => id === selection.provider);
+    if (!selection.modelId || !provider) return;
+    settings.setPersonal("sourceControlWriterModel", { provider, model: selection.modelId });
   }
 </script>
 
@@ -218,15 +235,16 @@
     {/snippet}
     {#snippet body()}
       <div class="space-y-2">
-        <Textarea
-          bind:ref={customInstructionsElement}
-          bind:value={customInstructionsDraft}
-          rows={4}
-          maxlength={8000}
+        <EditorField
+          bind:this={customInstructionsElement}
+          label="Custom commit and pull request instructions"
+          language="markdown"
+          value={customInstructionsDraft}
+          onChange={(text) => (customInstructionsDraft = text)}
+          maxLength={8000}
           autofocus
           placeholder="Keep pull request titles under 60 characters. Write pull request descriptions as short bullet points."
-          aria-label="Custom commit and pull request instructions"
-          class="bg-white! disabled:bg-white! dark:bg-input/30! dark:disabled:bg-input/30!"
+          onSubmit={saveCustomInstructions}
         />
         <div class="flex flex-wrap items-center justify-between gap-3">
           <p class="min-w-52 flex-1 text-pretty text-xs text-muted-foreground">
@@ -235,7 +253,7 @@
           <Button
             size="sm"
             class="pointer-coarse:min-h-11"
-            disabled={customInstructionsDraft.trim() === style.customInstructions}
+            disabled={customInstructionsDraft.trim() === style.customInstructions || customInstructionsDraft.length > 8000}
             onclick={saveCustomInstructions}
           >
             Save instructions
@@ -266,26 +284,18 @@
   >
     {#snippet control()}
       <div class="flex flex-wrap items-center justify-end gap-2">
-        {#if writerModel}
-          <DropdownMenu.Root onOpenChange={(next) => { if (!next) requestInputFocus(); }}>
-            <DropdownMenu.Trigger disabled={modelOptions.length === 0}>
-              {#snippet child({ props })}
-                <Button {...props} variant="outline" size="sm" class="h-8 max-w-64 min-w-32 justify-between gap-1.5 rounded-lg px-2.5 font-normal" aria-label="Source-control writer model">
-                  <span class="truncate">{modelLabel(writerModel)}</span>
-                  <CaretDownIcon size={11} class="opacity-60" />
-                </Button>
-              {/snippet}
-            </DropdownMenu.Trigger>
-            <DropdownMenu.Content side="bottom" align="end" sideOffset={6} class="w-[240px]">
-              <DropdownMenu.RadioGroup value={`${writerModel.provider}:${writerModel.model}`}>
-                {#each modelOptions as option (option.key)}
-                  <DropdownMenu.RadioItem value={option.key} onSelect={() => selectWriterModel(option)}>
-                    <span class="truncate">{option.label}</span>
-                  </DropdownMenu.RadioItem>
-                {/each}
-              </DropdownMenu.RadioGroup>
-            </DropdownMenu.Content>
-          </DropdownMenu.Root>
+        {#if writerModel && snapshot && writerPickerSelection}
+          <SessionChip
+            browseAgents
+            modelOnly
+            selection={writerPickerSelection}
+            agents={snapshot.agents}
+            menuSide="bottom"
+            ariaLabel="Source-control writer model"
+            returnFocusOnClose
+            class="w-full @min-[30rem]/pane:w-56"
+            onSelectionChange={selectWriterModel}
+          />
         {/if}
         <Switch
           checked={writerModel !== null}

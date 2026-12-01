@@ -12,7 +12,6 @@ import type { SessionStatus, NormalizedEvent, SessionRecordStatus, ThreadGoal } 
 import { isSessionBusyStatus, sessionRecordStatusOf } from '@solus/contracts/types'
 import type { HostEventMap } from '@solus/contracts/host-events'
 import type { SessionRuntime } from '../session-runtime'
-import { backgroundWorkHolds } from './background-work'
 import { deriveSessionStatus, type SessionFacts, type TurnOutcome } from './derived-status'
 import type { Turn } from './turns'
 
@@ -347,7 +346,7 @@ export class SessionStatuses {
       turn: turn?.phase ?? { phase: 'none' },
       pendingInput: input === 'awaiting_input' || input === 'awaiting_plan' ? input : null,
       rateLimitParked: !!turn?.isParked,
-      backgroundWorkHolds: !!session && backgroundWorkHolds(session),
+      backgroundWorkHolds: !!session && this.rt.backgroundTasks.holds(sessionId, session.agentSessionId),
       holdsOutsideRun: this.holdsOutsideRun(sessionId),
       queueTakesOver: !!turn?.isTakenOverByQueue,
     }

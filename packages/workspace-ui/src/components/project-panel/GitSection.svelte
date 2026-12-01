@@ -39,8 +39,6 @@
     type ActionRowItem,
   } from "./MenuRow.svelte";
   import { checksPresentation } from "../prs/lib/checks";
-  import { prStatusGlyph, prStatusOf } from "../prs/lib/prs-list-view";
-  import { mergeReadiness, readinessTone } from "../pr-review/lib/merge-readiness";
   import {
     parseGitHubPullRequestUrl,
     type PullRequest,
@@ -58,7 +56,6 @@
   import {
     cardPullRequests,
     checksReads,
-    prReferenceParts,
     type CardPullRequest,
   } from "./lib/card-pull-requests";
   import { isGitActionRowShown, isPanelItemShown } from "./lib/panel-items";
@@ -409,8 +406,8 @@
   // The card lists every open pull request the session links, the branch's own
   // among them, in whichever repository it is (docs/plans/session-pull-requests.md):
   // a session on two layers of a stack, or one that changed two repositories,
-  // sees each. The branch's own pull request keeps its full group; the others
-  // take one row each, so the card grows a row per link, not a group. A pull
+  // sees each. Each pull request takes the same two-line row: the title, then
+  // its number, checks, watch, and next move. A pull
   // request of another repository is read through that repository, and the
   // card names the repository beside its number.
   const sessionId = $derived(session.sessionFor(sourceId)?.id ?? null);
@@ -429,30 +426,21 @@
         pullRequests.projects.at(prServerId, projectScopeOf(ctx.session))?.prFor(number) ?? null,
     }),
   );
-  // Which pull request the group shows. The branch's own until a person
-  // chooses another; a change of branch or project goes back to it, so the
-  // group never keeps a choice made on another checkout.
-  let chosenPrKey = $state<string | null>(null);
-  $effect(() => {
-    void currentBranch;
-    void prProjectScope;
-    chosenPrKey = null;
-  });
-  const shownPr = $derived(
-    cardPrs.find((card) => card.key === chosenPrKey) ?? cardPrs[0] ?? null,
-  );
-  const otherPrs = $derived(cardPrs.filter((card) => card !== shownPr));
+  // The branch's own pull request shows first; the others fold behind
+  // "Show N more". Every pull request takes the same two-line row.
+  const shownPr = $derived(cardPrs[0] ?? null);
+  const otherPrs = $derived(cardPrs.slice(1));
   // The other pull requests stay folded until a person asks for them.
   let otherPrsExpanded = $state(false);
-  // The session's watch on the shown pull request, when it has one: the group
-  // offers the way to stop it.
-  const shownPrWatch = $derived(
-    shownPr
-      ? (sessionLinks.find(
-          (link) => link.watch && `${link.repository}#${link.number}` === shownPr.key,
-        ) ?? null)
-      : null,
-  );
+  // The session's watch on a pull request, when it has one: the row offers
+  // the way to stop it.
+  function watchFor(card: CardPullRequest) {
+    return (
+      sessionLinks.find(
+        (link) => link.watch && `${link.repository}#${link.number}` === card.key,
+      ) ?? null
+    );
+  }
 
   // CI state colours the glyph. `checksPresentation` is the same reading the PRs
   // page shows, so the two surfaces can't disagree — including its refusal to
@@ -464,43 +452,6 @@
       pullRequests.checks.loadFailedFor(prServerId, ctx),
     );
   }
-  // One row per other linked pull request, read the way the list and the
-  // review pane read one: the lifecycle as the glyph's shape (open, draft),
-  // mergeability as its tone (red cannot merge, green can, purple merged).
-  // Failing checks already read as "cannot merge", so the row draws no checks
-  // glyph of its own; the tooltip names them. The row brings that pull
-  // request into the group above.
-  const READINESS_ICON_TONE = {
-    positive: "success",
-    negative: "danger",
-    review: "review",
-    neutral: undefined,
-  } satisfies Record<ReturnType<typeof readinessTone>, ActionRowItem["iconTone"]>;
-  function linkedPrRow(card: CardPullRequest): ActionRowItem {
-    const { pr, ctx, otherRepository } = card;
-    const checksLoadFailed = pullRequests.checks.loadFailedFor(prServerId, ctx);
-    const readiness = mergeReadiness({
-      detail: pr,
-      checks: pullRequests.checks.summaryFor(prServerId, ctx, pr.number),
-      checksLoadFailed,
-    });
-    const checks = checksFor(card);
-    const status = prStatusGlyph(prStatusOf(pr));
-    const reference = prReferenceParts(pr.number, otherRepository);
-    return {
-      key: `pr-linked-${card.key}`,
-      label: pr.title,
-      icon: status.icon,
-      iconTone: READINESS_ICON_TONE[readinessTone(readiness.key)],
-      phase: "idle",
-      // The repository gives way before the title, and the number never
-      // does, as in the pull request heading above.
-      badgePrefix: reference.repository ?? undefined,
-      badge: reference.number,
-      tooltip: `${otherRepository ? `${otherRepository} · ` : ""}${status.label} · ${readiness.headline} · ${checks.label}`,
-    };
-  }
-  const otherPrRows = $derived(otherPrs.map(linkedPrRow));
 
   // The same branch read as the mobile navbar, shared by host and project.
   // Only environment changes re-run it; store writes are not dependencies.
@@ -759,33 +710,29 @@
   {#if conflictRow && isGitActionRowShown(hiddenItems, conflictRow.key)}
     <MenuRow item={conflictRow} onActivate={resolveWithAgent} />
   {/if}
-  <!-- The linked pull request appears before the other Git actions. -->
-  {#if shownPr && isPanelItemShown(hiddenItems, "git.pullRequest")}
+  <!-- The linked pull requests appear before the other Git actions. -->
+  {#snippet prRows(card: CardPullRequest)}
     <LinkedPullRequestRows
-      pr={shownPr.pr}
-      ctx={shownPr.ctx}
-      otherRepository={shownPr.otherRepository}
-      watchedLink={shownPrWatch}
+      pr={card.pr}
+      ctx={card.ctx}
+      otherRepository={card.otherRepository}
+      watchedLink={watchFor(card)}
       serverId={prServerId}
       api={prApi}
-      checks={checksFor(shownPr)}
+      checks={checksFor(card)}
       {active}
       onMerged={() => void loadOpenPrs()}
       onAgentDraft={openAgentDraft}
     />
+  {/snippet}
+  {#if shownPr && isPanelItemShown(hiddenItems, "git.pullRequest")}
+    {@render prRows(shownPr)}
   {/if}
-  <!-- The session's other open pull requests, folded behind "Show N more",
-       one row each. A row brings its pull request into the group. -->
-  {#if otherPrRows.length && isPanelItemShown(hiddenItems, "git.otherPullRequests")}
+  <!-- The session's other open pull requests, folded behind "Show N more". -->
+  {#if otherPrs.length && isPanelItemShown(hiddenItems, "git.otherPullRequests")}
     {#if otherPrsExpanded}
-      {#each otherPrs as card, index (card.key)}
-        <MenuRow
-          item={otherPrRows[index]!}
-          onActivate={() => {
-            chosenPrKey = card.key;
-            requestInputFocus();
-          }}
-        />
+      {#each otherPrs as card (card.key)}
+        {@render prRows(card)}
       {/each}
     {/if}
     <div class="flex items-center px-0.5 text-chrome-dense text-(--solus-text-tertiary)">
@@ -799,7 +746,7 @@
         }}
         ><PlusIcon size={14} class={otherPrsExpanded ? "rotate-45" : ""} />{otherPrsExpanded
           ? "Show less"
-          : `Show ${otherPrRows.length} more`}</button
+          : `Show ${otherPrs.length} more`}</button
       >
     </div>
   {/if}

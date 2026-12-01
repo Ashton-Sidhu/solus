@@ -354,7 +354,6 @@ import { onTurnRowWritten } from './data/insights/span-table'
 import { projectSessionEvent, serializedBytes } from './data/sessions/result-projection'
 import { activityFor } from './data/activity/activity'
 import { WorktreeMover } from './execution/sessions/worktree-move'
-import { markAwaitedTasks } from './execution/sessions/background-work'
 import { WorktreeOffers } from './execution/sessions/worktree-offers'
 import { SessionExecutionRecorder } from './execution/sessions/session-execution-recorder'
 import { interruptOwnSessionExecutions } from './data/sessions/session-executions'
@@ -1534,7 +1533,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       opts.sessionRuntime.scheduler.changeSessionQueue(sessionId, mutation, opts.sessionRuntime.actorOfSession(callerSessionId) ?? HOST_ACTOR),
     awaitBackgroundTasks: (sessionId, taskIds, waiting) => {
       const session = opts.sessionRuntime.activeSessions.get(sessionId)
-      return session ? markAwaitedTasks(session, taskIds, waiting, opts.sessionRuntime.backendFor(session.backendId)) : null
+      return session ? opts.sessionRuntime.backgroundTasks.markAwaited(sessionId, session.agentSessionId, taskIds, waiting, opts.sessionRuntime.backendFor(session.backendId)) : null
     },
   })
   // A person deciding on a plan a session it sent work to wrote, from that card.

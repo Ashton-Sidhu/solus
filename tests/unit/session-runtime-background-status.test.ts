@@ -8,7 +8,6 @@ import { DatabaseSync } from './helpers/bun-sqlite'
 import type { AgentBackend, PermissionResponder, RunHandle } from '@solus/server/execution/agents/agent-backend'
 import type { AgentRunRequest, AgentRunSessionState } from '@solus/server/execution/agents/agent-runner'
 import type { AgentId, AgentMetadata, IpcContext, NormalizedEvent, SessionRunInput } from '@solus/contracts/types'
-import { markAwaitedTasks } from '@solus/server/execution/sessions/background-work'
 
 mock.module('node:sqlite', () => ({ DatabaseSync }))
 
@@ -166,7 +165,7 @@ async function endTurnWithTaskRunning(task: { awaitable?: boolean; awaited?: boo
   await flush()
 
   backend.startTask('tail', task.awaitable)
-  if (task.awaited) markAwaitedTasks(plane.activeSessions.get(SESSION_ID)!, ['tail'], true)
+  if (task.awaited) plane.backgroundTasks.markAwaited(SESSION_ID, THREAD_ID, ['tail'], true)
   backend.result()
   await flush()
   return { backend, plane, events }
@@ -243,8 +242,9 @@ describe.serial('SessionRuntime background status', () => {
       await flush()
       expect(statuses(events).at(-1)).toBe('completed')
       expect(settlements(events).map((event) => event.outcome)).toEqual(['completed'])
-      // Nothing is left to stop.
-      expect(await plane.stopBackgroundTasks(SESSION_ID)).toBe(false)
+      // Nothing is left to stop, so a second Stop stops nothing.
+      expect(await plane.stopBackgroundTasks(SESSION_ID)).toBe(true)
+      expect(backend.stoppedTasks).toEqual(['tail'])
     } finally {
       plane.shutdown()
     }
@@ -325,7 +325,7 @@ describe.serial('SessionRuntime background status when the turn ends first', () 
       await flush()
       expect(statuses(events).at(-1)).toBe('completed')
       expect(settlements(events).map((event) => event.outcome)).toEqual(['completed'])
-      expect(plane.activeSessions.get(SESSION_ID)?.backgroundTaskIds?.has('deploy')).toBe(true)
+      expect(plane.backgroundTasks.ofThread(SESSION_ID, THREAD_ID)).toContain('deploy')
       expect(await plane.stopBackgroundTasks(SESSION_ID)).toBe(true)
       backend.settle('deploy', 'stopped')
       await flush()
@@ -334,6 +334,70 @@ describe.serial('SessionRuntime background status when the turn ends first', () 
       expect(statuses(events)).not.toContain('dead')
       expect(settlements(events).map((event) => event.outcome)).toEqual(['completed'])
       expect(events.filter((event) => event.type === 'background_work').at(-1)).toEqual({ type: 'background_work', running: false })
+    } finally {
+      plane.shutdown()
+    }
+  })
+
+  // WHY: Codex starts a new run for the next prompt while the command still
+  // runs. The new run's record dropped the task, so its later end published no
+  // `background_work: false`: the clients kept a background row whose Stop
+  // could find nothing to stop.
+  test('a command that outlives the next prompt stays stoppable, and its end reaches the clients', async () => {
+    const { backend, plane, events } = await endCodexTurnWithCommandRunning(true)
+    try {
+      const next = await plane.runTurn({
+        target: { kind: 'session', sessionId: SESSION_ID }, sessionId: SESSION_ID,
+        input: { ...input(), agentSessionId: THREAD_ID }, tools: [],
+        options: { prompt: 'try the sign-in again', promptSource: 'typed' },
+      })
+      next.done.catch(() => {})
+      await next.agentSessionId
+      await flush()
+      expect(backend.starts).toBe(2)
+      expect(plane.backgroundTasks.ofThread(SESSION_ID, THREAD_ID)).toContain('deploy')
+
+      backend.settle('deploy', 'completed')
+      await flush()
+      expect(events.filter((event) => event.type === 'background_work').at(-1)).toEqual({ type: 'background_work', running: false })
+    } finally {
+      plane.shutdown()
+    }
+  })
+
+  // WHY: about six places replace or delete a session's run record. Each one
+  // that dropped the tasks with the record left the clients' row on screen for
+  // work that had ended. The tasks belong to the session, not to the record.
+  test.each(['replaced', 'deleted'] as const)('the end of a task reaches the clients when its run record was %s', async (change) => {
+    const { backend, plane, events } = await endCodexTurnWithCommandRunning(true)
+    try {
+      const record = plane.activeSessions.get(SESSION_ID)!
+      if (change === 'replaced') plane.activeSessions.set(SESSION_ID, { ...record, pendingInputEvents: [] })
+      else plane.activeSessions.delete(SESSION_ID)
+
+      backend.settle('deploy', 'completed')
+      await flush()
+      expect(plane.backgroundTasks.isRunning(SESSION_ID)).toBe(false)
+      expect(events.filter((event) => event.type === 'background_work').at(-1)).toEqual({ type: 'background_work', running: false })
+    } finally {
+      plane.shutdown()
+    }
+  })
+
+  // WHY: a client that missed the end of the work keeps its background row.
+  // Its Stop found nothing, answered false, and the row stayed with an error,
+  // so no action could remove it. Stop is the person's way out of a stale row.
+  test('Stop with nothing running tells the clients that no work runs, and succeeds', async () => {
+    const { backend, plane, events } = await endCodexTurnWithCommandRunning(true)
+    try {
+      backend.settle('deploy', 'completed')
+      await flush()
+      events.length = 0
+
+      expect(await plane.stopBackgroundTasks(SESSION_ID)).toBe(true)
+      expect(backend.stoppedTasks).toEqual([])
+      expect(backend.cancelled).toEqual([])
+      expect(events).toEqual([{ type: 'background_work', running: false }])
     } finally {
       plane.shutdown()
     }
@@ -375,7 +439,10 @@ describe.serial('SessionRuntime background status when the turn ends first', () 
       expect(statuses(events)).not.toContain('interrupted')
       expect(statuses(events).at(-1)).toBe('completed')
       expect(settlements(events).map((event) => event.outcome)).toEqual(['completed'])
-      expect(await plane.stopBackgroundTasks(SESSION_ID)).toBe(false)
+      // A second Stop finds nothing: it stops nothing and settles nothing again.
+      expect(await plane.stopBackgroundTasks(SESSION_ID)).toBe(true)
+      expect(backend.stoppedTasks).toEqual(['deploy'])
+      expect(settlements(events).map((event) => event.outcome)).toEqual(['completed'])
     } finally {
       plane.shutdown()
     }
@@ -405,7 +472,7 @@ describe.serial('SessionRuntime background status when the turn ends first', () 
       backend.endTurnWithTask('dev-server', true)
       backend.settle('deploy', 'killed')
       expect(statuses(events).at(-1)).toBe('completed')
-      expect(plane.activeSessions.get(SESSION_ID)?.backgroundTaskIds).toEqual(new Set(['dev-server']))
+      expect(plane.backgroundTasks.ofThread(SESSION_ID, THREAD_ID)).toEqual(['dev-server'])
       expect(events.filter((event) => event.type === 'background_work').at(-1)).toEqual({ type: 'background_work', running: true })
     } finally {
       plane.shutdown()
@@ -451,7 +518,7 @@ describe.serial('SessionRuntime background status for Claude shells and Monitors
       expect(statuses(events).at(-1)).toBe('completed')
       expect(settlements(events).map((event) => event.outcome)).toEqual(['completed'])
       expect(plane.statuses.hasActiveWork()).toBe(false)
-      expect(plane.activeSessions.get(SESSION_ID)?.backgroundTaskIds?.has('tail')).toBe(true)
+      expect(plane.backgroundTasks.ofThread(SESSION_ID, THREAD_ID)).toContain('tail')
     } finally {
       plane.shutdown()
     }
@@ -571,7 +638,7 @@ describe.serial('SessionRuntime background status for Claude shells and Monitors
       expect(plane.statuses.hasActiveWork()).toBe(true)
 
       backend.settleTask('tail')
-      expect(plane.activeSessions.get(SESSION_ID)?.awaitedTaskIds?.has('tail')).toBe(false)
+      expect(plane.backgroundTasks.tasksOf(SESSION_ID)).toEqual([])
       backend.init()
       backend.result()
       await flush()
@@ -597,9 +664,8 @@ describe.serial('SessionRuntime background status for Claude shells and Monitors
       await lifecycle.agentSessionId
       await flush()
       backend.startTask('tests', true)
-      const session = plane.activeSessions.get(SESSION_ID)!
-      expect(markAwaitedTasks(session, ['tests', 'gone'], true)).toEqual({ matched: ['tests'], unmatched: ['gone'] })
-      expect(markAwaitedTasks(session, ['tests'], false)).toEqual({ matched: ['tests'], unmatched: [] })
+      expect(plane.backgroundTasks.markAwaited(SESSION_ID, THREAD_ID, ['tests', 'gone'], true)).toEqual({ matched: ['tests'], unmatched: ['gone'] })
+      expect(plane.backgroundTasks.markAwaited(SESSION_ID, THREAD_ID, ['tests'], false)).toEqual({ matched: ['tests'], unmatched: [] })
       backend.result()
       await flush()
       expect(statuses(events).at(-1)).toBe('completed')
@@ -619,17 +685,15 @@ describe.serial('SessionRuntime background status for Claude shells and Monitors
 
   test('Codex can unmark and restore a command by terminal ID, without unmarking children', async () => {
     const { plane } = await endCodexTurnWithCommandRunning()
-    const session = plane.activeSessions.get(SESSION_ID)!
-    const { backgroundWorkHolds } = await import('@solus/server/execution/sessions/background-work')
     const commandBackend = {
       setBackgroundCommandWaiting: (_sessionId: string, taskId: string) => taskId === 'terminal' ? 'deploy' : null,
     }
     try {
-      expect(markAwaitedTasks(session, ['terminal'], false, commandBackend)).toEqual({ matched: ['terminal'], unmatched: [] })
-      expect(backgroundWorkHolds(session)).toBe(false)
-      expect(markAwaitedTasks(session, ['terminal'], true, commandBackend).matched).toEqual(['terminal'])
-      expect(backgroundWorkHolds(session)).toBe(true)
-      expect(markAwaitedTasks(session, ['child'], false, commandBackend)).toEqual({ matched: [], unmatched: ['child'] })
+      expect(plane.backgroundTasks.markAwaited(SESSION_ID, THREAD_ID, ['terminal'], false, commandBackend)).toEqual({ matched: ['terminal'], unmatched: [] })
+      expect(plane.backgroundTasks.holds(SESSION_ID, THREAD_ID)).toBe(false)
+      expect(plane.backgroundTasks.markAwaited(SESSION_ID, THREAD_ID, ['terminal'], true, commandBackend).matched).toEqual(['terminal'])
+      expect(plane.backgroundTasks.holds(SESSION_ID, THREAD_ID)).toBe(true)
+      expect(plane.backgroundTasks.markAwaited(SESSION_ID, THREAD_ID, ['child'], false, commandBackend)).toEqual({ matched: [], unmatched: ['child'] })
     } finally {
       plane.shutdown()
     }
@@ -743,8 +807,10 @@ describe.serial('provider handoff with background work', () => {
       expect(plane.activeSessions.get(sessionId)?.agentSessionId).toBe(next.threadId)
       expect(plane.activeSessions.get(sessionId)?.status).toBe('running')
       expect(plane.scheduler.queuedPromptsForSession(sessionId).map((prompt) => prompt.text)).toEqual([request.options.prompt])
-      expect(events.slice(firstLateEvent).map((event) => event.type)).toEqual(['background_task_settled', 'background_work'])
-      expect(await plane.stopBackgroundTasks(sessionId)).toBe(false)
+      expect(events.slice(firstLateEvent).map((event) => event.type)).toEqual(['background_work', 'background_task_settled'])
+      // The old work ended: the background Stop finds nothing and leaves the next turn alone.
+      expect(await plane.stopBackgroundTasks(sessionId)).toBe(true)
+      expect(next.cancelled).toEqual([])
       expect(plane.stopSession(sessionId, HOST_ACTOR)).toBe(true)
       expect(next.cancelled).toEqual([next.threadId])
     } finally {

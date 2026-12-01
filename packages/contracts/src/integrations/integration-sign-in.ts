@@ -42,10 +42,12 @@ export class IntegrationSignIn {
    * Solus account: a command's or a `headers` server's values stay on the host
    * (mcp-first-class.md §7.8, mcp-add-server.md), only the host holds an
    * owner's OAuth client, and only the host's sign-in sends the record's scopes.
+   * A Solus app that Solus Cloud holds signs in through the account.
    */
   get signsInOnHost(): boolean {
     const { auth } = this.integration
     if (auth.kind === 'env' || auth.kind === 'headers') return true
+    if (this.firstParty && firstPartyClientById(this.firstParty).signsInThroughAccount) return false
     return auth.kind === 'oauth' && (auth.registration === 'client-required' || !!auth.clientId || !!auth.scopes)
   }
 

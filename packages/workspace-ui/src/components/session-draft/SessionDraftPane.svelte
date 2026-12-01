@@ -7,6 +7,7 @@
     serversStore,
     groupKeyFor,
     hosts,
+    agentAuthStore,
   } from "../../contexts";
   import { projectDirLabel } from "../../lib/paths";
   import { isChat } from "@solus/contracts/chat";
@@ -22,7 +23,8 @@
   import { useSkyScene } from "../../lib/sky-scene.svelte";
   import GetStartedList from "../onboarding/GetStartedList.svelte";
   import ProjectFavicon from "../ui/ProjectFavicon.svelte";
-  import { codebaseOf, projectHome } from "../../contexts/workspace/run-location";
+  import { codebaseOf, projectHome, runHost } from "../../contexts/workspace/run-location";
+  import AgentAuthCard from "../seats/AgentAuthCard.svelte";
 
   let {
     params,
@@ -234,6 +236,12 @@
       class:draft-clearing={showsMark}
     >
       <div class="absolute inset-x-0 bottom-full pb-4" class:draft-clearing={showsMark}>{@render headline()}</div>
+      <!-- A sign-in this draft asked for with /design-login or /mcp login. It
+           stands above the composer, where the conversation shows it too. Its
+           session takes the draft's id, so the card moves into the conversation on Send. -->
+      {#if agentAuthStore.visibleFor(runHost(current.run), current.id)}
+        <div class="mb-3"><AgentAuthCard /></div>
+      {/if}
       <DraftComposer
         bind:this={composerInput}
         draft={current}

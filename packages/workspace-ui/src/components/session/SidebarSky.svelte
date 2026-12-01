@@ -4,9 +4,11 @@
    *  thins on a long eased curve, gone at the top of the search field, so it
    *  has no lower edge and the search field stays on the plain surface. The
    *  Solus mark is the sun of every scene, so the glow and the orbit lines
-   *  centre on it. Nothing here animates
+   *  centre on it. Every scene is drawn as its own layer and only the current
+   *  one shows, so a change of scene is a crossfade of static pictures: no
+   *  frame repaints after it ends, and it is instant with reduced motion
    *  (docs/plans/sidebar-places-and-sky.md). */
-  import { isDarkSkyScene, type SkyScene } from "../../lib/sky-scene";
+  import { isDarkSkyScene, SKY_SCENES, type SkyScene } from "../../lib/sky-scene";
   import {
     SKY_HEADER_DROP_REM,
     SKY_ORBIT_REACH,
@@ -19,55 +21,62 @@
 
 <div
   class="sidebar-sky pointer-events-none absolute inset-x-0 -z-1 overflow-hidden"
-  data-scene={scene}
   style:--sidebar-sky-drop="{SKY_HEADER_DROP_REM}rem"
   aria-hidden="true"
 >
-  {#if isDarkSkyScene(scene)}
-    <!-- The stars fill the band and clear away from the wordmark, so no star
-         reads as punctuation. -->
-    <svg class="sidebar-sky-stars absolute inset-x-0 top-0 w-full">
-      {#each SKY_STARS as star (`${star.x}:${star.y}`)}
-        {#if star.isBright}
-          <circle
-            cx="{star.x}%"
-            cy="{star.y}%"
-            r={star.radius * 3.2}
-            fill={star.color}
-            fill-opacity={star.opacity * 0.14}
-          />
-        {/if}
-        <circle
-          cx="{star.x}%"
-          cy="{star.y}%"
-          r={star.radius}
-          fill={star.color}
-          fill-opacity={star.opacity}
-        />
-      {/each}
-    </svg>
-  {:else}
-    <svg
-      class="sidebar-sky-orbits absolute overflow-visible"
-      width={SKY_ORBIT_REACH * 2}
-      height={SKY_ORBIT_REACH * 2}
-      style:--sidebar-sky-orbit-reach="{SKY_ORBIT_REACH}px"
-      fill="none"
-      stroke="#d97757"
-      stroke-linecap="round"
+  {#each SKY_SCENES as layerScene (layerScene)}
+    <div
+      class="sidebar-sky-scene absolute inset-0"
+      data-scene={layerScene}
+      data-shown={layerScene === scene ? "" : undefined}
     >
-      {#each SKY_ORBITS as orbit (orbit.radius)}
-        <circle
-          cx={SKY_ORBIT_REACH}
-          cy={SKY_ORBIT_REACH}
-          r={orbit.radius}
-          stroke-opacity={orbit.opacity}
-          stroke-dasharray={orbit.dashArray}
-          transform="rotate({orbit.rotation} {SKY_ORBIT_REACH} {SKY_ORBIT_REACH})"
-        />
-      {/each}
-    </svg>
-  {/if}
+      {#if isDarkSkyScene(layerScene)}
+        <!-- The stars fill the band and clear away from the wordmark, so no star
+             reads as punctuation. -->
+        <svg class="sidebar-sky-stars absolute inset-x-0 top-0 w-full">
+          {#each SKY_STARS as star (`${star.x}:${star.y}`)}
+            {#if star.isBright}
+              <circle
+                cx="{star.x}%"
+                cy="{star.y}%"
+                r={star.radius * 3.2}
+                fill={star.color}
+                fill-opacity={star.opacity * 0.14}
+              />
+            {/if}
+            <circle
+              cx="{star.x}%"
+              cy="{star.y}%"
+              r={star.radius}
+              fill={star.color}
+              fill-opacity={star.opacity}
+            />
+          {/each}
+        </svg>
+      {:else}
+        <svg
+          class="sidebar-sky-orbits absolute overflow-visible"
+          width={SKY_ORBIT_REACH * 2}
+          height={SKY_ORBIT_REACH * 2}
+          style:--sidebar-sky-orbit-reach="{SKY_ORBIT_REACH}px"
+          fill="none"
+          stroke="#d97757"
+          stroke-linecap="round"
+        >
+          {#each SKY_ORBITS as orbit (orbit.radius)}
+            <circle
+              cx={SKY_ORBIT_REACH}
+              cy={SKY_ORBIT_REACH}
+              r={orbit.radius}
+              stroke-opacity={orbit.opacity}
+              stroke-dasharray={orbit.dashArray}
+              transform="rotate({orbit.rotation} {SKY_ORBIT_REACH} {SKY_ORBIT_REACH})"
+            />
+          {/each}
+        </svg>
+      {/if}
+    </div>
+  {/each}
 </div>
 
 <style>
@@ -122,6 +131,18 @@
     top: calc(0px - var(--side-panel-window-inset, 0px));
   }
 
+  /* The new scene comes in fast and the old one goes out slowly, so a dark
+     sky does not thin to the surface in the middle of the crossfade. */
+  .sidebar-sky-scene {
+    opacity: 0;
+    transition: opacity var(--solus-sky-fade) cubic-bezier(0.42, 0, 1, 1);
+  }
+
+  .sidebar-sky-scene[data-shown] {
+    opacity: 1;
+    transition-timing-function: cubic-bezier(0, 0, 0.58, 1);
+  }
+
   .sidebar-sky-stars {
     height: var(--sidebar-sky-bar);
     /* The field fades out above the scene's horizon, and a soft clearing
@@ -157,7 +178,7 @@
      theme. Dusk and night are opaque and stay dark in the light theme. The
      glow at the mark is light: a pale tint of the brand colour. The brand
      colour itself at this strength goes dark and muddy over the other wash. */
-  .sidebar-sky[data-scene="dawn"] {
+  .sidebar-sky-scene[data-scene="dawn"] {
     background:
       radial-gradient(
         13.75rem calc(var(--sidebar-sky-bar) + 4rem) at var(--sidebar-sky-sun-x) 0,
@@ -176,7 +197,7 @@
       );
   }
 
-  .sidebar-sky[data-scene="day"] {
+  .sidebar-sky-scene[data-scene="day"] {
     background:
       radial-gradient(
         12.5rem calc(var(--sidebar-sky-bar) + 3.5rem) at var(--sidebar-sky-sun-x) 0,
@@ -200,7 +221,7 @@
      the sidebar's surface as the picture thins, so the fall reads as
      afterglow and not as grey in the light theme, and as no band in the
      dark theme. */
-  .sidebar-sky[data-scene="dusk"] {
+  .sidebar-sky-scene[data-scene="dusk"] {
     /* Stars only in the dark sky above the sunset. */
     --sidebar-sky-star-depth: calc(var(--sidebar-sky-bar) * 0.32);
     background:
@@ -225,7 +246,7 @@
   /* The sky gets bluer as it thins, so the fall reads as the last light
      of the evening and not as grey. A faint band of the Milky Way crosses
      it. */
-  .sidebar-sky[data-scene="night"] {
+  .sidebar-sky-scene[data-scene="night"] {
     --sidebar-sky-star-depth: calc(var(--sidebar-sky-bar) * 0.8);
     background:
       radial-gradient(

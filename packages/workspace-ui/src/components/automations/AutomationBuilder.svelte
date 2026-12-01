@@ -576,7 +576,8 @@
              replaces, so entering edit mode doesn't reflow the page. -->
         <Input
           bind:ref={titleEl}
-          class="-ml-1.5 h-auto w-full rounded-lg border-0 bg-transparent px-1.5 py-0 text-2xl max-md:text-2xl font-medium leading-[1.1] text-foreground shadow-none [outline:0.0625rem_solid_transparent] transition-[outline-color,background-color] duration-120 placeholder:text-muted-foreground hover:bg-muted focus-visible:bg-transparent focus-visible:ring-0 focus-visible:[outline-color:color-mix(in_srgb,var(--solus-accent)_55%,transparent)]"
+          bare
+          class="-ml-1.5 w-full rounded-lg px-1.5 text-2xl max-md:text-2xl font-medium leading-[1.1] text-foreground [outline:0.0625rem_solid_transparent] transition-[outline-color,background-color] duration-120 placeholder:text-muted-foreground hover:bg-muted focus-visible:bg-transparent focus-visible:[outline-color:color-mix(in_srgb,var(--solus-accent)_55%,transparent)]"
           type="text"
           bind:value={name}
           onblur={commitName}

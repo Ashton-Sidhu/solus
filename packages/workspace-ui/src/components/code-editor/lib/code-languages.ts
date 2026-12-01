@@ -9,7 +9,7 @@ import { tags } from '@lezer/highlight'
  * so light and dark both read and code reads the same anywhere in Solus.
  */
 
-export type CodeLanguage = 'json' | 'typescript' | 'text'
+export type CodeLanguage = 'json' | 'typescript' | 'css' | 'shell' | 'text'
 
 /** A key is a string that a colon follows. */
 function jsonToken(stream: StringStream): string | null {
@@ -76,7 +76,89 @@ function readTemplate(stream: StringStream): boolean {
   return false
 }
 
+interface CssState {
+  inComment: boolean
+  /** How many blocks the text is in: a name before a colon in a block is a property, outside one it is a selector. */
+  depth: number
+}
+
+function cssToken(stream: StringStream, state: CssState): string | null {
+  if (state.inComment) {
+    state.inComment = !stream.skipTo('*/')
+    if (state.inComment) stream.skipToEnd()
+    else stream.match('*/')
+    return 'comment'
+  }
+  if (stream.eatSpace()) return null
+  if (stream.match('/*')) {
+    state.inComment = true
+    return cssToken(stream, state)
+  }
+  if (stream.match(/^"(?:[^"\\]|\\.)*"?/) || stream.match(/^'(?:[^'\\]|\\.)*'?/)) return 'string'
+  if (state.depth > 0 && stream.match(/^#[0-9a-fA-F]{3,8}\b/)) return 'number'
+  if (stream.match(/^-?(?:\d+\.?\d*|\.\d+)(?:[a-zA-Z]+|%)?/)) return 'number'
+  if (stream.match(/^@[\w-]+/)) return 'keyword'
+  if (stream.match(/^[\w-]+(?=\()/)) return 'function'
+  if (state.depth > 0 && stream.match(/^-?-?[a-zA-Z_][\w-]*(?=\s*:(?!:))/)) return 'propertyName'
+  if (stream.match(/^--[\w-]+/)) return 'propertyName'
+  if (stream.match(/^[.#][\w-]+/)) return 'typeName'
+  if (stream.match(/^[a-zA-Z_][\w-]*/)) return state.depth > 0 ? 'atom' : 'typeName'
+  const char = stream.next()
+  if (char === '{') state.depth++
+  if (char === '}') state.depth = Math.max(0, state.depth - 1)
+  return 'punctuation'
+}
+
+const SHELL_KEYWORDS = /^(?:if|then|elif|else|fi|for|while|until|do|done|case|esac|in|function|return|export|local)\b/
+
+interface ShellState {
+  /** The next word is a command: at the start of a line, and after `|`, `&&`, `;`, or a keyword such as `then`. */
+  commandNext: boolean
+}
+
+function shellToken(stream: StringStream, state: ShellState): string | null {
+  if (stream.sol()) state.commandNext = true
+  if (stream.eatSpace()) return null
+  if (stream.match('#')) {
+    stream.skipToEnd()
+    return 'comment'
+  }
+  if (stream.match(/^"(?:[^"\\]|\\.)*"?/) || stream.match(/^'[^']*'?/)) {
+    state.commandNext = false
+    return 'string'
+  }
+  if (stream.match(/^\$\{[^}]*\}?/) || stream.match(/^\$(?:[A-Za-z_]\w*|[0-9@#?$!*-])/)) return 'variable'
+  if (stream.match(SHELL_KEYWORDS)) {
+    state.commandNext = true
+    return 'keyword'
+  }
+  // An assignment before a command leaves the command still to come.
+  if (state.commandNext && stream.match(/^[A-Za-z_]\w*=[^\s|&;]*/)) return 'variable'
+  if (stream.match(/^-{1,2}[\w-]+/)) return 'atom'
+  if (stream.match(/^\d+\b/)) return 'number'
+  if (stream.match(/^[^\s|&;()<>"'$`#]+/)) {
+    if (!state.commandNext) return null
+    state.commandNext = false
+    return 'function'
+  }
+  const char = stream.next()
+  if (char && '|&;(`'.includes(char)) state.commandNext = true
+  return 'punctuation'
+}
+
 const json = StreamLanguage.define({ name: 'json', token: jsonToken })
+const css = StreamLanguage.define<CssState>({
+  name: 'css',
+  startState: () => ({ inComment: false, depth: 0 }),
+  token: cssToken,
+  tokenTable: { function: tags.function(tags.variableName) },
+})
+const shell = StreamLanguage.define<ShellState>({
+  name: 'shell',
+  startState: () => ({ commandNext: true }),
+  token: shellToken,
+  tokenTable: { function: tags.function(tags.variableName), variable: tags.special(tags.variableName) },
+})
 const typescript = StreamLanguage.define<ScriptState>({
   name: 'typescript',
   startState: () => ({ inComment: false, inTemplate: false }),
@@ -92,6 +174,7 @@ const highlight = HighlightStyle.define([
   { tag: tags.keyword, color: 'var(--solus-accent)' },
   { tag: tags.comment, color: 'var(--muted-foreground)', fontStyle: 'italic' },
   { tag: [tags.function(tags.variableName), tags.typeName], color: 'var(--solus-art-4)' },
+  { tag: tags.special(tags.variableName), color: 'var(--solus-art-5)' },
   { tag: tags.punctuation, color: 'var(--solus-text-tertiary)' },
 ])
 
@@ -102,6 +185,10 @@ export function codeLanguage(language: CodeLanguage): Extension[] {
       return [json, syntaxHighlighting(highlight)]
     case 'typescript':
       return [typescript, syntaxHighlighting(highlight)]
+    case 'css':
+      return [css, syntaxHighlighting(highlight)]
+    case 'shell':
+      return [shell, syntaxHighlighting(highlight)]
     case 'text':
       return []
   }

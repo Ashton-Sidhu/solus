@@ -166,7 +166,8 @@
                   placeholder={SECRET_PLACEHOLDER}
                   disabled={closed || isSending || !canDrive}
                   aria-describedby="{inputId}-note"
-                  class="h-7 rounded-none border-0 bg-transparent p-0 focus-visible:ring-0 pointer-coarse:h-9"
+                  bare
+                  class="h-7 pointer-coarse:h-9"
                 />
               </div>
               <Button

@@ -26,6 +26,11 @@ export interface Exchange {
   provider: AgentId
   /** Whether the result wakes the sender's model, or is only shown on its card. */
   notify: boolean
+  /** The `start_sessions` call that started the target together with other
+   *  sessions. Their reports reach the sender in one prompt, when the last of
+   *  them ends (docs/plans/meta-thread.md). Not saved: a restart ends each open
+   *  exchange, so every report goes at once then. */
+  batchId?: string
   /** The run the message is bound to. A result from any other run is stale. */
   runId?: string
   state: ExchangeState

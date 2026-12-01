@@ -173,7 +173,8 @@
 
 {#if locks.title === null}
   <Input
-    class="m-0 h-auto w-full rounded-none border-0 bg-transparent! p-0 text-2xl leading-[1.25] font-medium text-pretty shadow-none outline-none focus-visible:ring-0 dark:bg-transparent!"
+    bare
+    class="m-0 w-full text-2xl leading-[1.25] font-medium text-pretty outline-none"
     bind:value={titleDraft}
     onblur={() => void commitTitle()}
     onkeydown={(e) => {

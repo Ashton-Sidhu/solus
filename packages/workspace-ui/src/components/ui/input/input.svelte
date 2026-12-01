@@ -2,7 +2,8 @@
      The field has a hairline border at rest, so it stays visible on a white
      surface (a page, a transcript card, a popover), and an accent border with a
      soft ring on focus. A field that sits inside a frame of its own passes
-     `border-0 bg-transparent shadow-none`.
+     `bare`, which removes the whole frame at once. Removing it class by class
+     left the soft rest shadow behind as a faint second outline.
      The size default inherits from the surface rather than pinning a size, so a
      page declares its chrome rung once and its fields obey; `#root` in index.css
      guarantees there is always a size to inherit.
@@ -30,6 +31,8 @@
 		onSubmit?: () => void;
 		submitOn?: FieldSubmitKey;
 		autofocus?: boolean;
+		/** No frame: no border, fill, shadow, focus ring, padding, or height. */
+		bare?: boolean;
 	};
 
 	let {
@@ -45,12 +48,21 @@
 		onSubmit,
 		submitOn,
 		autofocus = false,
+		bare = false,
 		disabled = false,
 		onkeydown,
 		onfocus,
 		onblur,
 		...restProps
 	}: Props = $props();
+
+	// The field's own frame. A bare field draws none of it, so a frame around
+	// the field is the only one the person sees.
+	const frameClass = $derived(
+		bare
+			? ""
+			: "h-8 rounded-lg border border-input bg-(--solus-form-input-bg) shadow-xs/5 px-2.5 py-1 focus-visible:border-(--solus-accent) focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--solus-accent)_30%,transparent)] aria-invalid:border-[color:color-mix(in_oklch,var(--destructive)_55%,transparent)] transition-[border-color,box-shadow] duration-150"
+	);
 
 	const dictationOn = $derived(
 		dictation ?? (type === undefined || ["text", "search", "url", "email"].includes(type))
@@ -79,7 +91,8 @@
 		bind:this={ref}
 		data-slot={dataSlot}
 		class={cn(
-			"h-8 rounded-lg border border-input bg-(--solus-form-input-bg) shadow-xs/5 focus-visible:border-(--solus-accent) focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--solus-accent)_30%,transparent)] aria-invalid:border-[color:color-mix(in_oklch,var(--destructive)_55%,transparent)] px-2.5 py-1 text-[length:inherit] max-md:text-[length:inherit] transition-[border-color,box-shadow] duration-150 file:h-6 file:text-sm file:font-medium file:text-foreground placeholder:text-muted-foreground w-full min-w-0 outline-none file:inline-flex file:border-0 file:bg-transparent! disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50",
+			frameClass,
+			"text-[length:inherit] max-md:text-[length:inherit] file:h-6 file:text-sm file:font-medium file:text-foreground placeholder:text-muted-foreground w-full min-w-0 outline-none file:inline-flex file:border-0 file:bg-transparent! disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50",
 			className
 		)}
 		type="file"
@@ -97,7 +110,8 @@
 			bind:this={ref}
 			data-slot={dataSlot}
 			class={cn(
-				"h-8 rounded-lg border border-input bg-(--solus-form-input-bg) shadow-xs/5 focus-visible:border-(--solus-accent) focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--solus-accent)_30%,transparent)] aria-invalid:border-[color:color-mix(in_oklch,var(--destructive)_55%,transparent)] px-2.5 py-1 text-[length:inherit] max-md:text-[length:inherit] transition-[border-color,box-shadow] duration-150 file:h-6 file:text-sm file:font-medium file:text-foreground placeholder:text-muted-foreground w-full min-w-0 outline-none file:inline-flex file:border-0 file:bg-transparent! disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50",
+				frameClass,
+				"text-[length:inherit] max-md:text-[length:inherit] file:h-6 file:text-sm file:font-medium file:text-foreground placeholder:text-muted-foreground w-full min-w-0 outline-none file:inline-flex file:border-0 file:bg-transparent! disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50",
 				micShown && "pr-8",
 				field.micState === "recording" && "invisible pointer-events-none",
 				className
@@ -129,7 +143,8 @@
 		bind:this={ref}
 		data-slot={dataSlot}
 		class={cn(
-			"h-8 rounded-lg border border-input bg-(--solus-form-input-bg) shadow-xs/5 focus-visible:border-(--solus-accent) focus-visible:ring-2 focus-visible:ring-[color:color-mix(in_srgb,var(--solus-accent)_30%,transparent)] aria-invalid:border-[color:color-mix(in_oklch,var(--destructive)_55%,transparent)] px-2.5 py-1 text-[length:inherit] max-md:text-[length:inherit] transition-[border-color,box-shadow] duration-150 file:h-6 file:text-sm file:font-medium file:text-foreground placeholder:text-muted-foreground w-full min-w-0 outline-none file:inline-flex file:border-0 file:bg-transparent! disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50",
+			frameClass,
+			"text-[length:inherit] max-md:text-[length:inherit] file:h-6 file:text-sm file:font-medium file:text-foreground placeholder:text-muted-foreground w-full min-w-0 outline-none file:inline-flex file:border-0 file:bg-transparent! disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50",
 			className
 		)}
 		{type}

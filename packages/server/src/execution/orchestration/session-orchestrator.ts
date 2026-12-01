@@ -4,12 +4,13 @@ import { randomUUID } from 'node:crypto'
 import { recoverExchanges } from './recover-exchanges'
 import { ExchangeLedger, type ExchangeIdentity } from './exchange-ledger'
 import type { RunLedger } from '../../data/sessions/run-ledger'
-import { promptedUpdate, settledUpdate, exchangeRequestFrom, finishOutputs, requestId, requestNotice, type TurnEnding } from './exchange-reports'
+import { promptedUpdate, settledUpdate, exchangeRequestFrom, finishOutputs, requestId, requestNotice, sessionLinkOf, type TurnEnding } from './exchange-reports'
 export { turnEnding } from './exchange-reports'
 import {
   ORCHESTRATION_LIMITS,
   clip,
   promptTitle,
+  updateLineOf,
   type ExchangeOutcome,
   type OrchestrationItem,
   type SessionNotice,
@@ -97,11 +98,12 @@ export class SessionOrchestrator {
     private readonly runtime: OrchestratedRuntime,
     private readonly deps: OrchestratorDeps,
     store?: RunLedger,
-    schedule?: ConstructorParameters<typeof ParentDelivery>[2],
+    schedule?: ConstructorParameters<typeof ParentDelivery>[3],
   ) {
     this.ledger = new ExchangeLedger(store)
     this.exchanges = this.ledger.exchanges
-    this.delivery = new ParentDelivery(runtime, (exchangeIds, state, queueId) => this.ledger.markDelivery(exchangeIds, state, queueId), schedule)
+    this.delivery = new ParentDelivery(runtime, (exchangeIds, state, queueId) => this.ledger.markDelivery(exchangeIds, state, queueId),
+      (senderSessionId) => this.openSessionsOf(senderSessionId), schedule)
   }
 
   recover(): void {
@@ -145,13 +147,16 @@ export class SessionOrchestrator {
    *  independent; the host decides this, not the caller. An outside app's
    *  requester key is a sender with no session: the new session is nobody's
    *  delegate, and the app reads the result itself. With `target`, the session
-   *  runs on that host instead of this one. */
+   *  runs on that host instead of this one. `batchId` names the call that
+   *  starts it together with other sessions: their reports reach the sender
+   *  together, when the last of them ends. */
   async spawn(
     sender: string | undefined,
     order: SpawnOrder,
     waitMs = 0,
     requestId?: string,
     target?: RemoteTarget,
+    batchId?: string,
   ): Promise<SpawnedSession> {
     const identity = this.ledger.identify(sender, requestId, JSON.stringify({ kind: 'create', order, hostId: target?.host.hostId }))
     if (identity.existing) return this.repeatedSpawn(identity.existing, waitMs)
@@ -160,7 +165,7 @@ export class SessionOrchestrator {
     const dispatchedAt = Date.now()
     // The new session's id is chosen now, so the sender's card names it from the start.
     const targetSessionId = order.sessionId ?? randomUUID()
-    const exchange = this.openSpawn(sender, targetSessionId, order, identity, dispatchedAt, target?.host)
+    const exchange = this.openSpawn(sender, targetSessionId, order, identity, dispatchedAt, target?.host, batchId)
     const waited = exchange && waitMs > 0 ? this.waitOn(exchange, waitMs) : undefined
 
     const starting = target ? this.startRemote(target, order, exchangeId, targetSessionId, exchange, senderSessionId) : (async (): Promise<SpawnedSession> => {
@@ -251,7 +256,7 @@ export class SessionOrchestrator {
   private openSpawn(
     sender: string | undefined, targetSessionId: string,
     order: SpawnOrder,
-    identity: ExchangeIdentity, dispatchedAt: number, targetHost?: RemoteHost,
+    identity: ExchangeIdentity, dispatchedAt: number, targetHost?: RemoteHost, batchId?: string,
   ): Exchange | null {
     const { exchangeId, fingerprint } = identity
     // A sender session hears from each child but an independent one.
@@ -265,6 +270,7 @@ export class SessionOrchestrator {
           targetHostId: targetHost?.hostId,
           provider: order.provider,
           notify,
+          ...(batchId && notify && { batchId }),
           dispatchedAt, fingerprint,
           parentExchangeIds: this.parentExchangeIdsOf(sender, notify),
         })
@@ -587,6 +593,9 @@ export class SessionOrchestrator {
     if (state === 'settled') progress.outcome = exchange.outcome
     if (exchange.request && exchange.state === 'awaiting_input') progress.request = exchange.request
     if (exchange.state === 'rate_limited' && exchange.rateLimitResetsAt) progress.resetsAt = exchange.rateLimitResetsAt
+    // No row of the sender's transcript carries the line: the report still waits, or none is sent.
+    const updateLine = exchange.report?.updateShown && (state === 'reply_queued' || exchange.kind === 'independent') ? updateLineOf(exchange.report.reply) : null
+    if (updateLine) progress.updateLine = updateLine
     return progress
   }
 
@@ -615,6 +624,7 @@ export class SessionOrchestrator {
         item: { type: 'report', report: {
           messageId: delegation.messageId,
           sessionId: childSessionId,
+          link: sessionLinkOf(meta),
           provider: meta.provider,
           status: 'interrupted',
           outputs: [],
@@ -642,18 +652,16 @@ export class SessionOrchestrator {
       const wasLimited = exchange.state === 'rate_limited'
       if (this.apply(exchange, { type: 'started', runId: run.runId })) {
         this.publish(exchange, { phase: 'accepted', sessionId: exchange.targetSessionId, messageId: exchange.exchangeId, state: 'running' })
-        if (wasLimited) {
-          exchange.rateLimitResetsAt = undefined
-          this.withdrawNotice(exchange, 'limit')
-        }
+        if (wasLimited) exchange.rateLimitResetsAt = undefined
       }
     }
   }
 
   /** The target's provider refused the turn on a limit. The control plane parks
-   *  the run and resumes it at the reset; until then the sender's card says so,
-   *  and a sender that asked to hear back is told once, so it can wait, stop the
-   *  child, or move the work to another provider. */
+   *  the run and resumes it at the reset; until then the sender's card says so.
+   *  The sender's model is not woken: the turn resumes on its own, and the
+   *  sender reads the limit in its next turn (`standingOf`). A sender that
+   *  waits in its tool call hears it there, so it does not wait out the limit. */
   runRateLimited(run: RunExchanges, limit: { resetsAt?: number; limitType?: string }): void {
     for (const exchange of this.exchangesOf(run)) {
       if (!this.apply(exchange, { type: 'rate_limited' })) continue
@@ -667,7 +675,7 @@ export class SessionOrchestrator {
       const notice: SessionNotice = { messageId: exchange.exchangeId, sessionId: exchange.targetSessionId, provider: exchange.provider, kind: 'rate_limited' }
       if (limit.resetsAt) notice.resetsAt = limit.resetsAt
       if (limit.limitType) notice.limitType = limit.limitType
-      this.notify(exchange, notice, 'limit')
+      this.endWait(exchange, { type: 'notice', notice })
     }
   }
 
@@ -780,10 +788,16 @@ export class SessionOrchestrator {
    *  'background' (docs/background-work.md). An independent child reports to
    *  nobody, so it does not hold it: Stop could not end that wait. */
   isWaitingForAgents(senderSessionId: string): boolean {
+    return this.openSessionsOf(senderSessionId) > 0
+  }
+
+  /** How many sessions that report to the sender still work. */
+  private openSessionsOf(senderSessionId: string): number {
+    const open = new Set<string>()
     for (const exchange of this.exchanges.values()) {
-      if (exchange.senderSessionId === senderSessionId && exchange.notify && isOpenExchange(exchange)) return true
+      if (exchange.senderSessionId === senderSessionId && exchange.notify && isOpenExchange(exchange)) open.add(exchange.targetSessionId)
     }
-    return false
+    return open.size
   }
 
   /** What a session that `sessionId` started, at any depth, waits on the
@@ -823,6 +837,7 @@ export class SessionOrchestrator {
       this.settle(exchange, 'interrupted', '', { silenced: true })
       cancelled = true
     }
+    this.delivery.discardHeld(senderSessionId)
     return cancelled
   }
 
@@ -978,6 +993,7 @@ export class SessionOrchestrator {
       const report: SessionReport = {
         messageId: draft.exchangeId,
         sessionId: draft.targetSessionId,
+        link: sessionLinkOf(this.runtime.sessionMeta(draft.targetSessionId)),
         issueId: taskId,
         provider: draft.provider,
         model: run?.model,
@@ -991,6 +1007,10 @@ export class SessionOrchestrator {
       draft.report = report
       draft.settledAt = settledAt
       draft.deliveryState = draft.notify && !stoppedBySender && !reportedBy ? 'pending' : 'disposed'
+      // The person hears from the session itself when its report wakes nobody now:
+      // it waits for its batch, or the session is independent and sends none.
+      const waits = draft.deliveryState === 'pending' && !exchange.wait && this.waitsForBatch(exchange, outcome)
+      if ((waits || draft.kind === 'independent') && updateLineOf(report.reply)) report.updateShown = true
     })
     if (!changed) return
     log.debug('exchange_changed', { exchangeId: exchange.exchangeId, event: 'settled', state: exchange.state })
@@ -1000,6 +1020,8 @@ export class SessionOrchestrator {
     this.remoteFollows.delete(exchange.exchangeId)
     const update = settledUpdate(exchange, outcome, reply, run, taskId)
     update.settledAt = settledAt
+    const updateLine = exchange.report?.updateShown ? updateLineOf(exchange.report.reply) : null
+    if (updateLine) update.updateLine = updateLine
     // The report below ends a waiting call; the client marks where the sender read it.
     if (exchange.wait) update.endedWait = true
     // Whatever the turn was still waiting on ended with it; the report says how.
@@ -1012,7 +1034,10 @@ export class SessionOrchestrator {
     this.deliverReport(exchange, item, exchange.notify && !stoppedBySender)
   }
 
-  /** Sends each settled report as soon as it is ready. */
+  /** Sends a settled report as soon as it is ready. The report of a session
+   *  that ended well waits while a session of its batch still works: it goes
+   *  with the last report of the batch, or with whatever wakes the sender
+   *  before that (docs/plans/meta-thread.md). */
   private deliverReport(exchange: Exchange, item: OrchestrationItem, hasReport: boolean): void {
     const senderSessionId = senderSessionOf(exchange.senderSessionId)
     // An outside app has no session to wake: it reads the report with read_session_exchange.
@@ -1022,15 +1047,58 @@ export class SessionOrchestrator {
     }
     const awaitingOthers = this.isWaitingForAgents(senderSessionId)
     if (hasReport) {
-      this.delivery.deliver(senderSessionId, {
+      const entry = {
         exchangeId: exchange.exchangeId,
         targetSessionId: exchange.targetSessionId,
         continuationExchangeIds: exchange.parentExchangeIds,
         item,
-      })
+      }
+      if (exchange.outcome && this.waitsForBatch(exchange, exchange.outcome)) this.delivery.hold(senderSessionId, entry)
+      else this.delivery.deliver(senderSessionId, entry)
+    } else if (exchange.notify && exchange.batchId && !this.batchStillWorks(exchange)) {
+      // The sender stopped the last session of the batch itself: no report comes to carry the ones that waited.
+      this.delivery.release(senderSessionId)
     }
     // Asked after the delivery, so a report that wakes the sender has started its turn.
     if (!awaitingOthers) this.delivery.afterDelivered(senderSessionId, () => this.runtime.repliesEnded(senderSessionId))
+  }
+
+  /** The report of a session that ended well waits while its batch still works. */
+  private waitsForBatch(exchange: Exchange, outcome: ExchangeOutcome): boolean {
+    return outcome === 'completed' && this.batchStillWorks(exchange)
+  }
+
+  /** Another session that the same `start_sessions` call started still works for the sender. */
+  private batchStillWorks(settled: Exchange): boolean {
+    if (!settled.batchId) return false
+    for (const exchange of this.exchanges.values()) {
+      if (exchange !== settled && exchange.batchId === settled.batchId && exchange.notify && isOpenExchange(exchange)) return true
+    }
+    return false
+  }
+
+  /**
+   * Where the sessions that report to `senderSessionId` stand, for a turn of
+   * the sender that no report started: the person's own message, mostly. The
+   * person sees each session's card and update line, so the sender's model must
+   * know the same facts, or it contradicts the thread. Null when no session
+   * works for the sender and no report waits (docs/plans/meta-thread.md).
+   */
+  standingOf(senderSessionId: string): string | null {
+    const lines: string[] = []
+    for (const exchange of this.exchanges.values()) {
+      if (exchange.senderSessionId !== senderSessionId || !exchange.notify) continue
+      const waiting = exchange.deliveryState === 'pending' || exchange.deliveryState === 'queued'
+      if (!isOpenExchange(exchange) && !waiting) continue
+      const name = sessionLinkOf(this.runtime.sessionMeta(exchange.targetSessionId)) ?? `session ${exchange.targetSessionId}`
+      const said = exchange.report ? updateLineOf(exchange.report.reply) : null
+      const state = !isOpenExchange(exchange) ? `done${said ? `: ${said}` : ''} (its full report comes to you later)`
+        : exchange.state === 'awaiting_input' ? 'waits for the user on its card'
+          : exchange.state === 'rate_limited' ? `paused by a rate limit${exchange.rateLimitResetsAt ? ` until ${new Date(exchange.rateLimitResetsAt).toISOString()}` : ''}; it resumes on its own`
+            : 'still works'
+      lines.push(`- ${name}: ${state}`)
+    }
+    return lines.length ? `Sessions you started, as the user sees them now:\n${lines.join('\n')}` : null
   }
 
   /** Holds the sender's tool call until the exchange reports, a notice ends the
@@ -1059,7 +1127,9 @@ export class SessionOrchestrator {
    * One notice per sender and request, however many of the sender's messages
    * the turn answers. Only send notices when the sender asked to hear back.
    */
-  private notify(exchange: Exchange, notice: SessionNotice, key: string): void {
+  private notify(exchange: Exchange, unnamed: SessionNotice, key: string): void {
+    const link = sessionLinkOf(this.runtime.sessionMeta(exchange.targetSessionId))
+    const notice = link ? { ...unnamed, link } : unnamed
     // A sender waiting in its tool call hears it there: the wait ends at once.
     if (this.endWait(exchange, { type: 'notice', notice })) return
     if (!exchange.notify || !senderSessionOf(exchange.senderSessionId)) return

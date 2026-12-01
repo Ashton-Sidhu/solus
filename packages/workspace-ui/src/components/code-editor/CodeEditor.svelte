@@ -3,7 +3,7 @@
   import { autocompletion, type CompletionSource } from "@codemirror/autocomplete";
   import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
   import { Compartment, EditorState, Prec, type Extension } from "@codemirror/state";
-  import { EditorView, keymap, lineNumbers, placeholder as placeholderExtension, type KeyBinding } from "@codemirror/view";
+  import { EditorView, keymap, lineNumbers, placeholder as placeholderExtension, tooltips, type KeyBinding } from "@codemirror/view";
   import { codeEditorTheme, type CodeEditorSize } from "./lib/code-editor-theme";
   import { codeLanguage, type CodeLanguage } from "./lib/code-languages";
   import { codeMarksField, fixAtCursor, setCodeMarks, type CodeFix, type CodeLineMark, type CodeProblem } from "./lib/code-marks";
@@ -120,6 +120,9 @@
         keymap.of([...defaultKeymap, ...historyKeymap]),
         codeEditorTheme(untrack(() => size)),
         codeMarksField,
+        // Completion and other panels float outside the editor, so the frame of a field or a card does not clip them.
+        // In a dialog they stay inside it, so a click on one is not a click outside the dialog.
+        tooltips({ parent: host.closest<HTMLElement>('[role="dialog"]') ?? host.ownerDocument.body }),
         untrack(() => languageParts.of(languageExtensions())),
         ...(untrack(() => readOnly) ? [EditorState.readOnly.of(true)] : []),
         ...(untrack(() => lineWrapping) ? [EditorView.lineWrapping] : []),

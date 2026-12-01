@@ -10,7 +10,7 @@
   import TranscriptCard from "./TranscriptCard.svelte";
   import TranscriptCardAction from "./TranscriptCardAction.svelte";
   import TranscriptCardRow from "./TranscriptCardRow.svelte";
-  import { pullRequestCardMeta } from "./lib/pull-request-card";
+  import { pullRequestCardMeta, pullRequestRowTarget } from "./lib/pull-request-card";
 
   /**
    * A pull request the session linked during a turn: its state, its size, and
@@ -42,7 +42,10 @@
   const isWatching = $derived(card.watch === "watching");
   // A viewer who may not change the watch still sees one that runs.
   const showsWatch = $derived(isWatching || (card.watch === "available" && canWatch));
-  const ariaLabel = $derived(`Open pull request ${card.reference}: ${card.title}`);
+  // The glyph shows the state, so a screen reader hears it here.
+  const ariaLabel = $derived(
+    `Open pull request ${card.reference}${card.stateLabel ? `, ${card.stateLabel.toLowerCase()}` : ""}: ${card.title}`,
+  );
   const watchLabel = $derived(
     isWatching
       ? `Stop watching ${card.reference}. ${WATCHING_NOTE}`
@@ -62,8 +65,7 @@
 {#if grouped}
   <TranscriptCardRow
     name={card.title}
-    activity={card.stateLabel?.toLowerCase()}
-    target={card.reference}
+    target={pullRequestRowTarget(card)}
     {ariaLabel}
     {onOpen}
     data-testid="pull-request-group-row"

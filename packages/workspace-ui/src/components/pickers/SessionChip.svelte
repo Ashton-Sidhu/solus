@@ -12,6 +12,7 @@
     ChevronRight as CaretRightIcon,
     Check as CheckIcon,
     Code as CodeIcon,
+    FileText as ModelMarkIcon,
     Sparkles as SparklesIcon,
     Zap as LightningIcon,
   } from "@lucide/svelte";
@@ -110,6 +111,9 @@
      *  shared width instead of letting each shrink-wrap its own label. */
     class?: string;
     onSelectionChange?: (selection: PickerSelection) => void;
+    /** An icon beside the models that have something of the person's, with
+     *  words for a screen reader: Settings marks the models with instructions. */
+    markedModels?: { modelIds: ReadonlySet<string>; label: string };
   }
   let {
     tabId,
@@ -132,6 +136,7 @@
     onReturnFocus,
     class: className,
     onSelectionChange,
+    markedModels,
   }: Props = $props();
 
   const detached = $derived(selection !== undefined);
@@ -552,6 +557,12 @@
   </span>
 {/snippet}
 
+{#snippet modelMark(modelId: string)}
+  {#if markedModels?.modelIds.has(modelId)}
+    <ModelMarkIcon size={14} class="shrink-0 text-(--solus-accent)" aria-hidden="true" /><span class="sr-only">{markedModels.label}</span>
+  {/if}
+{/snippet}
+
 <DropdownMenu.Root
   bind:open
   onOpenChange={(nextOpen) => {
@@ -603,6 +614,7 @@
              goes. Named `/composer` so the rung is inert wherever the chip is
              not in a composer. The label inherits the chip's muted colour. -->
         <span class="truncate max-w-48 font-medium @max-[22rem]/composer:hidden">{modelOnly && !isAuto ? `${agentLabel(savedAgent, metadata)} · ${modelLabel}` : modelLabel}</span>
+        {#if savedModelId}{@render modelMark(savedModelId)}{/if}
         {#if !modelOnly && !isAuto}
           <!-- Rung 2: the reasoning label is the first thing the chip can spend. -->
           <span class="flex-shrink-0 text-(--solus-text-tertiary) @max-[31rem]/composer:hidden">{reasoningLabel}</span>
@@ -733,7 +745,7 @@
               data-menu-preview={previewedModelId === model.id ? "" : undefined}
               class="min-h-9"
             >
-              <span class="min-w-0 flex-1 truncate" title={model.label}>{model.label}</span>
+              <span class="min-w-0 flex-1 truncate" title={model.label}>{model.label}</span>{@render modelMark(model.id)}
               {#if denial}<span class="shrink-0 text-xs text-(--solus-text-tertiary)">Not allowed</span>{/if}
               <!-- The same faded check the Reasoning column shows on a previewed
                    level: both halves of the pending pair are marked the same way. -->
@@ -782,7 +794,7 @@
                   data-menu-preview={previewedModelId === model.id ? "" : undefined}
                   class="min-h-9"
                 >
-                  <span class="min-w-0 flex-1 truncate" title={model.label}>{model.label}</span>
+                  <span class="min-w-0 flex-1 truncate" title={model.label}>{model.label}</span>{@render modelMark(model.id)}
                   {#if denial}<span class="shrink-0 text-xs text-(--solus-text-tertiary)">Not allowed</span>{/if}
                   {#if previewedModelId === model.id && model.id !== currentModelId}
                     <CheckIcon size={12} class="absolute right-2 shrink-0 text-(--solus-accent) opacity-40" />

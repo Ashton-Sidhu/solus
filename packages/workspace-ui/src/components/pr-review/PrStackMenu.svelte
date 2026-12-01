@@ -135,7 +135,7 @@
           aria-label="Stack, layer {position} of {stack.layers.length}"
           title="Layer {position} of {stack.layers.length} in a stack on {stack.base}"
         >
-          <StackIcon class="size-[15px]" strokeWidth={1.5} aria-hidden="true" />
+          <StackIcon class="size-4" strokeWidth={1.5} aria-hidden="true" />
           {position}/{stack.layers.length}
         </Button>
       {/snippet}

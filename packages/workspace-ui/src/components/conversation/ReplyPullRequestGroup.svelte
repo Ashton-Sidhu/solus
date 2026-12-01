@@ -12,7 +12,7 @@
   /**
    * Two or more pull requests the final reply links in a row
    * (`placeReplyPullRequests`): one card, as several sub-agents are. The line
-   * counts them and their states; open, it lists one row per pull request,
+   * counts them; open, it lists one row per pull request,
    * each with its own watch. It opens unfolded, because each row is a link the
    * reader came for.
    */
@@ -36,10 +36,9 @@
 <div class="not-prose my-2">
   <TranscriptCard
     title={summary.title}
-    target={summary.status}
     {expanded}
     bodyLayout="rows"
-    ariaLabel={summary.status ? `${summary.title}, ${summary.status}` : summary.title}
+    ariaLabel={summary.title}
     skipMotion
     data-testid="pull-request-group-card"
     onOpen={() => (view.openedByUser = !expanded)}

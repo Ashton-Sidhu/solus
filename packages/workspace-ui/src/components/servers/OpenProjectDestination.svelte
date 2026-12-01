@@ -3,10 +3,8 @@
 import Icon from "@iconify/svelte";
   import { slide } from "svelte/transition";
   import {
-    LoaderCircle as LoaderIcon,
     Search as MagnifyingGlassIcon,
   } from "@lucide/svelte";
-  import NewProjectNameField from "./NewProjectNameField.svelte";
   import { Button } from "../ui/button";
   import { Input } from "../ui/input";
   import { abbreviateHome } from "../../lib/paths";
@@ -62,39 +60,15 @@ import Icon from "@iconify/svelte";
   }
 </script>
 
-{#if store.source === "new"}
-  <div class="flex flex-col gap-3 border-t border-border px-5 pb-5 pt-4 text-workspace-chrome">
-    <div class="flex min-w-0 items-end gap-3 py-1">
-      <NewProjectNameField
-        bind:value={store.newProjectName}
-        bind:inputEl
-        parent={store.newProjectParent ?? store.projectsRoot}
-        platform={store.platform}
-        hostLabel={store.hostLabel || "this machine"}
-        disabled={store.creatingProject}
-        onchangeparent={() => { store.beginBrowse(); onBrowse(); }}
-        showsLabel
-        class="h-9 rounded-lg bg-muted px-2.5 text-base"
-      />
-      {#if store.creatingProject}
-        <LoaderIcon size={15} class="mb-7 shrink-0 animate-spin text-muted-foreground" aria-label="Creating" />
-      {/if}
-    </div>
-
-    {#if store.createError}
-      <p role="alert" class="text-pretty text-(--solus-status-error)" transition:slide={{ duration: 160 }}>
-        {store.createError}
-      </p>
-    {/if}
-  </div>
-{:else if isClone}
+{#if isClone}
   <div class="text-xs flex flex-col gap-4 border-t border-border px-5 pb-5 pt-[1.125rem]">
     <label class="flex flex-col gap-1.5">
       <span class="text-muted-foreground">Repository URL</span>
       <Input
         bind:ref={inputEl}
         bind:value={store.query}
-        class="h-[2.125rem] rounded-lg border-0 bg-muted px-2.5 text-xs text-foreground shadow-none focus-visible:ring-0 dark:bg-muted"
+        bare
+        class="h-[2.125rem] rounded-lg bg-muted px-2.5 text-xs text-foreground"
         placeholder="https://github.com/org/repo.git"
         spellcheck={false}
         autocomplete="off"
@@ -143,7 +117,8 @@ import Icon from "@iconify/svelte";
       <Input
         bind:ref={inputEl}
         bind:value={store.query}
-        class="h-auto min-w-0 flex-1 rounded-none border-0 bg-transparent p-0 text-sm text-foreground shadow-none focus-visible:ring-0 dark:bg-transparent"
+        bare
+        class="min-w-0 flex-1 text-sm text-foreground"
         placeholder="Search repositories"
         spellcheck={false}
         autocomplete="off"

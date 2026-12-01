@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto'
-import { z } from 'zod'
 import { hostForUrl } from '@solus/contracts/entrypoint'
 import {
   DEFAULT_INTEGRATION_ACCOUNT,
@@ -20,7 +19,8 @@ import type { IntegrationClients, IntegrationConnectionStore } from './connectio
 import type { IntegrationStore } from './integration-store'
 import { readServerIdentity, ServerCredentialRefusedError } from './server-identity'
 import { solusServerFor } from './solus-servers'
-import { googleWorkspaceAuth, googleWorkspaceSignIn, retiredGoogleConnectorMessage } from './google-workspace'
+import { retiredGoogleConnectorMessage } from './google-workspace'
+import { googleAccountEmail, googleWorkspaceSignIn } from '@solus/contracts/integrations/google-workspace'
 import { firstPartyFor, firstPartyOAuthClient } from './first-party'
 import { PublishedClientMetadata } from './client-metadata'
 import { DocumentClientCheck } from './document-client-check'
@@ -56,9 +56,8 @@ interface SignInRequest {
 
 function signInFor(integration: Integration): SignInRequest {
   const chosen = integration.auth.kind === 'oauth' ? integration.auth.scopes : undefined
-  const workspace = googleWorkspaceAuth(integration.url)
-  // Google grants these tokens with its product scopes and does not use the MCP URL as a resource parameter.
-  if (workspace) return { options: googleWorkspaceSignIn(chosen ?? workspace.scopes) }
+  const workspace = googleWorkspaceSignIn(integration.url, chosen)
+  if (workspace) return { options: workspace }
   const server = solusServerFor(integration.url)
   const request: SignInRequest = server
     ? { resource: server.auth.sendsResource ? integration.url : undefined, options: server.auth.sign }
@@ -78,18 +77,10 @@ function withFirstPartyScopes(integration: Integration, request: SignInRequest):
 
 /** The account a new token belongs to, for the connection label. A Solus server asks its vendor; a remote server answers at `initialize`. */
 async function identityLabel(integration: Integration, accessToken: string, fetchImpl: typeof fetch): Promise<string | null> {
-  if (googleWorkspaceAuth(integration.url)) {
-    const headers = { authorization: `Bearer ${accessToken}` }
-    await readServerIdentity(integration.url, headers, fetchImpl)
+  if (googleWorkspaceSignIn(integration.url)) {
+    await readServerIdentity(integration.url, { authorization: `Bearer ${accessToken}` }, fetchImpl)
     // Server discovery names the MCP service, not the Google account. Use OpenID to distinguish accounts.
-    try {
-      const response = await fetchImpl('https://openidconnect.googleapis.com/v1/userinfo', { headers, redirect: 'error', signal: AbortSignal.timeout(10_000) })
-      if (!response.ok) return null
-      const profile = z.object({ email: z.email() }).safeParse(await response.json())
-      return profile.success ? profile.data.email : null
-    } catch {
-      return null
-    }
+    return googleAccountEmail(accessToken, fetchImpl)
   }
   const server = solusServerFor(integration.url)
   if (!server) return (await readServerIdentity(integration.url, { authorization: `Bearer ${accessToken}` }, fetchImpl)).label
@@ -448,6 +439,8 @@ export class IntegrationOAuth {
     const rest: IntegrationAuth = { kind: 'oauth', discover: auth.discover, registration: auth.registration }
     if (auth.scopes) rest.scopes = auth.scopes
     if (auth.registeredClientId) rest.registeredClientId = auth.registeredClientId
+    // An owner's client takes the place of Solus's app; removing it gives the app back.
+    if (auth.firstParty) rest.firstParty = auth.firstParty
     if (!input) {
       this.deps.clients.removeClient(integration.id)
       return rest
@@ -596,6 +589,10 @@ export class IntegrationOAuth {
     const firstPartyId = new IntegrationSignIn(integration).firstParty
     const firstParty = firstPartyId ? firstPartyOAuthClient(firstPartyId) : null
     if (firstParty) return firstParty
+    // A development build has no Workspace client: only the account can sign in with Solus's.
+    if (firstPartyId && firstPartyClientById(firstPartyId).signsInThroughAccount) {
+      throw new OAuthClientRequiredError(`Sign in to Solus to connect with ${firstPartyClientById(firstPartyId).label}, or enter your own OAuth client.`)
+    }
     const documentClient = await this.metadataDocumentClient(integration, metadata, redirectUri)
     if (documentClient) {
       log.info('integration_client_metadata_document', { integrationId: integration.id })

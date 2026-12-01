@@ -18,7 +18,7 @@ import { HOST_ACTOR, type Actor } from '../../admission/actor'
 import type { ActivityKind } from '@solus/contracts/activity'
 import { sameUser } from '@solus/contracts/user'
 import type { SessionRuntime, SessionRunRequest, SessionRunLifecycle } from '../session-runtime'
-import { hasOpenBackgroundQuery } from './background-work'
+import { hasOpenBackgroundQuery, type BackgroundTasks } from './background-work'
 
 const log = createLogger('SessionRuntime', 'run-scheduler.ts')
 
@@ -458,7 +458,7 @@ export class RunScheduler {
     // different settings. A handoff starts a different provider thread.
     const session = this.rt.activeSessions.get(req.sessionId)
     if (session?.agentSessionId && session.backendId === req.run.input.provider
-      && (isProviderSwitch || (req.hasEditedModel && hasOpenBackgroundQuery(session) && !usesActiveModel(req.run.input, session.runInput)))
+      && (isProviderSwitch || (req.hasEditedModel && hasOpenBackgroundQuery(session, this.rt.backgroundTasks) && !usesActiveModel(req.run.input, session.runInput)))
       && this.rt.backendFor(session.backendId).isSessionRunning(session.agentSessionId)) return false
     if (req.reason !== 'rate_limit') return true
     if (!req.rateLimitSessionId) return true
@@ -522,7 +522,7 @@ export class RunScheduler {
     // A session with background work still has its provider query open. A
     // second run would resume the same thread beside it, so the prompt goes into
     // the open query; a fresh run is only the fallback once that query has closed.
-    const backgroundThreadId = dispatchSession && queuedBackgroundThread(req, dispatchSession)
+    const backgroundThreadId = dispatchSession && queuedBackgroundThread(req, dispatchSession, this.rt.backgroundTasks)
     const lifecycle = dispatchSession && backgroundThreadId
       ? this.rt.launcher.steerActiveTurn(run, backgroundThreadId, dispatchSession)
         .then((steered) => steered ?? this.rt.launcher.startRunLifecycle(run))
@@ -569,8 +569,8 @@ function usesActiveModel(input: SessionRunInput, active: SessionRunInput | undef
     && input.contextWindow === active.contextWindow && input.fastMode === active.fastMode
 }
 
-function queuedBackgroundThread(entry: QueuedRequest, session: BackendSession): string | null {
-  if (!hasOpenBackgroundQuery(session) || session.backendId !== entry.run.input.provider) return null
+function queuedBackgroundThread(entry: QueuedRequest, session: BackendSession, tasks: BackgroundTasks): string | null {
+  if (!hasOpenBackgroundQuery(session, tasks) || session.backendId !== entry.run.input.provider) return null
   if (entry.hasEditedModel && !usesActiveModel(entry.run.input, session.runInput)) return null
   return session.agentSessionId
 }

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
 import { z } from 'zod'
 import type { AgentTool } from './agent-tool'
@@ -52,7 +53,7 @@ const sessionFields = {
     .min(1)
     .max(ORCHESTRATION_LIMITS.title)
     .optional()
-    .describe('A short, distinct name for the session and its card. Omit to name it from the prompt.'),
+    .describe('The name of the session: one to three words that read as the subject of a sentence, such as "Mobile" or "API tests". The user sees "<name> finished the offline queue." Omit to name it from the prompt.'),
   independent: z
     .boolean()
     .default(false)
@@ -132,11 +133,13 @@ export async function startSessions(input: StartSessionsInput, deps: SessionTool
   // An outside app sends with its requester key, so it can read each exchange later.
   const sender = callerSessionId ?? deps.ctx?.requesterKey
   const waitMs = input.wait_seconds * 1000
+  // Sessions that one call starts report to the caller together, when the last one ends.
+  const batchId = launches.length > 1 ? randomUUID() : undefined
   // Each spawn opens its exchange and card before it awaits anything, so the
   // sessions start together and a wait covers all of them at once.
   const outcomes = await Promise.all(launches.map(async (launch, item): Promise<Checked<SpawnedSession>> => {
     try {
-      return await orchestration.spawn(sender, launch.order, waitMs, input.request_id && `${input.request_id}#${item}`, launch.target)
+      return await orchestration.spawn(sender, launch.order, waitMs, input.request_id && `${input.request_id}#${item}`, launch.target, batchId)
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       log.warn('session_start_failed', { sessionId: callerSessionId, item, error: message })
@@ -389,7 +392,7 @@ function formatReceipt(launches: readonly Launch[], outcomes: readonly Checked<S
 
 export const startSessionsAgentTool: AgentTool = {
   name: 'start_sessions',
-  description: `Start 1 to ${MAX_SESSIONS} Solus sessions at once, on this or another provider or host. Each session is a full conversation with its own card. It gets only its prompt, not your history. Each session has its own settings: provider, model, host, workspace, and permission mode. Each is your child: it wakes you when it finishes, fails, or needs the user, and you show as working until it settles. Use isolation=worktree for separate checkouts. Use independent=true only for a child that continues without you: it stays under your session, but does not report or stop with you. Keep the session and exchange IDs and end your turn; do not poll. Follow up with send_session, read with read_session_exchange, stop with stop_session. User questions and permissions stay on each session’s card.`,
+  description: `Start 1 to ${MAX_SESSIONS} Solus sessions at once, on this or another provider or host. Each session is a full conversation with its own card. It gets only its prompt, not your history. Each session has its own settings: provider, model, host, workspace, and permission mode. Each is your child, and you show as working until it settles. The sessions of one call wake you together, when the last one finishes; one that fails or needs the user wakes you at once. Use isolation=worktree for separate checkouts. Use independent=true only for a child that continues without you: it stays under your session, but does not report or stop with you. Keep the session and exchange IDs and end your turn; do not poll. Follow up with send_session, read with read_session_exchange, stop with stop_session. User questions and permissions stay on each session’s card.`,
   // An outside app has no session: what it starts is not its child.
   outsideAppDescription: `Start 1 to ${MAX_SESSIONS} Solus sessions at once, on this or another provider or host. Each session is a new top-level conversation in the person's Solus session list. It is not your child: it does not report to you, nothing wakes you when it finishes, and \`independent\` changes nothing for you. It gets only its prompt, not your history. Give each session a \`cwd\`: with no cwd, a session on this host works in the home folder, not in a project. Keep each exchange ID. Read the result with read_session_exchange, or set wait_seconds to wait up to ${MAX_WAIT_MS / 1000} seconds for it. Follow up with send_session, and stop with stop_session. User questions and permissions show on each session's card in Solus.`,
   inputFields: startSessionsFields,

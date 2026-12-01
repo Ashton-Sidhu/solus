@@ -91,13 +91,14 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
   }
 
   function executeCommand(cmd: SlashCommand, argument = "") {
-    const { isReadOnly, run, sessionId, targetTabId, composerCwd, refocusComposer } = getOptions();
+    const { isReadOnly, run, sessionId, targetTabId, draftId, composerCwd, refocusComposer } = getOptions();
     if (isReadOnly && !cmd.allowReadOnly) return;
     void cmd.run?.({
       api: session.apiForRun(run),
       argument,
       serverId: runHost(run),
       sessionId,
+      draftId,
       provider: run?.provider ?? null,
       // A command run from a draft's composer has no conversation to clear or
       // to speak into; it still runs, against the project the draft points at.

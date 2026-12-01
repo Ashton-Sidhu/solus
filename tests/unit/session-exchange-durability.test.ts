@@ -53,7 +53,7 @@ function delivery(schedule?: RetrySchedule) {
     replaceQueuedPrompt: () => true, hasQueuedPrompt: () => true, cancelQueuedPrompt: () => true,
     trackWork: (promise) => { work.push(promise); return promise },
   }
-  const parent = new ParentDelivery(runtime, (exchangeIds, state) => { recorded.push([exchangeIds, state]) }, schedule)
+  const parent = new ParentDelivery(runtime, (exchangeIds, state) => { recorded.push([exchangeIds, state]) }, () => 0, schedule)
   return { prompts, runtime, parent, recorded, drain: async () => { while (work.length) await work.shift() } }
 }
 function recover(ledger: InstanceType<typeof ExchangeLedger>, queues: ReturnType<OrchestratedRuntime['queuedExchanges']> = []) {

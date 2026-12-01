@@ -3,25 +3,28 @@
   import { THEME_CSS_MAX_LENGTH, themeCssLoadsFiles } from "@solus/contracts/theme-css";
   import { getSettingsContext } from "../../contexts";
   import { applyThemeCss } from "../../contexts/app/theme-css";
+  import EditorField from "../code-editor/EditorField.svelte";
   import { Button } from "../ui/button";
-  import { Textarea } from "../ui/textarea";
+  import { themeCssCompletion } from "./lib/theme-css-completion";
 
   const settings = getSettingsContext();
 
-  let editor: HTMLTextAreaElement | null = $state(null);
+  let editor: ReturnType<typeof EditorField> | null = $state(null);
   let draft = $state(settings.themeCss);
   const loadsFiles = $derived(themeCssLoadsFiles(draft));
+  const isTooLong = $derived(draft.length > THEME_CSS_MAX_LENGTH);
   const isChanged = $derived(draft !== settings.themeCss);
 
   // The draft paints as it is typed; leaving Settings paints the saved CSS again.
   onDestroy(() => applyThemeCss(settings.themeCss));
 
-  function preview() {
+  function edit(next: string) {
+    draft = next;
     if (!loadsFiles) applyThemeCss(draft);
   }
 
   function save() {
-    if (loadsFiles || !isChanged) return;
+    if (loadsFiles || isTooLong || !isChanged) return;
     settings.setPersonal("themeCss", draft);
     editor?.focus();
   }
@@ -33,33 +36,26 @@
     editor?.focus();
   }
 
-  function onKeydown(event: KeyboardEvent) {
-    if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
-      event.preventDefault();
-      save();
-    }
-    if (event.key === "Escape" && isChanged) {
-      event.preventDefault();
-      draft = settings.themeCss;
-      applyThemeCss(draft);
-    }
+  function revert() {
+    draft = settings.themeCss;
+    applyThemeCss(draft);
   }
 </script>
 
 <div class="space-y-2">
-  <Textarea
-    bind:ref={editor}
-    bind:value={draft}
-    dictation={false}
-    rows={8}
-    maxlength={THEME_CSS_MAX_LENGTH}
-    spellcheck={false}
-    placeholder={'.dark {\n  --solus-accent: #7aa2f7;\n}\n[data-slot="user-message"] {\n  border-radius: 4px;\n}'}
-    aria-label="Custom CSS"
-    aria-invalid={loadsFiles}
-    class="font-mono text-xs bg-white! disabled:bg-white! dark:bg-input/30! dark:disabled:bg-input/30!"
-    oninput={preview}
-    onkeydown={onKeydown}
+  <EditorField
+    bind:this={editor}
+    label="Custom CSS"
+    language="css"
+    fileName="theme.css"
+    value={draft}
+    onChange={edit}
+    maxLength={THEME_CSS_MAX_LENGTH}
+    status={loadsFiles ? { tone: "problem", text: "Loads files" } : null}
+    complete={themeCssCompletion}
+    placeholder="Type --solus- for a color token, or [ for a stable selector"
+    onSubmit={save}
+    onCancel={isChanged ? revert : undefined}
   />
   {#if loadsFiles}
     <p role="alert" class="text-xs text-destructive">
@@ -74,7 +70,7 @@
       {#if settings.themeCss}
         <Button size="sm" variant="destructive" class="pointer-coarse:min-h-11" onclick={clear}>Clear</Button>
       {/if}
-      <Button size="sm" class="pointer-coarse:min-h-11" disabled={loadsFiles || !isChanged} onclick={save}>Save CSS</Button>
+      <Button size="sm" class="pointer-coarse:min-h-11" disabled={loadsFiles || isTooLong || !isChanged} onclick={save}>Save CSS</Button>
     </div>
   </div>
 </div>

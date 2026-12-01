@@ -32,6 +32,8 @@ export default defineConfig(({ mode }) => {
   const oauthDefines = {
     'process.env.SOLUS_GOOGLE_CLIENT_ID': JSON.stringify(env.SOLUS_GOOGLE_CLIENT_ID ?? ''),
     'process.env.SOLUS_GOOGLE_CLIENT_SECRET': JSON.stringify(env.SOLUS_GOOGLE_CLIENT_SECRET ?? ''),
+    'process.env.SOLUS_GOOGLE_WORKSPACE_CLIENT_ID': JSON.stringify(env.SOLUS_GOOGLE_WORKSPACE_CLIENT_ID ?? ''),
+    'process.env.SOLUS_GOOGLE_WORKSPACE_CLIENT_SECRET': JSON.stringify(env.SOLUS_GOOGLE_WORKSPACE_CLIENT_SECRET ?? ''),
     'process.env.SOLUS_GITHUB_CLIENT_ID': JSON.stringify(env.SOLUS_GITHUB_CLIENT_ID ?? ''),
     'process.env.SOLUS_ATLASSIAN_CLIENT_ID': JSON.stringify(env.SOLUS_ATLASSIAN_CLIENT_ID ?? ''),
     'process.env.SOLUS_ATLASSIAN_CLIENT_SECRET': JSON.stringify(env.SOLUS_ATLASSIAN_CLIENT_SECRET ?? ''),

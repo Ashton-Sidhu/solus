@@ -360,10 +360,27 @@ async function resolveWorktreeStartPoint(
     return { startPoint: remoteRef }
   } catch (e) {
     throwIfAborted(signal)
+    if (await isLocalOnlyBranch(projectPath, targetBranch, signal)) {
+      log.info('worktree_start_point_local_branch', { targetBranch })
+      onStage?.('fetch', { status: 'skipped', detail: 'Local branch; not on origin' })
+      return { startPoint: targetBranch }
+    }
+    throwIfAborted(signal)
     log.warn('worktree_start_point_fallback_local', { targetBranch, error: e instanceof Error ? e.message : String(e) })
     onStage?.('fetch', { status: 'warning', detail: `Used local ${targetBranch}; fetch failed` })
     return { startPoint: targetBranch }
   }
+}
+
+/**
+ * True when this host has the branch and origin answers that it does not: a
+ * branch that was never pushed. Its local copy is the newest one. An origin
+ * that cannot be reached gives false, because it may hold a newer copy.
+ */
+async function isLocalOnlyBranch(projectPath: string, branch: string, signal: AbortSignal | undefined): Promise<boolean> {
+  if (!await gitCommitExists(projectPath, `refs/heads/${branch}`)) return false
+  return runAsync('git', ['ls-remote', '--heads', 'origin', `refs/heads/${branch}`], projectPath, { signal })
+    .then((heads) => heads === '', () => false)
 }
 
 /**

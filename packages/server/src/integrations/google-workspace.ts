@@ -1,34 +1,31 @@
 import type { CatalogCategoryId, CatalogEntry, RemoteIntegrationAuth } from '@solus/contracts/integration-types'
+import { GOOGLE_WORKSPACE_DISCOVERY_URL, googleWorkspaceScopes, googleWorkspaceUrl, type GoogleWorkspaceHost } from '@solus/contracts/integrations/google-workspace'
 
 const SETUP_GUIDE = 'https://developers.google.com/workspace/guides/configure-mcp-servers'
-const DISCOVERY_URL = 'https://accounts.google.com/.well-known/openid-configuration'
-const IDENTITY_SCOPES = ['openid', 'email']
 
 interface WorkspaceService {
   slug: string
   name: string
-  host: string
+  host: GoogleWorkspaceHost
   description: string
   category: CatalogCategoryId
-  scopes: string[]
   replaces?: string
 }
 
-// Google's generally available endpoints and the default scopes for their tools.
-// https://developers.google.com/workspace/guides/mcp-elicitation
+// Google's generally available endpoints; their scopes are in `@solus/contracts/integrations/google-workspace`.
 const SERVICES: WorkspaceService[] = [
-  { slug: 'gmail', name: 'Gmail', host: 'gmailmcp.googleapis.com', description: 'Search mail, manage drafts and labels, and send and reply to messages.', category: 'communication', scopes: ['gmail.modify', 'gmail.settings.basic'], replaces: 'gmail' },
-  { slug: 'google-calendar', name: 'Google Calendar', host: 'calendarmcp.googleapis.com', description: 'Find available times, manage events, and respond to invitations.', category: 'productivity', scopes: ['calendar.readonly', 'calendar.events'], replaces: 'google-calendar' },
-  { slug: 'google-drive', name: 'Google Drive', host: 'drivemcp.googleapis.com', description: 'Find, read, create, and update files in Google Drive.', category: 'productivity', scopes: ['drive'], replaces: 'google-drive' },
-  { slug: 'google-docs', name: 'Google Docs', host: 'docsmcp.googleapis.com', description: 'Read and edit documents, comments, and suggestions.', category: 'knowledge', scopes: ['documents'], replaces: 'google-docs' },
-  { slug: 'google-sheets', name: 'Google Sheets', host: 'sheetsmcp.googleapis.com', description: 'Read and update spreadsheets, formulas, and cell ranges.', category: 'data', scopes: ['spreadsheets'], replaces: 'google-sheets' },
-  { slug: 'google-slides', name: 'Google Slides', host: 'slidesmcp.googleapis.com', description: 'Read and edit presentations and individual slides.', category: 'productivity', scopes: ['presentations'], replaces: 'google-slides' },
-  { slug: 'google-tasks', name: 'Google Tasks', host: 'tasksmcp.googleapis.com', description: 'List, create, update, complete, and restore tasks.', category: 'productivity', scopes: ['tasks'], replaces: 'google-tasks' },
-  { slug: 'google-contacts', name: 'Google Contacts', host: 'people.googleapis.com', description: 'Search contacts and the Workspace directory through the Google People API.', category: 'communication', scopes: ['contacts.readonly', 'directory.readonly', 'userinfo.profile'], replaces: 'google-contacts' },
-  { slug: 'google-chat', name: 'Google Chat', host: 'chatmcp.googleapis.com', description: 'Search conversations, read and send messages, and manage notifications.', category: 'communication', scopes: ['chat.messages', 'chat.spaces.readonly', 'chat.memberships.readonly', 'chat.users.readstate', 'chat.users.spacesettings'] },
+  { slug: 'gmail', name: 'Gmail', host: 'gmailmcp.googleapis.com', description: 'Search mail, manage drafts and labels, and send and reply to messages.', category: 'communication', replaces: 'gmail' },
+  { slug: 'google-calendar', name: 'Google Calendar', host: 'calendarmcp.googleapis.com', description: 'Find available times, manage events, and respond to invitations.', category: 'productivity', replaces: 'google-calendar' },
+  { slug: 'google-drive', name: 'Google Drive', host: 'drivemcp.googleapis.com', description: 'Find, read, create, and update files in Google Drive.', category: 'productivity', replaces: 'google-drive' },
+  { slug: 'google-docs', name: 'Google Docs', host: 'docsmcp.googleapis.com', description: 'Read and edit documents, comments, and suggestions.', category: 'knowledge', replaces: 'google-docs' },
+  { slug: 'google-sheets', name: 'Google Sheets', host: 'sheetsmcp.googleapis.com', description: 'Read and update spreadsheets, formulas, and cell ranges.', category: 'data', replaces: 'google-sheets' },
+  { slug: 'google-slides', name: 'Google Slides', host: 'slidesmcp.googleapis.com', description: 'Read and edit presentations and individual slides.', category: 'productivity', replaces: 'google-slides' },
+  { slug: 'google-tasks', name: 'Google Tasks', host: 'tasksmcp.googleapis.com', description: 'List, create, update, complete, and restore tasks.', category: 'productivity', replaces: 'google-tasks' },
+  { slug: 'google-contacts', name: 'Google Contacts', host: 'people.googleapis.com', description: 'Search contacts and the Workspace directory through the Google People API.', category: 'communication', replaces: 'google-contacts' },
+  { slug: 'google-chat', name: 'Google Chat', host: 'chatmcp.googleapis.com', description: 'Search conversations, read and send messages, and manage notifications.', category: 'communication' },
 ]
 
-const servicesByUrl = new Map(SERVICES.map((service) => [`https://${service.host}/mcp/v1`, service]))
+const servicesByUrl = new Map(SERVICES.map((service) => [googleWorkspaceUrl(service.host), service]))
 const replacements = new Map<string, string>([...servicesByUrl].flatMap(([url, service]) => service.replaces ? [[`solus:${service.replaces}`, url] as const] : []))
 
 /** Old records stay removable, but their sign-ins cannot be used with the new endpoint. */
@@ -51,21 +48,13 @@ export const GOOGLE_WORKSPACE_CATALOG: CatalogEntry[] = [...servicesByUrl].map((
   authHelp: SETUP_GUIDE,
 }))
 
-/** Google uses a user-supplied agentic client. Its OAuth server is known even if the MCP endpoint answers an anonymous discovery request. */
+/**
+ * Google takes only an agentic client it issued: Solus's, which Solus Cloud
+ * holds, or one the owner enters. Its OAuth server is known even if the MCP
+ * endpoint answers an anonymous discovery request.
+ */
 export function googleWorkspaceAuth(url: string): Extract<RemoteIntegrationAuth, { kind: 'oauth' }> | undefined {
-  const service = servicesByUrl.get(url)
-  if (!service) return undefined
-  return {
-    kind: 'oauth',
-    discover: DISCOVERY_URL,
-    registration: 'client-required',
-    scopes: service.scopes.map((scope) => `https://www.googleapis.com/auth/${scope}`),
-  }
-}
-
-export function googleWorkspaceSignIn(scopes: readonly string[] | undefined) {
-  return {
-    scopes: [...new Set([...IDENTITY_SCOPES, ...(scopes ?? [])])],
-    params: { access_type: 'offline', prompt: 'select_account consent' },
-  }
+  const scopes = googleWorkspaceScopes(url)
+  if (!scopes) return undefined
+  return { kind: 'oauth', discover: GOOGLE_WORKSPACE_DISCOVERY_URL, registration: 'client-required', scopes, firstParty: 'google-workspace' }
 }

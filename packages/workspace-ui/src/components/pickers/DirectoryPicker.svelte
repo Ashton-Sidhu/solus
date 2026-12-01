@@ -652,7 +652,8 @@
               bind:ref={pathInputEl}
               value={leaf}
               type="text"
-              class="h-auto min-w-0 flex-1 rounded-none border-0 bg-transparent p-0 text-[0.8125rem] text-foreground shadow-none focus-visible:ring-0 dark:bg-transparent"
+              bare
+              class="min-w-0 flex-1 text-[0.8125rem] text-foreground"
               placeholder="Filter folders"
               spellcheck={false}
               autocomplete="off"

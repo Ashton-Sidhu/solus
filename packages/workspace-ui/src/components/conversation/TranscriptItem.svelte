@@ -28,7 +28,8 @@
   import TurnImageGallery from "./TurnImageGallery.svelte";
   import BrowserRecordingCard from "../browser/BrowserRecordingCard.svelte";
   import AgentConversationGroup from "./agent-conversation/AgentConversationGroup.svelte";
-  import RelaySubject from "./agent-conversation/RelaySubject.svelte";
+  import UpdateLine from "./agent-conversation/UpdateLine.svelte";
+  import { replyWithoutUpdateMark } from "@solus/contracts/session-exchange";
   import ArtifactView from "../artifact/ArtifactView.svelte";
   import ConversationArtifact from "./ConversationArtifact.svelte";
   import ArtifactGroupCard from "./ArtifactGroupCard.svelte";
@@ -120,11 +121,12 @@
       <!-- The turn is over, so its reply is settled: each part renders on its own. -->
       {#each replySegments as segment, index (index)}
         {#if segment.kind === "text"}
+          {@const text = index === 0 && sess?.parentSessionId ? replyWithoutUpdateMark(segment.text) : segment.text}
           <SettledMarkdown
-            source={segment.text}
+            source={text}
             options={assistantMarkdownOptions}
             renderers={replyMarkdownRenderers}
-            extensions={assistantMarkdownExtensions(segment.text)}
+            extensions={assistantMarkdownExtensions(text)}
             sanitizeUrl={markdownSanitizeUrl}
           />
         {:else if segment.links.length === 1}
@@ -179,7 +181,9 @@
     <UserMessageBubble message={item.message} {burst} {tabId} />
   {/if}
 {:else if item.kind === "assistant"}
-  {@const displayContent = item.message.content}
+  <!-- A session that another one started marks the first line of its reply for
+       that session's thread. Its own reader sees a plain sentence. -->
+  {@const displayContent = sess?.parentSessionId ? replyWithoutUpdateMark(item.message.content) : item.message.content}
   {#if displayContent.trim()}
     <!-- The rail hangs in the column's left margin, at the
          bottom of the assistant message. -->
@@ -220,8 +224,10 @@
 {:else if item.kind === "subagent-group"}
   <SubagentGroup messages={item.messages} {tabId} {skipMotion} />
 {:else if item.kind === "system"}
-  {#if item.message.relay}
-    <RelaySubject sources={item.message.relay} timestamp={item.message.timestamp} />
+  {#if item.message.updateLine}
+    <UpdateLine line={item.message.updateLine} messageId={item.message.id} timestamp={item.message.timestamp} {skipMotion} />
+  {:else if item.message.relay}
+    <!-- The row only leads the parent's reply about its sessions: it draws nothing. -->
   {:else if item.message.activity}
     <ActivityDivider
       activity={item.message.activity}

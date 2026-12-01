@@ -1113,6 +1113,32 @@
   --radius-xl: 1rem;
 }
 
+/* A change of sky scene (dawn, day, dusk, night) crossfades over this time
+   in the sidebar's sky, its brand, and the new-tab home's mark
+   (docs/plans/sidebar-places-and-sky.md). With reduced motion it is instant. */
+:root {
+  --solus-sky-fade: 1.6s;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --solus-sky-fade: 0s;
+  }
+}
+
+/* The two colours of the new-tab home's mark (DraftMark). Registered as
+   colours so a change of scene interpolates them; an unregistered custom
+   property would change in one step. */
+@property --draft-mark-near {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: transparent;
+}
+@property --draft-mark-far {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: transparent;
+}
+
 /* The composer's Send wears the sky of the sidebar's header
    (docs/plans/sidebar-places-and-sky.md): a quiet, static picture of the
    scene, with soft light and no glow, so it does not pull the eye from the

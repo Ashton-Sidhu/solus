@@ -9,7 +9,7 @@
   import { requestInputFocus } from "../../lib/inputFocus";
   import { Switch } from "../ui/switch";
   import { Button } from "../ui/button";
-  import SettingsTextField from "./SettingsTextField.svelte";
+  import EditorField from "../code-editor/EditorField.svelte";
   import SettingsSection from "./SettingsSection.svelte";
   import SettingsRow from "./SettingsRow.svelte";
   import { managedSetting } from "./policy/managed-setting.svelte";
@@ -225,13 +225,12 @@
     visible={isVisible("review-instructions")}
   >
     {#snippet body()}
-      <SettingsTextField
+      <EditorField language="markdown"
         label="Review guide instructions"
         value={theme.reviewGuideInstructions}
-        onValueChange={(value) => theme.setPersonal("reviewGuideInstructions", value)}
+        onChange={(value) => theme.setPersonal("reviewGuideInstructions", value)}
         onBlur={() => requestInputFocus()}
         placeholder="Focus on data flow, call out migration risks, and group tests with the behavior they verify."
-        class="rounded-lg border border-input bg-white dark:bg-input/30 px-3 [--plain-editor-font-size:var(--text-workspace-chrome)] [--plain-editor-line-height:1.5] [--plain-editor-padding:0.625rem_0] transition-[border-color,box-shadow] focus-within:border-(--solus-accent) focus-within:shadow-[0_0_0_0.125rem_color-mix(in_srgb,var(--solus-accent)_30%,transparent)] [&_.cm-content]:![min-height:4.5rem] [&_.cm-content]:![font-weight:400]"
       />
     {/snippet}
   </SettingsRow>

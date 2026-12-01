@@ -53,6 +53,7 @@
   import { changeTree, OPEN_TREE_FILE_LIMIT } from "./lib/change-tree";
   import { openArtifact } from "./lib/artifact-open";
   import { SessionOverview } from "./session-overview.svelte";
+  import { appsStore } from "../../../contexts/apps/apps.store.svelte";
 
   /**
    * The Threads surface (docs/plans/session-artifacts.md): what a session made,
@@ -81,6 +82,11 @@
 
   $effect(() => {
     sessionArtifactsStore.ensure(serverId, params.sessionId);
+  });
+  // An app in the recent row draws its tile from the apps store, so the surface watches it only while one is there.
+  const hasRecentApp = $derived(overview.recent.some((item) => item.artifact.kind === "app"));
+  $effect(() => {
+    if (hasRecentApp) return appsStore.watch();
   });
   // The session and the sessions it started: what each did and linked (docs/plans/session-digests.md).
   $effect(() => sessionTreeStore.retain(serverId, params.sessionId));

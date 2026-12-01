@@ -1277,6 +1277,8 @@ export class SessionEventReducer {
 
       case 'agent_conversation_update': {
         const { newCard, needsAttention } = this.agentConversations.apply(session, event.update)
+        // A session told the person what it did: news the person may not be looking at.
+        if (event.update.phase === 'settled' && event.update.updateLine) this.markUnread(sessionId)
         // An update that ended a waiting call gets its row here: no prompt will carry it.
         const waited = this.agentConversations.waitedRelayRow(session, event.update, Date.now())
         if (waited) session.messages.push(waited)

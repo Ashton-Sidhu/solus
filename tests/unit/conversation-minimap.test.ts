@@ -113,20 +113,23 @@ describe('minimap nav item builder', () => {
 })
 
 // WHY: in a parent that relays its children's updates, the person moves from
-// one update to the next. Each subject line is a stop on the rail, labelled
-// with what happened to its sessions (docs/plans/meta-thread.md).
+// one update to the next. Each update line of a session and each reply of the
+// parent about its sessions is a stop on the rail, labelled with what happened
+// (docs/plans/meta-thread.md).
 describe('the rail and updates from child sessions', () => {
-  test('each subject line is a stop, labelled with what happened to its sessions', () => {
+  test('each update line and each reply about sessions is a stop, labelled with what happened', () => {
     const build = createNavItemBuilder()
     const items = build([
       { id: 'u1', role: 'user', content: 'start four sessions' },
+      { id: 'l1', role: 'system', content: '', updateLine: { sessionId: 's0', provider: 'codex', title: 'API', text: 'finished the sync endpoint.' } },
       { id: 'r1', role: 'system', content: '', relay: [{ sessionId: 's1', state: 'completed', title: 'Host continuation' }] },
       { id: 'a1', role: 'assistant', content: 'The host session is done.' },
       { id: 'r2', role: 'system', content: '', relay: [{ sessionId: 's2', state: 'question', title: 'Mobile' }, { sessionId: 's3', state: 'failed', title: 'Desktop' }] },
     ])
     expect(items).toEqual([
       { id: 'u1', label: 'start four sessions' },
-      { id: 'r1', label: 'Host continuation reported back' },
+      { id: 'l1', label: 'API finished the sync endpoint.' },
+      { id: 'r1', label: 'Host continuation finished' },
       { id: 'r2', label: 'Mobile asks you a question, Desktop failed' },
     ])
   })

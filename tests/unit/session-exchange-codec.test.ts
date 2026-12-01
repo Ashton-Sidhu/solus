@@ -7,6 +7,9 @@ import {
   formatSessionReport,
   parseExchangeTags,
   parseOrchestrationItems,
+  replyWithoutUpdateMark,
+  tidyUpdateLine,
+  updateLineOf,
   type OrchestrationItem,
   type SessionNotice,
   type SessionOutput,
@@ -123,6 +126,16 @@ describe('session notice v1', () => {
     expect(text.split('\n')).toHaveLength(2)
   })
 
+  // WHY: a card that is not a plain question (a secret, a sign-in, a form)
+  // reaches the parent as a question. The parent's model must know what the
+  // session needs, and that only the person can give it.
+  test('a card that is not a plain question says what it needs from the person', () => {
+    const notice: SessionNotice = { sessionId: child, kind: 'question', questionId: 'q1', ask: 'a secret value', questions: [{ question: 'GitHub token', options: [] }] }
+    const text = formatSessionNotice(notice)
+    expect(text).toContain('Needs the user: a secret value.')
+    expect(parseOrchestrationItems(text)).toEqual([{ type: 'notice', notice }])
+  })
+
   test('questions and options past the limits are counted, not listed', () => {
     const options = Array.from({ length: ORCHESTRATION_LIMITS.options + 2 }, (_, index) => `option ${index}`)
     const questions = Array.from({ length: ORCHESTRATION_LIMITS.questionsPerNotice + 1 }, (_, index) => ({ question: `q${index}`, options }))
@@ -145,6 +158,33 @@ describe('the prompt a parent receives', () => {
     ])
   })
 
+  // WHY: the parent names a session to the person with the session chip, so
+  // each report and notice carries the session's link for the parent's model
+  // to copy (docs/plans/meta-thread.md). A restart reads a saved report back
+  // from this text, so the link of a report must come back too.
+  test('each report and notice gives the link the parent names its session with', () => {
+    const link = '[Mobile](session://ref?sessionId=11111111-1111-4111-8111-111111111111&provider=codex&cwd=)'
+    const text = formatParentPrompt([
+      { type: 'report', report: { ...report, link } },
+      { type: 'notice', notice: { sessionId: child, link, kind: 'rate_limited' } },
+    ])
+    expect(text.split('\n').filter((line) => line === `Session: ${link}`)).toHaveLength(2)
+    expect(parseOrchestrationItems(text)![0]).toEqual({ type: 'report', report: { ...report, link } })
+  })
+
+  // WHY: one reply to a batch is an update and the last one is the final
+  // report, so the prompt tells the parent how many of its sessions still
+  // work. That line is for the model alone: a client that reads the prompt
+  // back must never take it for part of a session's reply.
+  test('says whether sessions still work, and a reader takes no part of that for a reply', () => {
+    const items: OrchestrationItem[] = [{ type: 'report', report }]
+    expect(formatParentPrompt(items, 2)).toContain('2 of your sessions still work: give a short update')
+    expect(formatParentPrompt(items, 1)).toContain('1 of your sessions still works: give a short update')
+    const last = formatParentPrompt(items, 0)
+    expect(last).toContain('All your sessions are done: give the final report.')
+    expect(parseOrchestrationItems(last)).toEqual(items)
+  })
+
   test('past the merged limit, the oldest reports keep only their head', () => {
     const items: OrchestrationItem[] = Array.from({ length: ORCHESTRATION_LIMITS.mergedItems + 2 }, (_, index) => (
       { type: 'report', report: { ...report, messageId: `m${index}`, reply: `reply ${index}` } }
@@ -156,6 +196,50 @@ describe('the prompt a parent receives', () => {
     expect(parsed.slice(0, 2).map((item) => item.type === 'report' && [item.report.shortened, item.report.reply])).toEqual([[true, ''], [true, '']])
     expect(parsed[2]).toMatchObject({ type: 'report', report: { messageId: 'm2', reply: 'reply 2' } })
     expect(parsed.at(-1)).toMatchObject({ type: 'report', report: { reply: `reply ${items.length - 1}` } })
+  })
+})
+
+// WHY: a session tells the person what it did in one line at the start of its
+// reply, and the sender's thread shows that line after the session chip with no
+// turn of the sender's model (docs/plans/meta-thread.md). Only a first line
+// that the session marked for the person is shown: a reply is written for a
+// model, so nothing else from it may reach the thread.
+describe('the line a session writes for the person', () => {
+  test('is the rest of the sentence on the first line of the reply', () => {
+    expect(updateLineOf('Update: finished the offline queue and opened a pull request.\nBranch feat/offline, PR #412.')).toBe('finished the offline queue and opened a pull request.')
+    expect(updateLineOf('\n  Update:   could not build the app.  \nmore')).toBe('could not build the app.')
+  })
+
+  test('a reply with no marked first line has none', () => {
+    expect(updateLineOf('Done. PR #412.')).toBeNull()
+    expect(updateLineOf('Done.\nUpdate: finished it.')).toBeNull()
+    expect(updateLineOf('Update:')).toBeNull()
+    expect(updateLineOf('')).toBeNull()
+  })
+
+  // WHY: the line follows the session chip as one sentence. A session can
+  // start it with a capital, with its own name, or without a full stop.
+  test('reads as the rest of a sentence after the session name', () => {
+    expect(tidyUpdateLine('Finished the offline queue', 'Mobile')).toBe('finished the offline queue.')
+    expect(tidyUpdateLine('Mobile finished the offline queue.', 'Mobile')).toBe('finished the offline queue.')
+    expect(tidyUpdateLine('API tests pass now!', 'Mobile')).toBe('API tests pass now!')
+    expect(tidyUpdateLine('I could not build the app', 'Mobile')).toBe('I could not build the app.')
+  })
+
+  // WHY: the mark is for the sender's thread. A person who opens the session
+  // itself reads a plain first sentence.
+  test("the session's own reader sees the reply without the mark", () => {
+    expect(replyWithoutUpdateMark('Update: finished the offline queue.\nBranch feat/offline.')).toBe('Finished the offline queue.\nBranch feat/offline.')
+    expect(replyWithoutUpdateMark('Done. PR #412.')).toBe('Done. PR #412.')
+  })
+
+  test('a report says when the person already saw its line', () => {
+    const shown: SessionReport = { ...report, updateShown: true }
+    expect(parseOrchestrationItems(formatParentPrompt([{ type: 'report', report: shown }]))).toEqual([{ type: 'report', report: shown }])
+  })
+
+  test('a long line is cut', () => {
+    expect(updateLineOf(`Update: ${'x'.repeat(500)}`)!.length).toBe(ORCHESTRATION_LIMITS.updateLine)
   })
 })
 

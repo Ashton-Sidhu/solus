@@ -10,7 +10,7 @@
   import SettingsSection from "./SettingsSection.svelte";
   import SettingsRow from "./SettingsRow.svelte";
   import { managedSetting } from "./policy/managed-setting.svelte";
-  import SettingsTextField from "./SettingsTextField.svelte";
+  import EditorField from "../code-editor/EditorField.svelte";
 
   let { provider, label, description, modelProfiles }: { provider: AgentId; label: string; description?: string; modelProfiles?: Record<string, ModelProfile> } = $props();
   const settings = getSettingsContext();
@@ -74,7 +74,7 @@
     {/if}
     <SettingsRow {...settingsDefinitions["providers.model-instructions"]} managed={managedSetting("modelInstructions")} >
       {#snippet body()}
-        <SettingsTextField label="{label} model instructions" value={settings.modelInstructions[modelId] ?? ""} onValueChange={setInstructions} placeholder="Run the tests before you finish. Keep each change small and explain the risk." class="rounded-lg border border-input bg-white dark:bg-input/30 px-3 [--plain-editor-font-size:var(--text-workspace-chrome)] [--plain-editor-line-height:1.5] [--plain-editor-padding:0.625rem_0] transition-[border-color,box-shadow] focus-within:border-(--solus-accent) focus-within:shadow-[0_0_0_0.125rem_color-mix(in_srgb,var(--solus-accent)_30%,transparent)] [&_.cm-content]:![min-height:4.5rem] [&_.cm-content]:![font-weight:400]" />
+        <EditorField language="markdown" label="{label} model instructions" value={settings.modelInstructions[modelId] ?? ""} onChange={setInstructions} placeholder="Run the tests before you finish. Keep each change small and explain the risk." />
         {#if instructionError}<p role="alert" class="mt-2 text-sm text-destructive">These instructions could not be saved. The settings size limit was reached.</p>{/if}
       {/snippet}
     </SettingsRow>

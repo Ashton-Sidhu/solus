@@ -9,6 +9,12 @@ export function pullRequestCardMeta(card: PullRequestCard, now = Date.now()): st
     .join(' · ')
 }
 
+/** The target of a row in a group card: `#12 · owner/repo`. The number comes
+ *  first, so a narrow row cuts the repository and keeps the number. */
+export function pullRequestRowTarget(card: PullRequestCard): string {
+  return `#${card.number} · ${card.repositoryName}`
+}
+
 /** Why the host did not start a watch from the card, or null when the request is done. */
 export function watchRefusal(outcome: SessionPullRequestWatchOutcome): string | null {
   switch (outcome) {

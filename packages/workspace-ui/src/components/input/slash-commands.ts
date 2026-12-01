@@ -34,6 +34,8 @@ export interface SlashCommandRunContext {
   /** The conversation the command runs in, absent for a draft. */
   serverId?: string;
   sessionId: string | null;
+  /** The draft whose composer ran the command, absent in a conversation. */
+  draftId?: string;
   provider: AgentId | null;
   clearCurrentConversation: () => void;
   addSystemMessage: (message: string) => void;
@@ -95,11 +97,23 @@ function agentAuthCommand(command: (typeof AGENT_AUTH_COMMANDS)[number]["command
 /**
  * The provider CLIs keep their sign-ins for an interactive terminal, so Solus runs
  * them on the host in the caller's seat (docs/plans/agent-auth-commands.md). The
- * card that results stands in the conversation, so a draft cannot run them.
+ * seat card that `/login` opens stands in the conversation, so a draft cannot run it.
  */
 function signInTarget(ctx: SlashCommandRunContext): { serverId: string; sessionId: string } | null {
   if (ctx.serverId && ctx.sessionId) return { serverId: ctx.serverId, sessionId: ctx.sessionId };
   ctx.addSystemMessage("Send a first message, then sign in from the conversation.");
+  return null;
+}
+
+/**
+ * Where the card of `/design-login` or `/mcp login` stands: the conversation, or
+ * the draft that ran it. A draft's session takes the draft's id, so a card shown
+ * in a draft stays with the conversation the draft becomes.
+ */
+function agentAuthCardTarget(ctx: SlashCommandRunContext): { serverId: string; sessionId: string } | null {
+  const sessionId = ctx.sessionId ?? ctx.draftId;
+  if (ctx.serverId && sessionId) return { serverId: ctx.serverId, sessionId };
+  ctx.addSystemMessage("Choose where this runs, then sign in.");
   return null;
 }
 
@@ -116,7 +130,7 @@ const AGENT_AUTH_SLASH_COMMANDS: SlashCommand[] = [
   {
     ...agentAuthCommand("/design-login"),
     run: (ctx) => {
-      const target = signInTarget(ctx);
+      const target = agentAuthCardTarget(ctx);
       if (!target) return;
       void agentAuthStore.start(target.serverId, target.sessionId, { kind: "claude-design" }, "Claude Design");
     },
@@ -131,7 +145,7 @@ const AGENT_AUTH_SLASH_COMMANDS: SlashCommand[] = [
         ctx.requestInputFocus();
         return;
       }
-      const target = signInTarget(ctx);
+      const target = agentAuthCardTarget(ctx);
       if (!target || !provider) return;
       const cwd = ctx.ipcContext.session.workingDirectory;
       void agentAuthStore.start(target.serverId, target.sessionId, { kind: "mcp", provider, server, cwd }, server);

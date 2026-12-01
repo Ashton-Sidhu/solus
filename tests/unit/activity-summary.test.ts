@@ -483,3 +483,13 @@ describe('parseToolInput', () => {
     ).toBe('search_sessions: {"query":"host selection"}')
   })
 })
+
+// WHY: "Worked for 25m 60s" read as a broken clock. The seconds round once,
+// before minutes and seconds are split, so a minute never shows 60 seconds.
+test('a duration just under a whole minute rounds up to that minute, never to 60 seconds', async () => {
+  const { formatActivityDuration } = await import('@solus/workspace-ui/components/conversation/lib/activity-summary')
+  expect(formatActivityDuration(25 * 60_000 + 59_600)).toBe('26m 0s')
+  expect(formatActivityDuration(59_600)).toBe('1m 0s')
+  expect(formatActivityDuration(58_400)).toBe('58s')
+  expect(formatActivityDuration(118_000)).toBe('1m 58s')
+})

@@ -13,6 +13,10 @@
   } from "@solus/client-core/recent-artifacts";
   import { HostMediaUrl } from "../../../lib/host-media-url.svelte";
   import FileIcon from "../../ui/file-icon/FileIcon.svelte";
+  import AppTile from "../../app/AppTile.svelte";
+  import { appsStore } from "../../../contexts/apps/apps.store.svelte";
+  import { appIconsStore } from "../../../contexts/apps/app-icons.store.svelte";
+  import { appMonogram, appTileHue } from "@solus/client-core/app-tile";
   import { artifactTitle, artifactTooltip, workPagePreview } from "./lib/artifact-list";
 
   /**
@@ -20,9 +24,10 @@
    * page's): a small picture of it, its name,
    * and how long ago it was last opened, or else added. A written work
    * shows the start of its text; an artifact shows the host's still of its
-   * render, in the current appearance; an image shows itself; anything else,
-   * and an artifact before its still is taken, shows its icon. A pin marks a
-   * pinned work.
+   * render, in the current appearance; an image shows itself; an app shows
+   * its tile (its own icon, else its letter) while the app is in the apps
+   * store; anything else, and an artifact before its still is taken, shows its
+   * icon. A pin marks a pinned work.
    */
   interface Props {
     item: RecentItem;
@@ -43,6 +48,8 @@
     if (artifact.kind === "work" && artifact.stills) return { serverId, assetId: isDark ? artifact.stills.dark : artifact.stills.light };
     return null;
   });
+  /** The app's row, for its tile; absent while the apps store has not read its host. */
+  const appRow = $derived(artifact.kind === "app" ? appsStore.get(serverId, artifact.appId) : undefined);
 </script>
 
 <button
@@ -78,6 +85,10 @@
     {:else if artifact.kind === "image"}
       <span class="flex h-full items-center justify-center text-muted-foreground">
         <ImageIcon size={22} strokeWidth={1.5} />
+      </span>
+    {:else if artifact.kind === "app" && appRow}
+      <span class="flex h-full items-center justify-center">
+        <AppTile monogram={appMonogram(appRow.app.name)} hue={appTileHue(appRow.app)} iconUrl={appIconsStore.urlFor(serverId, appRow.app)} size="lg" />
       </span>
     {:else if artifact.kind === "app"}
       <span class="flex h-full items-center justify-center bg-[color-mix(in_oklab,var(--solus-art-7)_12%,transparent)] text-[color-mix(in_oklab,var(--solus-art-7)_72%,var(--foreground))]">

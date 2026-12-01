@@ -13,7 +13,7 @@ import type { BackgroundTask, BackgroundTaskKind, ContextCompaction, PermissionO
 import type { SessionHistoryPage, WireSessionLoadMessage } from '@solus/contracts/session-history'
 import { planKey } from '@solus/contracts/types'
 import { settleSetupCard } from '@solus/contracts/setup-card'
-import { AgentCards, isAgentConversationTool, type AgentItem } from './agent-cards'
+import { AgentCards, isAgentConversationTool, type AgentItem, type UpdateLineNotice } from './agent-cards'
 import { promptImageAttachments, splitAttachedFiles, type MessageAttachment } from './message-attachments'
 import { AgentPlans } from './agent-plans'
 import { artifactFromCreated, artifactFromHistory, type ArtifactRender } from './artifacts'
@@ -268,6 +268,11 @@ export class TranscriptModel {
     return ids
   }
 
+  /** What sessions this one started did, each as T3's info notice (docs/plans/meta-thread.md). */
+  private placeUpdateLines(lines: readonly UpdateLineNotice[]): void {
+    for (const line of lines) this.place({ kind: 'notice', id: line.id, text: line.text, tone: 'info' })
+  }
+
   /** A row added now: at the end of the feed, or in the history page being read. */
   private place(item: TranscriptItem): void {
     if (this.collecting) {
@@ -300,11 +305,12 @@ export class TranscriptModel {
     if (row.role === 'user') {
       const backgroundCommand = row.attachedFilePaths ? null : backgroundCommandWake(row.content)
       // A [session report] or notice is the orchestrator's, not the person's: it
-      // settles a card, and its subject line leads the parent's reply.
-      const relay = !row.attachedFilePaths && !backgroundCommand ? this.agentCards.applyUserRow(row.content, row.timestamp) : null
-      if (relay) {
-        this.items.set(id, { kind: 'notice', id, text: relay, tone: 'info' })
-        return id
+      // settles a card and never shows. In its place is the line each session
+      // wrote for the person; the parent's reply says the rest.
+      const updateLines = !row.attachedFilePaths && !backgroundCommand ? this.agentCards.applyUserRow(row.content, row.timestamp) : null
+      if (updateLines) {
+        this.placeUpdateLines(updateLines)
+        return null
       }
       this.agentCards.closeTurn()
       if (backgroundCommand) {
@@ -338,8 +344,7 @@ export class TranscriptModel {
         secretOutcomes: row.secretOutcomes,
       })
       if (!isAgentConversationTool(toolName)) return id
-      const waited = this.agentCards.applyToolRow(toolName, row.toolInput, row.agentConversationResults ?? [], row.timestamp)
-      if (waited) this.place({ kind: 'notice', id: this.mintId('relay'), text: waited, tone: 'info' })
+      this.placeUpdateLines(this.agentCards.applyToolRow(toolName, row.toolInput, row.agentConversationResults ?? [], row.timestamp))
       if (status === 'error') return id
       this.heldTools.add(id)
       return null
@@ -651,10 +656,9 @@ export class TranscriptModel {
       case 'agent_conversation_update':
         this.agentPlans.apply(event.update)
         this.agentCards.apply(event.update)
-        {
-          // An update that ended a waiting call gets its subject line here: no prompt will carry it.
-          const waited = this.agentCards.waitedRelayText(event.update)
-          if (waited) this.append({ kind: 'notice', id: this.mintId('relay'), text: waited, tone: 'info' })
+        if (event.update.phase === 'settled') {
+          const line = this.agentCards.updateLine(event.update.sessionId, event.update.messageId, event.update.updateLine ?? null)
+          if (line) this.placeUpdateLines([line])
         }
         this.metaChanged = true
         return true
@@ -998,15 +1002,9 @@ export class TranscriptModel {
   // ─── Internals ───
 
   private applyUserMessage(event: Extract<WireNormalizedEvent, { type: 'user_message' }>): void {
-    // A sub-agent's report and a question answer are not the person's prompt.
-    // A report's subject line leads the parent's reply it wakes; a replay adds no second one.
-    if (event.via === 'session-report') {
-      const id = event.clientPromptId ?? this.mintId('relay')
-      const relay = this.items.has(id) ? null : this.agentCards.relayText(event.text)
-      if (relay) this.append({ kind: 'notice', id, text: relay, tone: 'info' })
-      return
-    }
-    if (event.via === 'question-answer') return
+    // A sub-agent's report and a question answer are not the person's prompt:
+    // they show nothing, and the parent's reply tells the person.
+    if (event.via === 'session-report' || event.via === 'question-answer') return
     this.agentCards.closeTurn()
     this.finishStream()
     this.proseSinceUser = false

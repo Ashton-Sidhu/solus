@@ -25,7 +25,7 @@
   import FileIcon from "../ui/file-icon/FileIcon.svelte";
   import * as TooltipUI from "@solus/workspace-ui/components/ui/tooltip";
   import { Button } from "../ui/button";
-  import { PAGE_PILL_GROUP, PAGE_PILL_ICON_BTN, PAGE_SOFT_ICON_BTN } from "../../lib/page-chrome";
+  import { PAGE_PILL_GROUP, PAGE_PILL_ICON_BTN } from "../../lib/page-chrome";
   import type { FilePreviewPage, IpcContext, ProjectFileMutation } from "@solus/contracts/types";
   import type { HostApi } from "@solus/client-core/host-api";
   import { requestInputFocus } from "../../lib/inputFocus";
@@ -36,7 +36,7 @@
   } from "../../lib/keybindings/use-keybinding.svelte";
   import type FilePreviewStream from "../artifact/FilePreviewStream.svelte";
   import type { FileSaveState } from "../artifact/FilePreviewStream.svelte";
-  import SettingsSelect from "../settings/SettingsSelect.svelte";
+  import FileViewSelect from "./FileViewSelect.svelte";
   import type MarkdownFileSurface from "./MarkdownFileSurface.svelte";
   import { readPositionedFile } from "./lib/reading-position";
   import FilesPreview from "./FilesPreview.svelte";
@@ -216,6 +216,15 @@
     selectedPath ? isMarkdownFile(selectedPath) : false,
   );
   const isSelectedHtml = $derived(selectedPath ? isHtmlFile(selectedPath) : false);
+  // The open file's pill shows only when one of its actions does: an empty
+  // pill would still paint its shadow.
+  const hasFileActions = $derived(
+    (saveState === "conflict" && !!selectedPath)
+      || (!!selectedPath && canSaveFile && (selectedContents !== null || !!selectedNonText))
+      || (selectedContents !== null && !selectedTruncated && !selectedPage)
+      || (isSelectedMarkdown && !selectedPage)
+      || (isSelectedHtml && !selectedTruncated && !selectedPage),
+  );
   const showsHtmlPreview = $derived(
     isSelectedHtml && htmlViewMode === "preview" && !selectedTruncated,
   );
@@ -740,7 +749,7 @@
 {#snippet newFileIcon()}<FilePlusIcon strokeWidth={1.5} class="size-4" />{/snippet}
 {#snippet newFolderIcon()}<FolderPlusIcon strokeWidth={1.5} class="size-4" />{/snippet}
 {#snippet refreshIcon()}<ArrowClockwiseIcon strokeWidth={1.5} class="size-4" />{/snippet}
-{#snippet saveAsWorkIcon()}<FileTextIcon size={15} strokeWidth={1.5} />{/snippet}
+{#snippet saveAsWorkIcon()}<FileTextIcon strokeWidth={1.5} class="size-4" />{/snippet}
 {#snippet fileTreeIcon()}<FileTreeIcon strokeWidth={1.5} class="size-4" />{/snippet}
 
 <!-- One button in the file toolbar pill. -->
@@ -762,25 +771,6 @@
       {/snippet}
     </TooltipUI.Trigger>
     <TooltipUI.Content value={hint ? `${label} (${hint})` : label} />
-  </TooltipUI.Root>
-{/snippet}
-
-{#snippet chromeAction(label: string, onclick: () => void, icon: Snippet)}
-  <TooltipUI.Root>
-    <TooltipUI.Trigger>
-      {#snippet child({ props: tooltipProps })}
-        <button
-          {...tooltipProps}
-          type="button"
-          class={PAGE_SOFT_ICON_BTN}
-          aria-label={label}
-          {onclick}
-        >
-          {@render icon()}
-        </button>
-      {/snippet}
-    </TooltipUI.Trigger>
-    <TooltipUI.Content value={label} />
   </TooltipUI.Root>
 {/snippet}
 
@@ -838,43 +828,46 @@
         </div>
       {/if}
     </div>
-    {#if saveState === "conflict" && selectedPath}
-      {@const path = selectedPath}
-      {#snippet reloadIcon()}<ArrowClockwiseIcon size={14} />{/snippet}
-      {@render chromeAction("Reload file", () => void openFile(path), reloadIcon)}
-    {/if}
-    {#if selectedPath && canSaveFile && (selectedContents !== null || selectedNonText)}
-      {@const path = selectedPath}
-      {#snippet downloadIcon()}<DownloadIcon size={14} />{/snippet}
-      {@render chromeAction("Save file", () => saveFile(path), downloadIcon)}
-    {/if}
-    {#if selectedContents !== null && !selectedTruncated && !selectedPage}
-      {#snippet copyIcon()}<CopyIcon size={14} />{/snippet}
-      {@render chromeAction("Copy contents", copyContents, copyIcon)}
-    {/if}
-    {#if isSelectedMarkdown && !selectedPage}
-      {#if selectedContents !== null && !selectedTruncated}
-        {@render chromeAction("Save as work", saveSelectedAsWork, saveAsWorkIcon)}
-      {/if}
-      <SettingsSelect
-        options={MARKDOWN_FILE_VIEW_OPTIONS}
-        value={markdownViewMode}
-        onSelect={selectMarkdownView}
-        ariaLabel="Markdown file view"
-        compact
-      />
-    {:else if isSelectedHtml && !selectedTruncated && !selectedPage}
-      <SettingsSelect
-        options={HTML_FILE_VIEW_OPTIONS}
-        value={htmlViewMode}
-        onSelect={selectHtmlView}
-        ariaLabel="HTML file view"
-        compact
-      />
+    <!-- The open file's actions and its view share one pill, the same shape
+         as the file tree's pill beside it. -->
+    {#if hasFileActions}
+      <div role="group" aria-label="Open file actions" class={PAGE_PILL_GROUP}>
+        {#if saveState === "conflict" && selectedPath}
+          {@const path = selectedPath}
+          {@render treeAction("Reload file", () => void openFile(path), refreshIcon)}
+        {/if}
+        {#if selectedPath && canSaveFile && (selectedContents !== null || selectedNonText)}
+          {@const path = selectedPath}
+          {#snippet downloadIcon()}<DownloadIcon strokeWidth={1.5} class="size-4" />{/snippet}
+          {@render treeAction("Save file", () => saveFile(path), downloadIcon)}
+        {/if}
+        {#if selectedContents !== null && !selectedTruncated && !selectedPage}
+          {#snippet copyIcon()}<CopyIcon strokeWidth={1.5} class="size-4" />{/snippet}
+          {@render treeAction("Copy contents", copyContents, copyIcon)}
+        {/if}
+        {#if isSelectedMarkdown && !selectedPage}
+          {#if selectedContents !== null && !selectedTruncated}
+            {@render treeAction("Save as work", saveSelectedAsWork, saveAsWorkIcon)}
+          {/if}
+          <FileViewSelect
+            options={MARKDOWN_FILE_VIEW_OPTIONS}
+            value={markdownViewMode}
+            onSelect={selectMarkdownView}
+            ariaLabel="Markdown file view"
+          />
+        {:else if isSelectedHtml && !selectedTruncated && !selectedPage}
+          <FileViewSelect
+            options={HTML_FILE_VIEW_OPTIONS}
+            value={htmlViewMode}
+            onSelect={selectHtmlView}
+            ariaLabel="HTML file view"
+          />
+        {/if}
+      </div>
     {/if}
     <!-- A plain group, not ButtonGroup: that primitive squares the inner
          corners and joins borders, and a pill wants neither. -->
-    <div role="group" aria-label="File actions" class="ml-1 {PAGE_PILL_GROUP}">
+    <div role="group" aria-label="File actions" class={PAGE_PILL_GROUP}>
       {#if canWriteFiles && !isLinkedPath(newEntryDirectory)}
         {@render treeAction("New file", () => void startCreate(newEntryDirectory, "file"), newFileIcon)}
         {@render treeAction("New folder", () => void startCreate(newEntryDirectory, "folder"), newFolderIcon)}

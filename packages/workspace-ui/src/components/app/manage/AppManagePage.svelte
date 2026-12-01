@@ -166,7 +166,7 @@
     </nav>
 
     <div
-      class="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-y-contain pr-6 outline-none @max-[72rem]/pane:px-5"
+      class="-ml-4 min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-y-contain pr-6 pl-4 outline-none @max-[72rem]/pane:ml-0 @max-[72rem]/pane:px-5"
       role="region"
       aria-label={manageSectionLabel(section)}
       tabindex="-1"

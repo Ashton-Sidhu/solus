@@ -6,6 +6,7 @@ import type { BackendSession, NormalizedEvent, SessionStatus } from '@solus/cont
 import type { SessionRuntime } from '@solus/server/execution/session-runtime'
 import { Turns } from '@solus/server/execution/sessions/turns'
 import { ACTIVITY_WINDOW_MS, SessionActivity, type ActivityClock } from '@solus/server/execution/sessions/session-activity'
+import { BackgroundTasks } from '@solus/server/execution/sessions/background-work'
 
 mock.module('node:sqlite', () => ({ DatabaseSync }))
 
@@ -184,6 +185,7 @@ describe('the approval fact on the status feed', () => {
     const runtime = {
       activeSessions: new Map([[session.sessionId, session]]),
       turns,
+      backgroundTasks: new BackgroundTasks(() => {}),
       isShuttingDown: false,
       restarts: { restartRuns: undefined },
       rateLimitPark: { rateLimits: { peek: () => null } },

@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { GITHUB_OAUTH_SCOPES } from './github-auth'
 import { GOOGLE_OAUTH_SCOPES } from './google-auth'
+import { GOOGLE_WORKSPACE_HOSTS, GOOGLE_WORKSPACE_SCOPES } from './integrations/google-workspace'
 
 /**
  * First-party clients (docs/plans/mcp-integrations.md §13.1): the OAuth apps
@@ -14,8 +15,14 @@ import { GOOGLE_OAUTH_SCOPES } from './google-auth'
  *   Solus's GitHub app) is the credential; there is no second sign-in.
  * - `google`: the integration's own OAuth sign-in runs with Solus's Google
  *   desktop app instead of a client the person enters.
+ * - `google-workspace`: Google's hosted Workspace MCP servers accept only a
+ *   client marked for AI agents, kept apart from the Google connection's app
+ *   so a disconnect can revoke its grant. A person signed in to Solus signs
+ *   in through their account, with the Web client only Solus Cloud holds; a
+ *   person signed out signs in on the host, with the Desktop client the build
+ *   ships.
  */
-export const firstPartyClientIdSchema = z.enum(['github', 'google'])
+export const firstPartyClientIdSchema = z.enum(['github', 'google', 'google-workspace'])
 export type FirstPartyClientId = z.infer<typeof firstPartyClientIdSchema>
 
 /**
@@ -85,6 +92,8 @@ interface FirstPartyClientDefinition extends AuthorizationServerEndpoints {
    * only to the vendor's API hosts.
    */
   mcpHosts: readonly string[]
+  /** A person signed in to Solus signs in through their account, where Solus Cloud holds the client; never on a host. */
+  signsInThroughAccount?: boolean
 }
 
 /** The address scheme of a Solus MCP server (`solus:<id>`, §13.6). */
@@ -100,6 +109,10 @@ export class FirstPartyClient {
 
   get label(): string {
     return this.definition.label
+  }
+
+  get signsInThroughAccount(): boolean {
+    return this.definition.signsInThroughAccount === true
   }
 
   /** Whether an authorization server is exactly this vendor's: its own endpoints, never a look-alike. */
@@ -140,6 +153,15 @@ export const FIRST_PARTY_CLIENTS: readonly FirstPartyClient[] = [
     allowedScopes: [...new Set([...GOOGLE_OAUTH_SCOPES, ...GOOGLE_INTEGRATION_SCOPES])],
     // Google-hosted Workspace MCP servers need a separate agentic OAuth client.
     mcpHosts: [],
+  }),
+  new FirstPartyClient({
+    id: 'google-workspace',
+    label: 'Solus for Google Workspace',
+    authorizationEndpoint: 'https://accounts.google.com/o/oauth2/v2/auth',
+    tokenEndpoint: 'https://oauth2.googleapis.com/token',
+    allowedScopes: GOOGLE_WORKSPACE_SCOPES,
+    mcpHosts: GOOGLE_WORKSPACE_HOSTS,
+    signsInThroughAccount: true,
   }),
 ]
 

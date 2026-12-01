@@ -58,6 +58,7 @@ export interface SessionOrchestration {
     waitMs?: number,
     requestId?: string,
     target?: RemoteTarget,
+    batchId?: string,
   ): Promise<{ exchangeId: string; sessionId: string; starting?: boolean; waited?: OrchestrationItem | null }>
   send(
     sender: string,

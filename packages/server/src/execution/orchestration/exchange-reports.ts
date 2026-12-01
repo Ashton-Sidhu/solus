@@ -1,7 +1,8 @@
 import { z } from 'zod'
 import { permissionRequestFrom, promptTitle, questionRequestFrom, type ExchangeOutcome, type ExchangePlan, type ExchangeRequest, type SessionNotice, type SessionOutput } from '@solus/contracts/session-exchange'
-import type { AgentConversationUpdate, NormalizedEvent, PromptDelivery, SessionMeta } from '@solus/contracts/types'
+import type { AgentConversationUpdate, NormalizedEvent, PromptDelivery, QuestionRequest, SessionMeta } from '@solus/contracts/types'
 import type { SessionLoadMessage } from '@solus/contracts/session-history'
+import { sessionReferenceMarkdown } from '@solus/contracts/session-link'
 import { extractPlanTitle } from '../agents/plan-text'
 import { describePendingInput } from '../sessions/pending-input'
 import { addOutput, unansweredOutputs } from './session-outputs'
@@ -46,6 +47,14 @@ export function promptedUpdate(exchange: Exchange, meta: SessionMeta | null, mes
 
 function sessionTitle(meta: SessionMeta): string {
   return meta.customTitle || meta.slug || (meta.firstMessage ? promptTitle(meta.firstMessage) : '') || meta.sessionId.slice(0, 8)
+}
+
+/** The session as its sender names it to the person: the markdown link that
+ *  shows as the session chip (docs/plans/meta-thread.md). None for a session
+ *  this host has no record of. */
+export function sessionLinkOf(meta: SessionMeta | null): string | undefined {
+  // No working directory: the sender's model writes the link again in each reply, and a client finds the session by its id.
+  return meta ? sessionReferenceMarkdown({ sessionId: meta.sessionId, provider: meta.provider, title: sessionTitle(meta), cwd: '' }) : undefined
 }
 
 export function exchangeRequestFrom(event: NormalizedEvent): ExchangeRequest | null {
@@ -111,16 +120,31 @@ export function requestId(request: ExchangeRequest): string {
   return request.plan.questionId ?? request.plan.planToolUseId ?? request.plan.title
 }
 
+/** What a card that is not a plain question needs from the person, as the sender's model reads it. */
+const CARD_ASKS = {
+  standard: undefined,
+  mcp_form: 'a form from an MCP server to fill in',
+  mcp_url: 'a link from an MCP server to open',
+  secret: 'a secret value',
+  'host-link': 'approval to add a machine',
+  'cloud-machine': 'choices for a cloud machine',
+  'host-providers': 'a sign-in to the provider on the new machine',
+  'continue-host': 'a choice of the machine to continue on',
+} satisfies { [kind in NonNullable<QuestionRequest['kind']>]: string | undefined }
+
 /** The short notice a sender reads about a request: never a plan's text. */
 export function requestNotice(exchange: Exchange, request: ExchangeRequest): SessionNotice {
   const target = { messageId: exchange.exchangeId, sessionId: exchange.targetSessionId, provider: exchange.provider }
   if (request.kind === 'question') {
-    return {
+    const notice: SessionNotice = {
       ...target,
       kind: 'question',
       questionId: request.question.questionId,
       questions: request.question.questions.map((question) => ({ question: question.question, options: (question.options ?? []).map((option) => option.label) })),
     }
+    const ask = request.question.kind ? CARD_ASKS[request.question.kind] : undefined
+    if (ask) notice.ask = ask
+    return notice
   }
   if (request.kind === 'permission') {
     const command = z.string().safeParse(request.permission.toolInput?.command)

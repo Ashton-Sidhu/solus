@@ -185,8 +185,19 @@ describe('the acting session tools', () => {
     const result = await startSessions(start)
     expect(result.ok).toBe(true)
     expect(calls).toHaveLength(1)
-    expect(calls[0]).toMatchObject({ method: 'spawn', args: ['solus-parent', { prompt: 'build it', provider: 'codex', modelId: 'gpt-test', cwd: '/repo' }, 0, undefined, undefined] })
+    // The last argument is the batch: one session alone is not a batch.
+    expect(calls[0]).toMatchObject({ method: 'spawn', args: ['solus-parent', { prompt: 'build it', provider: 'codex', modelId: 'gpt-test', cwd: '/repo' }, 0, undefined, undefined, undefined] })
     expect(reloaded('start_sessions', result.text)).toEqual([{ sessionId: 'solus-child', messageId: 'm-created', provider: 'codex', item: 0 }])
+  })
+
+  // WHY: the sessions of one call report to the caller together, when the last
+  // one ends (docs/plans/meta-thread.md). The host can hold a report only if it
+  // knows which sessions one call started.
+  test('start_sessions names the sessions of one call as one batch', async () => {
+    calls.length = 0
+    await startSessions({ sessions: [start.sessions[0], { ...start.sessions[0], prompt: 'test it' }] })
+    const batchIds = calls.map((call) => call.args[5])
+    expect(batchIds).toEqual([expect.any(String), batchIds[0]])
   })
 
   test('invalid start fields identify the value to correct without starting work', async () => {

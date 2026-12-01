@@ -400,7 +400,8 @@
         placeholder="Title"
         aria-label="Issue title"
         disabled={saving}
-        class="h-auto min-w-0 flex-1 appearance-none rounded-none border-0 bg-transparent! p-0 text-lg leading-7 font-semibold tracking-[-0.014em] text-(--solus-text-primary) shadow-none outline-none placeholder:font-semibold placeholder:text-(--solus-text-tertiary)! placeholder:opacity-70! focus-visible:ring-0 disabled:opacity-60 dark:bg-transparent!"
+        bare
+        class="min-w-0 flex-1 appearance-none text-lg leading-7 font-semibold tracking-[-0.014em] text-(--solus-text-primary) outline-none placeholder:font-semibold placeholder:text-(--solus-text-tertiary)! placeholder:opacity-70! disabled:opacity-60"
         onkeydown={(e) => {
           if (e.key === "Enter" && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
             e.preventDefault();

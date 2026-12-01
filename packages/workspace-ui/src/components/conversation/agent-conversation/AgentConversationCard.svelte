@@ -28,8 +28,10 @@
     pendingRequest,
     provenanceLine,
   } from "./lib/agent-conversation";
+  import { isAskedBelow } from "./lib/relay-entry";
   import { agentConversationMeta } from "./agent-conversation-meta.store.svelte";
   import AgentRequestCard from "./AgentRequestCard.svelte";
+  import SeatNeededNotice from "../../seats/SeatNeededNotice.svelte";
   import ArtifactChipRow from "./ArtifactChipRow.svelte";
   import { ensureLinkedArtifacts, linkedArtifacts } from "./lib/linked-artifacts.svelte";
   import { openArtifact } from "../../session/artifacts/lib/artifact-open";
@@ -52,8 +54,10 @@
     accentIndex?: number;
     /** A row of a group card, which draws the surface around all its rows. */
     grouped?: boolean;
+    /** The id of the card's row in the transcript. */
+    cardId?: string;
   }
-  let { ref, tabId, skipMotion = false, accentIndex = 0, grouped = false }: Props = $props();
+  let { ref, tabId, skipMotion = false, accentIndex = 0, grouped = false, cardId }: Props = $props();
 
   const session = getWorkspaceContext();
 
@@ -107,8 +111,10 @@
 
   const elapsedMs = $derived(agentExecutionElapsedMs(execution, now));
   const elapsed = $derived(elapsedMs !== null && elapsedMs > 0 ? formatAgentConversationDuration(elapsedMs) : "");
-  // What the other agent's turn waits on a person for; answered right here.
-  const request = $derived(cardState === "waiting" ? pendingRequest(ref) : null);
+  // What the other agent's turn waits on a person for; answered right here,
+  // until this conversation's reply about it shows the same controls below it.
+  const pending = $derived(cardState === "waiting" ? pendingRequest(ref) : null);
+  const request = $derived(pending && !isAskedBelow(cardId, session.sessionFor(tabId)?.messages ?? []) ? pending : null);
   const taskId = $derived(cardTaskId(ref));
 
   function open(options: { split?: boolean; background?: boolean } = {}) {
@@ -186,6 +192,16 @@
         onclick={(e) => e.stopPropagation()}
       >
         <AgentRequestCard {ref} {request} {tabId} />
+      </div>
+    {/if}
+    <!-- A session that failed can have failed for lack of a sign-in to its
+         provider. The notice shows only when the host says that the sign-in is
+         missing, and the person connects it here. -->
+    {#if cardState === "failed" && serverId}
+      <!-- svelte-ignore a11y_click_events_have_key_events -->
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div class="cursor-auto pl-7" onclick={(e) => e.stopPropagation()}>
+        <SeatNeededNotice {serverId} {provider} />
       </div>
     {/if}
   </div>

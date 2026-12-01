@@ -5,11 +5,12 @@ import { EditorView } from '@codemirror/view'
  * both read. CodeMirror owns this DOM, so the tokens are read directly
  * instead of through Tailwind.
  *
- * Two sizes: `document` is a file the reader works in (Config, a source
+ * Three sizes: `document` is a file the reader works in (Config, a source
  * file); `console` is a short input beside other controls (the Insights
- * query, an operation's request).
+ * query, an operation's request); `field` is the code of a form field
+ * (`EditorField`), three lines at least, then it scrolls after about twelve.
  */
-export type CodeEditorSize = 'document' | 'console'
+export type CodeEditorSize = 'document' | 'console' | 'field'
 
 const MONO = 'var(--solus-font-mono, ui-monospace, monospace)'
 const SANS = 'var(--solus-font-sans, ui-sans-serif, sans-serif)'
@@ -31,6 +32,8 @@ const sharedTheme = EditorView.theme({
     color: 'var(--solus-text-primary)',
     overflow: 'hidden',
     animation: 'var(--animate-menu-pop-in)',
+    // Drawn outside the editor, at the layer of the app's menus.
+    zIndex: '10002',
   },
   '@media (prefers-reduced-motion: reduce)': {
     '.cm-tooltip': { animation: 'none' },
@@ -159,6 +162,18 @@ const consoleTheme = EditorView.theme({
   '.cm-scroller': { fontFamily: 'inherit', overflow: 'auto' },
 })
 
+const fieldTheme = EditorView.theme({
+  '&': { fontSize: '12.5px' },
+  '.cm-scroller': { fontFamily: MONO, lineHeight: '1.375rem', maxHeight: '18rem', overflow: 'auto' },
+  '.cm-content': { padding: '0.625rem 0 0.75rem', minHeight: '5.5rem', caretColor: 'var(--foreground)' },
+  '.cm-line': { padding: '0 1rem 0 0' },
+  '.cm-gutters': { backgroundColor: 'transparent', border: 'none', color: 'var(--solus-text-muted)' },
+  '.cm-lineNumbers .cm-gutterElement': { minWidth: '2.75rem', padding: '0 0.875rem 0 0', fontSize: '11px', textAlign: 'right' },
+  '.cm-placeholder': { color: 'var(--solus-text-muted)' },
+})
+
+const SIZE_THEMES = { document: documentTheme, console: consoleTheme, field: fieldTheme }
+
 export function codeEditorTheme(size: CodeEditorSize) {
-  return [sharedTheme, size === 'document' ? documentTheme : consoleTheme]
+  return [sharedTheme, SIZE_THEMES[size]]
 }

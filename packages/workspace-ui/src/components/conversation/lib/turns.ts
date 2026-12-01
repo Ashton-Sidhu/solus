@@ -374,17 +374,24 @@ function isRelay(item: GroupedItem): boolean {
   return item.kind === 'system' && !!item.message.relay
 }
 
-/** A turn that is the parent's message about updates from its children. Its
- *  subject line and its words are one entry, so what the turn ran goes after
- *  the words, never between them. */
+/** What a session this conversation started did: news for the person, which
+ *  stays in view when the turn it arrived in folds (docs/plans/meta-thread.md). */
+function isUpdateLine(item: GroupedItem): boolean {
+  return item.kind === 'system' && !!item.message.updateLine
+}
+
+/** A turn that is the parent's reply to updates from its children: an open
+ *  question of a child shows below it (docs/plans/meta-thread.md). */
 export function isRelayTurn(turn: Turn): boolean {
   return !!turn.lead && isRelay(turn.lead)
 }
 
-/** A row that reports what someone did to the session. A divider opens its own
- *  turn, so inside a turn this is every other activity. */
-function isActivity(item: GroupedItem): boolean {
-  return item.kind === 'system' && !!item.message.activity
+/** A row of news about the session, not a step of the work: what someone did to
+ *  the session (a divider opens its own turn, so inside a turn this is every
+ *  other activity), or a notice Solus wrote, such as a slash command's answer.
+ *  A notice that ends the run is the turn's end, not news. */
+function isSessionNews(item: GroupedItem): boolean {
+  return item.kind === 'system' && (!!item.message.activity || !turnEndFor(item.message))
 }
 
 function messageDividesThread(message: Message): boolean {
@@ -521,19 +528,20 @@ export function buildTurns(items: GroupedItem[], opts: { running: boolean }): Tu
     // so the notice it came from is not also rendered — that would be the same
     // fact told twice.
     //
-    // An activity that arrives after the answer (a seat request on the next
-    // prompt) is news about the session, not a step of the work. It stays in the
-    // tail with the answer, so it can neither hide the answer nor the ending.
-    let activityStart = body.length
-    while (activityStart > 0 && isActivity(body[activityStart - 1])) activityStart--
-    const last = body[activityStart - 1]
-    const endIndex = last?.kind === 'system' && turnEndFor(last.message) ? activityStart - 1 : -1
+    // An activity or a Solus notice that arrives after the answer (a seat
+    // request on the next prompt, a slash command's answer) is news about the
+    // session, not a step of the work. It stays in the tail with the answer, so
+    // it can neither hide the answer nor the ending.
+    let newsStart = body.length
+    while (newsStart > 0 && isSessionNews(body[newsStart - 1])) newsStart--
+    const last = body[newsStart - 1]
+    const endIndex = last?.kind === 'system' && turnEndFor(last.message) ? newsStart - 1 : -1
     if (endIndex >= 0 && last.kind === 'system') turn.end = turnEndFor(last.message)
     if (stop) turn.end = endNamingStopper(turn.end, stop)
 
     // Walk back over the answer to find where it starts. The absorbed notice is
     // not rendered at all, so it cannot end the answer.
-    let tailStart = endIndex >= 0 ? endIndex : activityStart
+    let tailStart = endIndex >= 0 ? endIndex : newsStart
     while (tailStart > 0 && OUTPUT_KINDS.has(body[tailStart - 1].kind)) tailStart--
 
     // One cut, so both slices keep the order they happened in.
@@ -555,7 +563,7 @@ export function buildTurns(items: GroupedItem[], opts: { running: boolean }): Tu
       if (echoesEnd(item, turn.end)) continue
       if (j < cut) {
         turn.body.push(item)
-        if (COLLAPSE_EXCLUDED_KINDS.has(item.kind) || hasRunningSubagent(item) || isWorktreeOffer(item)) {
+        if (COLLAPSE_EXCLUDED_KINDS.has(item.kind) || hasRunningSubagent(item) || isWorktreeOffer(item) || isUpdateLine(item)) {
           turn.visibleWhenCollapsed.push(item)
         }
       } else {

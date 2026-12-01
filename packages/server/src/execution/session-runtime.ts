@@ -51,7 +51,7 @@ import { SessionCheckouts } from './sessions/session-checkouts'
 import { SessionFolders } from './sessions/session-folders'
 import { SessionTaskFolders } from './sessions/session-task-folders'
 import { PromptDispatch } from './sessions/prompt-dispatch'
-import { hasOpenBackgroundQuery } from './sessions/background-work'
+import { BackgroundTasks, hasOpenBackgroundQuery } from './sessions/background-work'
 import { Turns } from './sessions/turns'
 import type { SessionContinuations } from './sessions/session-continuations'
 import type { SessionArchiveWriter } from '../sync/sessions/session-archive-writer'
@@ -72,7 +72,7 @@ function isTurnPrompt(event: NormalizedEvent): boolean {
 type OrchestrationHooks = Pick<SessionOrchestrator,
   | 'runQueued' | 'runStarted' | 'runRateLimited' | 'runSettled' | 'runCancelled' | 'sessionStarted'
   | 'reportsAccepted' | 'reportsDisposed' | 'inputRequested' | 'inputResolved' | 'runEvent' | 'targetStopped' | 'isWaitingForAgents' | 'cancelSentBy' | 'senderTurnEnded'
-  | 'backgroundExchangeIds' | 'backgroundEnded' | 'childrenAtWork' | 'stopChildren' | 'delegatedRequestOf'>
+  | 'backgroundExchangeIds' | 'backgroundEnded' | 'childrenAtWork' | 'stopChildren' | 'delegatedRequestOf' | 'standingOf'>
 
 export interface SessionRunLifecycle {
   agentSessionId: Promise<{ agentSessionId: string; taskId?: string }>
@@ -249,6 +249,7 @@ export class SessionRuntime extends EventEmitter {
   readonly restarts: RestartRecovery
   readonly statuses = new SessionStatuses(this)
   readonly providerEvents = new ProviderEvents(this)
+  readonly backgroundTasks = new BackgroundTasks((sessionId, event) => this.publish(sessionId, event))
   readonly inputRequests = new InputRequests(this)
   readonly launcher = new RunLauncher(this)
   /** The turn of each session and of each run (plans/037-turn-owned-session-status.md). */
@@ -415,7 +416,7 @@ export class SessionRuntime extends EventEmitter {
     const sessionId = this.sessionIdForCtx(ctx)
     if (!sessionId) return
     const session = this.activeSessions.get(sessionId)
-    if (session?.agentSessionId && (session.backgroundTaskIds?.size
+    if (session?.agentSessionId && (this.backgroundTasks.ofThread(sessionId, session.agentSessionId).length
       || this.backendFor(session.backendId).hasBackgroundTasks?.(session.agentSessionId))) {
       throw new Error('Stop the current provider’s background work before resetting its session.')
     }
@@ -725,7 +726,7 @@ export class SessionRuntime extends EventEmitter {
         // The turn is over, so a queued delivery has nothing to wait behind:
         // any prompt goes into the query that the background work keeps open,
         // held or not.
-        if (hasOpenBackgroundQuery(session) && session.agentSessionId && !isOtherProvider) {
+        if (hasOpenBackgroundQuery(session, this.backgroundTasks) && session.agentSessionId && !isOtherProvider) {
           const steered = await this.launcher.steerActiveTurn(request, session.agentSessionId, session)
           if (steered) return steered
         }
@@ -744,6 +745,8 @@ export class SessionRuntime extends EventEmitter {
    * settle through provider events, or are cleared if Stop cannot find them.
    * A session that waits only on the sessions it sent work to stops the
    * children that work for it and stops waiting; it settles as `completed`.
+   * With nothing running it tells the clients so, and answers true: false
+   * means that work still runs.
    */
   async stopBackgroundTasks(sessionId: string): Promise<boolean> {
     if (!this.handoffs.hasBackgroundWork(sessionId) && this.statuses.waitsOutsideRun(sessionId)) {
@@ -754,45 +757,50 @@ export class SessionRuntime extends EventEmitter {
       if (children.length) this.orchestration?.stopChildren(sessionId, children)
       return stoppedWaiting
     }
-    const stopped = await Promise.all(Array.from(this.handoffs.backgroundSessions(sessionId), async (session) => {
-      const threadId = session.agentSessionId
-      if (!threadId) return false
-      const backend = this.backendFor(session.backendId)
-      const taskIds = [...(session.backgroundTaskIds ?? [])]
-      if (!taskIds.length) {
-        return this.activeSessions.get(sessionId) !== session && !!backend.hasBackgroundTasks?.(threadId)
-          && backend.cancelSession(threadId)
-      }
+    if (!this.handoffs.hasBackgroundWork(sessionId)) {
+      // Nothing runs, so a client that shows the row missed the end of the
+      // work. Tell every client again: the Stop has what it asked for.
+      log.info('background_tasks_stop_found_none', { sessionId })
+      this.publish(sessionId, { type: 'background_work', running: false })
+      return true
+    }
+    const tasksByThread = Map.groupBy(this.backgroundTasks.tasksOf(sessionId), (task) => task.threadId)
+    const stopsListedTasks = [...tasksByThread].map(async ([threadId, tasks]) => {
+      const backend = this.backendFor(tasks[0]!.backendId)
       const stopBackgroundTask = backend.stopBackgroundTask?.bind(backend)
       if (!stopBackgroundTask) return false
-      log.info('background_tasks_stop_requested', { sessionId, taskIds })
-      if (this.activeSessions.get(sessionId) === session) this.restarts.restartRuns?.remove(sessionId)
-      const results = await Promise.all(taskIds.map(async (taskId) => {
+      log.info('background_tasks_stop_requested', { sessionId, taskIds: tasks.map((task) => task.taskId) })
+      if (this.activeSessions.get(sessionId)?.agentSessionId === threadId) this.restarts.restartRuns?.remove(sessionId)
+      const results = await Promise.all(tasks.map(async (task) => {
         try {
-          const result = await stopBackgroundTask(threadId, taskId)
-          if (result === 'missing') this.providerEvents.forgetBackgroundTask(session, backend, taskId, 'killed')
+          const result = await stopBackgroundTask(threadId, task.taskId)
+          if (result === 'missing') this.providerEvents.forgetBackgroundTask(sessionId, task, 'killed')
           return result !== false
         } catch (error) {
-          log.warn('background_task_stop_failed', { sessionId, taskId, error: error instanceof Error ? error.message : String(error) })
-          this.providerEvents.forgetBackgroundTask(session, backend, taskId, 'failed')
+          log.warn('background_task_stop_failed', { sessionId, taskId: task.taskId, error: error instanceof Error ? error.message : String(error) })
+          this.providerEvents.forgetBackgroundTask(sessionId, task, 'failed')
           return false
         }
       }))
       return results.some(Boolean)
-    }))
-    return stopped.some(Boolean)
+    })
+    // A previous thread with no listed task can still run work the list does not know: its query is cancelled.
+    const cancelsPreviousThreads = [...this.handoffs.previousWork.get(sessionId) ?? []]
+      .filter(([threadId]) => !tasksByThread.has(threadId))
+      .map(([threadId, session]) => {
+        const backend = this.backendFor(session.backendId)
+        return !!backend.hasBackgroundTasks?.(threadId) && backend.cancelSession(threadId)
+      })
+    const stopped = await Promise.all(stopsListedTasks)
+    return [...stopped, ...cancelsPreviousThreads].some(Boolean)
   }
 
   async stopSessionSubagent(sessionId: string, toolId: string): Promise<boolean> {
     for (const session of this.handoffs.backgroundSessions(sessionId)) {
-      if (!session.agentSessionId) continue
-      const backend = this.backendFor(session.backendId)
-      if (await backend.stopNativeSubagent?.(session.agentSessionId, toolId)) return true
-      const taskId = session.lineageTaskIds?.get(toolId)
-      if (taskId && session.backgroundTaskIds?.has(taskId)
-        && await backend.stopBackgroundTask?.(session.agentSessionId, taskId) === true) return true
+      if (session.agentSessionId && await this.backendFor(session.backendId).stopNativeSubagent?.(session.agentSessionId, toolId)) return true
     }
-    return false
+    const task = this.backgroundTasks.taskForTool(sessionId, toolId)
+    return !!task && await this.backendFor(task.backendId).stopBackgroundTask?.(task.threadId, task.taskId) === true
   }
 
   /**

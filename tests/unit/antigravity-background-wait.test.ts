@@ -4,7 +4,7 @@ import { antigravityAgent } from '@solus/server/execution/agents/acp/antigravity
 import { backgroundWaitAgentTool } from '@solus/server/execution/agents/tools/background-wait-tool'
 import { runToolBindingFor, runToolServer, setAgentToolEndpointUrl } from '@solus/server/execution/agents/tools/agent-tool-endpoint'
 import { setSessionController } from '@solus/server/execution/agents/tools/session-tools'
-import { markAwaitedTasks } from '@solus/server/execution/sessions/background-work'
+import { BackgroundTasks } from '@solus/server/execution/sessions/background-work'
 import { request, setup, type FakeAgent } from './helpers/acp-fake-agent'
 
 const command = { sessionUpdate: 'tool_call', toolCallId: 'call-command', kind: 'execute', title: 'Run command', status: 'in_progress', rawInput: { CommandLine: 'npm run dev', WaitMsBeforeAsync: 500 } }
@@ -30,10 +30,7 @@ function startCommands(onPrompt: FakeAgent['handlers']['session/prompt'], suppor
     listPlans: async () => [],
     invalidatePlanCaches: () => {},
     awaitBackgroundTasks: (sessionId, ids, waiting) => sessionId === run.sessionId
-      ? markAwaitedTasks({
-        sessionId, agentSessionId: 'thread-1', backendId: 'antigravity', status: 'running',
-        pendingInputEvents: [], lastActivityAt: 0, promptCount: 1,
-      }, ids, waiting, backend)
+      ? new BackgroundTasks(() => {}).markAwaited(sessionId, 'thread-1', ids, waiting, backend)
       : null,
   })
   return { ...fixture, run, wakes }
