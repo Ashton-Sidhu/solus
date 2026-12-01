@@ -135,7 +135,7 @@
     if (!fileInstance) return;
     void setDiffWorkerPoolTheme(settings.isDark);
     untrack(() => fileInstance?.setOptions(buildOptions()));
-    untrack(() => fileInstance?.setThemeType(settings.isDark ? "dark" : "light"));
+    untrack(() => fileInstance?.onThemeChange());
   });
 </script>
 

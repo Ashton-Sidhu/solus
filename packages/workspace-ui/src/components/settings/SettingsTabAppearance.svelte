@@ -29,6 +29,7 @@
   import SettingsSelect from "./SettingsSelect.svelte";
   import SettingsSection from "./SettingsSection.svelte";
   import ThemeModeTiles from "./ThemeModeTiles.svelte";
+  import SyntaxThemeField from "./SyntaxThemeField.svelte";
   import ThemeCssField from "./ThemeCssField.svelte";
   import SettingsRow from "./SettingsRow.svelte";
   // Each font pair (family, then size) closes with the surface it changes, so
@@ -130,7 +131,13 @@
   />
 </SettingsSection>
 
-<SettingsSection {...settingsDefinitions["appearance.section-custom-theme"]} visible={isVisible("custom-css")}>
+<SettingsSection {...settingsDefinitions["appearance.section-custom-theme"]} visible={isVisible("custom-css") || isVisible("syntax-theme")}>
+  <SettingsRow {...settingsDefinitions["appearance.syntax-theme"]} visible={isVisible("syntax-theme")}>
+    {#snippet body()}
+      <SyntaxThemeField appearance="light" />
+      <SyntaxThemeField appearance="dark" />
+    {/snippet}
+  </SettingsRow>
   <SettingsRow {...settingsDefinitions["appearance.custom-css"]} visible={isVisible("custom-css")}>
     {#snippet body()}
       <ThemeCssField />

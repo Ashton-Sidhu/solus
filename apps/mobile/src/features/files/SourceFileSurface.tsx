@@ -1,3 +1,5 @@
+import { resolveHighlightTheme } from "../../lib/highlights";
+import { useSyntaxTheme } from "../../solus/use-syntax-theme";
 import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
 import { T, useGT } from "gt-react-native";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
@@ -65,6 +67,7 @@ const HighlightedSourceLine = function HighlightedSourceLine(props: {
   readonly line: string;
   readonly tokens: ReadonlyArray<HighlightedToken> | null;
   readonly highlighted: boolean;
+  readonly foreground: string;
   readonly wordBreak: boolean;
   readonly onLongPress?: () => void;
 }) {
@@ -91,6 +94,7 @@ const HighlightedSourceLine = function HighlightedSourceLine(props: {
         numberOfLines={props.wordBreak ? undefined : 1}
         className="flex-1 font-mono font-normal text-foreground"
         style={{
+          color: props.foreground,
           fontSize: props.codeSurface.fontSize,
           lineHeight: props.codeSurface.rowHeight,
           minWidth: props.wordBreak ? undefined : 320,
@@ -151,7 +155,9 @@ const HighlightedSourceLine = function HighlightedSourceLine(props: {
 };
 
 function useSourceFileModel(props: SourceFileSurfaceProps) {
-  const { themeAppearance: theme } = useAppearancePreferences();
+  const { themeAppearance: theme, themeVariables } = useAppearancePreferences();
+  const syntax = useSyntaxTheme(theme);
+  const highlightTheme = resolveHighlightTheme(theme, syntax);
   const document = prepareSourceFileDocument(props.contents);
   const { contents: normalizedContents, lines, rowsJson } = document;
   const targetIndex =
@@ -161,7 +167,7 @@ function useSourceFileModel(props: SourceFileSurfaceProps) {
   const highlightAtom = sourceHighlightAtom({
     path: props.path,
     contents: normalizedContents,
-    theme,
+    theme: highlightTheme,
   });
   const highlightResult = useAtomValue(highlightAtom);
   const tokens = AsyncResult.isSuccess(highlightResult) ? highlightResult.value : null;
@@ -171,7 +177,16 @@ function useSourceFileModel(props: SourceFileSurfaceProps) {
       ? "ready"
       : "highlighting";
 
-  return { normalizedContents, lines, rowsJson, status, targetIndex, theme, tokens };
+  return {
+    normalizedContents,
+    lines,
+    rowsJson,
+    status,
+    targetIndex,
+    codeForeground: syntax?.foreground,
+    foreground: syntax?.foreground ?? themeVariables["--color-foreground"],
+    tokens,
+  };
 }
 
 function SourceHighlightStatusView(props: { readonly status: SourceHighlightStatus }) {
@@ -217,13 +232,15 @@ function NativeSourceFileSurface(
   const { themeAppearance, themeId } = useAppearancePreferences();
   const appTheme = useUniwindTheme();
   const { width: viewportWidth } = useWindowDimensions();
-  const { rowsJson, status, targetIndex, tokens } = useSourceFileModel(props);
+  const { rowsJson, status, targetIndex, codeForeground, tokens } = useSourceFileModel(props);
   const { isPullRefreshing, handlePullToRefresh } = useSourceFileRefresh(onRefresh);
-  const tokensJson = JSON.stringify(buildNativeSourceTokens(tokens));
+  const tokensJson = JSON.stringify(buildNativeSourceTokens(tokens, Platform.OS === "android"));
   const selectedRowIdsJson = JSON.stringify(
     targetIndex === null ? [] : [nativeSourceRowId(targetIndex)],
   );
-  const themeJson = JSON.stringify(createNativeReviewDiffTheme(themeAppearance, themeId, appTheme));
+  const themeJson = JSON.stringify(
+    createNativeReviewDiffTheme(themeAppearance, themeId, appTheme, codeForeground),
+  );
   const styleJson = JSON.stringify(nativeSourceStyle);
   const contentWidth = codeWordBreak
     ? Math.max(240, viewportWidth - codeSurface.gutterWidth - 24)
@@ -267,9 +284,8 @@ function NativeSourceFileSurface(
 function JavaScriptSourceFileSurface(props: SourceFileSurfaceProps) {
   const usesAutomaticInsets = Platform.OS === "ios" && !props.embedded;
   const appTheme = useUniwindTheme();
-  const foreground = appTheme["--color-foreground"];
   const { codeSurface, codeWordBreak, monoFontFamily } = useAppearanceCodeSurface();
-  const { normalizedContents, lines, status, targetIndex, tokens } = useSourceFileModel(props);
+  const { normalizedContents, lines, status, targetIndex, foreground, tokens } = useSourceFileModel(props);
   const selectableTokens = props.selectable ? boundedSelectableSourceTokens(tokens) : null;
   const listRef = useRef<LegendListRef>(null);
   const { isPullRefreshing, handlePullToRefresh } = useSourceFileRefresh(props.onRefresh);
@@ -307,6 +323,7 @@ function JavaScriptSourceFileSurface(props: SourceFileSurfaceProps) {
       line={item}
       tokens={tokens?.[index] ?? null}
       highlighted={index === targetIndex}
+      foreground={foreground}
       wordBreak={codeWordBreak}
       onLongPress={onLongPressLine ? () => onLongPressLine(index + 1) : undefined}
     />

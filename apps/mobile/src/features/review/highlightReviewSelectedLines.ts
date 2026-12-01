@@ -1,5 +1,5 @@
 import { resolveHighlightLanguage } from "../../lib/highlightLanguage";
-import { highlightCode, type HighlightScheme } from "../../lib/highlights";
+import { highlightCode, type HighlightTheme } from "../../lib/highlights";
 import type { ReviewHighlightedToken } from "./reviewHighlightedToken.types";
 import type { ReviewRenderableLineRow } from "./reviewModel";
 import { applyDiffRangesToTokens, computeWordAltDiffRanges } from "./reviewWordDiffs";
@@ -81,7 +81,7 @@ function applyWordAltDiffHighlightsToSelectedLines(input: {
 export function highlightReviewSelectedLines(input: {
   readonly filePath: string;
   readonly lines: ReadonlyArray<ReviewRenderableLineRow>;
-  readonly theme: HighlightScheme;
+  readonly theme: HighlightTheme;
 }): Record<string, ReadonlyArray<ReviewHighlightedToken>> {
   if (input.lines.length === 0) {
     return {};

@@ -167,15 +167,16 @@ const typescript = StreamLanguage.define<ScriptState>({
 })
 
 const highlight = HighlightStyle.define([
-  { tag: tags.propertyName, color: 'var(--solus-text-secondary)' },
-  { tag: tags.string, color: 'var(--solus-art-3)' },
-  { tag: tags.number, color: 'var(--solus-art-5)' },
-  { tag: tags.atom, color: 'var(--solus-art-4)' },
-  { tag: tags.keyword, color: 'var(--solus-accent)' },
-  { tag: tags.comment, color: 'var(--muted-foreground)', fontStyle: 'italic' },
-  { tag: [tags.function(tags.variableName), tags.typeName], color: 'var(--solus-art-4)' },
-  { tag: tags.special(tags.variableName), color: 'var(--solus-art-5)' },
-  { tag: tags.punctuation, color: 'var(--solus-text-tertiary)' },
+  { tag: tags.propertyName, color: 'var(--solus-imported-syntax-property, var(--solus-text-secondary))' },
+  { tag: tags.string, color: 'var(--solus-imported-syntax-string, var(--solus-art-3))' },
+  { tag: tags.number, color: 'var(--solus-imported-syntax-number, var(--solus-art-5))' },
+  { tag: tags.atom, color: 'var(--solus-imported-syntax-constant, var(--solus-art-4))' },
+  { tag: tags.keyword, color: 'var(--solus-imported-syntax-keyword, var(--solus-accent))' },
+  { tag: tags.comment, color: 'var(--solus-imported-syntax-comment, var(--muted-foreground))', fontStyle: 'italic' },
+  { tag: tags.function(tags.variableName), color: 'var(--solus-imported-syntax-function, var(--solus-art-4))' },
+  { tag: tags.typeName, color: 'var(--solus-imported-syntax-type, var(--solus-art-4))' },
+  { tag: tags.special(tags.variableName), color: 'var(--solus-imported-syntax-variable-special, var(--solus-imported-syntax-variable, var(--solus-art-5)))' },
+  { tag: tags.punctuation, color: 'var(--solus-imported-syntax-punctuation, var(--solus-text-tertiary))' },
 ])
 
 /** The language and its colors; plain text has neither. */

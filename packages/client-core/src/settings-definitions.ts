@@ -137,6 +137,10 @@ export const settingsDefinitions = {
   "appearance.section-custom-theme": {
     label: "Custom theme",
   },
+  "appearance.syntax-theme": {
+    label: "VS Code syntax themes",
+    description: "Import code colors from a VS Code theme file for light or dark mode.",
+  },
   "appearance.custom-css": {
     label: "Custom CSS",
     description: "CSS that restyles Solus on desktop and web. Ask an agent to write it, or paste your own. It cannot load files.",

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test'
+import { parseVSCodeSyntaxTheme } from '@solus/contracts/syntax-theme'
 import { singleHostServerConnections } from './helpers/server-connections-mock'
 
 // The settings context reads each key from the store that owns it (plans/018
@@ -37,6 +38,7 @@ function styleStub() {
 }
 
 function installDom(storage: ReturnType<typeof memoryStorage>) {
+  let syntaxStyle: { textContent: string; remove: () => void } | undefined
   const matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} })
   const classes = new Set<string>()
   globals.window = { addEventListener() {}, matchMedia, innerWidth: 1440 }
@@ -44,6 +46,8 @@ function installDom(storage: ReturnType<typeof memoryStorage>) {
     addEventListener() {},
     visibilityState: 'visible',
     hasFocus: () => true,
+    createElement: () => ({ textContent: '', remove: () => { syntaxStyle = undefined } }),
+    head: { append: (style: typeof syntaxStyle) => { syntaxStyle = style } },
     documentElement: {
       classList: { toggle: (name: string, on: boolean) => void (on ? classes.add(name) : classes.delete(name)), contains: (name: string) => classes.has(name) },
       style: styleStub(),
@@ -56,6 +60,7 @@ function installDom(storage: ReturnType<typeof memoryStorage>) {
   globals.localStorage = storage
   globals.navigator = { userAgent: 'Macintosh', platform: 'MacIntel' }
   globals.$state = Object.assign(<T>(value: T) => value, { snapshot: <T>(value: T) => structuredClone(value) })
+  return { syntaxCss: () => syntaxStyle?.textContent }
 }
 
 beforeEach(() => {
@@ -71,9 +76,9 @@ afterEach(() => {
 })
 
 async function load(storage = memoryStorage()) {
-  installDom(storage)
+  const { syntaxCss } = installDom(storage)
   const { SettingsContext } = await import('@solus/workspace-ui/contexts/app/settings.context.svelte')
-  return { settings: new SettingsContext(storage as unknown as Storage), storage }
+  return { settings: new SettingsContext(storage as unknown as Storage), storage, syntaxCss }
 }
 
 function profile(storage: ReturnType<typeof memoryStorage>, accountKey = 'anonymous'): Record<string, unknown> {
@@ -92,6 +97,22 @@ describe('a personal key', () => {
   test('reads the contract default on a fresh install', async () => {
     const { settings } = await load()
     expect(settings.showToolCalls).toBe(true)
+  })
+
+  test('paints the imported palette for the current appearance and drops its CSS on reset', async () => {
+    const { settings, storage, syntaxCss } = await load()
+    const light = parseVSCodeSyntaxTheme('{"colors":{"editor.foreground":"#112233"}}', 'Light.json')
+    const dark = parseVSCodeSyntaxTheme('{"colors":{"editor.foreground":"#ddeeff"}}', 'Dark.json')
+    settings.setPersonal('themeMode', 'light')
+    settings.setPersonal('lightSyntaxTheme', light)
+    settings.setPersonal('darkSyntaxTheme', dark)
+    expect(syntaxCss()).toBe(':root{--solus-imported-syntax-foreground:#112233}')
+    settings.setPersonal('themeMode', 'system')
+    settings.setSystemTheme(true)
+    expect(syntaxCss()).toBe(':root{--solus-imported-syntax-foreground:#ddeeff}')
+    settings.setPersonal('darkSyntaxTheme', null)
+    expect(syntaxCss()).toBeUndefined()
+    expect((await load(storage)).settings.lightSyntaxTheme).toEqual(light)
   })
 
   test('Show me is available by default and stays deleted after reload', async () => {

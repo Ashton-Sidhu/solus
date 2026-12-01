@@ -1,8 +1,10 @@
-import type { HighlightScheme } from "../../lib/highlights";
+import type { HighlightTheme } from "../../lib/highlights";
 
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { AsyncResult } from "effect/reactivity";
 import { useEffect, useRef, useState } from "react";
+import { Platform } from "react-native";
+import { nativeDiffTokenColor } from "../diffs/nativeDiffTokenColor";
 
 import {
   highlightNativeReviewDiffVisibleRows,
@@ -24,7 +26,7 @@ function createEmptyTokenPatch(resetKey: string): string {
 export function useNativeReviewDiffHighlighting(input: {
   readonly files: ReadonlyArray<NativeReviewDiffFile>;
   readonly rows: ReadonlyArray<NativeReviewDiffRow>;
-  readonly scheme: HighlightScheme;
+  readonly scheme: HighlightTheme;
   readonly collapsedFileIds: ReadonlySet<string>;
   readonly resetKey: string;
   readonly enabled: boolean;
@@ -96,6 +98,13 @@ export function useNativeReviewDiffHighlighting(input: {
         if (!retryableRowIds.has(rowId)) highlightedRowIdsRef.current.add(rowId);
       }
       const chunkIndex = visibleChunkIndexRef.current++;
+      const tokensByRowId = Platform.OS === "android" &&
+        scheme !== "light" && scheme !== "dark"
+        ? Object.fromEntries(Object.entries(result.tokensByRowId).map(([rowId, tokens]) => [
+            rowId,
+            tokens.map((token) => ({ ...token, color: nativeDiffTokenColor(token.color, true) })),
+          ]))
+        : result.tokensByRowId;
       const json = JSON.stringify({
         resetKey,
         chunkIndex,
@@ -104,7 +113,7 @@ export function useNativeReviewDiffHighlighting(input: {
         language: "diff",
         lineCount: result.rowCount,
         durationMs: result.durationMs,
-        tokensByRowId: result.tokensByRowId,
+        tokensByRowId,
       });
       pendingPatchesRef.current.push({ resetKey, chunkIndex, json, rowIds });
       traceDiffHighlight("patch-queued", {

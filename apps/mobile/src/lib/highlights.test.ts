@@ -1,9 +1,11 @@
+import { parseVSCodeSyntaxTheme } from "@solus/contracts/syntax-theme";
 import { codeToTokens } from "@pierre/highlights";
 import { pierreDark, pierreLight } from "@pierre/highlights/themes";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { nativeDiffTokenColor } from "../features/diffs/nativeDiffTokenColor";
 import { resolveHighlightLanguage } from "./highlightLanguage";
-import { highlightCode, highlightCommand, tokenizeCode, type HighlightedLines } from "./highlights";
+import { highlightCode, highlightCommand, resolveHighlightTheme, tokenizeCode, type HighlightedLines } from "./highlights";
 
 vi.mock("react-native-nitro-modules", async () => {
   const { createWasmHighlightsModule } = await import("./highlights.testing");
@@ -35,6 +37,27 @@ describe("highlightCode", () => {
       );
       expect(highlightCode(code, "tsx", scheme)).toEqual(expected);
     }
+  });
+
+  it("colors retained native records with the selected import and can restore defaults", () => {
+    const theme = parseVSCodeSyntaxTheme(JSON.stringify({
+      colors: { "editor.foreground": "#123456" },
+      tokenColors: [
+        { scope: "keyword.control", settings: { foreground: "#eba1ff" } },
+        { scope: "string.quoted", settings: { foreground: "#15af73" } },
+      ],
+    }), "Example.json");
+    const dark = resolveHighlightTheme("dark", theme);
+    const source = tokenizeCode('if (value) "hello"', "typescript");
+    const imported = source.highlightLine(0, dark)!;
+    expect(imported.find(({ content }) => content.trim() === "if")?.color).toBe("#eba1ff");
+    expect(imported.find(({ content }) => content.includes("hello"))?.color).toBe("#15af73");
+    expect(source.highlightLine(0, resolveHighlightTheme("dark", null))).toEqual(
+      highlightCode('if (value) "hello"', "typescript", "dark")[0],
+    );
+    expect(highlightCode("plain", "text", dark)).toEqual([
+      [{ content: "plain", color: "#123456", fontStyle: null }],
+    ]);
   });
 
   it("colors a command's embedded script with that script's grammar", () => {
@@ -109,4 +132,11 @@ it.each(SAMPLES)("highlights $name in $hint", ({ code, hint }) => {
     expect(tokens.map((line) => line.map((token) => token.content).join("")).join("\n")).toBe(code);
     expect(new Set(tokens.flat().map((token) => token.color)).size).toBeGreaterThan(1);
   }
+});
+
+it("keeps alpha in mobile code colors when sending them to the native diff view", () => {
+  expect(nativeDiffTokenColor("#12345678", true)).toBe("#78123456");
+  expect(nativeDiffTokenColor("#12345678", false)).toBe("#12345678");
+  expect(nativeDiffTokenColor("#123456", true)).toBe("#123456");
+  expect(nativeDiffTokenColor(null, true)).toBeNull();
 });

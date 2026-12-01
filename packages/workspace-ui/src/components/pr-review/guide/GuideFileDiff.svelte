@@ -173,7 +173,7 @@
     mountedComments = [];
   }
 
-  function renderDiff() {
+  function renderDiff(forceRender = false) {
     if (!fileInstance || !container || !displayFileDiffMeta) return;
     // renderAnnotation re-mounts comment components, so drop the previous
     // instances first (the same unmount-then-resync order DiffStream uses).
@@ -183,6 +183,7 @@
         fileDiff: displayFileDiffMeta,
         containerWrapper: container,
         lineAnnotations: buildAnnotations(),
+        forceRender,
       });
     } catch {
       /* leave the container empty rather than crash. */
@@ -305,7 +306,7 @@
   });
 
   // Owns the FileDiff lifecycle and re-renders on patch + annotation-state change.
-  // Theme is pushed through the lighter setThemeType effect below instead.
+  // The theme effect updates the live instance without replacing it.
   $effect(() => {
     if (fileDiffMeta !== previousMetadata) {
       previousMetadata = fileDiffMeta;
@@ -334,9 +335,13 @@
   });
 
   $effect(() => {
-    const themeType = theme.isDark ? "dark" : "light";
     void setDiffWorkerPoolTheme(theme.isDark);
-    fileInstance?.setThemeType(themeType);
+    if (fileInstance) {
+      untrack(() => {
+        fileInstance?.setOptions(buildDiffOptions());
+        if (!getDiffWorkerPool()?.isWorkingPool()) renderDiff(true);
+      });
+    }
   });
 
   $effect(() => () => {

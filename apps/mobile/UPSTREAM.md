@@ -1101,3 +1101,12 @@ read-only.
 - **Sync setup.** A setup card with the `sync` step names its sub-steps and its
   failure with `@solus/client-core/session-sync-card`, and a failed turn with
   `recovery: 'sync'` offers Retry (`retrySessionSync`).
+
+## VS Code syntax themes
+
+T3 Code PR #46111 applies imported VS Code syntax colors on the web. The
+native app has no matching import. Solus adds two file picker rows to the
+existing Code & Diffs section for its light and dark personal settings.
+The app uses the parsed colors with its existing Markdown, source and diff
+renderers. The native tokenizer, navigation and appearance controls stay in
+place. This uses the Solus personal settings document and adds no host operation.

@@ -47,6 +47,7 @@ import {
 import { DEFAULT_WORKTREE_BRANCH_NAMING, worktreeBranchNamingSchema } from './worktree-branch-naming'
 import { DEFAULT_CODEBASE_NAMING, codebaseNamingSchema } from './codebases'
 import { MAX_ISSUE_SOURCES, issueSourceSchema } from './task-sources'
+import { syntaxThemeSchema } from './syntax-theme'
 import { THEME_CSS_MAX_LENGTH, themeCssLoadsFiles } from './theme-css'
 
 // ─── Vocabulary ───
@@ -176,6 +177,8 @@ function fontPresetSchema(key: FontPreferenceKey) {
 export const PERSONAL_SETTING_SCHEMAS = {
   voiceDictionary: voiceDictionarySchema.describe('Preferred terms and explicit replacements for desktop and web dictation.'),
   themeMode: z.enum(['system', 'light', 'dark']),
+  lightSyntaxTheme: syntaxThemeSchema.nullable(),
+  darkSyntaxTheme: syntaxThemeSchema.nullable(),
   themeCss: z.string().max(THEME_CSS_MAX_LENGTH).refine((css) => !themeCssLoadsFiles(css), { message: 'Theme CSS cannot load files: no @import, no image-set(), and url() only with data: or #id.' }).describe('Custom CSS that restyles Solus on desktop and web. Call read_theme for the guide first. An empty string removes it.'),
   activeAgent: z.enum(AGENT_IDS).describe('The agent that new sessions start on. It does not change the agent of a conversation that has one.'),
   defaultPermissionMode: z.enum(PERMISSION_MODES),
@@ -305,6 +308,8 @@ export function addShowMeLens(document: PersonalSettingsDocument): PersonalSetti
 export const DEFAULT_PERSONAL_SETTINGS: PersonalSettings = {
   voiceDictionary: DEFAULT_VOICE_DICTIONARY,
   themeMode: 'system',
+  lightSyntaxTheme: null,
+  darkSyntaxTheme: null,
   themeCss: '',
   activeAgent: 'claude-code',
   defaultPermissionMode: 'full-access',
