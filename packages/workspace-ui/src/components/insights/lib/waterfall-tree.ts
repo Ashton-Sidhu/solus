@@ -259,6 +259,17 @@ export function flattenTree(
   return lines
 }
 
+/** Limit the preview to the turn and its first lanes. Opened lanes keep all their rows. */
+export function previewLineCount(lines: WaterfallLine[], limit: number): number {
+  let topLevelCount = 0
+  for (const [index, line] of lines.entries()) {
+    if (line.depth > 1) continue
+    if (topLevelCount === limit) return index
+    topLevelCount += 1
+  }
+  return lines.length
+}
+
 export interface LineActivation {
   /** Line to fold or unfold, or null when the line has nothing under it. */
   toggleId: string | null

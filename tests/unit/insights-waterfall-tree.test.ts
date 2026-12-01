@@ -8,6 +8,7 @@ import {
   expandableIds,
   flattenTree,
   pathToSpan,
+  previewLineCount,
 } from '@solus/workspace-ui/components/insights/lib/waterfall-tree'
 
 // A turn's spans are long and mostly repetition: a dozen tool calls, one
@@ -164,6 +165,27 @@ describe('waterfall grouping', () => {
     const agentLine = closed[1]
     expect(agentLine.type === 'span' && agentLine.hiddenCount).toBe(1)
     expect(flattenTree(tree, new Set(['agent']))).toHaveLength(3)
+  })
+})
+
+describe('trace preview', () => {
+  test('short traces fit in the preview', () => {
+    const lines = flattenTree(treeOf(threeTools), new Set())
+    expect(previewLineCount(lines, 2)).toBe(lines.length)
+  })
+
+  test('the last lane in the preview can open without hiding its members', () => {
+    const tree = treeOf([
+      ...threeTools,
+      span({ spanId: 'later', parentSpanId: 'root', kind: 'thinking', startedAt: 1_600 }),
+    ])
+    const closed = flattenTree(tree, new Set())
+    const opened = flattenTree(tree, new Set(expandableIds(tree)))
+
+    expect(previewLineCount(closed, 2)).toBe(2)
+    expect(opened.slice(0, previewLineCount(opened, 2)).map((line) => line.id)).toEqual([
+      'root', 'root::tool_call::1', 't1', 't2', 't3',
+    ])
   })
 })
 

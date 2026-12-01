@@ -1,7 +1,8 @@
 <script lang="ts">
   import { scaleBand } from "d3-scale";
   import { Axis, Bar, Bars, Chart, Svg } from "layerchart";
-  import { ChevronRight as CaretRightIcon, X as XIcon } from "@lucide/svelte";
+  import { ChevronDown as CaretDownIcon, ChevronRight as CaretRightIcon, X as XIcon } from "@lucide/svelte";
+  import { tick } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { fly } from "svelte/transition";
   import { TIME_AXIS_INSET_PX, TIME_AXIS_LABEL_GAP_PX } from "./lib/chart-axis";
@@ -28,6 +29,7 @@
     expandableIds,
     flattenTree,
     pathToSpan,
+    previewLineCount,
     type WaterfallBar,
     type WaterfallLine,
   } from "./lib/waterfall-tree";
@@ -73,9 +75,12 @@
     /** Draw the work Solus did around the agent's — dispatch and its steps, the
      *  queue, settlement — as rows of their own. */
     showInternals?: boolean;
+    /** Number of rows in the preview before opening lanes. Omit for a full trace. */
+    previewRows?: number;
   }
 
-  let { trace, selectedSpanId = null, showInternals = false }: Props = $props();
+  let { trace, selectedSpanId = null, showInternals = false, previewRows }: Props = $props();
+  const plotId = $props.id();
 
   const markdownRenderers = { code: CodeBlock, codespan: CodeSpan };
   // A thought stored before Codex joined its summary parts as paragraphs has
@@ -123,7 +128,15 @@
     userExpandedTraceId === trace.traceId ? userExpanded : deepLinkExpanded,
   );
 
-  const lines = $derived(flattenTree(tree, expanded));
+  const allLines = $derived(flattenTree(tree, expanded));
+  const previewCount = $derived(previewRows == null ? allLines.length : previewLineCount(allLines, previewRows));
+  const hiddenCount = $derived(allLines.length - previewCount);
+  // A linked span can open the full trace until the reader chooses a view.
+  let showAll = $state<boolean | null>(null);
+  const showingAll = $derived(
+    showAll ?? (selectedSpanId !== null && allLines.findIndex((line) => line.id === selectedSpanId) >= previewCount),
+  );
+  const lines = $derived(showingAll || hiddenCount === 0 ? allLines : allLines.slice(0, previewCount));
   const lineIds = $derived(lines.map((line) => line.id));
   const bars = $derived(barsForLines(lines, tree, trace.totalMs));
   const plotHeight = $derived(AXIS_HEIGHT + lines.length * ROW_HEIGHT);
@@ -140,6 +153,7 @@
 
   let hoveredLineId = $state<string | null>(null);
   let hoveredBar = $state<WaterfallBar | null>(null);
+  let labelColumn: HTMLDivElement;
 
   /** The lines the open span is drawn on — its own row when it has one, and
    *  the folded lane that still carries its bar when it does not. */
@@ -167,7 +181,24 @@
   function toggleAll(): void {
     takeOwnership();
     if (allExpanded) userExpanded.clear();
-    else for (const id of expandable) userExpanded.add(id);
+    else {
+      if (previewRows != null) showAll = true;
+      for (const id of expandable) userExpanded.add(id);
+    }
+  }
+
+  async function togglePreview(event: MouseEvent): Promise<void> {
+    const button = event.currentTarget as HTMLButtonElement;
+    const firstHiddenIndex = previewCount;
+    const nextShowAll = !showingAll;
+    showAll = nextShowAll;
+    await tick();
+    if (!button.isConnected) return;
+    if (nextShowAll) {
+      labelColumn.querySelectorAll<HTMLButtonElement>("[data-trace-line]")[firstHiddenIndex]?.focus();
+    } else {
+      button.scrollIntoView({ block: "nearest" });
+    }
   }
 
   function selectSpan(spanId: string): void {
@@ -264,8 +295,8 @@
      container they step down rather than starve it: the label column gives up
      half its width and the share column folds, so a phone-wide panel still
      draws bars instead of a list of durations beside an empty plot. -->
-<div class="flex w-full items-start">
-  <div class="w-52 shrink-0 @max-[40rem]:w-28">
+<div id={plotId} class="flex w-full items-start">
+  <div class="w-52 shrink-0 @max-[40rem]:w-28" bind:this={labelColumn}>
     <div class="flex items-center" style="height:{AXIS_HEIGHT}px">
       {#if expandable.length > 0}
         <button
@@ -284,6 +315,7 @@
            triangle sits outside the text rather than pushing every name right. -->
       <button
         type="button"
+        data-trace-line
         class="-ml-3.5 flex w-full cursor-pointer items-center gap-1 rounded-sm pr-2 text-left text-insights-chrome outline-none transition-colors select-none hover:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--primary)"
         class:font-medium={line.type === "group" || isOpen}
         style="height:{ROW_HEIGHT}px;color:{line.depth === 0
@@ -426,6 +458,19 @@
     {/each}
   </div>
 </div>
+
+{#if hiddenCount > 0}
+  <button
+    type="button"
+    class="mt-1 flex h-8 w-full cursor-pointer items-center justify-center gap-1.5 rounded-md text-insights-chrome text-muted-foreground transition-colors select-none hover:bg-[var(--wash-1)] hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--primary) pointer-coarse:h-10"
+    aria-controls={plotId}
+    aria-expanded={showingAll}
+    onclick={togglePreview}
+  >
+    {showingAll ? "Show less" : `Show more (${hiddenCount} ${hiddenCount === 1 ? "row" : "rows"})`}
+    <CaretDownIcon size={10} class={showingAll ? "rotate-180" : ""} aria-hidden="true" />
+  </button>
+{/if}
 
 {#if openRow?.span}
   {@const attributes = spanAttributes(openRow.span)}

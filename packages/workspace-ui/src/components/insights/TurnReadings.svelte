@@ -317,7 +317,9 @@
           </div>
         {/if}
         <div class="px-5 pt-3 pb-4">
-          <TraceWaterfall trace={view} selectedSpanId={landingSpanId} {showInternals} />
+          {#key `${traceId}:${landingSpanId ?? ""}`}
+            <TraceWaterfall trace={view} selectedSpanId={landingSpanId} {showInternals} previewRows={8} />
+          {/key}
         </div>
       </section>
 
