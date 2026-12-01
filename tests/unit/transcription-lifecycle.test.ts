@@ -20,6 +20,7 @@ mock.module('electron', () => ({
 }))
 mock.module('@solus/server/model-downloader', () => ({
   PARAKEET_MODEL_FILE: join(directory, 'model.gguf'),
+  cancelParakeetModelDownload() {},
   ensureParakeetModel: async () => directory,
   getVoiceModelStatus: () => ({ state: 'ready' }),
   isParakeetModelReady: async () => true,

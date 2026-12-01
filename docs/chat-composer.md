@@ -52,3 +52,10 @@ files** to upload individual files.
 To save a video from a conversation, select **Download video** in the
 upper-right corner of the player on desktop or web. On mobile, touch and hold
 the video tile and select **Save or share**.
+
+## Voice dictation
+
+If the desktop voice model download stops, Solus saves the bytes it has
+downloaded. Retry from Voice settings, or restart Solus to resume the download.
+If the download server requires a full transfer, Solus starts that transfer
+from the beginning. Solus checks the model before it makes dictation available.
