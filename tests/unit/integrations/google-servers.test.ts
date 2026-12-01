@@ -20,10 +20,9 @@ const GOOGLE_SERVERS = SOLUS_SERVERS.filter((server) => server instanceof Google
 /** Tool names whose effect cannot be undone; the provider must ask before each. */
 const IRREVERSIBLE = /^(delete|trash|send|share|clear|end)_/
 
-test('the suite is all here', () => {
+test('only Google products without hosted replacements still run on Solus', () => {
   expect(GOOGLE_SERVERS.map((server) => server.id).sort()).toEqual([
-    'gmail', 'google-calendar', 'google-contacts', 'google-docs', 'google-drive', 'google-forms',
-    'google-meet', 'google-search-console', 'google-sheets', 'google-slides', 'google-tasks',
+    'google-forms', 'google-meet', 'google-search-console',
   ])
 })
 

@@ -109,6 +109,13 @@ afterAll(async () => {
 })
 
 describe('integration OAuth', () => {
+  test('a retired custom connector cannot start a new OAuth grant', async () => {
+    const { oauth } = setup()
+    const retired: Integration = { ...integration, kind: 'solus', url: 'solus:google-drive' }
+    const start = withActingScope(ALICE, () => oauth.start(retired, START))
+    await expect(start).rejects.toThrow('https://drivemcp.googleapis.com/mcp/v1')
+  })
+
   test('Google-hosted MCP signs in with an agent client, checks the server and labels the Google account', async () => {
     const { probeAddress } = await import('@solus/server/integrations/integration-create')
     const original = integration

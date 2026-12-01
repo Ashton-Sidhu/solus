@@ -6,6 +6,7 @@ import { createLogger } from '../logger'
 import { currentPersonKey } from '../vault/acting-scope'
 import type { AgentToolContext, AgentToolResult } from '../execution/agents/tools/agent-tool'
 import type { IntegrationCredentials } from './connections'
+import { retiredGoogleConnectorMessage } from './google-workspace'
 import { protectHostCredentials, resolveHostCredentials } from './host-credentials'
 import type { IntegrationStore } from './integration-store'
 import { toolSummary } from './integration-tools'
@@ -338,6 +339,8 @@ export class IntegrationGateway {
   async call(integrationId: string, tool: string, input: ToolArguments, context: AgentToolContext, starter: CommandStarter): Promise<AgentToolResult> {
     const integration = this.store.get(integrationId, ANY_ORGANIZATION)
     if (!integration) return { ok: false, text: 'This integration was removed.' }
+    const retired = retiredGoogleConnectorMessage(integration.url)
+    if (retired) return { ok: false, text: retired }
     // A run that started before the tool was turned off still lists it.
     if (integration.disabledTools.includes(tool)) return { ok: false, text: `The ${tool} tool of ${integration.name} is turned off in Settings → MCP.` }
     const personKey = currentPersonKey()
@@ -687,6 +690,8 @@ export class IntegrationGateway {
     const { integrationId, personKey, accountId } = address
     const integration = this.store.get(integrationId, ANY_ORGANIZATION)
     if (!integration) throw new Error('This integration was removed.')
+    const retired = retiredGoogleConnectorMessage(integration.url)
+    if (retired) throw new Error(retired)
     if (integration.kind === 'stdio') return this.openStdio(integration, address, starter)
     // The host's own work (null) has no connection: it lists anonymously.
     const { credential, hostCredential } = await httpCredentialFor(integration, address, this.credentials, this.store)

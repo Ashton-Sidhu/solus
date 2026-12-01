@@ -1,15 +1,7 @@
 import { solusServerAddress, solusServerIdOf, type CatalogEntry, type IntegrationProbeResult, type RemoteIntegrationAuth } from '@solus/contracts/integration-types'
-import { gmailServer } from './gmail'
-import { googleCalendarServer } from './google-calendar'
-import { googleContactsServer } from './google-contacts'
-import { googleDocsServer } from './google-docs'
-import { googleDriveServer } from './google-drive'
 import { googleFormsServer } from './google-forms'
 import { googleMeetServer } from './google-meet'
 import { googleSearchConsoleServer } from './google-search-console'
-import { googleSheetsServer } from './google-sheets'
-import { googleSlidesServer } from './google-slides'
-import { googleTasksServer } from './google-tasks'
 import type { SolusServerDefinition } from './solus-server'
 import { hasFirstPartyClient } from '../first-party'
 
@@ -18,15 +10,7 @@ import { hasFirstPartyClient } from '../first-party'
  * A server is named by the address `solus:<id>` in its integration record.
  */
 export const SOLUS_SERVERS: readonly SolusServerDefinition[] = [
-  gmailServer,
-  googleCalendarServer,
-  googleDriveServer,
-  googleDocsServer,
-  googleSheetsServer,
-  googleSlidesServer,
   googleFormsServer,
-  googleTasksServer,
-  googleContactsServer,
   googleMeetServer,
   googleSearchConsoleServer,
 ]

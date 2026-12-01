@@ -4,7 +4,7 @@ import { Client } from '@modelcontextprotocol/client'
 import { InMemoryTransport } from '@modelcontextprotocol/client'
 import { McpOAuth } from '@solus/contracts/integrations/oauth-protocol'
 import { probeAddress } from '@solus/server/integrations/integration-create'
-import { googleCalendarServer, GOOGLE_CALENDAR_SCOPES } from '@solus/server/integrations/solus-servers/google-calendar'
+import { googleFormsServer, GOOGLE_FORMS_SCOPES } from '@solus/server/integrations/solus-servers/google-forms'
 import { boundFetch, solusMcpServer, SolusServerAuthError, vendorJson, type SolusSessionDeps } from '@solus/server/integrations/solus-servers/solus-server'
 
 // The gateway's input requests open the session store, which Bun reads through its own SQLite.
@@ -19,7 +19,7 @@ mock.module('node:sqlite', () => ({ DatabaseSync }))
 
 interface Recorded { url: string; method: string; authorization: string | null; redirect: RequestRedirect | undefined }
 
-function fakeVendor(answer: (url: URL) => Response = () => Response.json({ items: [] })) {
+function fakeVendor(answer: (url: URL) => Response = () => Response.json({ formId: 'f1', items: [] })) {
   const requests: Recorded[] = []
   const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(String(input))
@@ -32,7 +32,7 @@ function fakeVendor(answer: (url: URL) => Response = () => Response.json({ items
 
 async function connected(deps: SolusSessionDeps) {
   const [clientEnd, serverEnd] = InMemoryTransport.createLinkedPair()
-  await solusMcpServer(googleCalendarServer, deps).connect(serverEnd)
+  await solusMcpServer(googleFormsServer, deps).connect(serverEnd)
   const client = new Client({ name: 'test', version: '1' })
   await client.connect(clientEnd)
   return client
@@ -46,23 +46,23 @@ describe('a Solus MCP server', () => {
     const client = await connected({ authorization: async () => 'Bearer t', onRefused: () => {} })
     const { tools } = await client.listTools()
     const byName = new Map(tools.map((tool) => [tool.name, tool]))
-    expect([...byName.keys()].sort()).toEqual(['create_event', 'delete_event', 'find_free_busy', 'list_calendars', 'list_events', 'update_event'])
+    expect([...byName.keys()].sort()).toEqual(['add_question', 'create_form', 'delete_item', 'get_form', 'list_responses', 'update_form_info'])
     // WHY: `destructiveHint` makes the provider ask before the call; `readOnlyHint` lets it run.
-    expect(byName.get('delete_event')?.annotations).toMatchObject({ destructiveHint: true, readOnlyHint: false })
-    expect(byName.get('list_events')?.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false })
-    expect(byName.get('list_events')?.inputSchema.type).toBe('object')
+    expect(byName.get('delete_item')?.annotations).toMatchObject({ destructiveHint: true, readOnlyHint: false })
+    expect(byName.get('get_form')?.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false })
+    expect(byName.get('get_form')?.inputSchema.type).toBe('object')
   })
 
   test('a call reaches the vendor with the token read at that moment, and no redirect', async () => {
     const vendor = fakeVendor()
     let token = 'first'
     const client = await connected({ authorization: async () => `Bearer ${token}`, onRefused: () => {}, fetch: vendor.fetchImpl })
-    await client.callTool({ name: 'list_events', arguments: { timeMin: '2026-10-23T00:00:00Z', timeMax: '2026-10-24T00:00:00Z' } })
+    await client.callTool({ name: 'get_form', arguments: { formId: 'f1' } })
     token = 'refreshed'
-    await client.callTool({ name: 'list_calendars', arguments: {} })
+    await client.callTool({ name: 'get_form', arguments: { formId: 'f1' } })
     // WHY: a token the host refreshed must be used without a new session.
     expect(vendor.requests.map((request) => request.authorization)).toEqual(['Bearer first', 'Bearer refreshed'])
-    expect(new URL(vendor.requests[0].url).pathname).toBe('/calendar/v3/calendars/primary/events')
+    expect(new URL(vendor.requests[0].url).pathname).toBe('/v1/forms/f1')
     expect(vendor.requests.every((request) => request.redirect === 'error')).toBe(true)
   })
 
@@ -70,7 +70,7 @@ describe('a Solus MCP server', () => {
     const refused: SolusServerAuthError[] = []
     const vendor = fakeVendor(() => new Response('{}', { status: 401 }))
     const client = await connected({ authorization: async () => 'Bearer old', onRefused: (error) => refused.push(error), fetch: vendor.fetchImpl })
-    const result = await client.callTool({ name: 'list_calendars', arguments: {} })
+    const result = await client.callTool({ name: 'get_form', arguments: { formId: 'f1' } })
     expect(result.isError).toBe(true)
     expect(refused).toHaveLength(1)
   })
@@ -78,7 +78,7 @@ describe('a Solus MCP server', () => {
   test('input that does not match the schema is refused before any request', async () => {
     const vendor = fakeVendor()
     const client = await connected({ authorization: async () => 'Bearer t', onRefused: () => {}, fetch: vendor.fetchImpl })
-    const result = await client.callTool({ name: 'delete_event', arguments: {} })
+    const result = await client.callTool({ name: 'delete_item', arguments: {} })
     expect(result.isError).toBe(true)
     expect(textOf(result)).toContain('Invalid input')
     expect(vendor.requests).toEqual([])
@@ -89,26 +89,26 @@ describe('the bound fetch', () => {
   test('refuses a host the server does not name, before any request', async () => {
     // WHY: the person's token must reach only the vendor (§4.1 rule 4).
     const vendor = fakeVendor()
-    const fetchFor = boundFetch(googleCalendarServer, { authorization: async () => 'Bearer t', onRefused: () => {}, fetch: vendor.fetchImpl }, new AbortController().signal)
+    const fetchFor = boundFetch(googleFormsServer, { authorization: async () => 'Bearer t', onRefused: () => {}, fetch: vendor.fetchImpl }, new AbortController().signal)
     await expect(fetchFor('https://evil.example/steal')).rejects.toThrow('may not reach evil.example')
-    await expect(fetchFor('http://www.googleapis.com/calendar/v3')).rejects.toThrow()
+    await expect(fetchFor('http://forms.googleapis.com/v1/forms/f1')).rejects.toThrow()
     expect(vendor.requests).toEqual([])
   })
 })
 
 describe('Google sign-in for a Solus server', () => {
-  test('asks for the Calendar scopes and offline access, without a resource', async () => {
+  test('asks for the Forms scopes and offline access, without a resource', async () => {
     const oauth = new McpOAuth({ fetch, now: Date.now })
     const metadata = { authorizationEndpoint: new URL('https://accounts.google.com/o/oauth2/v2/auth'), tokenEndpoint: new URL('https://oauth2.googleapis.com/token') }
     const { url } = await oauth.authorization({
       metadata,
       client: { clientId: 'client-1', tokenEndpointAuthMethod: 'client_secret_post', redirectUris: [] },
       redirectUri: 'http://127.0.0.1:4100/oauth/integration/callback',
-      options: { ...googleCalendarServer.auth.sign, params: { ...googleCalendarServer.auth.sign.params, client_id: 'attacker' } },
+      options: { ...googleFormsServer.auth.sign, params: { ...googleFormsServer.auth.sign.params, client_id: 'attacker' } },
     })
     const params = new URL(url).searchParams
     // WHY: `openid email` names the account, so several accounts read the same in every Google server.
-    expect(params.get('scope')?.split(' ')).toEqual(['openid', 'email', ...GOOGLE_CALENDAR_SCOPES])
+    expect(params.get('scope')?.split(' ')).toEqual(['openid', 'email', ...GOOGLE_FORMS_SCOPES])
     // WHY: Google returns a refresh token only for offline access on consent; without it the connection ends in an hour.
     expect(params.get('access_type')).toBe('offline')
     // WHY: without the chooser, a browser signed in to one Google account connects it again on "Add another account".
@@ -121,7 +121,7 @@ describe('Google sign-in for a Solus server', () => {
 
 describe('probing a solus: address', () => {
   test('the server\'s code decides its auth, with no request', async () => {
-    expect(await probeAddress('solus:google-calendar')).toEqual({
+    expect(await probeAddress('solus:google-forms')).toEqual({
       outcome: 'oauth',
       auth: { kind: 'oauth', discover: 'https://accounts.google.com/.well-known/openid-configuration', registration: 'client-required' },
       signals: [],
@@ -134,13 +134,31 @@ describe('probing a solus: address', () => {
 })
 
 describe('the gateway and a solus integration', () => {
+  test('a retired Google connector points to its replacement before reading credentials', async () => {
+    const { IntegrationGateway } = await import('@solus/server/integrations/gateway')
+    const integration = {
+      id: 'int-retired-gmail', organizationId: 'local', ownerKey: 'member-1', kind: 'solus' as const, slug: 'gmail', name: 'Gmail',
+      url: 'solus:gmail', auth: { kind: 'oauth' as const, discover: googleFormsServer.auth.discover, registration: 'client-required' as const },
+      disabledTools: [], createdAt: '', updatedAt: '',
+    }
+    const gateway = new IntegrationGateway({ get: () => integration, list: () => [integration] })
+    const authorizationFor = mock(async () => 'Bearer old-token')
+    gateway.useCredentials({ authorizationFor, markNeedsSignIn: () => {} })
+    try {
+      await expect(gateway.toolsFor(integration.id, 'member-1')).rejects.toThrow('https://gmailmcp.googleapis.com/mcp/v1')
+      expect(authorizationFor).not.toHaveBeenCalled()
+    } finally {
+      await gateway.close()
+    }
+  })
+
   test('opens the Solus server in the host and lists its tools for the person', async () => {
     const { IntegrationGateway } = await import('@solus/server/integrations/gateway')
     const { withActingScope } = await import('@solus/server/vault/acting-scope')
     const { HOST_IDENTITY } = await import('@solus/server/execution/seats/acting-identity')
     const integration = {
-      id: 'int-cal', organizationId: 'local', ownerKey: 'member-1', kind: 'solus' as const, slug: 'google-calendar', name: 'Google Calendar',
-      url: 'solus:google-calendar', auth: { kind: 'oauth' as const, discover: googleCalendarServer.auth.discover, registration: 'client-required' as const },
+      id: 'int-forms', organizationId: 'local', ownerKey: 'member-1', kind: 'solus' as const, slug: 'google-forms', name: 'Google Forms',
+      url: 'solus:google-forms', auth: { kind: 'oauth' as const, discover: googleFormsServer.auth.discover, registration: 'client-required' as const },
       disabledTools: [], createdBy: null, createdAt: '', updatedAt: '',
     }
     const gateway = new IntegrationGateway({ get: () => integration, list: () => [integration] })
@@ -150,8 +168,8 @@ describe('the gateway and a solus integration', () => {
       markNeedsSignIn: () => {},
       statusFor: () => null,
     })
-    const tools = await withActingScope({ identity: HOST_IDENTITY, personKey: 'member-1' }, () => gateway.toolsFor('int-cal', 'member-1'))
-    expect(tools.map((tool) => tool.name)).toContain('list_events')
+    const tools = await withActingScope({ identity: HOST_IDENTITY, personKey: 'member-1' }, () => gateway.toolsFor('int-forms', 'member-1'))
+    expect(tools.map((tool) => tool.name)).toContain('get_form')
     // WHY: the session belongs to the person whose credential it was opened with (§4.1).
     expect(asked).toEqual(['member-1'])
     await gateway.close()
@@ -164,11 +182,11 @@ describe('several accounts on one integration (§13.3)', () => {
     const { withActingScope } = await import('@solus/server/vault/acting-scope')
     const { HOST_IDENTITY } = await import('@solus/server/execution/seats/acting-identity')
     const integration = {
-      id: 'int-cal2', organizationId: 'local', ownerKey: 'member-1', kind: 'solus' as const, slug: 'google-calendar', name: 'Google Calendar',
-      url: 'solus:google-calendar', auth: { kind: 'oauth' as const, discover: googleCalendarServer.auth.discover, registration: 'client-required' as const },
+      id: 'int-forms2', organizationId: 'local', ownerKey: 'member-1', kind: 'solus' as const, slug: 'google-forms', name: 'Google Forms',
+      url: 'solus:google-forms', auth: { kind: 'oauth' as const, discover: googleFormsServer.auth.discover, registration: 'client-required' as const },
       disabledTools: [], createdBy: null, createdAt: '', updatedAt: '',
     }
-    const account = (accountId: string, label: string) => ({ integrationId: 'int-cal2', accountId, status: 'connected' as const, source: 'host' as const, label, info: null, error: null, updatedAt: '' })
+    const account = (accountId: string, label: string) => ({ integrationId: 'int-forms2', accountId, status: 'connected' as const, source: 'host' as const, label, info: null, error: null, updatedAt: '' })
     const gateway = new IntegrationGateway({ get: () => integration, list: () => [integration] })
     gateway.useCredentials({
       authorizationFor: async (_id, _person, accountId) => `Bearer token-${accountId ?? 'default'}`,
@@ -179,27 +197,27 @@ describe('several accounts on one integration (§13.3)', () => {
     const realFetch = globalThis.fetch
     globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
       seen.push(new Headers(init?.headers).get('authorization') ?? '')
-      return Response.json({ items: [] })
+      return Response.json({ formId: 'f1', items: [] })
     }) as typeof fetch
     const context = { provider: 'claude-code' as const, cwd: '/tmp', sessionId: () => undefined, abortSignal: new AbortController().signal, parentToolUseId: () => undefined, emit: () => {} }
     const asMember = <T>(fn: () => T) => withActingScope({ identity: HOST_IDENTITY, personKey: 'member-1' }, fn)
     try {
-      const read = await asMember(() => gateway.call('int-cal2', 'list_calendars', {}, context))
+      const read = await asMember(() => gateway.call('int-forms2', 'get_form', { formId: 'f1' }, context))
       // WHY: a read the person did not narrow shows every account, each part named.
       expect(seen.sort()).toEqual(['Bearer token-default', 'Bearer token-second'])
       expect(read.text).toContain('## work@example.com')
       expect(read.text).toContain('## me@example.com')
 
       seen.length = 0
-      const unnamed = await asMember(() => gateway.call('int-cal2', 'delete_event', { eventId: 'e1' }, context))
+      const unnamed = await asMember(() => gateway.call('int-forms2', 'delete_item', { formId: 'f1', index: 0 }, context))
       // WHY: a write must never guess which account to change.
       expect(unnamed.ok).toBe(false)
       expect(unnamed.text).toContain('work@example.com, me@example.com')
       expect(seen).toEqual([])
 
-      await asMember(() => gateway.call('int-cal2', 'delete_event', { eventId: 'e1', solus_account: 'me@example.com' }, context))
+      await asMember(() => gateway.call('int-forms2', 'delete_item', { formId: 'f1', index: 0, solus_account: 'me@example.com' }, context))
       expect(seen).toEqual(['Bearer token-second'])
-      expect(gateway.accountChoices('int-cal2', 'member-1')).toEqual(['work@example.com', 'me@example.com'])
+      expect(gateway.accountChoices('int-forms2', 'member-1')).toEqual(['work@example.com', 'me@example.com'])
     } finally {
       globalThis.fetch = realFetch
       await gateway.close()

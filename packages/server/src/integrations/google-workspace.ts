@@ -31,8 +31,10 @@ const SERVICES: WorkspaceService[] = [
 const servicesByUrl = new Map(SERVICES.map((service) => [`https://${service.host}/mcp/v1`, service]))
 const replacements = new Map<string, string>([...servicesByUrl].flatMap(([url, service]) => service.replaces ? [[`solus:${service.replaces}`, url] as const] : []))
 
-export function googleWorkspaceReplacement(url: string): string | undefined {
-  return replacements.get(url)
+/** Old records stay removable, but their sign-ins cannot be used with the new endpoint. */
+export function retiredGoogleConnectorMessage(url: string): string | undefined {
+  const replacement = replacements.get(url)
+  if (replacement) return `This Google connector was replaced. In Settings → MCP, connect the Google-hosted server at ${replacement} and remove the old entry.`
 }
 
 export const GOOGLE_WORKSPACE_CATALOG: CatalogEntry[] = [...servicesByUrl].map(([url, service]) => ({

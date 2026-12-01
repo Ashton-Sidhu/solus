@@ -53,8 +53,8 @@ describe('the registry', () => {
       events: { connectionChanged: () => {}, authFinished: () => {} },
       fetch: async (input) => { calls.push(String(input)); return new Response('{}') },
     })
-    const calendar: Integration = { ...GITHUB_MCP, id: 'int-cal', url: 'solus:google-calendar', auth: { kind: 'oauth', discover: 'https://accounts.google.com/.well-known/openid-configuration', registration: 'client-required', firstParty: 'google' } }
-    await oauth.revoke(calendar, { accessToken: 'a', tokenType: 'Bearer', refreshToken: 'r', clientId: 'solus-google' })
+    const forms: Integration = { ...GITHUB_MCP, id: 'int-forms', url: 'solus:google-forms', auth: { kind: 'oauth', discover: 'https://accounts.google.com/.well-known/openid-configuration', registration: 'client-required', firstParty: 'google' } }
+    await oauth.revoke(forms, { accessToken: 'a', tokenType: 'Bearer', refreshToken: 'r', clientId: 'solus-google' })
     // WHY: Google ends every grant a person gave one app at once — their other Google integrations and Solus's Google connection with it.
     expect(calls).toEqual([])
   })
@@ -69,7 +69,7 @@ describe('the registry', () => {
 describe('first-party clients on this host', () => {
   test('the build\'s apps are offered; Google\'s runs the OAuth flow, GitHub\'s does not', async () => {
     const { firstPartyFor, firstPartyOAuthClient } = await import('@solus/server/integrations/first-party')
-    expect(firstPartyFor({ authorizationEndpoint: 'https://accounts.google.com/o/oauth2/v2/auth', tokenEndpoint: 'https://oauth2.googleapis.com/token' }, 'solus:google-calendar')).toBe('google')
+    expect(firstPartyFor({ authorizationEndpoint: 'https://accounts.google.com/o/oauth2/v2/auth', tokenEndpoint: 'https://oauth2.googleapis.com/token' }, 'solus:google-forms')).toBe('google')
     expect(firstPartyOAuthClient('google')).toMatchObject({ clientId: 'solus-google', clientSecret: 'desktop-secret' })
     // GitHub's credential is the person's Solus GitHub connection, not an OAuth flow here.
     expect(firstPartyOAuthClient('github')).toBeNull()
@@ -110,8 +110,8 @@ describe('first-party clients on this host', () => {
       loopbackPort: 0,
       fetch: async (input) => String(input) === discover ? Response.json(google) : String(input) === SOLUS_CLIENT_ID_URL ? Response.json(SOLUS_CLIENT_METADATA) : new Response(null, { status: 404 }),
     })
-    const calendar: Integration = { ...GITHUB_MCP, id: 'int-cal', url: 'solus:google-calendar', auth: { kind: 'oauth', discover, registration: 'metadata-document', firstParty: 'google' } }
-    const result = await withActingScope({ identity: HOST_IDENTITY, personKey: 'member-1' }, () => oauth.start(calendar, { callbackBaseUrl: 'http://127.0.0.1:3001', fallbackHost: '127.0.0.1', fallbackPort: 3001 }))
+    const forms: Integration = { ...GITHUB_MCP, id: 'int-forms', url: 'solus:google-forms', auth: { kind: 'oauth', discover, registration: 'metadata-document', firstParty: 'google' } }
+    const result = await withActingScope({ identity: HOST_IDENTITY, personKey: 'member-1' }, () => oauth.start(forms, { callbackBaseUrl: 'http://127.0.0.1:3001', fallbackHost: '127.0.0.1', fallbackPort: 3001 }))
     if (result.kind !== 'waiting') throw new Error(`expected waiting, got ${result.kind}`)
     // WHY (§13.1): the vendor-verified app names Solus on the consent screen and holds the vendor's review.
     expect(new URL(result.url).searchParams.get('client_id')).toBe('solus-google')
@@ -119,7 +119,7 @@ describe('first-party clients on this host', () => {
 
   test('a Solus Calendar server signs in with Solus\'s Google app', async () => {
     const { probeAddress } = await import('@solus/server/integrations/integration-create')
-    expect(await probeAddress('solus:google-calendar')).toMatchObject({ outcome: 'oauth', auth: { firstParty: 'google' } })
+    expect(await probeAddress('solus:google-forms')).toMatchObject({ outcome: 'oauth', auth: { firstParty: 'google' } })
   })
 })
 

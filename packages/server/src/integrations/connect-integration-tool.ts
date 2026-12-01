@@ -8,7 +8,7 @@ import type { AgentTool, AgentToolResult } from '../execution/agents/tools/agent
 import { createLogger } from '../logger'
 import { currentPersonKey } from '../vault/acting-scope'
 import { CATALOG_UNAVAILABLE_MESSAGE, IntegrationCatalogUnavailableError, type IntegrationCatalog } from './catalog'
-import { GOOGLE_WORKSPACE_CATALOG, googleWorkspaceReplacement } from './google-workspace'
+import { GOOGLE_WORKSPACE_CATALOG, retiredGoogleConnectorMessage } from './google-workspace'
 import { IntegrationProbeRefusedError } from './integration-create'
 import { integrationGateway } from './integration-tools'
 
@@ -67,7 +67,7 @@ async function connectIntegration(service: string, sessionId: string | undefined
   const google = GOOGLE_WORKSPACE_CATALOG.find((entry) => isExactEntry(entry, service))
   const named = google
     ? installed.find((integration) => integration.url === google.url)
-    : installed.find((integration) => !googleWorkspaceReplacement(integration.url) && isInstalledService(integration, service))
+    : installed.find((integration) => !retiredGoogleConnectorMessage(integration.url) && isInstalledService(integration, service))
   if (named) return reportIntegrationConnection(named, sessionId)
 
   let entries: CatalogEntry[]

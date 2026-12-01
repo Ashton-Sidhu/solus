@@ -8,6 +8,7 @@ import { createLogger } from '../logger'
 import { runPlaceOf, type RunPlace } from './integration-places'
 import type { AgentTool } from '../execution/agents/tools/agent-tool'
 import type { IntegrationGateway, UpstreamTool } from './gateway'
+import { retiredGoogleConnectorMessage } from './google-workspace'
 import { mayRunCommands, type CommandStarter } from './command-admission'
 import { cliSkipLog, cliSkipOf, type CliSkip, type RunCliSkip } from './cli-skips'
 import { resourceAgentTools } from './resource-tools'
@@ -106,7 +107,8 @@ function withoutReplaced(integrations: Integration[]): Integration[] {
  */
 export async function integrationsForRun(source: Pick<IntegrationGateway, 'store'>, actor: Actor, place: RunPlace): Promise<Integration[]> {
   const mayRun = (integration: Integration) => integration.kind !== 'stdio' || mayRunCommands(actor.principal)
-  const integrations = source.store.list(recordScopeOf(actor.principal), ownerKeyOf(actor)).filter(mayRun)
+  const integrations = source.store.list(recordScopeOf(actor.principal), ownerKeyOf(actor))
+    .filter((integration) => !retiredGoogleConnectorMessage(integration.url) && mayRun(integration))
   const { codebase } = place
   if (!codebase) return integrations.filter((integration) => joinsProjectRun(integration, place.projectKey))
   // The members are read from the disk only when a project server needs them.
