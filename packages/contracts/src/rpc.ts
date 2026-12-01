@@ -48,14 +48,18 @@ export interface AssetCreateUrlRequest {
   assetId?: string
   /** Serve a file in the checkout or this draft/session’s upload folder as a download. */
   download?: boolean
+  /** Download a video that can be served by the media signer. */
+  videoDownload?: boolean
   /** Checkout root for a download from Files. */
   cwd?: string
-  /** Suggested download name for a stored attachment. */
+  /** Suggested download name for a stored attachment or video download. */
   name?: string
 }
 
 export interface AssetCreateUrlResult {
   imageDimensions?: { width: number; height: number }
+  /** The host will send this video as an attachment. Older hosts omit this. */
+  isVideoDownload?: true
   relativeUrl: string
   expiresAt: number
 }

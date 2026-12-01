@@ -1,11 +1,13 @@
 <script lang="ts">
   import {
+    Download as DownloadIcon,
     RotateCw as RotateCwIcon,
     TriangleAlert as TriangleAlertIcon,
     ExternalLink as ExternalLinkIcon,
   } from "@lucide/svelte";
   import { Button } from "../button";
   import { cn } from "../../../lib/tw";
+  import { toasts } from "../../../lib/toasts";
   import {
     VIDEO_PRELOAD_ROOT_MARGIN,
     shouldPauseWhenHidden,
@@ -21,13 +23,14 @@
      *  (a renewed signed URL) keeps the playhead; key the player on the video's
      *  identity when it can show a different video. */
     src: string | null;
-    /** Names the video for assistive technology and the download. */
+    /** Names the video for assistive technology. */
     label: string;
     poster?: string;
     /** The source could not be resolved at all, so there is nothing to load. */
     sourceFailed?: boolean;
     /** Get a fresh source after a failure. Rejects when there still is none. */
     onRetry?: () => Promise<void>;
+    onDownload?: () => Promise<void>;
     class?: string;
   }
 
@@ -37,6 +40,7 @@
     poster,
     sourceFailed = false,
     onRetry,
+    onDownload,
     class: className,
   }: Props = $props();
 
@@ -45,6 +49,7 @@
   let playingSrc = $state<string | null>(null);
   let failedSrc = $state<string | null>(null);
   let isRetrying = $state(false);
+  let isDownloading = $state(false);
   let loadAttempt = $state(0);
   // Where the user left the playhead. Not reactive: only the next load reads it.
   let savedTime = 0;
@@ -155,6 +160,18 @@
       isRetrying = false;
     }
   }
+
+  async function download() {
+    if (!onDownload || isDownloading) return;
+    isDownloading = true;
+    try {
+      await onDownload();
+    } catch (error) {
+      toasts.error("Could not download video", { description: error instanceof Error ? error.message : undefined });
+    } finally {
+      isDownloading = false;
+    }
+  }
 </script>
 
 <!-- A span, so the player is valid where Markdown puts an image: inside a
@@ -190,7 +207,7 @@
             href={src}
             target="_blank"
             rel="noopener noreferrer"
-            download={label || undefined}
+            download={onDownload ? undefined : label || undefined}
             class="pointer-coarse:tap-area "
           >
             <ExternalLinkIcon aria-hidden="true" />
@@ -208,6 +225,7 @@
         {poster}
         aria-label={label || "Video"}
         controls
+        controlslist={onDownload ? "nodownload" : undefined}
         playsinline
         preload={videoPreload(isNearViewport)}
         class="block aspect-video w-full rounded-lg bg-black object-contain"
@@ -225,5 +243,18 @@
       aria-label="Loading video"
       class="block aspect-video w-full rounded-lg bg-(--solus-surface-primary)"
     ></span>
+  {/if}
+  {#if onDownload && (src || sourceFailed)}
+    <Button
+      size="icon-sm"
+      variant="secondary"
+      class="absolute top-2 right-2 pointer-coarse:tap-area"
+      aria-label={isDownloading ? "Preparing download" : "Download video"}
+      title={isDownloading ? "Preparing download" : "Download video"}
+      disabled={isDownloading}
+      onclick={download}
+    >
+      <DownloadIcon aria-hidden="true" />
+    </Button>
   {/if}
 </span>

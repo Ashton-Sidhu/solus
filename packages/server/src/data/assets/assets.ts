@@ -260,8 +260,15 @@ export async function createAssetUrl(
   }
   const targetStat = await stat(target)
   if (!targetStat.isFile()) throw new Error('Only files can be served as assets.')
+  const mediaType = mediaTypeFor(target)
+  const expiresAt = (options.now ?? Date.now()) + (options.ttlMs ?? ASSET_URL_TTL_MS)
+  if (request.videoDownload === true) {
+    if (mediaType?.kind !== 'video') throw new Error('This asset is not a video.')
+    const name = request.name || (assetId ? `video${extname(target)}` : basename(target))
+    return { ...signFileDownload(target, name, targetStat, expiresAt, options.secret), isVideoDownload: true }
+  }
   let hostMime: string | undefined
-  if (!assetId && !mediaTypeFor(target)) {
+  if (!assetId && !mediaType) {
     hostMime = (await sniffRasterImageMime(target)) ?? undefined
     if (!hostMime) {
       const sessionId = ctx?.session.sessionId || ctx?.session.draftId
@@ -273,8 +280,6 @@ export async function createAssetUrl(
     }
   }
 
-  const now = options.now ?? Date.now()
-  const expiresAt = now + (options.ttlMs ?? ASSET_URL_TTL_MS)
   const payload: AssetTokenPayload = {
     path: target,
     expiresAt,
@@ -285,7 +290,7 @@ export async function createAssetUrl(
   const token = signToken(payload, options.secret ?? getAssetSigningSecret())
   return {
     relativeUrl: `/api/assets/${token}`, expiresAt,
-    ...await imageFrame(target, hostMime ?? mediaTypeFor(target)?.mime),
+    ...await imageFrame(target, hostMime ?? mediaType?.mime),
   }
 }
 
@@ -351,10 +356,16 @@ export async function createFileDownloadUrl(
   const file = await stat(target)
   if (!file.isFile()) throw new Error('Only files can be downloaded.')
   const expiresAt = (options.now ?? Date.now()) + ASSET_URL_TTL_MS
+  return signFileDownload(target, request.name ?? basename(path), file, expiresAt, options.secret)
+}
+
+function signFileDownload(
+  path: string, downloadName: string, file: { dev: number; ino: number }, expiresAt: number, secret?: Buffer,
+): AssetCreateUrlResult {
   const token = signToken({
-    path: target, expiresAt, mime: 'application/octet-stream',
-    downloadName: request.name ?? basename(path), uploadFile: { dev: file.dev, ino: file.ino },
-  } satisfies AssetTokenPayload, options.secret ?? getAssetSigningSecret())
+    path, expiresAt, mime: 'application/octet-stream',
+    downloadName, uploadFile: { dev: file.dev, ino: file.ino },
+  } satisfies AssetTokenPayload, secret ?? getAssetSigningSecret())
   return { relativeUrl: `/api/assets/${token}`, expiresAt }
 }
 

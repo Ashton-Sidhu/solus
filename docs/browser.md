@@ -37,3 +37,8 @@ the matching page, challenge and origin. Solus does not save them or put them in
 agent transcripts. Chromium may reuse an accepted login in the browser profile
 for its normal HTTP authentication scope. The prompt is disabled while raw
 Playwright protocol or channel logging is enabled on the host.
+
+## Download a recording
+
+In Solus desktop or web, select **Download video** in the upper-right corner
+of the recording player. Solus downloads the video to the device you are using.

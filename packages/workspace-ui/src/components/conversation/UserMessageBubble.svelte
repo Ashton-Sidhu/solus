@@ -418,7 +418,7 @@
       {#each videoAttachments as a (a.id)}
         <!-- The same corners and inner edge as a picture. -->
         <div class="w-80 max-w-[85%] overflow-hidden rounded-2xl outline-[0.5px] -outline-offset-1 outline-black/20 dark:outline-white/20">
-          <HostVideoPlayer request={videoRequest(a)} label={a.name} class="w-full" />
+          <HostVideoPlayer request={videoRequest(a)} label={a.name} downloadName={attachmentDownloadName(a)} class="w-full" />
         </div>
       {/each}
     </div>

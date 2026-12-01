@@ -5,7 +5,7 @@ import { serverConnections } from '@solus/client-core/server-connections'
 import type { IpcContext } from '@solus/contracts/types'
 import { hosts } from '../../../contexts/hosts/hosts.svelte'
 import { requestInputFocus } from '../../../lib/inputFocus'
-import { signedFileUrl } from '../../../lib/signed-file-download'
+import { signedFileUrl, startSignedFileDownload } from '../../../lib/signed-file-download'
 import { toasts } from '../../../lib/toasts'
 
 export function canSaveCheckoutFile(serverId: string): boolean {
@@ -35,22 +35,8 @@ export async function saveCheckoutFile(input: {
         activeOrganizationId() !== organizationId || !canSaveCheckoutFile(input.serverId)) {
       throw new Error('The file host changed connection. Try again.')
     }
-    const url = signedFileUrl(relativeUrl, origin)
-    if (localApi.downloadHostAsset) {
-      if (!await localApi.downloadHostAsset(url.href)) throw new Error('The desktop could not start the download.')
-      return
-    }
-    // The host sets Content-Disposition. The browser streams the download to disk.
-    const link = document.createElement('a')
-    link.href = url.href
-    link.download = ''
-    link.target = '_blank'
-    link.rel = 'noopener noreferrer'
-    link.referrerPolicy = 'no-referrer'
-    document.body.append(link)
-    link.click()
-    link.remove()
-    toasts.success('Download started')
+    await startSignedFileDownload(signedFileUrl(relativeUrl, origin))
+    if (!localApi.downloadHostAsset) toasts.success('Download started')
   } catch (error) {
     toasts.error('Could not save file', { description: error instanceof Error ? error.message : undefined })
   }
