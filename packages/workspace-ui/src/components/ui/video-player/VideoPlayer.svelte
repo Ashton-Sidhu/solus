@@ -1,11 +1,13 @@
 <script lang="ts">
   import {
     Download as DownloadIcon,
+    Ellipsis as EllipsisIcon,
     RotateCw as RotateCwIcon,
     TriangleAlert as TriangleAlertIcon,
     ExternalLink as ExternalLinkIcon,
   } from "@lucide/svelte";
   import { Button } from "../button";
+  import * as DropdownMenu from "../dropdown-menu";
   import { cn } from "../../../lib/tw";
   import { toasts } from "../../../lib/toasts";
   import {
@@ -45,6 +47,7 @@
   }: Props = $props();
 
   let videoEl = $state<HTMLVideoElement | null>(null);
+  let optionsButton = $state<HTMLButtonElement | null>(null);
   let isNearViewport = $state(false);
   let playingSrc = $state<string | null>(null);
   let failedSrc = $state<string | null>(null);
@@ -245,16 +248,27 @@
     ></span>
   {/if}
   {#if onDownload && (src || sourceFailed)}
-    <Button
-      size="icon-sm"
-      variant="secondary"
-      class="absolute top-2 right-2 pointer-coarse:tap-area"
-      aria-label={isDownloading ? "Preparing download" : "Download video"}
-      title={isDownloading ? "Preparing download" : "Download video"}
-      disabled={isDownloading}
-      onclick={download}
-    >
-      <DownloadIcon aria-hidden="true" />
-    </Button>
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger bind:ref={optionsButton}>
+        {#snippet child({ props })}
+          <Button
+            {...props}
+            size="icon-sm"
+            variant="secondary"
+            class="absolute top-2 right-2 pointer-coarse:tap-area"
+            aria-label="Video options"
+            title="Video options"
+          >
+            <EllipsisIcon aria-hidden="true" />
+          </Button>
+        {/snippet}
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Content align="end" class="w-max" portalProps={{ to: optionsButton?.closest("dialog") ?? undefined }}>
+        <DropdownMenu.Item disabled={isDownloading} onSelect={() => void download()}>
+          <DownloadIcon aria-hidden="true" />
+          {isDownloading ? "Preparing download…" : "Download video"}
+        </DropdownMenu.Item>
+      </DropdownMenu.Content>
+    </DropdownMenu.Root>
   {/if}
 </span>
