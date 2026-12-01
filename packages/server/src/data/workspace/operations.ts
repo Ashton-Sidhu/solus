@@ -26,13 +26,13 @@ export interface WorkspaceOperations {
   listSessions(context: WorkspaceRequestContext, query: WorkspaceSessionQuery): Promise<WorkspaceSessionPage>
   searchSessions(context: WorkspaceRequestContext, query: WorkspaceSessionSearchQuery): Promise<WorkspaceSessionSearchResult>
   admitSession(context: WorkspaceRequestContext, input: WorkspaceSessionAdmissionRequest): Promise<WorkspaceSessionAdmission>
-  getSession(context: WorkspaceRequestContext, sessionId: string, includeProviderHistory?: boolean): Promise<WorkspaceSession>
+  getSession(context: WorkspaceRequestContext, sessionId: string, includeProviderHistory?: boolean, includePullRequestDismissals?: boolean): Promise<WorkspaceSession>
   /** A prompt reached the session on its machine. */
   admitSessionTurn(context: WorkspaceRequestContext, sessionId: string): Promise<void>
   /** Settle a session for every person, or archive and snooze it in the caller's own list. */
   updateSession(context: WorkspaceRequestContext, sessionId: string, input: WorkspaceUpdateSession): Promise<WorkspaceSessionChanged>
   listSessionLinks(context: WorkspaceRequestContext, sessionId: string): Promise<WorkspaceSessionLinkList>
-  listSessionPullRequests(context: WorkspaceRequestContext, sessionId: string): Promise<WorkspaceSessionPullRequestList>
+  listSessionPullRequests(context: WorkspaceRequestContext, sessionId: string, includeDismissals?: boolean): Promise<WorkspaceSessionPullRequestList>
   /** Link a task or a session to another record; the same link again changes nothing. */
   putLink(context: WorkspaceRequestContext, input: WorkspaceLink): Promise<void>
   deleteLink(context: WorkspaceRequestContext, input: WorkspaceLinkDelete): Promise<void>

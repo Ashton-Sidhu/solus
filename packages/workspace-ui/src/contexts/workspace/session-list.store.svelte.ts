@@ -295,7 +295,8 @@ export class SessionListStore {
     } else {
       this.loadUnlistedRecord(serverId, sessionId, record, this.viewsBySession.get(sessionId) === previousView)
     }
-    sessionPullRequestsStore.adoptSession(serverId, sessionId, isListed ? record : null)
+    const isHome = record && (isSolusApiId(serverId) || this.homeOf(serverId, record) === serverId)
+    sessionPullRequestsStore.adoptSession(serverId, sessionId, isHome ? record : null)
   }
 
   private loadUnlistedRecord(serverId: string, sessionId: string, record: SessionRecord | null, viewIsCurrent: boolean): void {

@@ -163,9 +163,9 @@ const SESSION_RULES: SessionRules = {
     put: async ({ context, from, to, title, by }) => {
       await linkSessionPullRequest(from.sessionId, { url: pullRequestOf(to.url).url, title, source: context.actingAgent ? 'agent' : 'manual', by })
     },
-    delete: async ({ from, to }) => {
+    delete: async ({ from, to, by, organizationId }) => {
       const identity = pullRequestOf(to.url)
-      await unlinkSessionPullRequest(from.sessionId, identity.repository, identity.number)
+      await unlinkSessionPullRequest(from.sessionId, identity.repository, identity.number, { url: identity.url, by, organizationId })
     },
   },
 }

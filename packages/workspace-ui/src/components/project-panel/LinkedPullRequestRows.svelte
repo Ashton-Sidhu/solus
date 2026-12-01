@@ -13,6 +13,7 @@
     LoaderCircle as SpinnerIcon,
     PanelRight as PanelRightIcon,
     RefreshCw as RefreshIcon,
+    X as XIcon,
   } from "@lucide/svelte";
   import { onDestroy, untrack } from "svelte";
   import type { HostApi } from "@solus/client-core/host-api";
@@ -60,6 +61,7 @@
     watchedLink?: SessionPullRequestLink | null;
     /** The pull request left this branch's open set — the rail must re-read it. */
     onMerged: () => void;
+    onUnlink?: () => void;
     /** Open a new session draft for this branch with the prompt filled in —
      *  the rail's way of handing a blocker to an agent. */
     onAgentDraft: (prompt: string) => void;
@@ -74,6 +76,7 @@
     otherRepository = null,
     watchedLink = null,
     onMerged,
+    onUnlink,
     onAgentDraft,
   }: Props = $props();
 
@@ -624,6 +627,12 @@
       <LinkIcon />
       <span class="min-w-0 flex-1 truncate">Copy link</span>
     </DropdownMenu.Item>
+    {#if onUnlink}
+      <DropdownMenu.Item variant="destructive" onSelect={onUnlink}>
+        <XIcon />
+        <span class="min-w-0 flex-1 truncate">Unlink from session</span>
+      </DropdownMenu.Item>
+    {/if}
     <DropdownMenu.Separator />
     <DropdownMenu.Item disabled={requestingGuide} onSelect={openReviewGuide}>
       <EyeglassesIcon />

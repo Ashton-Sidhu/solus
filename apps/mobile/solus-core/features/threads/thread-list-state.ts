@@ -2,7 +2,7 @@ import type { AgentActivity } from "@solus/contracts/agent-activity";
 import type { AttentionEntry } from "@solus/contracts/attention-types";
 import type { HostApi } from "@solus/client-core/host-api";
 import type { HostEventSubscriber } from "@solus/client-core/host-event-subscriber";
-import type { SessionPullRequestLink, SessionPullRequestWatchOutcome } from "@solus/contracts/session-pull-requests";
+import type { SessionPullRequestState, SessionPullRequestWatchOutcome } from "@solus/contracts/session-pull-requests";
 import { EMPTY_SESSION_VIEW, UNSETTLED_SESSION_STATE, type SessionChange, type SessionState, type SessionView } from "@solus/contracts/session-state";
 import { sessionExecutionStatus, type SessionExecution } from "@solus/contracts/session-execution";
 import type { PinnedSession, SessionStatus } from "@solus/contracts/types";
@@ -91,7 +91,7 @@ export class ThreadListState {
   private readonly agentActivity = new Map<string, AgentActivity>();
   private readonly statusSince = new Map<string, number>();
   private readonly viewedAt = new Map<string, number | null>();
-  private readonly pullRequests = new Map<string, ReadonlyArray<SessionPullRequestLink>>();
+  private readonly pullRequests = new Map<string, SessionPullRequestState>();
   private readonly watched = new WeakSet<ThreadListConnection>();
   /** A stable snapshot, replaced only when something changes. */
   private snapshot: ThreadListV2Facts = EMPTY_FACTS;
@@ -335,11 +335,12 @@ export class ThreadListState {
     sessionId: string,
     target: { readonly repository: string; readonly number: number },
   ): Promise<void> {
-    await this.requireConnection(hostId).api.sessionPullRequestDelete(sessionId, {
+    const connection = this.requireConnection(hostId);
+    await connection.api.sessionPullRequestDelete(sessionId, {
       repository: target.repository,
       number: target.number,
     });
-    await this.refreshPullRequests(hostId, sessionId);
+    if (this.connectionFor(hostId) === connection) await this.refreshPullRequests(hostId, sessionId);
   }
 
   /** Name a session; an empty name goes back to the derived title. */
@@ -497,11 +498,11 @@ export class ThreadListState {
     const key = threadKey(hostId, sessionId);
     const read = Symbol();
     this.prReads.set(key, read);
-    const links = await connection.api.sessionPullRequests(sessionId).catch(() => null);
+    const state = await connection.api.sessionPullRequests(sessionId).catch(() => null);
     if (this.prReads.get(key) !== read) return;
     this.prReads.delete(key);
-    if (!links || this.connectionFor(hostId) !== connection) return;
-    this.pullRequests.set(key, links);
+    if (!state || this.connectionFor(hostId) !== connection) return;
+    this.pullRequests.set(key, state);
     this.lastRowChange = { previous: this.snapshot, keys: [key] };
     this.snapshot = { ...this.snapshot, pullRequests: new Map(this.pullRequests) };
     this.changes.notify();

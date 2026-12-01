@@ -19,7 +19,7 @@ import type { Activity } from './activity'
 import type { ResourceRole, ShareSummary } from './sharing'
 import type { SessionState, SessionView } from './session-state'
 import type { SessionExecution } from './session-execution'
-import type { SessionPullRequestLink } from './session-pull-requests'
+import type { SessionPullRequestIdentity, SessionPullRequestLink } from './session-pull-requests'
 import type { MediaType } from './media-types'
 import type { WorktreeBranchNaming } from './worktree-branch-naming'
 import type { ExecutionPreferenceSnapshot, ExecutionPreferences } from './settings'
@@ -2984,6 +2984,7 @@ export interface SessionRecord {
   listed?: boolean
   /** The pull requests the session works on, with what PR sync last saw. */
   pullRequests?: SessionPullRequestLink[]
+  dismissedPullRequests?: SessionPullRequestIdentity[]
   /** A question that does not block the turn waits for the person, as the
    *  host read it with the record. A client that has no live status since it
    *  connected reads it here. Absent when none waits. */
@@ -3001,7 +3002,7 @@ export type SessionRecordDelegation = Omit<SessionDelegation, 'parentSessionId' 
 
 /** `sessionRecordUpsert`: a field left out keeps the stored value; `lastActivityAt`
  *  is always the caller's. The organization is the caller's, never an argument. */
-export interface SessionRecordUpsert extends Partial<Omit<SessionRecord, 'sessionId' | 'provider' | 'earlierProviders' | 'projectPath' | 'lastActivityAt' | 'organizationId' | 'publication' | 'ownerKey' | 'state' | 'view' | 'listed' | 'pullRequests' | 'role' | 'sharedBy' | 'grantedAt'>> {
+export interface SessionRecordUpsert extends Partial<Omit<SessionRecord, 'sessionId' | 'provider' | 'earlierProviders' | 'projectPath' | 'lastActivityAt' | 'organizationId' | 'publication' | 'ownerKey' | 'state' | 'view' | 'listed' | 'pullRequests' | 'dismissedPullRequests' | 'role' | 'sharedBy' | 'grantedAt'>> {
   sessionId: string
   provider: AgentId
   projectPath: string

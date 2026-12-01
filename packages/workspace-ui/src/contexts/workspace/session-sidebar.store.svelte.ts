@@ -28,7 +28,6 @@ import {
   type ProjectSummary,
   type SidebarLinkedIssue,
   type SidebarSession,
-  type MountedPrObservation,
   type PrChoice,
 } from '../../components/session/lib/sidebar-rows'
 import { draftTitle, sessionDraftTitle, type DraftRow } from '../../components/session/lib/draft-list'
@@ -72,6 +71,7 @@ import { isSolusApiId } from '@solus/contracts/uplink'
 import { mergeSessionHomes, type SessionHomeHosts } from '../../components/session/lib/session-home'
 import { snoozeWakeDelay } from '../../components/session/lib/snooze'
 import { subscribeAllHosts } from '@solus/client-core/host-events'
+import { pullRequestIdentityOf } from '@solus/contracts/session-pull-requests'
 import { sessionPrLink, sessionPullRequestsStore } from '../prs/session-pull-requests.store.svelte'
 import { sessionListStore, type ListedSession, type SessionListTarget } from './session-list.store.svelte'
 import { SessionUnavailableError } from './session-errors'
@@ -863,7 +863,7 @@ export class SessionSidebarStore {
     if (!serverId) return []
     return this.withRequiredChecks(serverId, dedupePrChoices([
       ...this.sessionPrChoices(this.sessionIdOfRow(task), serverId, task.projectKey),
-      ...this.mountedPrChoices(task.tabIds, serverId, task.projectKey),
+      ...this.mountedPrChoices(this.sessionIdOfRow(task), task.tabIds, serverId, task.projectKey),
     ]))
   }
 
@@ -872,7 +872,7 @@ export class SessionSidebarStore {
   prChoicesForSession(serverId: string, sessionId: string, tabId: string | null): PrChoice[] {
     return this.withRequiredChecks(serverId, dedupePrChoices([
       ...this.sessionPrChoices(sessionId, serverId, null),
-      ...this.mountedPrChoices(tabId ? [tabId] : [], serverId, null),
+      ...this.mountedPrChoices(sessionId, tabId ? [tabId] : [], serverId, null),
     ]))
   }
 
@@ -898,14 +898,15 @@ export class SessionSidebarStore {
   }
 
   /**
-   * Removes a session's pull request, or null when the session has no link to
-   * remove: a pull request read only from the checkout's branch is not linked.
+   * Remove a session's pull request, including one shown from its checkout.
    */
   pullRequestUnlink(serverId: string | null, sessionId: string | null, choice: PrChoice): (() => Promise<void>) | null {
-    const link = sessionPullRequestsStore.linksFor(sessionId)
-      .find((candidate) => candidate.number === choice.number && candidate.repository === choice.targetScope.toLowerCase())
-    if (!link || !serverId) return null
-    return () => sessionPullRequestsStore.unlink(serverId, link)
+    if (!sessionId || !serverId || !canDriveSession(serverId, sessionId, 'edit')) return null
+    const identity = sessionPullRequestsStore.linksFor(sessionId)
+      .find((link) => link.repository === choice.targetScope.toLowerCase() && link.number === choice.number)
+      ?? (choice.url ? pullRequestIdentityOf(choice.url) : null)
+    if (!identity) return null
+    return () => sessionPullRequestsStore.unlink(serverId, { sessionId, ...identity })
   }
 
   /** The one session a session row stands for. */
@@ -935,30 +936,18 @@ export class SessionSidebarStore {
    * tab — a derived chip, not a claim. A worktree's observation is durable and
    * arrives through `sessionPrChoices` instead, where deduplication meets it.
    */
-  private mountedPrChoices(tabIds: readonly string[], serverId: string, projectKey: string | null): PrChoice[] {
-    return this.mountedPrObservations(tabIds).flatMap((observation) => {
-      const parsedUrl = observation.prUrl ? parseGitHubPullRequestUrl(observation.prUrl) : null
+  private mountedPrChoices(sessionId: string | null, tabIds: readonly string[], serverId: string, projectKey: string | null): PrChoice[] {
+    return tabIds.flatMap((tabId) => {
+      const session = this.session.sessionFor(tabId)
+      if (!session) return []
+      const url = this.session.environment.environmentFor(session.run).status?.prUrl
+      if (!url || sessionPullRequestsStore.isDismissed(sessionId, url)) return []
+      const parsedUrl = parseGitHubPullRequestUrl(url)
       if (!parsedUrl) return []
       const pr = this.pullRequestProjects.linkedPr(serverId, {
         number: parsedUrl.number, url: parsedUrl.url,
       }, projectKey)
       return pr ? [pr] : []
-    })
-  }
-
-  /** The Git section's detailed status is the canonical detector for mounted
-   * sessions. The sidebar reads that same result instead of maintaining a
-   * second branch-to-PR opinion. */
-  private mountedPrObservations(tabIds: readonly string[]): MountedPrObservation[] {
-    return tabIds.flatMap((tabId) => {
-      const session = this.session.sessionFor(tabId)
-      if (!session) return []
-      const environment = this.session.environment.environmentFor(session.run)
-      const status = environment.status
-      return [{
-        prUrl: status === undefined ? undefined : status?.prUrl ?? null,
-        isolatedCheckout: environment.isolated,
-      }]
     })
   }
 

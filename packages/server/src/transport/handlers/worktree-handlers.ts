@@ -355,7 +355,7 @@ export function registerWorktreeHandlers(server: SolusServer, deps: WorktreeDeps
     }
     const pullRequest = result.pullRequest
     const sessionId = ctx.session.agentSessionId ? ctx.session.sessionId : null
-    if (sessionId && pullRequest.status !== 'skipped' && pullRequest.url) {
+    if (sessionId && pullRequest.status === 'created' && pullRequest.url) {
       // Solus opened this pull request from the session, so the session owns
       // the link; its task, when it has one, reads it from there.
       const by = attributionOf(handlerCtx.actor, { sessionId, provider: ctx.session.provider ?? undefined })

@@ -17,7 +17,7 @@ function fakeHome() {
   const events = new HostEventSubscriber()
   const reads: string[] = []
   const api = asHostApi({
-    sessionPullRequests: async (sessionId: string) => { reads.push(sessionId); return [link(sessionId)] },
+    sessionPullRequests: async (sessionId: string) => { reads.push(sessionId); return { items: [link(sessionId)] } },
   })
   const apiFor = spyOn(serverConnections, 'apiFor').mockImplementation(() => api)
   const eventsFor = spyOn(serverConnections, 'eventsFor').mockImplementation(() => events)
@@ -76,7 +76,7 @@ test('stopping a watch asks the host that runs the session, then reads the links
     },
     sessionPullRequests: async (sessionId: string) => {
       reads.push(serverId)
-      return [{ ...link(sessionId), ...(watched ? { watch: { startedAt: 1 } } : {}) }]
+      return { items: [{ ...link(sessionId), ...(watched ? { watch: { startedAt: 1 } } : {}) }] }
     },
   })
   const apiFor = spyOn(serverConnections, 'apiFor').mockImplementation((serverId: string) => {
@@ -94,4 +94,24 @@ test('stopping a watch asks the host that runs the session, then reads the links
     expect(reads).toEqual(['organization'])
     expect(store.linksFor('s')[0]!.watch).toBeUndefined()
   } finally { apiFor.mockRestore(); eventsFor.mockRestore() }
+})
+
+test('a session dismissal filters only that checkout PR and clears on relink', async () => {
+  const store = new SessionPullRequestsStore()
+  const checkoutUrl = 'https://github.com/Acme/Web/pull/1'
+  const otherRepoUrl = 'https://github.com/Acme/Api/pull/1'
+  const dismissal = { repository: 'github.com/acme/web', number: 1 }
+  const dismissed = { sessionId: 's', dismissedPullRequests: [dismissal] }
+  store.adopt('host', [dismissed, { sessionId: 'same-checkout' }])
+  expect(store.isDismissed('s', checkoutUrl)).toBe(true)
+  expect(store.isDismissed('s', otherRepoUrl)).toBe(false)
+  expect(store.isDismissed('same-checkout', checkoutUrl)).toBe(false)
+  expect(store.linksFor('s')).toEqual([])
+
+  // An unlisted session can still have an open tab with the checkout status.
+  store.adoptSession('host', 's', dismissed)
+  expect(store.isDismissed('s', checkoutUrl)).toBe(true)
+  store.adoptSession('host', 's', { sessionId: 's', pullRequests: [link('s')] })
+  expect(store.isDismissed('s', checkoutUrl)).toBe(false)
+  expect(store.linksFor('s')).toEqual([link('s')])
 })

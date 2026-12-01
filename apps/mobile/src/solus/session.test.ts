@@ -351,9 +351,9 @@ it("uses the record's Git badge on first load and replaces it when the host chan
     sessionId: session.sessionId, repository: link.repository, source: link.source, linkedAt: 2000,
     number: 8, url: "https://github.com/acme/app/pull/8", title: "Follow-up",
   };
-  const multiple = project(rows, { ...facts, pullRequests: new Map([["one", [link, pending]]]) })[0]!;
+  const multiple = project(rows, { ...facts, pullRequests: new Map([["one", { items: [link, pending] }]]) })[0]!;
   expect(resolveThreadPrBadgeAction(presentThreadLinkedPullRequests(multiple.pullRequests)!).kind).toBe("list");
-  const removed = project(rows, { ...facts, pullRequests: new Map([["one", []]]) })[0]!;
+  const removed = project(rows, { ...facts, pullRequests: new Map([["one", { items: [] }]]) })[0]!;
   expect(presentThreadLinkedPullRequests(removed.pullRequests)).toBeNull();
 });
 
@@ -433,20 +433,24 @@ it("reads back the links after link, watch and unlink on the selected host", asy
   const sessionPullRequestDelete = vi.fn(async () => {});
   const sessionPullRequestWatch = vi.fn(async () => "started" as const);
   const sessionPullRequests = vi.fn<ThreadListConnection["api"]["sessionPullRequests"]>()
-    .mockResolvedValueOnce([link])
-    .mockResolvedValueOnce([{ ...link, watch: { startedAt: 2000 } }])
-    .mockResolvedValueOnce([]);
+    .mockResolvedValueOnce({ items: [link] })
+    .mockResolvedValueOnce({ items: [{ ...link, watch: { startedAt: 2000 } }] })
+    .mockResolvedValueOnce({ items: [], dismissed: [target] })
+    .mockResolvedValueOnce({ items: [link] });
   const { state } = threadListHost({
     sessionPullRequestPut, sessionPullRequestDelete, sessionPullRequestWatch, sessionPullRequests,
   });
   const links = () => state.facts().pullRequests.get(threadKey("mac", "session"));
   await state.linkPullRequest("mac", "session", url);
   expect(sessionPullRequestPut).toHaveBeenCalledWith("session", url);
-  expect(links()).toEqual([link]);
+  expect(links()?.items).toEqual([link]);
   await state.setWatching("mac", "session", target, true);
   expect(sessionPullRequestWatch).toHaveBeenCalledWith("session", target.repository, 7, true);
-  expect(links()?.[0]?.watch?.startedAt).toBe(2000);
+  expect(links()?.items[0]?.watch?.startedAt).toBe(2000);
   await state.unlinkPullRequest("mac", "session", target);
   expect(sessionPullRequestDelete).toHaveBeenCalledWith("session", target);
-  expect(links()).toEqual([]);
+  expect(links()).toEqual({ items: [], dismissed: [target] });
+  expect(state.facts().pullRequests.get(threadKey("mac", "other-session"))).toBeUndefined();
+  await state.linkPullRequest("mac", "session", url);
+  expect(links()).toEqual({ items: [link] });
 });

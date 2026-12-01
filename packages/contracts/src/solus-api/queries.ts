@@ -26,7 +26,10 @@ export const workspaceWorkSearchQuerySchema = z.strictObject({
 })
 /** The most session ids one `listSessions` request may name. */
 export const WORKSPACE_SESSION_IDS_MAX = 100
-export const workspaceSessionGetQuerySchema = z.strictObject({
+export const workspaceSessionPullRequestQuerySchema = z.strictObject({
+  includePullRequestDismissals: z.literal('true').optional(),
+})
+export const workspaceSessionGetQuerySchema = workspaceSessionPullRequestQuerySchema.extend({
   includeProviderHistory: z.literal('true').optional(),
 })
 export const workspaceSessionQuerySchema = workspaceSessionGetQuerySchema.extend({
@@ -53,7 +56,7 @@ export const workspaceSessionQuerySchema = workspaceSessionGetQuerySchema.extend
 })
 /** The sessions a caller may open that match a query (docs/plans/unified-search.md):
  *  every word in the session's name, its metadata or any of its messages. Paged by `offset`. */
-export const workspaceSessionSearchQuerySchema = z.strictObject({
+export const workspaceSessionSearchQuerySchema = workspaceSessionPullRequestQuerySchema.extend({
   q: z.string().trim().min(1).max(500),
   /** One project root and its worktrees; omit to search every project. */
   projectRoot: z.string().max(4096).optional(),

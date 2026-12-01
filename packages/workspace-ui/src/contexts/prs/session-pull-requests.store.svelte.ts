@@ -1,5 +1,5 @@
 import { SvelteMap } from 'svelte/reactivity'
-import type { SessionPullRequestLink, SessionPullRequestWatchOutcome } from '@solus/contracts/session-pull-requests'
+import { isSessionPullRequestDismissed, type SessionPullRequestLink, type SessionPullRequestState, type SessionPullRequestWatchOutcome } from '@solus/contracts/session-pull-requests'
 import type { IssueSidebarPrLink } from '@solus/contracts/task-types'
 import type { SessionRecord } from '@solus/contracts/types'
 import { serverConnections } from '@solus/client-core/server-connections'
@@ -14,46 +14,51 @@ import { keepEqual } from '@solus/client-core/keep-equal'
  * home that announced it. A task's pull requests are not here: the home
  * answers those with the task, from the links of the task's sessions.
  */
-/** How many unlisted sessions `linksFor` remembers. */
-const MAX_UNLISTED_SHOWN = 64
+type SessionPullRequestRecord = Pick<SessionRecord, 'sessionId' | 'pullRequests' | 'dismissedPullRequests'>
+
+/** Limit the open-session history independently of the session list. */
+const MAX_SHOWN_SESSIONS = 64
 
 export class SessionPullRequestsStore {
-  /** Links by stable session id. A session with none has no entry. */
-  private linksBySession = new SvelteMap<string, SessionPullRequestLink[]>()
+  private stateBySession = new SvelteMap<string, SessionPullRequestState>()
+  private reads = new Map<string, symbol>()
   /** The home each listed session's links came from. */
   private homeBySession = new Map<string, string>()
   private watchedServerIds = new Set<string>()
-  /** Sessions a surface asked for that no list has named yet. */
-  private unlistedShown = new Set<string>()
+  /** Recent sessions a surface has read, including sessions outside the list. */
+  private shownSessions = new Set<string>()
 
   /** Take the links a home's session list carries. A listed session of this
    *  home that has none now has none here. */
-  adopt(homeServerId: string, records: readonly Pick<SessionRecord, 'sessionId' | 'pullRequests'>[]): void {
+  adopt(homeServerId: string, records: readonly SessionPullRequestRecord[]): void {
     this.watchHost(homeServerId)
     const answered = new Set(records.map((record) => record.sessionId))
     for (const [sessionId, home] of this.homeBySession) {
       if (home !== homeServerId || answered.has(sessionId)) continue
+      if (this.shownSessions.has(sessionId) && this.stateBySession.get(sessionId)?.dismissed?.length) {
+        void this.refresh(homeServerId, sessionId)
+        continue
+      }
       this.homeBySession.delete(sessionId)
-      this.linksBySession.delete(sessionId)
+      this.stateBySession.delete(sessionId)
     }
     for (const record of records) this.take(homeServerId, record)
   }
 
-  /** Take one session a home read again on its own; null when it left that home's list. */
-  adoptSession(homeServerId: string, sessionId: string, record: Pick<SessionRecord, 'sessionId' | 'pullRequests'> | null): void {
+  /** Take one session a home read again on its own; null when that home no longer supplies it. */
+  adoptSession(homeServerId: string, sessionId: string, record: SessionPullRequestRecord | null): void {
     this.watchHost(homeServerId)
     if (record) {
       this.take(homeServerId, record)
     } else if (this.homeBySession.get(sessionId) === homeServerId) {
       this.homeBySession.delete(sessionId)
-      this.linksBySession.delete(sessionId)
+      this.stateBySession.delete(sessionId)
     }
   }
 
-  private take(homeServerId: string, record: Pick<SessionRecord, 'sessionId' | 'pullRequests'>): void {
-    this.unlistedShown.delete(record.sessionId)
+  private take(homeServerId: string, record: SessionPullRequestRecord): void {
     this.homeBySession.set(record.sessionId, homeServerId)
-    this.write(record.sessionId, record.pullRequests ?? [])
+    this.write(record.sessionId, { items: record.pullRequests ?? [], dismissed: record.dismissedPullRequests })
   }
 
   /** Each home announces its own changes, so each is subscribed once. A host
@@ -65,18 +70,17 @@ export class SessionPullRequestsStore {
     this.watchedServerIds.add(serverId)
     serverConnections.eventsFor(serverId).subscribe('session.pullRequestsChanged', ({ sessionId }) => {
       const home = this.homeBySession.get(sessionId)
-      if (home === serverId || (!home && this.unlistedShown.has(sessionId))) void this.refresh(serverId, sessionId)
+      if (home === serverId || (!home && this.shownSessions.has(sessionId))) void this.refresh(serverId, sessionId)
     })
   }
 
-  /** Remember an unlisted session a surface asked for. Not reactive: it only
-   *  decides which announcements are read. The oldest go first. */
-  private rememberUnlisted(sessionId: string): void {
-    if (this.homeBySession.has(sessionId) || this.unlistedShown.has(sessionId)) return
-    this.unlistedShown.add(sessionId)
-    if (this.unlistedShown.size <= MAX_UNLISTED_SHOWN) return
-    const oldest = this.unlistedShown.values().next().value
-    if (oldest !== undefined) this.unlistedShown.delete(oldest)
+  /** Remember sessions read by a surface, in case they leave the list while open. */
+  private rememberShown(sessionId: string): void {
+    if (this.shownSessions.has(sessionId)) return
+    this.shownSessions.add(sessionId)
+    if (this.shownSessions.size <= MAX_SHOWN_SESSIONS) return
+    const oldest = this.shownSessions.values().next().value
+    if (oldest !== undefined) this.shownSessions.delete(oldest)
   }
 
   /** The home of a session's links: the one its list named, else the machine the caller acts through. */
@@ -87,22 +91,37 @@ export class SessionPullRequestsStore {
   private async refresh(serverId: string, sessionId: string): Promise<void> {
     const home = this.homeFor(serverId, sessionId)
     const api = serverConnections.apiFor(home)
-    const links = await api.sessionPullRequests(sessionId).catch(() => null)
-    if (!links || serverConnections.apiFor(home) !== api) return
-    this.write(sessionId, links)
+    const read = Symbol()
+    this.reads.set(sessionId, read)
+    const state = await api.sessionPullRequests(sessionId).catch(() => null)
+    if (this.reads.get(sessionId) !== read) return
+    this.reads.delete(sessionId)
+    if (!state || this.homeFor(serverId, sessionId) !== home || serverConnections.apiFor(home) !== api) return
+    this.write(sessionId, state)
   }
 
   /** Equal links keep the held list, so a reload changes no linked pull request reader. */
-  private write(sessionId: string, links: SessionPullRequestLink[]): void {
-    if (links.length) this.linksBySession.set(sessionId, keepEqual(links, this.linksBySession.get(sessionId) ?? links))
-    else this.linksBySession.delete(sessionId)
+  private write(sessionId: string, { items, dismissed }: SessionPullRequestState): void {
+    if (!items.length && !dismissed?.length) {
+      this.stateBySession.delete(sessionId)
+      return
+    }
+    const held = this.stateBySession.get(sessionId)
+    const next = { items: keepEqual(items, held?.items ?? items), dismissed }
+    this.stateBySession.set(sessionId, keepEqual(next, held ?? next))
   }
 
   /** The links of one session. */
   linksFor(sessionId: string | null | undefined): SessionPullRequestLink[] {
     if (!sessionId) return []
-    this.rememberUnlisted(sessionId)
-    return this.linksBySession.get(sessionId) ?? []
+    this.rememberShown(sessionId)
+    return this.stateBySession.get(sessionId)?.items ?? []
+  }
+
+  isDismissed(sessionId: string | null | undefined, url: string | null | undefined): boolean {
+    if (!sessionId) return false
+    this.rememberShown(sessionId)
+    return isSessionPullRequestDismissed(this.stateBySession.get(sessionId)?.dismissed, url)
   }
 
   /** Link a pull request to a session by its URL, at the session's home. */

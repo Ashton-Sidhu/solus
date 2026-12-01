@@ -47,6 +47,7 @@ export interface GitRepositorySetup {
   repository: GitRepositoryStatus | null | undefined
   /** Whether the host has a usable GitHub connection, or null while unknown. */
   githubConnected: boolean | null
+  branchPullRequestDismissed?: boolean
 }
 
 const NO_REMOTE_REASON = 'This project has no remote. Publish it from Pull requests.'
@@ -165,7 +166,7 @@ export function gitPublishModel(
       hasWork: !changesReason || hasUnpushed,
     },
     pullRequest: {
-      primary: pullRequestPrimary(status),
+      primary: pullRequestPrimary(status, setup.branchPullRequestDismissed),
       steps: [createPullRequestStepFor(status)],
     },
     sync: { disabled: false },
@@ -215,7 +216,7 @@ function createPullRequestStepFor(status: GitState): GitMenuStep {
   return createPullRequestStep(!!reason, reason)
 }
 
-function pullRequestPrimary(status: GitState): GitPrimaryAction {
+function pullRequestPrimary(status: GitState, dismissed = false): GitPrimaryAction {
   const isDefaultBranch = status.branch === status.targetBranch
   if (status.behindCount > 0) {
     return { kind: 'sync', label: 'Sync before publishing' }
@@ -234,6 +235,7 @@ function pullRequestPrimary(status: GitState): GitPrimaryAction {
   }
   if (status.prUrl) {
     if (status.aheadCount > 0) return { kind: 'run', label: 'Push pull request updates', action: 'push' }
+    if (dismissed) return { kind: 'disabled', label: 'Pull requests', reason: 'This branch already has a pull request.' }
     return { kind: 'view', label: 'View pull request', url: status.prUrl }
   }
   if (isDefaultBranch) {

@@ -203,3 +203,34 @@ test('the session links route lists all kinds from the remote home and checks re
   for (const target of targets) expect(after.items).not.toContainEqual(expect.objectContaining({ target }))
   for (const { from: target } of taskLinks) expect(after.items).not.toContainEqual(expect.objectContaining({ target }))
 })
+
+test('a checkout-only pull request stays dismissed for one session until explicit relink', async () => {
+  const url = 'https://github.com/Acme/app/pull/96'
+  const from = { kind: 'session' as const, id: 's1' }
+  const to = { kind: 'pr' as const, url }
+  const identity = { repository: 'github.com/acme/app', number: 96 }
+  const { linkSessionPullRequest } = await import('@solus/server/data/sessions/session-pull-requests')
+  const { upsertSessionRecord } = await import('@solus/server/data/sessions/session-records')
+  await upsertSessionRecord('A', { sessionId: 'same-checkout', provider: 'codex', projectPath: '-repo', runnerHostId: 'runner-A', lastActivityAt: Date.now() }, { organizationId: 'A', published: true, ownerKey: 'alice' })
+
+  await expect(operations.deleteLink(bob, { from, to })).rejects.toMatchObject({ status: 404 })
+  expect((await operations.listSessionPullRequests(alice, 's1', true)).dismissed ?? []).not.toContainEqual(identity)
+  await operations.deleteLink(alice, { from, to })
+  await operations.deleteLink(alice, { from, to })
+  expect(await operations.listSessionPullRequests(alice, 's1', true)).toMatchObject({ dismissed: expect.arrayContaining([identity]) })
+  expect((await operations.getSession(alice, 's1', false, true)).dismissedPullRequests).toContainEqual(identity)
+  const read = (path: string) => app.request('/v1' + path, { headers: { Authorization: 'Bearer alice' } }).then(response => response.json())
+  expect(await read('/sessions/s1')).not.toHaveProperty('dismissedPullRequests')
+  expect(await read('/sessions/s1?includePullRequestDismissals=true')).toMatchObject({ dismissedPullRequests: expect.arrayContaining([identity]) })
+  expect(await read('/sessions/s1/pull-requests')).not.toHaveProperty('dismissed')
+  expect(await read('/sessions/s1/pull-requests?includePullRequestDismissals=true')).toMatchObject({ dismissed: expect.arrayContaining([identity]) })
+  expect(await linkSessionPullRequest('s1', { url, source: 'branch', by: { kind: 'system' } })).toBe(false)
+  expect(await linkSessionPullRequest('s1', { url, source: 'manual', preserveDismissal: true, by: { kind: 'system' } })).toBe(false)
+  expect(await linkSessionPullRequest('same-checkout', { url, source: 'branch', by: { kind: 'system' } })).toBe(true)
+  expect(await operations.listSessionPullRequests(alice, 'same-checkout', true)).not.toHaveProperty('dismissed')
+
+  await operations.putLink(alice, { from, to })
+  const restored = await operations.listSessionPullRequests(alice, 's1', true)
+  expect(restored.dismissed ?? []).not.toContainEqual(identity)
+  expect(restored.items).toContainEqual(expect.objectContaining({ ...identity, source: 'manual' }))
+})

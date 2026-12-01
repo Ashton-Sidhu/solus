@@ -281,3 +281,14 @@ describe('isPullRequestRunning', () => {
     expect(isPullRequestRunning(null, null)).toBe(false)
   })
 })
+
+test('a dismissed checkout PR has no view action but still prevents duplicate creation', () => {
+  const prUrl = 'https://github.com/acme/project/pull/2'
+  const setup = { ...PUBLISHED, branchPullRequestDismissed: true }
+  const cleanCheckout = status({ prUrl })
+  expect(gitPublishModel(cleanCheckout, setup).pullRequest.primary.kind).toBe('disabled')
+  expect(step(gitPublishModel(cleanCheckout, setup), 'create_pull_request').disabled).toBe(true)
+  expect(gitPublishModel(status({ prUrl, uncommittedChanges: dirty() }), setup).pullRequest.primary)
+    .toMatchObject({ kind: 'run', action: 'commit_push' })
+  expect(gitPublishModel(cleanCheckout, PUBLISHED).pullRequest.primary).toMatchObject({ kind: 'view', url: prUrl })
+})

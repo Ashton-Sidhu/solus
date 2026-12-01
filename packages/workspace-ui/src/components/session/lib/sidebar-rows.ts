@@ -744,15 +744,6 @@ export function dedupePrChoices(choices: readonly PrChoice[]): PrChoice[] {
   return found
 }
 
-export interface MountedPrObservation {
-  /** Undefined Git status is still loading. Null is a completed “no PR” answer. */
-  prUrl: string | null | undefined
-  /** The observed checkout is this session's own worktree. Git state is keyed
-   *  by working directory, so every tab open on one clone reports the same
-   *  pull request; only an isolated checkout may record what it sees. */
-  isolatedCheckout: boolean
-}
-
 export function samePullRequest(left: string | null | undefined, right: string | null | undefined): boolean {
   if (!left || !right) return false
   const parsedLeft = parseGitHubPullRequestUrl(left)

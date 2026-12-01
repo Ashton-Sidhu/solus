@@ -180,8 +180,8 @@ export function createSolusApiRouter(options: SolusApiRouterOptions): SolusApiRo
     return c.json(await operations.admitSession(authority(c), await body(c, routes.admitSession.body)), 201)
   })
   app.get(routes.getSession.path, async c => {
-    const { includeProviderHistory } = query(c, routes.getSession.query)
-    return c.json(await operations.getSession(authority(c), id(c, 'sessionId'), includeProviderHistory === 'true'))
+    const { includeProviderHistory, includePullRequestDismissals } = query(c, routes.getSession.query)
+    return c.json(await operations.getSession(authority(c), id(c, 'sessionId'), includeProviderHistory === 'true', includePullRequestDismissals === 'true'))
   })
   app.patch(routes.updateSession.path, limitBody(4 * 1024), async c => {
     query(c, routes.updateSession.query)
@@ -197,8 +197,8 @@ export function createSolusApiRouter(options: SolusApiRouterOptions): SolusApiRo
     return c.json(await operations.listSessionLinks(authority(c), id(c, 'sessionId')))
   })
   app.get(routes.listSessionPullRequests.path, async c => {
-    query(c, routes.listSessionPullRequests.query)
-    return c.json(await operations.listSessionPullRequests(authority(c), id(c, 'sessionId')))
+    const { includePullRequestDismissals } = query(c, routes.listSessionPullRequests.query)
+    return c.json(await operations.listSessionPullRequests(authority(c), id(c, 'sessionId'), includePullRequestDismissals === 'true'))
   })
   app.get(routes.listSessionMessages.path, async c => c.json(await operations.listSessionMessages(authority(c), id(c, 'sessionId'), query(c, routes.listSessionMessages.query))))
   app.get(routes.listSessionActivity.path, async c => c.json(await operations.listSessionActivity(authority(c), id(c, 'sessionId'), query(c, routes.listSessionActivity.query))))

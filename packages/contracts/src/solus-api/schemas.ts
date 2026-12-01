@@ -274,7 +274,11 @@ export const workspaceSessionPullRequestSchema = z.strictObject({
   watch: z.strictObject({ startedAt: z.number().int().min(0) }).optional(),
 }).meta({ description: 'A pull request the session works on.' })
 export type WorkspaceSessionPullRequest = z.infer<typeof workspaceSessionPullRequestSchema>
-export const workspaceSessionPullRequestListSchema = z.strictObject({ items: z.array(workspaceSessionPullRequestSchema).max(500) })
+const dismissedPullRequestsSchema = z.array(workspaceSessionPullRequestSchema.pick({ repository: true, number: true }))
+export const workspaceSessionPullRequestListSchema = z.strictObject({
+  items: z.array(workspaceSessionPullRequestSchema).max(500),
+  dismissed: dismissedPullRequestsSchema.optional(),
+})
 export type WorkspaceSessionPullRequestList = z.infer<typeof workspaceSessionPullRequestListSchema>
 
 /** The record a link starts from: a session, or a task named by its task key. The provider owns the task; only its links are stored here. */
@@ -401,6 +405,7 @@ export const workspaceSessionSchema = z.strictObject({
   grantedAt: z.number().int().min(0).optional(),
   /** The pull requests the session works on. */
   pullRequests: z.array(workspaceSessionPullRequestSchema).max(500),
+  dismissedPullRequests: dismissedPullRequestsSchema.optional(),
   /** A question that does not block the turn waits for the person: the session needs input whatever its status. Absent when none waits, and on the workspace service. */
   hasPendingQuestion: z.literal(true).optional(),
 }).meta({ description: 'Storage and organization do not grant visibility. Explicit sharing or a verified parent relationship may grant access. `updatedAt` is the last activity.', examples: [{ id: 'session_example', home: { kind: 'organization', serviceId: 'api_example', organizationId: 'org_example' }, organizationId: 'org_example', ownerKey: 'user_example', role: 'owner', version: 'v1-example', createdAt: '2026-09-28T16:00:00Z', updatedAt: '2026-09-28T16:00:00Z', provider: 'codex', title: 'Review the API', customTitle: null, projectId: 'project_example', projectPath: 'project-example', projectRemote: null, runnerHostId: 'host_example', status: 'idle', model: null, reasoningEffort: null, parentSessionId: null, rootSessionId: null, publication: 'published', size: 0, cwd: '/home/example/project', slug: null, isWorktree: false, branch: 'main', projectRoot: '/home/example/project', delegation: null, place: 'project', startedBy: { kind: 'person', personKey: 'user_example' }, codebaseId: null, attachedFolders: [], state: null, view: null, listed: true, pullRequests: [] }] })

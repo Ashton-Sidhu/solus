@@ -6021,6 +6021,15 @@
         "operationId": "listSessions",
         "parameters": [
           {
+            "name": "includePullRequestDismissals",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "const": "true"
+            }
+          },
+          {
             "name": "includeProviderHistory",
             "in": "query",
             "required": false,
@@ -7509,6 +7518,30 @@
                               "description": "A pull request the session works on."
                             }
                           },
+                          "dismissedPullRequests": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "repository": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 512,
+                                  "description": "`host/owner/repo`, lower case."
+                                },
+                                "number": {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": [
+                                "repository",
+                                "number"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
                           "hasPendingQuestion": {
                             "type": "boolean",
                             "const": true
@@ -7737,6 +7770,15 @@
       "get": {
         "operationId": "searchSessions",
         "parameters": [
+          {
+            "name": "includePullRequestDismissals",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "const": "true"
+            }
+          },
           {
             "name": "q",
             "in": "query",
@@ -9255,6 +9297,30 @@
                                   "description": "A pull request the session works on."
                                 }
                               },
+                              "dismissedPullRequests": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "repository": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 512,
+                                      "description": "`host/owner/repo`, lower case."
+                                    },
+                                    "number": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "repository",
+                                    "number"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
                               "hasPendingQuestion": {
                                 "type": "boolean",
                                 "const": true
@@ -9584,6 +9650,15 @@
               "minLength": 1,
               "maxLength": 256,
               "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+            }
+          },
+          {
+            "name": "includePullRequestDismissals",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "const": "true"
             }
           },
           {
@@ -10932,6 +11007,30 @@
                         "description": "A pull request the session works on."
                       }
                     },
+                    "dismissedPullRequests": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "repository": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 512,
+                            "description": "`host/owner/repo`, lower case."
+                          },
+                          "number": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "repository",
+                          "number"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
                     "hasPendingQuestion": {
                       "type": "boolean",
                       "const": true
@@ -12164,6 +12263,15 @@
               "maxLength": 256,
               "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
             }
+          },
+          {
+            "name": "includePullRequestDismissals",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "const": "true"
+            }
           }
         ],
         "security": [
@@ -12669,6 +12777,30 @@
                         ],
                         "additionalProperties": false,
                         "description": "A pull request the session works on."
+                      }
+                    },
+                    "dismissed": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "repository": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 512,
+                            "description": "`host/owner/repo`, lower case."
+                          },
+                          "number": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "repository",
+                          "number"
+                        ],
+                        "additionalProperties": false
                       }
                     }
                   },

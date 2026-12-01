@@ -12,3 +12,13 @@ the same repository. Refresh the list after adding a repository to a container.
 
 Select a project to see its pull requests, or select **All projects** for the
 project list across hosts.
+
+## Remove a pull request from a session
+
+Use **Unlink from session** in the session's pull request menu on desktop or
+web, or **Unlink from thread** in the mobile Git sheet. Solus remembers the
+removal even when Git still finds the pull request on that branch. The same
+pull request can still appear in other sessions that use the checkout.
+
+To show it in the session again, use the link action in the Git menu or link
+the pull request by URL. You can still find and review it in **Pull requests**.

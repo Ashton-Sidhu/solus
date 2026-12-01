@@ -88,6 +88,29 @@ export type SessionPullRequestWatchOutcome =
   | 'closed'
   | 'missing'
 
+/** The repository and number identify a pull request within one session. */
+export interface SessionPullRequestIdentity {
+  repository: string
+  number: number
+}
+
+export interface SessionPullRequestState {
+  items: SessionPullRequestLink[]
+  dismissed?: SessionPullRequestIdentity[]
+}
+
+/** Whether the session dismissed the pull request at this checkout URL. */
+export function isSessionPullRequestDismissed(
+  dismissed: readonly SessionPullRequestIdentity[] | undefined,
+  url: string | null | undefined,
+): boolean {
+  if (!dismissed?.length || !url) return false
+  const identity = pullRequestIdentityOf(url)
+  return identity !== null && dismissed.some(
+    (entry) => entry.repository === identity.repository && entry.number === identity.number,
+  )
+}
+
 /** A session's links, by stable session id. A session with none has no key. */
 export interface SessionPullRequestsBySession {
   [sessionId: string]: SessionPullRequestLink[]
