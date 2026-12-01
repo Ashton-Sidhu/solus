@@ -1,1 +1,0 @@
-ALTER TABLE "session_records" DROP COLUMN "delegation_intent";
