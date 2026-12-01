@@ -1,6 +1,5 @@
 import { isSignedAssetPath } from '@solus/contracts/signed-asset-path'
 import { MAX_ATTACHMENT_UPLOAD_BYTES } from '@solus/contracts/rpc'
-import { localApi } from '@solus/client-core/local-api'
 
 export function signedFileUrl(relativeUrl: string, origin: string): URL {
   if (!origin) throw new Error('The file host is disconnected.')
@@ -12,23 +11,6 @@ export function signedFileUrl(relativeUrl: string, origin: string): URL {
     throw new Error('The host returned an invalid file download URL.')
   }
   return url
-}
-
-/** Hand off a signed attachment to the client's download manager. */
-export async function startSignedFileDownload(url: URL): Promise<void> {
-  if (localApi.downloadHostAsset) {
-    if (!await localApi.downloadHostAsset(url.href)) throw new Error('The desktop could not start the download.')
-    return
-  }
-  const link = document.createElement('a')
-  link.href = url.href
-  link.download = ''
-  link.target = '_blank'
-  link.rel = 'noopener noreferrer'
-  link.referrerPolicy = 'no-referrer'
-  document.body.append(link)
-  link.click()
-  link.remove()
 }
 
 /** Fetch only the issuing host's signed asset. The bridge receives the resulting bytes. */

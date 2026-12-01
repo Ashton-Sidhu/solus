@@ -49,6 +49,7 @@ The folder and its files stay on disk. Remove the folder chip to omit the
 path. Remote sessions and clients without a shared filesystem use **Attach
 files** to upload individual files.
 
-To save a video from a conversation on desktop or web, open the three-dot
-menu in the player and select **Download video**. On mobile, touch and hold the
-video tile and select **Save or share**.
+To save a video from a conversation on desktop, open the three-dot menu beside
+**Full Screen** and select **Download**. The same action is available in web
+browsers that offer video downloads. On mobile, touch and hold the video tile
+and select **Save or share**.

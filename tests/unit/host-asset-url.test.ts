@@ -108,37 +108,34 @@ describe('signed URLs for host media files', () => {
     expect(new Uint8Array(await partial.arrayBuffer())).toEqual(new Uint8Array([2, 3]))
   })
 
-  test('streams a playable host video as a named download when requested', async () => {
+  test('serves the named video inline and gives the native download its filename', async () => {
     const path = join(sandbox, 'demo.mov') // Agent output can live outside its checkout.
     const bytes = new Uint8Array([0, 1, 2, 3, 4, 5])
     await writeFile(path, bytes)
 
-    const playback = await createAssetUrl(ctx, { path }, { secret, now })
-    const download = await createAssetUrl(ctx, { path, videoDownload: true, name: 'café.mov' }, { secret, now })
-    expect(playback.isVideoDownload).toBeUndefined()
-    expect(download.isVideoDownload).toBe(true)
-    const inline = await serve(playback.relativeUrl, 'bytes=2-3')
+    const signed = await createAssetUrl(ctx, { path, name: 'café.mov' }, { secret, now })
+    const inline = await serve(signed.relativeUrl, 'bytes=2-3')
     expect(inline.status).toBe(206)
-    expect(inline.headers.get('content-disposition')).toBeNull()
-    await inline.arrayBuffer()
-    const response = await serve(download.relativeUrl)
+    expect(inline.headers.get('content-type')).toBe('video/quicktime')
+    expect(new Uint8Array(await inline.arrayBuffer())).toEqual(new Uint8Array([2, 3]))
+    const response = await serve(signed.relativeUrl)
     expect(response.status).toBe(200)
-    expect(response.headers.get('content-disposition')).toContain("attachment; filename=\"caf_.mov\"; filename*=UTF-8''caf%C3%A9.mov")
+    expect(response.headers.get('content-disposition')).toBe("inline; filename=\"caf_.mov\"; filename*=UTF-8''caf%C3%A9.mov")
     expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes)
+
+    const extensionless = await createAssetUrl(ctx, { path, name: 'demo' }, { secret, now })
+    const header = await serveAssetToken(extensionless.relativeUrl.slice('/api/assets/'.length), { method: 'HEAD' }, { secret, now })
+    expect(header.headers.get('content-disposition')).toContain('inline; filename="demo.mov"')
   })
 
-  test('downloads a stored recording and keeps playback inline', async () => {
+  test('a native download of a stored recording gets a usable filename', async () => {
     const assetId = `${'a'.repeat(64)}.mp4`
     await writeFile(join(sandbox, assetId), 'recording')
     const options = { assetsDir: sandbox, secret, now }
-    const playback = await createAssetUrl(undefined, { assetId }, options)
-    const download = await createAssetUrl(undefined, { assetId, videoDownload: true, name: 'recording.mp4' }, options)
-    const inline = await serve(playback.relativeUrl)
-    expect(inline.headers.get('content-type')).toBe('video/mp4')
-    expect(inline.headers.get('content-disposition')).toBeNull()
-    await inline.arrayBuffer()
-    const response = await serve(download.relativeUrl)
-    expect(response.headers.get('content-disposition')).toContain('attachment; filename="recording.mp4"')
+    const signed = await createAssetUrl(undefined, { assetId }, options)
+    const response = await serve(signed.relativeUrl)
+    expect(response.headers.get('content-type')).toBe('video/mp4')
+    expect(response.headers.get('content-disposition')).toContain('inline; filename="video.mp4"')
     expect(await response.text()).toBe('recording')
   })
 
@@ -193,6 +190,5 @@ describe('signed URLs for host media files', () => {
     await writeFile(join(projectRoot, 'notes.txt'), 'notes')
     await expect(createAssetUrl(ctx, { path: '.env' }, { secret, now })).rejects.toThrow('This asset type is not allowed.')
     await expect(createAssetUrl(ctx, { path: 'notes.txt' }, { secret, now })).rejects.toThrow('This asset type is not allowed.')
-    await expect(createAssetUrl(ctx, { path: '.env', videoDownload: true }, { secret, now })).rejects.toThrow()
   })
 })

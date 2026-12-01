@@ -40,5 +40,6 @@ Playwright protocol or channel logging is enabled on the host.
 
 ## Download a recording
 
-In Solus desktop or web, open the three-dot menu in the recording player and
-select **Download video**. Solus downloads the video to the device you are using.
+In Solus desktop and web browsers that offer video downloads, open the
+three-dot menu beside **Full Screen** and select **Download**. Solus downloads
+the video to the device you are using.

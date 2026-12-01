@@ -52,6 +52,23 @@ describe('asset URL cache', () => {
     expect(url).toBe('https://host.example/api/assets/stored')
   })
 
+  test('mints named videos on the host that owns the path and caches each filename separately', async () => {
+    const cache = new AssetUrlCache()
+    const names: Array<string | undefined> = []
+    const api: SignedAssetUrlRequest['api'] = {
+      assetCreateUrl: async (_ctx, request) => {
+        names.push(request.name)
+        return { relativeUrl: `/api/assets/video-${names.length}`, expiresAt: 200_000 }
+      },
+    }
+    const video = { serverId: 'remote', origin: 'https://remote.example', path: '/project/demo.mp4', api }
+
+    expect(await cache.resolve({ ...video, name: 'first.mp4' }, 1_000)).toBe('https://remote.example/api/assets/video-1')
+    expect(await cache.resolve({ ...video, name: 'second.mp4' }, 1_000)).toBe('https://remote.example/api/assets/video-2')
+    expect(await cache.resolve({ ...video, name: 'first.mp4' }, 1_000)).toBe('https://remote.example/api/assets/video-1')
+    expect(names).toEqual(['first.mp4', 'second.mp4'])
+  })
+
   test('concurrent requests for one asset share a single mint', async () => {
     // WHY: every mounted row renders the project favicon in the same frame after
     // a reload. Without sharing, each row minted its own URL — dozens of

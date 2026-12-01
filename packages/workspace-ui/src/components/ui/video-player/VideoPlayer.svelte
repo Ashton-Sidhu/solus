@@ -1,15 +1,11 @@
 <script lang="ts">
   import {
-    Download as DownloadIcon,
-    Ellipsis as EllipsisIcon,
     RotateCw as RotateCwIcon,
     TriangleAlert as TriangleAlertIcon,
     ExternalLink as ExternalLinkIcon,
   } from "@lucide/svelte";
   import { Button } from "../button";
-  import * as DropdownMenu from "../dropdown-menu";
   import { cn } from "../../../lib/tw";
-  import { toasts } from "../../../lib/toasts";
   import {
     VIDEO_PRELOAD_ROOT_MARGIN,
     shouldPauseWhenHidden,
@@ -32,7 +28,6 @@
     sourceFailed?: boolean;
     /** Get a fresh source after a failure. Rejects when there still is none. */
     onRetry?: () => Promise<void>;
-    onDownload?: () => Promise<void>;
     class?: string;
   }
 
@@ -42,17 +37,14 @@
     poster,
     sourceFailed = false,
     onRetry,
-    onDownload,
     class: className,
   }: Props = $props();
 
   let videoEl = $state<HTMLVideoElement | null>(null);
-  let optionsButton = $state<HTMLButtonElement | null>(null);
   let isNearViewport = $state(false);
   let playingSrc = $state<string | null>(null);
   let failedSrc = $state<string | null>(null);
   let isRetrying = $state(false);
-  let isDownloading = $state(false);
   let loadAttempt = $state(0);
   // Where the user left the playhead. Not reactive: only the next load reads it.
   let savedTime = 0;
@@ -163,18 +155,6 @@
       isRetrying = false;
     }
   }
-
-  async function download() {
-    if (!onDownload || isDownloading) return;
-    isDownloading = true;
-    try {
-      await onDownload();
-    } catch (error) {
-      toasts.error("Could not download video", { description: error instanceof Error ? error.message : undefined });
-    } finally {
-      isDownloading = false;
-    }
-  }
 </script>
 
 <!-- A span, so the player is valid where Markdown puts an image: inside a
@@ -210,7 +190,7 @@
             href={src}
             target="_blank"
             rel="noopener noreferrer"
-            download={onDownload ? undefined : label || undefined}
+            download={label || undefined}
             class="pointer-coarse:tap-area "
           >
             <ExternalLinkIcon aria-hidden="true" />
@@ -228,7 +208,6 @@
         {poster}
         aria-label={label || "Video"}
         controls
-        controlslist={onDownload ? "nodownload" : undefined}
         playsinline
         preload={videoPreload(isNearViewport)}
         class="block aspect-video w-full rounded-lg bg-black object-contain"
@@ -246,29 +225,5 @@
       aria-label="Loading video"
       class="block aspect-video w-full rounded-lg bg-(--solus-surface-primary)"
     ></span>
-  {/if}
-  {#if onDownload && (src || sourceFailed)}
-    <DropdownMenu.Root>
-      <DropdownMenu.Trigger bind:ref={optionsButton}>
-        {#snippet child({ props })}
-          <Button
-            {...props}
-            size="icon-sm"
-            variant="secondary"
-            class="absolute top-2 right-2 pointer-coarse:tap-area"
-            aria-label="Video options"
-            title="Video options"
-          >
-            <EllipsisIcon aria-hidden="true" />
-          </Button>
-        {/snippet}
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Content align="end" class="w-max" portalProps={{ to: optionsButton?.closest("dialog") ?? undefined }}>
-        <DropdownMenu.Item disabled={isDownloading} onSelect={() => void download()}>
-          <DownloadIcon aria-hidden="true" />
-          {isDownloading ? "Preparing download…" : "Download video"}
-        </DropdownMenu.Item>
-      </DropdownMenu.Content>
-    </DropdownMenu.Root>
   {/if}
 </span>

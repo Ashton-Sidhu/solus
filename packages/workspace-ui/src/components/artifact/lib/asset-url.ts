@@ -40,7 +40,9 @@ export class AssetUrlCache {
   async resolve(request: SignedAssetUrlRequest, now = Date.now()): Promise<string> {
     const sourceKey = request.assetId
       ? `asset:${request.assetId}:${request.name ?? ''}`
-      : `path:${request.download ? 'download:' : ''}${request.path ?? ''}`
+      : request.name
+        ? `named-path:${JSON.stringify([request.path, request.name, request.download === true])}`
+        : `path:${request.download ? 'download:' : ''}${request.path ?? ''}`
     const key = hostKey(request.serverId, sourceKey)
     const cached = this.entries.get(key)
     if (!request.refresh && cached && cached.expiresAt - now > ASSET_URL_REFRESH_WINDOW_MS) return cached.url
@@ -54,7 +56,7 @@ export class AssetUrlCache {
         request.ctx,
         request.assetId
           ? { assetId: request.assetId, name: request.name }
-          : { path: request.path, ...(request.download && { download: true }) },
+          : { path: request.path, ...(request.name && { name: request.name }), ...(request.download && { download: true }) },
       )
       const mint = pending
       this.pendingMints.set(key, mint)

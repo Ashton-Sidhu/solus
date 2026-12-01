@@ -105,7 +105,7 @@ describe('serving video assets', () => {
     const full = await serveAssetToken(token, { method: 'GET' }, { secret })
     expect(full.status).toBe(200)
     expect(full.headers.get('content-type')).toBe('video/mp4')
-    expect(full.headers.get('content-disposition')).toBeNull()
+    expect(full.headers.get('content-disposition')).toContain('inline; filename="video.mp4"')
     expect(full.headers.get('x-content-type-options')).toBe('nosniff')
     expect(full.headers.get('content-security-policy')).toContain("media-src 'self'")
 
@@ -124,7 +124,7 @@ describe('serving video assets', () => {
 
       expect(response.status).toBe(200)
       expect(response.headers.get('content-type')).toBe('video/quicktime')
-      expect(response.headers.get('content-disposition')).toBeNull()
+      expect(response.headers.get('content-disposition')).toContain('inline; filename="demo.mov"')
     } finally {
       await rm(project, { recursive: true, force: true })
     }

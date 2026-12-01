@@ -10,7 +10,7 @@ export interface HostMediaRequest {
   path?: string
   /** Content-addressed asset id, the part after `asset://`. */
   assetId?: string
-  /** Download name for an asset. */
+  /** Filename for an asset or a video. */
   name?: string
   /** Sign a checkout or session-upload download URL for non-media files. */
   download?: boolean
@@ -66,7 +66,7 @@ export class HostMediaUrl {
       // Paths can be project-relative or refer to a session's upload.
       const session = ctx?.session
       return JSON.stringify([
-        serverId, 'path', download === true, path, session?.gitContext?.worktreePath,
+        serverId, 'path', download === true, path, name, session?.gitContext?.worktreePath,
         session?.workingDirectory, session?.sessionId || session?.draftId,
       ])
     })
