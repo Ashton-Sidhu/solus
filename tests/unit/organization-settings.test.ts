@@ -32,6 +32,8 @@ function settings(role: 'owner' | 'member', change: Partial<OrganizationSettings
     members: [{ userId: 'u1', name: 'Olive', email: 'olive@acme.test', image: null, role: 'owner' }],
     hostRules: { allowCloudHosts: true, allowPersonalHosts: true, defaultPackages: [], defaultSetupScript: null },
     hostRulesRevision: 3,
+    insightsVisibility: 'own',
+    administers: role === 'owner',
     ...change,
   }
 }
@@ -100,6 +102,23 @@ describe('the organization settings store', () => {
     const view = readySettings(store)
     expect(view.settings).toEqual(theirs)
     expect(view.saveError).toContain('Another owner saved first')
+  })
+
+  test('an owner or an admin sets which turns members see; a member sends nothing', async () => {
+    // WHY: the choice widens what every member reads, so only an administrator makes it.
+    const member = requests(settings('member'), () => ({ kind: 'ok', value: settings('member') }))
+    expect(await (await storeWith(member.port)).setInsightsVisibility(ORIGIN, 'acme', 'teams')).toBe(false)
+    expect(member.sent).toEqual([])
+
+    // An admin is a member in the role list but administers the organization.
+    const admin = settings('member', { administers: true })
+    const saved = requests(admin, (request) => ({ kind: 'ok', value: { ...admin, insightsVisibility: request.insightsVisibility ?? 'own' } }))
+    const store = await storeWith(saved.port)
+    expect(await store.setInsightsVisibility(ORIGIN, 'acme', 'teams')).toBe(true)
+    expect(saved.sent).toEqual([{ insightsVisibility: 'teams' }])
+    expect(readySettings(store).settings.insightsVisibility).toBe('teams')
+    // Choosing what is already there sends nothing.
+    expect(await store.setInsightsVisibility(ORIGIN, 'acme', 'teams')).toBe(false)
   })
 
   test('a rename is trimmed, and an unchanged name sends nothing', async () => {

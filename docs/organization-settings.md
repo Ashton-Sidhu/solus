@@ -12,12 +12,15 @@ Settings → Organization shows the settings of an organization that you are a m
 | Allow cloud hosts, allow personal hosts | Read | Change |
 | Default packages and default setup script for new cloud hosts | Read | Change |
 | Policy | Open Settings → Policy | Open Settings → Policy |
+| Insights visibility: which turns members see in Insights | Read | Change (owners and admins) |
+| Open Insights | Open Insights in the organization scope | Open Insights in the organization scope |
 | Audit log | Not shown | Open the Solus console |
-| Insights | Not shown | Open Insights in the organization scope ([Insights](user/insights.md#organization-scope)) |
 | Leave organization | Open the Solus console | Open the Solus console |
 | Delete organization | Not shown | Open the Solus console |
 
 Solus Cloud checks the role again for each change. The client hides the owner controls only to show you what you can do.
+
+An organization admin is a member for every setting except Insights visibility, which owners and admins change. The Insights visibility is "Members see their own turns" (the default) or "Members also see their teams' turns". See [Who sees which turn in Insights](insights-visibility.md).
 
 When you belong to more than one organization, select the organization at the top of the page. This selection does not change the organization of the window.
 
@@ -32,7 +35,7 @@ Each host rules change names the revision that you read. If another owner saved 
 
 ## API
 
-The page reads and writes `/v1/orgs/:organizationId/settings` on Solus Cloud (`packages/contracts/src/policy-api.ts`). `GET` is for members. `PATCH` is for owners. The statuses are the same as the policy routes: 403 for a person who is not a member or not an owner, 409 with the current settings, and 422 with the reason. Desktop sends the requests from the main process. Web sends them with the page's sign-in.
+The page reads and writes `/v1/orgs/:organizationId/settings` on Solus Cloud (`packages/contracts/src/policy-api.ts`). `GET` is for members. `PATCH` is for owners; a `PATCH` of `insightsVisibility` alone is also for admins. The answer has `insightsVisibility`, and `administers`, which is true for an owner or an admin. The statuses are the same as the policy routes: 403 for a person who is not a member or not an owner, 409 with the current settings, and 422 with the reason. Desktop sends the requests from the main process. Web sends them with the page's sign-in.
 
 ## Settings → Policy
 

@@ -1,15 +1,15 @@
 <script lang="ts">
   import { ChevronDown as ChevronDownIcon } from "@lucide/svelte";
   import * as DropdownMenu from "../../ui/dropdown-menu";
-  import type { OwnedOrganization } from "../lib/organization-insights";
+  import type { InsightsOrganization } from "../lib/organization-insights";
 
   /**
-   * The scope switch where the rail has no room, and on the This machine page:
-   * This machine, then each organization this person owns. Absent for a person
-   * who owns none, since This machine is then the only scope.
+   * Insights' scope switch, in the page head: This machine, then each organization
+   * the signed-in person belongs to. Absent signed out, or in no organization, since
+   * This machine is then the only scope.
    */
   interface Props {
-    organizations: OwnedOrganization[];
+    organizations: InsightsOrganization[];
     /** Null for This machine. */
     currentOrganizationId: string | null;
     machineName: string | null;

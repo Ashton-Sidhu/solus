@@ -22,6 +22,7 @@
     changedHostRules,
     organizationConsoleUrl,
     packagesFromText,
+    INSIGHTS_VISIBILITY_CHOICES,
     type OrganizationConsolePage,
   } from "./organization/lib/organization-settings";
   import { organizationSettingsStore as store } from "./organization/organization-settings.store.svelte";
@@ -258,16 +259,30 @@
             <Button variant="outline" size="sm" class="pointer-coarse:min-h-11" onclick={() => session.showSettings("policy", "click")}>Open Policy</Button>
           {/snippet}
         </SettingsRow>
+        <SettingsRow
+          label="Insights"
+          description="The organization's turns that you can see. Owners and admins see every turn; members see their own, and their teams' when the organization allows it."
+        >
+          {#snippet control()}
+            <SettingsSelect
+              options={INSIGHTS_VISIBILITY_CHOICES}
+              value={ready.settings.insightsVisibility}
+              onSelect={(value) => origin && organizationId && void store.setInsightsVisibility(origin, organizationId, value)}
+              ariaLabel="Which turns members see"
+              disabled={!ready.settings.administers || ready.isSaving}
+            />
+            <Button
+              variant="outline"
+              size="sm"
+              class="pointer-coarse:min-h-11"
+              onclick={() => organizationId && session.openOrganizationInsights(organizationId)}>Open Insights</Button
+            >
+          {/snippet}
+        </SettingsRow>
         {#if isOwner}
-          <SettingsRow label="Audit log and Insights" description="Who changed what, in the Solus console, and every member's turns, in Insights.">
+          <SettingsRow label="Audit log" description="Who changed what. In the Solus console.">
             {#snippet control()}
               <Button variant="outline" size="sm" class="pointer-coarse:min-h-11" onclick={() => openConsole("audit")}>Audit log</Button>
-              <Button
-                variant="outline"
-                size="sm"
-                class="pointer-coarse:min-h-11"
-                onclick={() => organizationId && session.openOrganizationInsights(organizationId)}>Insights</Button
-              >
             {/snippet}
           </SettingsRow>
         {/if}

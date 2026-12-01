@@ -166,7 +166,7 @@
     // The marks a person put on turns, for the chips on the rows. Small, and
     // read once per host.
     void store.loadTurnFlags();
-    // The organizations this person owns, for the scope switch.
+    // The organizations of the signed-in account, for the scope switch.
     void organizationInsightsStore.loadOrganizations();
   });
 
@@ -367,9 +367,9 @@
   /** The session id a span carries is Solus's own, so an open conversation is
    *  focused rather than opened a second time. A closed one is resumed from its
    *  indexed record: a span stores the session id, not its agent backend, and
-   *  loading a Claude transcript through Codex returns an empty conversation. */
-  /** A session opens on the host its turn ran on: a pulled turn's session is
-   *  on another host, reachable only while this client is connected to it. */
+   *  loading a Claude transcript through Codex returns an empty conversation.
+   *  It opens on the host its turn ran on: a pulled turn's session is on another
+   *  host, reachable only while this client is connected to it. */
   async function openSession(sessionId: string): Promise<void> {
     const pulledHostId = store.volumeRows.find((row) => row.sessionId === sessionId)?.hostId ?? null;
     const sessionServerId = pulledHostId ? turnHostServerId(pulledHostId, serversStore.servers) : serverId;

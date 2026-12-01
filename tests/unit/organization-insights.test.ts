@@ -1,20 +1,21 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test'
 import type { OrganizationInsightsResult } from '@solus/contracts/host-api'
 import {
-  organizationInsightsSummaryRequestSchema,
+  organizationInsightsPageRequestSchema,
+  type OrganizationInsightsFilter,
   type OrganizationInsightsPage,
   type OrganizationInsightsPageRequest,
   type OrganizationInsightsSummary,
-  type OrganizationInsightsSummaryRequest,
   type OrganizationInsightsTrace,
 } from '@solus/contracts/organization-insights'
 import type { AccountResponse } from '@solus/contracts/uplink'
 import { organizationInsightsRequests, type OrganizationInsightsRequests } from '@solus/client-core/organization-insights-requests'
-import { chartBars, chartBuckets, ownedOrganizations } from '@solus/workspace-ui/components/insights/lib/organization-insights'
+import { insightsOrganizations } from '@solus/workspace-ui/components/insights/lib/organization-insights'
 
-// Insights in an organization's scope: only an owner reads an organization's turns,
-// and the page says why when it cannot show them — signed out, not an owner, Solus
-// Cloud unreachable — instead of a spinner that never ends or an empty list that lies.
+// Insights in an organization's scope: every member of an organization gets it, and
+// Solus Cloud decides which turns each one sees. The page says why when it cannot
+// show them — signed out, not a member, Solus Cloud unreachable — instead of a
+// spinner that never ends or an empty list that lies.
 
 mock.module('@solus/client-core/local-api', () => ({ localApi: {} }))
 
@@ -41,21 +42,29 @@ function summary(totalRows: number): OrganizationInsightsSummary {
     volume: [],
     hosts: [],
     users: [],
-    models: [],
   }
 }
 
-const PAGE: OrganizationInsightsPage = { rows: [], pageIndex: 0, pageSize: 50 }
+const PAGE: OrganizationInsightsPage = { rows: [], pageIndex: 0, pageSize: 25 }
+
+const TRACE: OrganizationInsightsTrace = {
+  turn: {
+    traceId: 't1', sessionId: null, startedAt: NOW, durationMs: 10, status: 'ok', model: null, provider: null, origin: null,
+    promptSource: null, prompt: 'Fix it', taskTitle: null, costUsd: null, inputTokens: null, outputTokens: null,
+    toolCallCount: null, hostId: 'h1', hostname: null, userEmail: null,
+  },
+  trace: { traceId: 't1', spans: [], logEvents: [], providerWaitMs: null, gapSegments: [] },
+}
 
 interface Calls {
-  summaries: OrganizationInsightsSummaryRequest[]
+  summaries: OrganizationInsightsFilter[]
   pages: OrganizationInsightsPageRequest[]
   traces: number
 }
 
 function requestsAnswering(
   answer: () => OrganizationInsightsResult<OrganizationInsightsSummary> | Promise<OrganizationInsightsResult<OrganizationInsightsSummary>>,
-  trace: OrganizationInsightsResult<OrganizationInsightsTrace> = { kind: 'ok', value: { turn: null, trace: null } },
+  trace: OrganizationInsightsResult<OrganizationInsightsTrace> = { kind: 'ok', value: TRACE },
 ): { requests: OrganizationInsightsRequests; calls: Calls } {
   const calls: Calls = { summaries: [], pages: [], traces: 0 }
   return {
@@ -95,11 +104,12 @@ function account(roles: Array<['acme' | 'lumen' | 'other', 'owner' | 'member']>)
 }
 
 describe('which organizations the scope switch offers', () => {
-  test('only the organizations this person owns', async () => {
+  test('every organization the person belongs to, whatever their role', async () => {
+    // WHY: a member sees their own turns; the role only changes what the scope shows.
     const store = await storeWith(null, account([['acme', 'owner'], ['lumen', 'member'], ['other', 'owner']]))
     await store.loadOrganizations()
-    expect(store.organizations?.map((organization) => organization.organizationId)).toEqual(['acme', 'other'])
-    expect(ownedOrganizations(null)).toEqual([])
+    expect(store.organizations?.map((organization) => organization.organizationId)).toEqual(['acme', 'lumen', 'other'])
+    expect(insightsOrganizations(null)).toEqual([])
   })
 })
 
@@ -114,7 +124,7 @@ describe('the organization view', () => {
     expect(calls.summaries[0]?.from).toBe(calls.pages[0]?.from)
     expect(calls.summaries[0]?.to).toBe(NOW)
     // The request is one the cloud accepts.
-    expect(organizationInsightsSummaryRequestSchema.safeParse(calls.summaries[0]).success).toBe(true)
+    expect(organizationInsightsPageRequestSchema.safeParse(calls.pages[0]).success).toBe(true)
   })
 
   test('an empty window is ready with no turns, not an error', async () => {
@@ -131,7 +141,7 @@ describe('the organization view', () => {
     expect(store.status).toBe('signed-out')
   })
 
-  test('a member who is not an owner is told so, and sees no turns', async () => {
+  test('a person who is no longer a member is told so, and sees no turns', async () => {
     let answer: OrganizationInsightsResult<OrganizationInsightsSummary> = { kind: 'ok', value: summary(2) }
     const { requests } = requestsAnswering(() => answer)
     const store = await storeWith(requests)
@@ -139,7 +149,7 @@ describe('the organization view', () => {
     answer = { kind: 'forbidden' }
     await store.refresh()
     expect(store.status).toBe('forbidden')
-    expect(store.errorMessage).toContain('Only an owner')
+    expect(store.errorMessage).toContain('not a member')
     expect(store.summary).toBeNull()
   })
 
@@ -189,10 +199,21 @@ describe('the organization view', () => {
     const { requests, calls } = requestsAnswering(() => ({ kind: 'ok', value: summary(1) }))
     const store = await storeWith(requests)
     await store.open('acme')
-    await store.setModel('claude-opus-5-5')
+    await store.setHost('h1')
     await store.open('lumen')
-    expect(store.model).toBeNull()
-    expect(calls.pages.at(-1)?.model).toBeUndefined()
+    expect(store.hostId).toBeNull()
+    expect(calls.pages.at(-1)?.hostId).toBeUndefined()
+  })
+
+  test('a sort reads the page again, from its first page, in the cloud’s words', async () => {
+    const { requests, calls } = requestsAnswering(() => ({ kind: 'ok', value: summary(80) }))
+    const store = await storeWith(requests)
+    await store.open('acme')
+    await store.setPage(2)
+    const summaries = calls.summaries.length
+    await store.setSort({ key: 'costUsd', dir: 'asc' })
+    expect(calls.pages.at(-1)).toMatchObject({ sortField: 'cost_usd', sortDir: 'asc', pageIndex: 0 })
+    expect(calls.summaries).toHaveLength(summaries)
   })
 
   test('a turn read once is kept; a refused one says why', async () => {
@@ -208,13 +229,14 @@ describe('the organization view', () => {
     const other = await storeWith(refused.requests)
     await other.open('acme')
     await other.readTrace('h1', 't1')
-    expect(other.traceFor('h1', 't1')).toMatchObject({ status: 'failed', reason: 'forbidden' })
+    // A turn the member may not see answers as one that is not there.
+    expect(other.traceFor('h1', 't1')).toMatchObject({ status: 'failed', message: expect.stringContaining('not one you can see') })
   })
 })
 
 describe('the account calls', () => {
   const answering = (response: Response | null | 'signed-out') => organizationInsightsRequests(async () => response)
-  const request = { from: 0, to: 1, bucketStart: 0, bucketMs: 60_000 }
+  const request = { from: 0, to: 1 }
 
   test('a status means the same thing on every client', async () => {
     expect((await answering('signed-out').organizationInsightsSummary('acme', request)).kind).toBe('signed-out')
@@ -230,24 +252,7 @@ describe('the account calls', () => {
     await organizationInsightsRequests(async (path) => {
       sent = path
       return null
-    }).organizationInsightsTurns('a/b', { from: 1, to: 2, pageIndex: 0, pageSize: 50, search: undefined })
-    expect(sent).toBe('/v1/orgs/a%2Fb/insights/turns?from=1&to=2&pageIndex=0&pageSize=50')
-  })
-})
-
-describe('the chart', () => {
-  test('a week is whole local days, and the last bar is today', () => {
-    const window = { from: NOW - 7 * 86_400_000, to: NOW }
-    const buckets = chartBuckets(window)
-    expect(buckets.unit).toBe('day')
-    expect(new Date(buckets.bucketStart).getHours()).toBe(0)
-    const bars = chartBars([{ at: buckets.bucketStart, total: 4, failed: 1 }], buckets, window.to)
-    expect(bars[0]).toMatchObject({ total: 4, failed: 1, isCurrent: false })
-    expect(bars.slice(1).every((bar) => bar.total === 0)).toBe(true)
-    expect(bars.at(-1)?.isCurrent).toBe(true)
-  })
-
-  test('a day or less is whole hours', () => {
-    expect(chartBuckets({ from: NOW - 86_400_000, to: NOW }).unit).toBe('hour')
+    }).organizationInsightsTurns('a/b', { from: 1, to: 2, pageIndex: 0, pageSize: 50, search: undefined, sortField: 'started_at', sortDir: 'desc' })
+    expect(sent).toBe('/v1/orgs/a%2Fb/insights/turns?from=1&to=2&pageIndex=0&pageSize=50&sortField=started_at&sortDir=desc')
   })
 })

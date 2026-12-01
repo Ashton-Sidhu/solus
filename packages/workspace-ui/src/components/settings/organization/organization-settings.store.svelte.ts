@@ -1,6 +1,6 @@
 import { SvelteMap } from 'svelte/reactivity'
 import type { PolicyApiResult } from '@solus/contracts/host-api'
-import { organizationSettingsResponseSchema, type OrganizationHostRules, type OrganizationSettingsPatchRequest, type OrganizationSettingsResponse } from '@solus/contracts/policy-api'
+import { organizationSettingsResponseSchema, type InsightsVisibility, type OrganizationHostRules, type OrganizationSettingsPatchRequest, type OrganizationSettingsResponse } from '@solus/contracts/policy-api'
 import type { PolicyCloudRequests } from '@solus/client-core/settings-requests'
 import { accountSettingsRequests } from '../../../contexts/account/account-sync.store.svelte'
 import { canManageOrganization, organizationSettingsMessage, sameHostRules } from './lib/organization-settings'
@@ -8,7 +8,8 @@ import { canManageOrganization, organizationSettingsMessage, sameHostRules } fro
 /**
  * One organization's settings as this account reads them: name, members, and host
  * rules. `forbidden`: not a member, or the organization is gone. Every member reads;
- * only an owner writes, and Solus Cloud checks the role again on each write.
+ * an owner changes the name and host rules, an owner or an admin the Insights
+ * visibility, and Solus Cloud checks the role again on each write.
  */
 export type OrganizationSettingsView =
   | { status: 'loading' }
@@ -62,22 +63,29 @@ export class OrganizationSettingsStore {
   rename(origin: string, organizationId: string, name: string): Promise<boolean> {
     const ready = this.ready(origin, organizationId)
     const trimmed = name.trim()
-    if (!ready || !trimmed || trimmed === ready.settings.name) return Promise.resolve(false)
+    if (!ready || !trimmed || trimmed === ready.settings.name || !canManageOrganization(ready.settings)) return Promise.resolve(false)
     return this.write(origin, organizationId, { name: trimmed })
   }
 
   /** An owner saves new host rules against the revision on screen. True when they were saved. */
   saveHostRules(origin: string, organizationId: string, hostRules: OrganizationHostRules): Promise<boolean> {
     const ready = this.ready(origin, organizationId)
-    if (!ready || sameHostRules(ready.settings.hostRules, hostRules)) return Promise.resolve(false)
+    if (!ready || sameHostRules(ready.settings.hostRules, hostRules) || !canManageOrganization(ready.settings)) return Promise.resolve(false)
     return this.write(origin, organizationId, { hostRules, expectedRevision: ready.settings.hostRulesRevision })
+  }
+
+  /** An owner or an admin sets which turns members see in Insights. True when it was saved. */
+  setInsightsVisibility(origin: string, organizationId: string, insightsVisibility: InsightsVisibility): Promise<boolean> {
+    const ready = this.ready(origin, organizationId)
+    if (!ready || !ready.settings.administers || ready.settings.insightsVisibility === insightsVisibility) return Promise.resolve(false)
+    return this.write(origin, organizationId, { insightsVisibility })
   }
 
   private async write(origin: string, organizationId: string, patch: OrganizationSettingsPatchRequest): Promise<boolean> {
     const key = viewKey(origin, organizationId)
     const ready = this.ready(origin, organizationId)
     const requests = this.requests()
-    if (!ready || ready.isSaving || !canManageOrganization(ready.settings)) return false
+    if (!ready || ready.isSaving) return false
     if (!requests) {
       ready.saveError = organizationSettingsMessage({ kind: 'signed-out' })
       return false
