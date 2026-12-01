@@ -692,6 +692,7 @@ function fakeRuntime(events: NormalizedEvent[]): SessionRuntime {
     hasPendingInput: true,
   }
   const runtime = {
+    dispatch: { admission: null },
     activeSessions: new Map([['session-1', session]]),
     backends: new Map([['claude-code', { permissions: { respondToQuestion: () => false } }]]),
     reportToActiveRun: () => {},

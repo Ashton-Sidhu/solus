@@ -11,6 +11,7 @@ import { cliSkipLog } from './cli-skips'
 import { COMMAND_CHANGE_REFUSAL, HOST_REFERENCE_REFUSAL, mayRunCommands } from './command-admission'
 import type { IntegrationConnections } from './connections'
 import type { IntegrationGateway } from './gateway'
+import { googleWorkspaceAuth, googleWorkspaceReplacement } from './google-workspace'
 import type { IntegrationCreateInput, IntegrationPatch, IntegrationPlaceColumns, IntegrationStore } from './integration-store'
 import type { IntegrationOAuth } from './oauth'
 import { probeMcpServer } from './probe'
@@ -47,6 +48,8 @@ export class IntegrationProbeRefusedError extends Error {
  * own loopback is allowed; other private addresses stay refused.
  */
 export function probeAddress(url: string): Promise<IntegrationProbeResult> {
+  const googleAuth = googleWorkspaceAuth(url)
+  if (googleAuth) return Promise.resolve({ outcome: 'oauth', auth: googleAuth, signals: [] })
   return solusServerIdOf(url) ? Promise.resolve(probeSolusServer(url)) : probeMcpServer(url, { allowLoopback: true })
 }
 
@@ -169,6 +172,8 @@ export class IntegrationWrites {
 
   async addServer(principal: Principal, owner: string, request: IntegrationUrlCreateRequest, place?: NewRecordPlace, hostReferences?: HostCredentialReference[]): Promise<Integration> {
     if (hostReferences?.length && !mayRunCommands(principal)) throw new Error(HOST_REFERENCE_REFUSAL)
+    const replacement = googleWorkspaceReplacement(request.url)
+    if (replacement) throw new Error(`Add the Google-hosted MCP server at ${replacement}.`)
     const choice = request.auth ?? { kind: 'automatic' }
     const auth = await chosenAuth(request.url, choice, this.deps.oauth)
     const oauthChoice = choice.kind === 'automatic' || choice.kind === 'oauth' ? choice : null

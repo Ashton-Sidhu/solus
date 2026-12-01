@@ -109,6 +109,62 @@ afterAll(async () => {
 })
 
 describe('integration OAuth', () => {
+  test('Google-hosted MCP signs in with an agent client, checks the server and labels the Google account', async () => {
+    const { probeAddress } = await import('@solus/server/integrations/integration-create')
+    const original = integration
+    const url = 'https://gmailmcp.googleapis.com/mcp/v1'
+    const probe = await probeAddress(url)
+    if (probe.outcome !== 'oauth') throw new Error('Expected Google OAuth.')
+    expect(probe.auth.registration).toBe('client-required')
+    expect(probe.auth.firstParty).toBeUndefined()
+    const checked: string[] = []
+    const { oauth, finished, store } = setup(Date.now, (async (input: string | URL | Request, init?: RequestInit) => {
+      const href = String(input)
+      if (href === 'https://accounts.google.com/.well-known/openid-configuration') return Response.json({
+        issuer: 'https://accounts.google.com',
+        authorization_endpoint: 'https://accounts.google.com/o/oauth2/v2/auth',
+        token_endpoint: 'https://oauth2.googleapis.com/token',
+        response_types_supported: ['code'],
+        code_challenge_methods_supported: ['S256'],
+      })
+      if (href === 'https://oauth2.googleapis.com/token') {
+        const body = new URLSearchParams(String(init?.body))
+        expect(body.get('client_id')).toBe('agent-client')
+        expect(body.has('resource')).toBe(false)
+        return Response.json({ access_token: 'google-token', refresh_token: 'google-refresh', token_type: 'Bearer' })
+      }
+      expect(new Headers(init?.headers).get('authorization')).toBe('Bearer google-token')
+      if (href === url) {
+        const request = JSON.parse(String(init?.body))
+        checked.push(request.method)
+        const cache = { ttlMs: 60_000, cacheScope: 'private' }
+        const result = request.method === 'server/discover'
+          ? { ...cache, resultType: 'complete', supportedVersions: ['2026-07-28'], capabilities: { tools: {} } }
+          : { ...cache, resultType: 'complete', tools: [] }
+        return Response.json({ jsonrpc: '2.0', id: request.id, result })
+      }
+      expect(href).toBe('https://openidconnect.googleapis.com/v1/userinfo')
+      return Response.json({ email: 'ada@example.com' })
+    }) as typeof fetch)
+    integration = { ...original, name: 'Gmail', url, auth: probe.auth }
+    try {
+      integration.auth = await oauth.withOwnerClient(integration, { clientId: 'agent-client', clientSecret: 'agent-secret' })
+      const flow = await startAs(ALICE, oauth)
+      const params = new URL(flow.url).searchParams
+      expect(params.get('scope')?.split(' ')).toEqual(['openid', 'email', 'https://www.googleapis.com/auth/gmail.modify', 'https://www.googleapis.com/auth/gmail.settings.basic'])
+      expect(params.get('access_type')).toBe('offline')
+      expect(params.get('redirect_uri')).toBe(INTEGRATION_OAUTH_LOOPBACK_URL)
+      expect(params.has('resource')).toBe(false)
+      const page = await oauth.complete(new URLSearchParams({ code: 'google-code', state: params.get('state') ?? '' }))
+      expect(page.status).toBe(200)
+      expect(checked).toEqual(['server/discover', 'tools/list'])
+      expect(finished.at(-1)?.event.outcome).toBe('connected')
+      expect(store.get(integration.id, ALICE.personKey)?.label).toBe('ada@example.com')
+    } finally {
+      integration = original
+    }
+  })
+
   test('a wrong issuer in the callback cannot redeem the code', async () => {
     const { oauth } = setup()
     const flow = await startAs(ALICE, oauth)

@@ -138,7 +138,7 @@ export const FIRST_PARTY_CLIENTS: readonly FirstPartyClient[] = [
     authorizationEndpoint: 'https://accounts.google.com/o/oauth2/v2/auth',
     tokenEndpoint: 'https://oauth2.googleapis.com/token',
     allowedScopes: [...new Set([...GOOGLE_OAUTH_SCOPES, ...GOOGLE_INTEGRATION_SCOPES])],
-    // Google publishes no remote MCP server; its servers are Solus's own.
+    // Google-hosted Workspace MCP servers need a separate agentic OAuth client.
     mcpHosts: [],
   }),
 ]

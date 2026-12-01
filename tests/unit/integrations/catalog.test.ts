@@ -156,11 +156,15 @@ describe('the Solus catalog (§13.5)', () => {
 })
 
 describe('Solus MCP servers in the catalog (§13.6)', () => {
-  test('the servers this build runs are listed first, by their solus: address', async () => {
+  test('the catalog replaces only the custom servers that have a Google-hosted counterpart', async () => {
     const { entries } = await new IntegrationCatalog({ fetch: fakeFetch([ok]).fetch }).list()
-    const solus = entries.filter((entry) => entry.kind === 'solus')
-    // WHY: a server only this build runs is found before any feed entry for the same service.
-    expect(entries.slice(0, solus.length)).toEqual(solus)
-    expect(solus.find((entry) => entry.url === 'solus:google-calendar')).toMatchObject({ name: 'Google Calendar', source: 'solus' })
+    expect(entries.filter((entry) => entry.kind === 'solus').map((entry) => entry.url)).toEqual([
+      'solus:google-forms', 'solus:google-meet', 'solus:google-search-console',
+    ])
+    const hosted = entries.filter((entry) => entry.domain === 'workspace.google.com')
+    expect(hosted).toHaveLength(9)
+    expect(hosted.find((entry) => entry.name === 'Google Calendar')).toMatchObject({
+      kind: 'mcp', source: 'solus', url: 'https://calendarmcp.googleapis.com/mcp/v1',
+    })
   })
 })

@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { catalogEntryInCategory, type CatalogEntry, type CatalogPage, type IntegrationCatalogListRequest } from '@solus/contracts/integration-types'
 import { BUNDLED_SOLUS_CATALOG, solusCatalogEntry, solusCatalogSchema } from '@solus/contracts/integration-catalog'
 import { createLogger } from '../logger'
+import { GOOGLE_WORKSPACE_CATALOG, googleWorkspaceReplacement } from './google-workspace'
 import { solusServerCatalogEntries } from './solus-servers'
 
 const log = createLogger('main', 'integration-catalog')
@@ -145,13 +146,15 @@ export class IntegrationCatalog {
   private solusCopy: { entries: CatalogEntry[]; fetchedAt: number } | null = null
   private solusPending: Promise<CatalogEntry[]> | null = null
 
-  /** `solusServers`: the Solus MCP servers this build runs (§13.6); the real ones unless a test names its own. */
+  /** `solusServers`: entries this build supplies; the real ones unless a test names its own. */
   constructor(private readonly deps: { fetch?: typeof fetch; now?: () => number; solusServers?: CatalogEntry[] } = {}) {}
 
   async list(request: IntegrationCatalogListRequest = {}): Promise<CatalogPage> {
     const query = request.query?.trim().toLowerCase()
     // The Solus MCP servers this build runs, then the published Solus catalog (§13.5, §13.6).
-    const solus = [...(this.deps.solusServers ?? solusServerCatalogEntries()), ...await this.solusEntries()]
+    const builtIn = this.deps.solusServers ?? [...solusServerCatalogEntries().filter((entry) => !googleWorkspaceReplacement(entry.url)), ...GOOGLE_WORKSPACE_CATALOG]
+    const published = await this.solusEntries()
+    const solus = mergeCatalogs(builtIn, published)
     // The Solus catalog still lists when the feed is unavailable.
     const feed = await this.entries().catch((error) => {
       if (error instanceof IntegrationCatalogUnavailableError && solus.length) return []

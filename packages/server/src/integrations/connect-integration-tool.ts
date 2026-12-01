@@ -8,6 +8,7 @@ import type { AgentTool, AgentToolResult } from '../execution/agents/tools/agent
 import { createLogger } from '../logger'
 import { currentPersonKey } from '../vault/acting-scope'
 import { CATALOG_UNAVAILABLE_MESSAGE, IntegrationCatalogUnavailableError, type IntegrationCatalog } from './catalog'
+import { GOOGLE_WORKSPACE_CATALOG, googleWorkspaceReplacement } from './google-workspace'
 import { IntegrationProbeRefusedError } from './integration-create'
 import { integrationGateway } from './integration-tools'
 
@@ -63,13 +64,16 @@ async function connectIntegration(service: string, sessionId: string | undefined
   if (!gateway || !deps) return { ok: false, text: 'Integrations are not available on this host.' }
 
   const installed = gateway.store.list(ANY_ORGANIZATION, personKey)
-  const named = installed.find((integration) => isInstalledService(integration, service))
+  const google = GOOGLE_WORKSPACE_CATALOG.find((entry) => isExactEntry(entry, service))
+  const named = google
+    ? installed.find((integration) => integration.url === google.url)
+    : installed.find((integration) => !googleWorkspaceReplacement(integration.url) && isInstalledService(integration, service))
   if (named) return reportIntegrationConnection(named, sessionId)
 
   let entries: CatalogEntry[]
   try {
-    // Every match: an exact entry ranked below popular partial ones must still be found.
-    entries = (await deps.catalog.list({ query: service })).entries
+    // Google-hosted servers have built-in entries. Other exact matches can rank below popular partial ones.
+    entries = google ? [google] : (await deps.catalog.list({ query: service })).entries
   } catch (error) {
     if (error instanceof IntegrationCatalogUnavailableError) return { ok: false, text: `${CATALOG_UNAVAILABLE_MESSAGE} ${ADD_BY_URL_HINT}` }
     throw error

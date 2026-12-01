@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { z } from 'zod'
 import { hostForUrl } from '@solus/contracts/entrypoint'
 import {
   DEFAULT_INTEGRATION_ACCOUNT,
@@ -19,6 +20,7 @@ import type { IntegrationClients, IntegrationConnectionStore } from './connectio
 import type { IntegrationStore } from './integration-store'
 import { readServerIdentity, ServerCredentialRefusedError } from './server-identity'
 import { solusServerFor } from './solus-servers'
+import { googleWorkspaceAuth, googleWorkspaceSignIn } from './google-workspace'
 import { firstPartyFor, firstPartyOAuthClient } from './first-party'
 import { PublishedClientMetadata } from './client-metadata'
 import { DocumentClientCheck } from './document-client-check'
@@ -53,12 +55,15 @@ interface SignInRequest {
 }
 
 function signInFor(integration: Integration): SignInRequest {
+  const chosen = integration.auth.kind === 'oauth' ? integration.auth.scopes : undefined
+  const workspace = googleWorkspaceAuth(integration.url)
+  // Google grants these tokens with its product scopes and does not use the MCP URL as a resource parameter.
+  if (workspace) return { options: googleWorkspaceSignIn(chosen ?? workspace.scopes) }
   const server = solusServerFor(integration.url)
   const request: SignInRequest = server
     ? { resource: server.auth.sendsResource ? integration.url : undefined, options: server.auth.sign }
     : { resource: integration.url }
   // The scopes the person chose go in place of the ones the server or its code names (docs/plans/mcp-add-server.md).
-  const chosen = integration.auth.kind === 'oauth' ? integration.auth.scopes : undefined
   if (chosen) request.options = { ...request.options, scopes: chosen }
   return withFirstPartyScopes(integration, request)
 }
@@ -73,6 +78,19 @@ function withFirstPartyScopes(integration: Integration, request: SignInRequest):
 
 /** The account a new token belongs to, for the connection label. A Solus server asks its vendor; a remote server answers at `initialize`. */
 async function identityLabel(integration: Integration, accessToken: string, fetchImpl: typeof fetch): Promise<string | null> {
+  if (googleWorkspaceAuth(integration.url)) {
+    const headers = { authorization: `Bearer ${accessToken}` }
+    await readServerIdentity(integration.url, headers, fetchImpl)
+    // Server discovery names the MCP service, not the Google account. Use OpenID to distinguish accounts.
+    try {
+      const response = await fetchImpl('https://openidconnect.googleapis.com/v1/userinfo', { headers, redirect: 'error', signal: AbortSignal.timeout(10_000) })
+      if (!response.ok) return null
+      const profile = z.object({ email: z.email() }).safeParse(await response.json())
+      return profile.success ? profile.data.email : null
+    } catch {
+      return null
+    }
+  }
   const server = solusServerFor(integration.url)
   if (!server) return (await readServerIdentity(integration.url, { authorization: `Bearer ${accessToken}` }, fetchImpl)).label
   const signal = AbortSignal.timeout(10_000)

@@ -112,6 +112,17 @@ beforeEach(() => {
 })
 
 describe('connect_integration', () => {
+  test('connects the Google-hosted server when the custom one is already installed', async () => {
+    integrations.push({ ...integration('int-old-gmail', 'Gmail', 'solus:gmail', MEMBER), kind: 'solus' })
+    await connect(MEMBER, 'Gmail')
+    expect(created).toEqual([{ owner: MEMBER, request: { name: 'Gmail', url: 'https://gmailmcp.googleapis.com/mcp/v1' } }])
+    expect(cards.at(-1)?.integrationId).toBe('int-1')
+
+    await connect(MEMBER, 'Gmail')
+    expect(created).toHaveLength(1)
+    expect(cards.at(-1)?.integrationId).toBe('int-1')
+  })
+
   test('the person\'s own integration is used, and the catalog is not read', async () => {
     integrations.push(integration('int-linear', 'Linear', 'https://mcp.linear.app/mcp', MEMBER))
     const result = await connect(MEMBER, 'linear')
