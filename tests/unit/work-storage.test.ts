@@ -532,3 +532,108 @@ test('legacy local history moves to Git without changing versions or losing revi
   const inline = await database.getDatabase().get<{ count: number }>(sql`SELECT COUNT(*) AS count FROM work_revisions WHERE work_id = ${old.id} AND content IS NOT NULL`)
   expect(inline?.count).toBe(0)
 }, 15_000)
+
+test('cloud runtime skips local-git polling and stays idle until a committed write schedules work', async () => {
+  const { startWorkStorage } = await import('@solus/server/sync/works/work-storage-runtime')
+  const baseDb = database.getDatabase()
+  let dueQueries = 0
+  const countedDb: typeof baseDb = {
+    engine: baseDb.engine,
+    all: async query => {
+      dueQueries++
+      return baseDb.all(query)
+    },
+    get: query => baseDb.get(query),
+    run: query => baseDb.run(query),
+    transaction: fn => baseDb.transaction(fn),
+  }
+
+  // Cloud mode with database storage starts no Git writers and runs no background polls.
+  const databaseOnly = await startWorkStorage({
+    database: () => countedDb,
+    cloud: true,
+    flushLive: async () => {},
+    env: { SOLUS_WORK_STORAGE: 'database' },
+    recoverySweepMs: 60_000,
+  })
+  const afterDatabaseBoot = dueQueries
+  await Bun.sleep(150)
+  expect(dueQueries).toBe(afterDatabaseBoot)
+  await databaseOnly.stop()
+
+  // Cloud mode with cloudflare-artifacts polls only cloudflare-artifacts once at startup, not local-git and not every second.
+  dueQueries = 0
+  const artifactsRuntime = await startWorkStorage({
+    database: () => countedDb,
+    cloud: true,
+    flushLive: async () => {},
+    env: {
+      SOLUS_WORK_STORAGE: 'cloudflare-artifacts',
+      SOLUS_ARTIFACTS_ACCOUNT_ID: '0123456789abcdef0123456789abcdef',
+      SOLUS_ARTIFACTS_NAMESPACE: 'ns-test',
+      SOLUS_ARTIFACTS_API_TOKEN: 'token-test',
+    },
+    recoverySweepMs: 60_000,
+  })
+  try {
+    // Wait for startup tick to finish: 1 provider-count query + 1 scope check + 1 startup runDue for cloudflare-artifacts only.
+    await Bun.sleep(150)
+    expect(dueQueries).toBe(3)
+    // Stay idle: no one-second polling loop fires while the queue is empty.
+    await Bun.sleep(1_200)
+    expect(dueQueries).toBe(3)
+  } finally {
+    await artifactsRuntime.stop()
+  }
+})
+
+test('committed writes wake the archive scheduler without waiting for the recovery sweep, while rollbacks do not', async () => {
+  ;(await import('@solus/server/execution/seats/acting-identity')).actAsHostForTests()
+  const { startWorkStorage } = await import('@solus/server/sync/works/work-storage-runtime')
+  const baseDb = database.getDatabase()
+  let allCalls = 0
+  const countedDb: typeof baseDb = {
+    engine: baseDb.engine,
+    all: async query => {
+      allCalls++
+      return baseDb.all(query)
+    },
+    get: query => baseDb.get(query),
+    run: query => baseDb.run(query),
+    transaction: fn => baseDb.transaction(fn),
+  }
+  const runtime = await startWorkStorage({
+    database: () => countedDb,
+    cloud: false,
+    flushLive: async () => {},
+    env: {},
+    recoverySweepMs: 60_000,
+  })
+  try {
+    await Bun.sleep(150)
+    const afterBoot = allCalls
+    // A rolled-back creation must not schedule a background run.
+    await expect(baseDb.transaction(async () => {
+      await create('local')
+      throw new Error('Rollback')
+    })).rejects.toThrow('Rollback')
+    await Bun.sleep(150)
+    expect(allCalls).toBe(afterBoot)
+
+    // A committed checkpoint is immediately due and archives via wakeup long before the 60s recovery sweep.
+    const created = await create('local')
+    await created.checkpoint({ reason: 'review', expectedContentVersion: 1 })
+    const deadline = Date.now() + 5_000
+    while (Date.now() < deadline) {
+      const state = await mapping(created.id)
+      if (state && state.generation === state.archived_generation && state.commit_id) break
+      await Bun.sleep(50)
+    }
+    const archived = await mapping(created.id)
+    expect(archived?.generation).toBe(archived?.archived_generation)
+    expect(archived?.commit_id).toMatch(/^[a-f0-9]{40}$/)
+    expect(archived?.due_at).toBeNull()
+  } finally {
+    await runtime.stop()
+  }
+}, 15_000)

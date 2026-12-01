@@ -2,7 +2,7 @@ import { sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { attributionSchema } from '@solus/contracts/user'
 import { workExternalLinkSchema } from '../../docs/schema'
-import type { Db } from '../../db/database'
+import { afterDatabaseCommit, type Db } from '../../db/database'
 import { workRevisions, works, workStorage, workStorageBodies } from './schema'
 import { DatabaseWorkStorage } from './database-work-storage'
 import { verifyWorkBody, type WorkBodyAddress, type WorkStorageAdapter } from './work-storage'
@@ -50,7 +50,8 @@ export class GitWorkStorage implements WorkStorageAdapter {
   private readonly projection = new DatabaseWorkStorage()
   constructor(private readonly transport: WorkArchiveTransport,
     private readonly drain: (workId: string) => Promise<void>, private readonly now: () => number = Date.now, readonly storageScope = 'cloudflare-artifacts',
-    readonly provider: 'local-git' | 'cloudflare-artifacts' = 'cloudflare-artifacts') {}
+    readonly provider: 'local-git' | 'cloudflare-artifacts' = 'cloudflare-artifacts',
+    private readonly onScheduled?: (dueAt: number) => void) {}
 
   async read(db: Db, address: WorkBodyAddress, projection: string | null): Promise<string> {
     if (projection !== null) return verifyWorkBody(address, projection)
@@ -95,11 +96,19 @@ export class GitWorkStorage implements WorkStorageAdapter {
         ELSE ${idleAt} END
       WHERE work_id = ${workId} AND organization_id = ${organizationId} AND deleted = 0`)
     if (result.changes !== 1) throw new Error('The Git work storage mapping is missing.')
+    if (this.onScheduled) {
+      const targetDueAt = immediate ? now : idleAt
+      await afterDatabaseCommit(async () => { this.onScheduled?.(targetDueAt) })
+    }
   }
 
   async remove(db: Db, organizationId: string, workId: string): Promise<void> {
-    await db.run(sql`UPDATE ${workStorage} SET deleted = 1, generation = generation + 1, due_at = ${this.now()}
+    const now = this.now()
+    await db.run(sql`UPDATE ${workStorage} SET deleted = 1, generation = generation + 1, due_at = ${now}
       WHERE work_id = ${workId} AND organization_id = ${organizationId}`)
+    if (this.onScheduled) {
+      await afterDatabaseCommit(async () => { this.onScheduled?.(now) })
+    }
   }
 
   async flush(workId: string): Promise<void> {

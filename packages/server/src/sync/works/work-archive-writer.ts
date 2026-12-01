@@ -13,6 +13,7 @@ const mappingSchema = z.object({
   claim_id: z.string().nullable(), claim_until: z.number().nullable(),
 })
 const blobSchema = z.object({ content_hash: z.string(), content: z.string().nullable() })
+const dueRowSchema = z.object({ work_id: z.string(), due_at: z.number(), claim_until: z.number().nullable() })
 const LEASE_MS = 5 * 60_000
 const RETRY_MS = 10_000
 
@@ -81,15 +82,39 @@ export class WorkArchiveWriter {
     throw new Error('This work is changing while publishing; retry after the edits stop.')
   }
 
-  async runDue(): Promise<void> {
-    const ids = z.object({ work_id: z.string() }).array().parse(await this.database().all(sql`
-      SELECT work_id FROM ${workStorage} WHERE provider = ${this.provider}
-        AND due_at <= ${this.now()} AND (claim_until IS NULL OR claim_until <= ${this.now()})
+  async runDue(): Promise<number | null> {
+    const now = this.now()
+    const rows = dueRowSchema.array().parse(await this.database().all(sql`
+      SELECT work_id, due_at, claim_until FROM ${workStorage} WHERE provider = ${this.provider}
+        AND due_at IS NOT NULL
       ORDER BY due_at LIMIT 20`))
+    let nextDueAt: number | null = null
+    let ranAny = false
     // Bound native Git concurrency: this process runs one batch at a time.
-    for (const row of ids) {
+    for (const row of rows) {
+      const readyAt = row.claim_until !== null && row.claim_until > row.due_at ? row.claim_until : row.due_at
+      if (readyAt > now) {
+        nextDueAt = nextDueAt === null ? readyAt : Math.min(nextDueAt, readyAt)
+        continue
+      }
+      ranAny = true
       try { await this.flush(row.work_id) } catch { /* Error and retry deadline are durable. */ }
     }
+    if (!ranAny) return nextDueAt
+    return this.nextDueAt()
+  }
+
+  private async nextDueAt(): Promise<number | null> {
+    const rows = dueRowSchema.array().parse(await this.database().all(sql`
+      SELECT work_id, due_at, claim_until FROM ${workStorage} WHERE provider = ${this.provider}
+        AND due_at IS NOT NULL
+      ORDER BY due_at LIMIT 20`))
+    let nextDueAt: number | null = null
+    for (const row of rows) {
+      const readyAt = row.claim_until !== null && row.claim_until > row.due_at ? row.claim_until : row.due_at
+      nextDueAt = nextDueAt === null ? readyAt : Math.min(nextDueAt, readyAt)
+    }
+    return nextDueAt
   }
 
   private async claim(workId: string): Promise<ClaimedWork | null> {
