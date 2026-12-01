@@ -85,9 +85,9 @@ class FakeEncoder implements BrowserRecordingEncoder {
     this.frames.push(jpeg)
     return { recordedBytes: this.recordedBytes }
   }
-  async finish(): Promise<Uint8Array> {
+  async finish() {
     this.finished = true
-    return new Uint8Array([0, 0, 0, 8, 0x66, 0x74, 0x79, 0x70, ...this.frames.map((frame) => frame[0] ?? 0)])
+    return { bytes: new Uint8Array([0, 0, 0, 8, 0x66, 0x74, 0x79, 0x70, ...this.frames.map((frame) => frame[0] ?? 0)]), sizeLimited: false }
   }
   async dispose(): Promise<void> {
     this.disposed = true
@@ -361,7 +361,8 @@ describe('browser recorder', () => {
 
     await registry.close(page.browserPageId, { force: true })
 
-    const recording = await recorder.stop(page.browserPageId)
+    await expect(recorder.stop(page.browserPageId, 'other:owner')).rejects.toThrow(/page owner/)
+    const recording = await recorder.stop(page.browserPageId, 'local:owner')
     expect(recording.stoppedBy).toBe('page-closed')
     expect(recording.url).toBe(TARGET.url)
     expect(encoders[0]!.frames).toHaveLength(1)

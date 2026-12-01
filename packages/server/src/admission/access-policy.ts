@@ -159,6 +159,7 @@ export const RESOURCE_LOCATORS = {
   presenceSetComposing: sessionFieldAt(0, 'sessionId'),
   presenceSetEditing: workFieldAt(0),
   writePlanFile: optionalCtxAt(2),
+  browserAttachCapture: sessionIdAt(0),
   attachUpload: ctxAt(0),
   attachUploadToken: ctxAt(0),
   integrationResourceAttach: ctxAt(0),

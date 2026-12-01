@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { MAX_VIDEO_UPLOAD_BYTES } from '@solus/contracts/media-types'
 import type { BrowserRecordingEncoder, BrowserRecordingSize } from './surface-driver'
 
 /**
@@ -48,7 +49,7 @@ const GLOBAL = '__solusRecordingEncoder'
 
 /** What the encoder page's methods return: the open result, a byte count, or
  *  a base64 slice. Parsed on arrival like any other page output. */
-export type EncoderPageValue = { ok: boolean; mimeType?: string; message?: string } | number | string
+export type EncoderPageValue = { ok: boolean; mimeType?: string; message?: string } | { size: number; sizeLimited: boolean } | number | string
 
 /** Runs one expression in the encoder page and returns its value. */
 export type EncoderEvaluate = (expression: string) => Promise<EncoderPageValue>
@@ -69,8 +70,9 @@ export async function openScriptEncoder(
   evaluate: EncoderEvaluate,
   size: BrowserRecordingSize,
   close: () => Promise<void>,
+  maxBytes = MAX_VIDEO_UPLOAD_BYTES,
 ): Promise<BrowserRecordingEncoder> {
-  const opened = openedSchema.safeParse(await evaluate(installExpression(size)))
+  const opened = openedSchema.safeParse(await evaluate(installExpression(size, maxBytes)))
   if (!opened.success || !opened.data.ok) {
     throw new Error(
       opened.success && !opened.data.ok
@@ -87,13 +89,20 @@ export async function openScriptEncoder(
       return { recordedBytes: recordedBytes.success ? recordedBytes.data : 0 }
     },
     async finish() {
-      const total = z.number().int().nonnegative().parse(await evaluate(`window.${GLOBAL}.finish()`))
+      const { size: total, sizeLimited } = z.object({
+        size: z.number().int().positive().max(maxBytes),
+        sizeLimited: z.boolean(),
+      }).parse(await evaluate(`window.${GLOBAL}.finish()`))
       const bytes = new Uint8Array(total)
       for (let offset = 0; offset < total; offset += READ_CHUNK_BYTES) {
         const slice = z.string().parse(await evaluate(`window.${GLOBAL}.read(${offset}, ${READ_CHUNK_BYTES})`))
-        bytes.set(Buffer.from(slice, 'base64'), offset)
+        const chunk = Buffer.from(slice, 'base64')
+        if (chunk.length !== Math.min(total - offset, READ_CHUNK_BYTES)) {
+          throw new Error('The recording encoder returned an incomplete MP4.')
+        }
+        bytes.set(chunk, offset)
       }
-      return bytes
+      return { bytes, sizeLimited }
     },
     async dispose() {
       if (disposed) return
@@ -109,8 +118,9 @@ export async function openScriptEncoder(
  * Frames are drawn to fit the canvas and centred, so a viewport that changes
  * shape during a recording is letterboxed instead of stretched.
  */
-function installExpression(size: BrowserRecordingSize): string {
+function installExpression(size: BrowserRecordingSize, maxBytes: number): string {
   return `(() => {
+  const MAX_BYTES = ${maxBytes};
   const W = ${size.width};
   const H = ${size.height};
   const MIME_TYPES = ${JSON.stringify(MIME_TYPES)};
@@ -132,11 +142,61 @@ function installExpression(size: BrowserRecordingSize): string {
   const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: ${recordingBitrate(size)} });
   const chunks = [];
   let recordedBytes = 0;
+  let sizeLimited = false;
   let result = null;
+  let stopping = false;
+  let resolveFinish, rejectFinish;
+  const finished = new Promise((resolve, reject) => {
+    resolveFinish = resolve;
+    rejectFinish = reject;
+  });
+  // The recorder can stop before the next frame or finish call.
+  finished.catch(() => {});
+  function stop() {
+    if (stopping) return;
+    stopping = true;
+    if (recorder.state !== 'inactive') recorder.stop();
+  }
   recorder.ondataavailable = (event) => {
-    if (!event.data || event.data.size === 0) return;
+    if (!event.data || event.data.size === 0 || sizeLimited) return;
+    const remaining = MAX_BYTES - recordedBytes;
+    if (event.data.size > remaining) {
+      chunks.push(event.data.slice(0, remaining));
+      recordedBytes = MAX_BYTES;
+      sizeLimited = true;
+      stop();
+      return;
+    }
     chunks.push(event.data);
     recordedBytes += event.data.size;
+  };
+  // Timeslices need not end on MP4 box boundaries. Keep the initialization
+  // segment and complete media fragments, ending after the last complete mdat.
+  async function completePrefix(blob) {
+    let offset = 0;
+    let end = 0;
+    while (offset + 8 <= blob.size) {
+      const header = new DataView(await blob.slice(offset, offset + 16).arrayBuffer());
+      let size = header.getUint32(0);
+      if (size === 1 && header.byteLength >= 16) size = Number(header.getBigUint64(8));
+      if (size < 8 || offset + size > blob.size) break;
+      offset += size;
+      if (header.getUint32(4) === 0x6d646174) end = offset; // mdat
+    }
+    return blob.slice(0, end, mimeType);
+  }
+  recorder.onerror = (event) => rejectFinish(new Error(String(event.error || 'The recorder failed.')));
+  recorder.onstop = async () => {
+    try {
+      for (const track of stream.getTracks()) track.stop();
+      const blob = new Blob(chunks, { type: mimeType });
+      chunks.length = 0;
+      result = sizeLimited ? await completePrefix(blob) : blob;
+      if (result.size === 0) throw new Error('The recording contains no complete video frames.');
+      resolveFinish({ size: result.size, sizeLimited });
+    } catch (error) {
+      rejectFinish(error);
+    }
   };
   const decode = (base64) => {
     if (Uint8Array.fromBase64) return Uint8Array.fromBase64(base64);
@@ -165,17 +225,8 @@ function installExpression(size: BrowserRecordingSize): string {
       return recordedBytes;
     },
     finish() {
-      if (result) return Promise.resolve(result.size);
-      return new Promise((resolve, reject) => {
-        recorder.onerror = (event) => reject(new Error(String(event.error || 'The recorder failed.')));
-        recorder.onstop = () => {
-          for (const track of stream.getTracks()) track.stop();
-          result = new Blob(chunks, { type: mimeType });
-          chunks.length = 0;
-          resolve(result.size);
-        };
-        recorder.stop();
-      });
+      stop();
+      return finished;
     },
     async read(offset, length) {
       return encode(new Uint8Array(await result.slice(offset, offset + length).arrayBuffer()));

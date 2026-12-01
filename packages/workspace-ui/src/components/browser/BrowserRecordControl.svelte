@@ -17,7 +17,6 @@
   import { evidenceChoices } from "./lib/evidence-menu";
   import { recordControl, recordingElapsed } from "./lib/recording";
   import {
-    focusLeadingComposer,
     startPageRecording,
     stopPageRecording,
     togglePageRecording,
@@ -28,8 +27,8 @@
    *
    * The recording runs on the host, so this control only states the page's
    * `recording` and asks the host to change it. A recording an agent started
-   * shows here too, and the user can stop it. Stop puts the video on the
-   * composer; the menu beside Stop also files it on a task or pull request,
+   * shows here too, and the user can stop it. Stop saves the video.
+   * The menu beside Stop also files it on a task or pull request,
    * as the capture menu does for a still.
    */
 
@@ -55,7 +54,6 @@
   }: Props = $props();
 
   const session = getWorkspaceContext();
-  const focusComposer = () => focusLeadingComposer(session.router);
   const pageKey = $derived(
     browserStore.keyOf(entry.serverId, entry.page.browserPageId),
   );
@@ -98,7 +96,7 @@
   useScope("browser-pane", { active: hasFocus });
   useKeybinding(
     "browser-pane.toggle-recording",
-    () => togglePageRecording(entry, focusComposer),
+    () => togglePageRecording(entry, session),
     { enabled: hasFocus },
   );
 </script>
@@ -126,8 +124,8 @@
             type="button"
             class="relative flex size-5.5 shrink-0 items-center justify-center rounded-full text-[var(--failure)] transition-colors hover:bg-[color-mix(in_oklch,var(--failure)_18%,transparent)] disabled:pointer-events-none disabled:opacity-40 pointer-coarse:before:absolute pointer-coarse:before:top-1/2 pointer-coarse:before:left-1/2 pointer-coarse:before:size-11 pointer-coarse:before:-translate-x-1/2 pointer-coarse:before:-translate-y-1/2 pointer-coarse:before:content-['']"
             disabled={control.isStopping}
-            aria-label="Stop recording and attach it to the message"
-            onclick={() => stopPageRecording(entry, undefined, focusComposer)}
+            aria-label="Stop and save the recording"
+            onclick={() => stopPageRecording(entry)}
           >
             <Square class="size-3 fill-current" />
           </button>
@@ -137,7 +135,7 @@
         side="bottom"
         value={control.isStopping
           ? "Saving the recording"
-          : `Stop and attach to the message (${shortcut})`}
+          : `Stop and save the recording (${shortcut})`}
       />
     </TooltipUI.Root>
     <button
@@ -180,7 +178,7 @@
             class="flex h-8 w-full items-center gap-2.5 overflow-hidden rounded-md px-2 text-left transition-colors hover:bg-[var(--wash-2)]"
             onclick={() => {
               menuOpen = false;
-              stopPageRecording(entry, choice.target, focusComposer);
+              stopPageRecording(entry, choice.target);
             }}
           >
             <Icon class="size-3.5 shrink-0 text-(--solus-text-tertiary)" />
@@ -196,8 +194,7 @@
           </button>
         {:else}
           <p class="px-2 pt-1.5 pb-1 text-(--solus-text-tertiary)">
-            No open task or pull request for this page. Stop attaches the
-            recording to the message.
+            No open task or pull request for this page.
           </p>
         {/each}
       </div>
@@ -215,7 +212,7 @@
             class="relative flex size-6.5 shrink-0 items-center justify-center rounded-full text-(--solus-text-secondary) transition-colors hover:bg-[var(--wash-2)] hover:text-(--solus-text-primary) disabled:pointer-events-none disabled:opacity-30 pointer-coarse:before:absolute pointer-coarse:before:top-1/2 pointer-coarse:before:left-1/2 pointer-coarse:before:size-11 pointer-coarse:before:-translate-x-1/2 pointer-coarse:before:-translate-y-1/2 pointer-coarse:before:content-['']"
             disabled={control.disabledReason !== null}
             aria-label="Record this page"
-            onclick={() => startPageRecording(entry)}
+            onclick={() => startPageRecording(entry, session)}
           >
             <Circle class="size-3.5" />
           </button>

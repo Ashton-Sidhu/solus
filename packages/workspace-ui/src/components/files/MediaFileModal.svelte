@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Check, ChevronLeft, ChevronRight, Copy, PanelRight, PenLine, X as CloseIcon } from "@lucide/svelte";
+  import { Check, ChevronLeft, ChevronRight, Copy, Paperclip, PanelRight, PenLine, X as CloseIcon } from "@lucide/svelte";
   import { browserSnapshotLabel } from "@solus/client-core/browser-snapshot-label";
   import { getWorkspaceContext } from "../../contexts";
   import { toasts } from "../../lib/toasts";
@@ -12,6 +12,7 @@
   import { ImageGallery } from "./lib/image-gallery.svelte";
   import { copyImage } from "./lib/copy-image";
   import { Button } from "../ui/button";
+  import { browserCaptureAttachAction } from "../browser/lib/capture-attachment";
   import { snapshotAddress, snapshotHref } from "../browser/lib/snapshot-card";
   import { isSnapshotPageOpen, openSnapshotPage } from "../browser/lib/snapshot-page";
 
@@ -23,6 +24,9 @@
   /** The browser capture on screen, when the picture is one. */
   const snapshot = $derived(request.snapshots?.find((item) => snapshotHref(item) === currentPath));
   const label = $derived(snapshot ? browserSnapshotLabel(snapshot) : hostPathBaseName(currentPath.split(/[?#]/, 1)[0]) || "Media");
+  const attachAction = $derived(snapshot && request.tabId
+    ? browserCaptureAttachAction(session, request.source?.serverId, snapshot, request.tabId, () => dialog.close())
+    : undefined);
   const pageIsOpen = $derived(snapshot ? isSnapshotPageOpen(request.source?.serverId, snapshot) : false);
   const assetId = $derived(markdownAssetId(currentPath));
   const path = $derived(markdownImagePath(currentPath, request.source?.cwd ?? (isAbsoluteHostPath(currentPath) ? "/" : undefined)));
@@ -110,6 +114,12 @@
           </Button>
         {/if}
         {#if snapshot}
+          {#if attachAction}
+            <Button variant="ghost" size="sm" class="text-workspace-chrome" aria-label="Attach to chat" onclick={attachAction.onAction}>
+              <Paperclip />
+              <span class="@max-[40rem]:hidden">Attach to chat</span>
+            </Button>
+          {/if}
           {#if pageIsOpen}
             <Button variant="ghost" size="sm" class="text-workspace-chrome" aria-label="Annotate page" disabled={isOpeningPage} onclick={() => openPage(true)}>
               <PenLine />

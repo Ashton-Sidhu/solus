@@ -1,7 +1,10 @@
 <script lang="ts">
   import type { BrowserRecordingRef } from "@solus/contracts/browser-types";
-  import { Video as VideoIcon } from "@lucide/svelte";
+  import { Paperclip, Video as VideoIcon } from "@lucide/svelte";
   import type { HostMediaRequest } from "../../lib/host-media-url.svelte";
+  import { getWorkspaceContext } from "../../contexts";
+  import { Button } from "../ui/button";
+  import { browserCaptureAttachAction } from "./lib/capture-attachment";
   import { relativeTime } from "../../lib/relative-time";
   import TranscriptCard from "../conversation/TranscriptCard.svelte";
   import { HostVideoPlayer } from "../ui/video-player";
@@ -22,11 +25,14 @@
     recording: BrowserRecordingRef;
     /** The host that stored the recording. */
     serverId: string | undefined;
+    tabId: string;
     skipMotion?: boolean;
   }
 
-  let { recording, serverId, skipMotion = false }: Props = $props();
+  let { recording, serverId, tabId, skipMotion = false }: Props = $props();
 
+  const workspace = getWorkspaceContext();
+  const action = $derived(browserCaptureAttachAction(workspace, serverId, recording, tabId));
   const title = $derived(recordingTitle(recording));
   const caption = $derived(recordingCaption(recording));
   const stopNote = $derived(recordingStopNote(recording));
@@ -50,6 +56,9 @@
 >
   {#snippet glyph()}<VideoIcon />{/snippet}
   {#snippet rail()}
+    {#if action}
+      <Button variant="ghost" size="sm" onclick={action.onAction}><Paperclip />Attach to chat</Button>
+    {/if}
     <span>{relativeTime(recording.capturedAt)}</span>
   {/snippet}
   {#snippet body()}

@@ -18,7 +18,9 @@ import { writeAssetUpload } from '../data/assets/assets'
 import { storedAssetPath } from '../data/assets/asset-paths'
 import { commentOnTask } from '../data/tasks/task'
 import { ANY_ORGANIZATION } from '../admission/principal'
+import { currentPersonKey } from '../vault/acting-scope'
 import { browserRegistry } from './browser-registry'
+import { browserCaptureChatRef } from './capture-attachment'
 import type { BrowserRecorder } from './browser-recorder'
 import { pullRequestNumber } from './pull-request-link'
 import { recordingRetention } from './recording-retention'
@@ -50,6 +52,7 @@ export async function captureEvidence(request: BrowserCaptureRequest, by: Attrib
   const evidence: BrowserEvidence = {
     browserPageId: request.browserPageId,
     assetId: stored.id,
+    chat: browserCaptureChatRef(request.sessionId, stored.id),
     hostPath: storedAssetPath(stored.id),
     attachedTo: 'the asset store',
     url: page.url,
@@ -155,7 +158,7 @@ export async function stopAndFileRecording(
   request: BrowserRecordingStopRequest,
   by: Attribution,
 ): Promise<BrowserRecordingResult> {
-  const recording = await recorder.stop(request.browserPageId)
+  const recording = await recorder.stop(request.browserPageId, currentPersonKey())
   const result: BrowserRecordingResult = { recording }
   if (!request.attach) return result
   try {

@@ -9,6 +9,7 @@ import { createLogger } from '../logger'
 import { writeAssetBytes } from '../data/assets/assets'
 import { storedAssetPath } from '../data/assets/asset-paths'
 import { recordingScreencastOptions, type BrowserRegistry } from './browser-registry'
+import { browserCaptureChatRef } from './capture-attachment'
 import { recordingRetention } from './recording-retention'
 import {
   browserRecordingEncoderHost,
@@ -45,6 +46,7 @@ type StoppedBy = NonNullable<BrowserRecordingRef['stoppedBy']>
 
 interface ActiveRecording {
   browserPageId: string
+  sessionId?: string
   /** The live page object. Kept after a close, so the file still names it. */
   page: BrowserPage
   state: BrowserRecordingState
@@ -72,7 +74,7 @@ export class BrowserRecorder {
   private readonly starting = new Map<string, Promise<BrowserRecordingState>>()
   /** Recordings a limit or a close ended. The next stop returns the file, so
    *  the user or agent who started it still gets it. */
-  private readonly ended = new Map<string, Promise<BrowserRecordingRef>>()
+  private readonly ended = new Map<string, { ownerKey: BrowserPage['ownerKey']; result: Promise<BrowserRecordingRef> }>()
   private readonly registry: BrowserRegistry
   private readonly encoderHost: () => BrowserRecordingEncoderHost | null
   private readonly store: (bytes: Buffer) => Promise<{ id: string; size: number }>
@@ -95,12 +97,12 @@ export class BrowserRecorder {
 
   /** Start recording a page. Idempotent: a page already recording keeps its
    *  recording, and the caller gets its state. */
-  async start(browserPageId: string, startedBy: BrowserRecordingState['startedBy']): Promise<BrowserRecordingState> {
+  async start(browserPageId: string, startedBy: BrowserRecordingState['startedBy'], sessionId?: string): Promise<BrowserRecordingState> {
     const pending = this.starting.get(browserPageId)
     if (pending) return pending
     const existing = this.active.get(browserPageId)
     if (existing && !existing.stopping) return existing.state
-    const starting = this.begin(browserPageId, startedBy, existing?.stopping ?? null)
+    const starting = this.begin(browserPageId, startedBy, existing?.stopping ?? null, sessionId)
     this.starting.set(browserPageId, starting)
     try {
       return await starting
@@ -113,6 +115,7 @@ export class BrowserRecorder {
     browserPageId: string,
     startedBy: BrowserRecordingState['startedBy'],
     previous: Promise<BrowserRecordingRef> | null,
+    sessionId?: string,
   ): Promise<BrowserRecordingState> {
     // The last recording of this page is still being saved. A new one starts
     // after it, so the two never share the page's stream.
@@ -130,6 +133,7 @@ export class BrowserRecorder {
     const state: BrowserRecordingState = { startedAt: this.now(), startedBy }
     const recording: ActiveRecording = {
       browserPageId,
+      sessionId,
       page,
       state,
       encoder,
@@ -164,8 +168,13 @@ export class BrowserRecorder {
    * Stop and save. A page whose recording a limit or a close already ended
    * answers with that recording, once.
    */
-  stop(browserPageId: string): Promise<BrowserRecordingRef> {
+  stop(browserPageId: string, ownerKey?: BrowserPage['ownerKey']): Promise<BrowserRecordingRef> {
     const recording = this.active.get(browserPageId)
+    const ended = this.ended.get(browserPageId)
+    const savedOwner = recording ? recording.page.ownerKey : ended?.ownerKey
+    if (ownerKey !== undefined && savedOwner !== undefined && ownerKey !== savedOwner) {
+      return Promise.reject(new Error('Only the browser page owner can stop this recording.'))
+    }
     if (recording) {
       // A limit that is still saving answers here, so it is not answered twice.
       this.ended.delete(browserPageId)
@@ -174,13 +183,12 @@ export class BrowserRecorder {
       recording.stopping ??= Promise.resolve().then(() => this.finish(recording, undefined))
       return recording.stopping
     }
-    const ended = this.ended.get(browserPageId)
     if (ended) {
       this.ended.delete(browserPageId)
-      return ended
+      return ended.result
     }
     const starting = this.starting.get(browserPageId)
-    if (starting) return starting.then(() => this.stop(browserPageId))
+    if (starting) return starting.then(() => this.stop(browserPageId, ownerKey))
     return Promise.reject(new Error(`Browser page ${browserPageId} is not recording.`))
   }
 
@@ -188,7 +196,7 @@ export class BrowserRecorder {
     if (recording.stopping) return
     const stopping = Promise.resolve().then(() => this.finish(recording, stoppedBy))
     recording.stopping = stopping
-    this.ended.set(recording.browserPageId, stopping)
+    this.ended.set(recording.browserPageId, { ownerKey: recording.page.ownerKey, result: stopping })
     stopping.catch((error) => {
       log.warn('browser_recording_save_failed', {
         browserPageId: recording.browserPageId,
@@ -238,8 +246,12 @@ export class BrowserRecorder {
         })
       })
       await recording.pumping
-      const bytes = await recording.encoder.finish()
-      const stored = await this.store(Buffer.from(bytes))
+      const { bytes, sizeLimited } = await recording.encoder.finish()
+      if (bytes.byteLength > MAX_VIDEO_UPLOAD_BYTES) {
+        throw new Error('The recording encoder exceeded the 50 MiB limit.')
+      }
+      if (sizeLimited) stoppedBy = 'size-limit'
+      const stored = await this.store(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength))
       await this.onStored(stored.id, endedAt).catch((error) => {
         log.warn('browser_recording_index_failed', {
           browserPageId,
@@ -249,6 +261,7 @@ export class BrowserRecorder {
       const ref: BrowserRecordingRef = {
         browserPageId,
         assetId: stored.id,
+        chat: browserCaptureChatRef(recording.sessionId, stored.id),
         hostPath: storedAssetPath(stored.id),
         url: page.url,
         title: page.title,

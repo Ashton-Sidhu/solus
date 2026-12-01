@@ -770,6 +770,19 @@ export interface BrowserSnapshot {
   capturedAt: number
 }
 
+export interface BrowserCaptureChatRef {
+  sessionId: string
+  /** The capture host signs the asset and the chat together. */
+  token: string
+}
+
+export interface BrowserCaptureAttachment {
+  hostPath: string
+  name: string
+  mimeType: 'image/png' | 'video/mp4'
+  size: number
+}
+
 /**
  * What the conversation shows after an agent looks at a page.
  *
@@ -781,6 +794,7 @@ export interface BrowserSnapshot {
  * on demand, so the wire cost is a few hundred bytes however large the PNG is.
  */
 export interface BrowserSnapshotRef {
+  chat?: BrowserCaptureChatRef
   browserPageId: string
   /** Resolved by the client as `asset://<assetId>`. */
   assetId: string
@@ -822,6 +836,7 @@ export type BrowserEvidenceTarget =
 
 /** What a capture became. */
 export interface BrowserEvidence {
+  chat?: BrowserCaptureChatRef
   browserPageId: string
   /** The host-owned asset. Clients resolve it as `asset://<assetId>`. */
   assetId: string
@@ -850,6 +865,7 @@ export interface BrowserRecordingState {
 
 /** A finished recording, as the conversation card and the composer see it. */
 export interface BrowserRecordingRef {
+  chat?: BrowserCaptureChatRef
   browserPageId: string
   /** An `.mp4` asset. Clients resolve it as `asset://<assetId>`. */
   assetId: string
@@ -883,6 +899,7 @@ export interface BrowserRecordingResult {
 }
 
 export interface BrowserCaptureRequest {
+  sessionId?: string
   browserPageId: string
   /** Omitted takes the capture and stores it without filing it anywhere. */
   attach?: BrowserEvidenceTarget

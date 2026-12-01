@@ -1,3 +1,4 @@
+import { MAX_VIDEO_UPLOAD_BYTES } from '@solus/contracts/media-types'
 import { toolAgentAttribution } from '../execution/agents/tools/agent-attribution'
 import { statSync } from 'node:fs'
 import { isAbsolute, join, resolve } from 'path'
@@ -29,6 +30,7 @@ import { attachEvidence, stopAndFileRecording } from './browser-evidence'
 import { browserRecorder } from './browser-recorder'
 import { browserProfiles, profileForOpen } from './browser-profiles'
 import { browserRegistry, type BrowserSettleResult } from './browser-registry'
+import { browserCaptureChatRef } from './capture-attachment'
 import type { BrowserDialogAnswer } from './surface-driver'
 import { refSelector, waitConditionExpression } from './page-script'
 import { discoverBrowserTargets } from './target-scanner'
@@ -414,6 +416,7 @@ export const browserSnapshotAgentTool = browserTool({
         snapshot: {
           browserPageId: snapshot.browserPageId,
           assetId,
+          chat: browserCaptureChatRef(context.sessionId(), assetId),
           url: snapshot.url,
           title: snapshot.title,
           viewport: snapshotViewportLabel(snapshot.viewport),
@@ -473,13 +476,14 @@ export const browserRecordStartAgentTool = browserTool({
     'Start recording a browser page to an MP4. Record when the thing to show moves: an animation, a '
     + 'transition, timing, focus moving, a flicker, or a flow of more than one step. A still screenshot '
     + 'from browser_snapshot is enough for layout. Clicks and key presses show on the recording. Drive '
-    + 'the page as usual, then call browser_record_stop. A recording stops by itself after 5 minutes.',
+    + 'the page as usual, then call browser_record_stop. A recording stops by itself after 5 minutes or at the 50 MiB size limit.',
   inputFields: { browserPageId: z.string() },
   pageOf: (input) => input.browserPageId,
-  execute: async (input) => {
-    const state = await browserRecorder().start(input.browserPageId, 'agent')
+  execute: async (input, context) => {
+    const state = await browserRecorder().start(input.browserPageId, 'agent', context.sessionId())
     return ok(`Recording ${input.browserPageId} since ${new Date(state.startedAt).toISOString()}. `
-      + 'Call browser_record_stop when the flow is done.')
+      + `The recording limit is 50 MiB (maxSizeBytes: ${MAX_VIDEO_UPLOAD_BYTES}). `
+      + 'Call browser_record_stop to save the captured video.')
   },
 })
 
@@ -512,7 +516,12 @@ export const browserRecordStopAgentTool = browserTool({
     const { recording } = result
     // Published here, not left to the reply, for the reason browser_snapshot
     // publishes its capture: the user must see it whatever the model writes.
-    context.emit({ type: 'browser_recording_captured', recording })
+    context.emit({
+      type: 'browser_recording_captured',
+      recording: recording.chat?.sessionId === context.sessionId()
+        ? recording
+        : { ...recording, chat: undefined },
+    })
     const caption = input.caption?.trim() || `${recording.title || recording.url} — ${recording.viewport}`
     const lines = [
       `Saved a ${Math.round(recording.durationMs / 1000)}s recording `

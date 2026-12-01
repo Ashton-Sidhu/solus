@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { browserCaptureAttachAction, browserCaptureSession } from "./lib/capture-attachment";
   import {
     Bot,
     GitBranch,
@@ -405,24 +406,25 @@
   }
 
   function captureEvidence(target: BrowserEvidenceTarget | undefined) {
-    if (!activeKey) return;
+    if (!activeKey || !entry) return;
+    const { serverId } = entry;
+    const sessionId = browserCaptureSession(session, serverId);
     capturing = true;
     void browserStore
-      .captureEvidence(activeKey, target)
+      .captureEvidence(activeKey, target, undefined, sessionId)
       .then((evidence) => {
         captureCount += 1;
         toasts.success(
           target ? `Captured — filed on ${evidence.attachedTo}` : "Captured",
           {
             description: evidence.viewport,
-            // A filed capture can be followed back to where it landed; a
-            // capture-only one has nowhere to go.
-            action: target
-              ? {
-                  label: target.kind === "pr" ? "View PR" : "View issue",
-                  onAction: () => openEvidenceTarget(target),
-                }
-              : undefined,
+            actions: [
+              browserCaptureAttachAction(session, serverId, evidence),
+              target && {
+                label: target.kind === "pr" ? "View PR" : "View issue",
+                onAction: () => openEvidenceTarget(target),
+              },
+            ].filter((action) => action !== undefined),
           },
         );
       })

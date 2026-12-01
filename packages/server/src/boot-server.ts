@@ -1863,7 +1863,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   // sees, and keeps addressing it after the pane closes. A headless host still
   // registers the domain: it can discover targets and hold pages, and reports
   // `no-surface` rather than pretending to drive one.
-  const browserRegistry = registerBrowserHandlers(server, { events, frames: browserFrames, checkouts: opts.sessionRuntime.checkouts })
+  const browserRegistry = registerBrowserHandlers(server, { events, frames: browserFrames, checkouts: opts.sessionRuntime.checkouts, resources: shares })
   opts.sessionRuntime.checkouts.onChange((change) => {
     void events.broadcast('git.checkoutChanged', change)
   })

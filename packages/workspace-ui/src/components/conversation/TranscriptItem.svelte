@@ -323,10 +323,11 @@
 {:else if item.kind === "task" && item.message.taskRef}
   <TaskRefCard ref={item.message.taskRef} {skipMotion} />
 {:else if item.kind === "browser-snapshot"}
-  <TurnImageGallery messages={item.messages} serverId={runHost(sess?.run)} />
+  <TurnImageGallery messages={item.messages} serverId={runHost(sess?.run)} {tabId} />
 {:else if item.kind === "browser-recording" && item.message.browserRecording}
   <BrowserRecordingCard
     recording={item.message.browserRecording}
+    {tabId}
     serverId={runHost(sess?.run)}
     {skipMotion}
   />

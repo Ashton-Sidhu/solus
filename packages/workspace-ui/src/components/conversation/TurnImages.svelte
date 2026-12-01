@@ -9,7 +9,7 @@
   import { requestFilePreview } from "../../lib/filePreview";
   import { snapshotHref } from "../browser/lib/snapshot-card";
 
-  let { message, serverId, snapshots, getGallery }: { message: Message; serverId?: string; snapshots: readonly BrowserSnapshotRef[]; getGallery: () => string[] } = $props();
+  let { message, serverId, tabId, snapshots, getGallery }: { message: Message; serverId?: string; tabId: string; snapshots: readonly BrowserSnapshotRef[]; getGallery: () => string[] } = $props();
   const context = getMarkdownImageContext();
   /** A capture is one more picture in the gallery, with its page's name. */
   const tiles = $derived(message.browserSnapshot
@@ -22,6 +22,7 @@
       mediaKind: "image",
       gallery: getGallery(),
       snapshots,
+      tabId,
       source: { serverId: serverId ?? context?.serverId(), cwd: context?.cwd(), ctx: context?.ctx() },
     });
   }

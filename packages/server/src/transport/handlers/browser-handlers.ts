@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { assertRpcAccess, type ResourceAccess } from '../../admission/access-policy'
 import { attributionOf } from '../../admission/actor'
 import type { CheckoutService } from '../../git/checkout-service'
 import type { HandlerCtx, SolusServer } from '../server'
@@ -10,6 +11,7 @@ import type { BrowserFrameChannel } from '../../browser/browser-frame-channel'
 import { discoverBrowserTargets } from '../../browser/target-scanner'
 import { captureEvidence, evidenceOptions, stopAndFileRecording } from '../../browser/browser-evidence'
 import { initBrowserRecorder } from '../../browser/browser-recorder'
+import { stageBrowserCapture } from '../../browser/capture-attachment'
 import { startRecordingSweep } from '../../browser/recording-retention'
 import {
   browserProfileExists,
@@ -26,6 +28,8 @@ import { browserProfilePartition, type BrowserProfileSet } from '@solus/contract
 import { setBrowserSpanRecorder } from '../../browser/browser-emitter'
 import { endSolusSpan, startSolusSpan } from '../../execution/observability/tracer'
 import { currentPersonKey } from '../../vault/acting-scope'
+
+const captureSessionId = z.string().min(1).max(256)
 
 const basicAuthArgsSchema = z.tuple([z.string(), z.object({
   id: z.string().max(36),
@@ -55,7 +59,7 @@ const basicAuthArgsSchema = z.tuple([z.string(), z.object({
  */
 export function registerBrowserHandlers(
   server: SolusServer,
-  deps: { events: HostEventPublisher; frames: BrowserFrameChannel; checkouts?: CheckoutService },
+  deps: { events: HostEventPublisher; frames: BrowserFrameChannel; checkouts?: CheckoutService; resources?: ResourceAccess },
 ): BrowserRegistry {
   const runtimeInstaller = new BrowserRuntimeInstaller()
   server.register('browserRuntimeStatus', () => runtimeInstaller.status())
@@ -177,12 +181,27 @@ export function registerBrowserHandlers(
   server.register('browserSetFrameCaps', async (args, ctx) =>
     registry.setFrameCaps(args[0], requireClientId(ctx), args[1]),
   )
-  server.register('browserCaptureEvidence', async (args, ctx) => {
-    drives(args[0].browserPageId)
-    return captureEvidence(args[0], attributionOf(ctx.actor))
+  server.register('browserCaptureEvidence', async ([request], ctx) => {
+    drives(request.browserPageId)
+    if (request.sessionId !== undefined) {
+      await assertRpcAccess('browserAttachCapture', ctx.principal, [captureSessionId.parse(request.sessionId)], deps.resources)
+    }
+    return captureEvidence(request, attributionOf(ctx.actor))
+  })
+  server.register('browserAttachCapture', async (args) => {
+    const [sessionId, assetId, token] = z.tuple([
+      captureSessionId, z.string().max(100), z.string().max(2048),
+    ]).parse(args)
+    return stageBrowserCapture(sessionId, assetId, token)
   })
   server.register('browserEvidenceOptions', async (args) => evidenceOptions(args[0]))
-  server.register('browserRecordingStart', async (args) => { drives(args[0]); return recorder.start(args[0], 'user') })
+  server.register('browserRecordingStart', async ([browserPageId, sessionId], ctx) => {
+    drives(browserPageId)
+    if (sessionId !== undefined) {
+      await assertRpcAccess('browserAttachCapture', ctx.principal, [captureSessionId.parse(sessionId)], deps.resources)
+    }
+    return recorder.start(browserPageId, 'user', sessionId)
+  })
   server.register('browserRecordingStop', async (args, ctx) => {
     drives(args[0].browserPageId)
     return stopAndFileRecording(recorder, args[0], attributionOf(ctx.actor))

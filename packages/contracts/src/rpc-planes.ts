@@ -734,6 +734,7 @@ export const RPC_PLANES = {
   browserUnsubscribeFrames: 'execution',
   browserSetFrameCaps: 'execution',
   browserCaptureEvidence: 'execution',
+  browserAttachCapture: 'execution',
   browserRecordingStart: 'execution',
   browserRecordingStop: 'execution',
   browserEvidenceOptions: 'execution',

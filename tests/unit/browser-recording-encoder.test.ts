@@ -63,7 +63,7 @@ describe.skipIf(!chromium)('recording encoder (Playwright Chromium)', () => {
       for (const frame of frames) {
         await encoder.frame(frame)
       }
-      const mp4 = await encoder.finish()
+      const { bytes: mp4 } = await encoder.finish()
       expect(mp4.length).toBeGreaterThan(1000)
       // An MP4 opens with a `ftyp` box: 4 bytes of size, then the type.
       expect(Buffer.from(mp4.subarray(4, 8)).toString('ascii')).toBe('ftyp')

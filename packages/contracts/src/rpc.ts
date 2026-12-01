@@ -829,6 +829,7 @@ export const RPC_INVOKE_METHODS = [
   'browserUnsubscribeFrames',
   'browserSetFrameCaps',
   'browserCaptureEvidence',
+  'browserAttachCapture',
   'browserRecordingStart',
   'browserRecordingStop',
   'browserEvidenceOptions',
