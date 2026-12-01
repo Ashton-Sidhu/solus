@@ -218,7 +218,7 @@ class PostgresDb implements RootDb {
   private readonly root: PostgresTransaction
   private readonly ready: Promise<void>
 
-  constructor(url: string) {
+  constructor(url: string, migrate: boolean) {
     this.client = postgres(url, {
       // The Postgres is shared with the account site and has few slots (25 on the small
       // PlanetScale sizes): three at most, closed after 30 idle seconds. Not longer: an idle
@@ -235,7 +235,7 @@ class PostgresDb implements RootDb {
     })
     this.drizzle = drizzlePostgres(this.client)
     this.root = new PostgresTransaction(this.drizzle)
-    this.ready = migrateWithoutLimits(url)
+    this.ready = migrate ? migrateWithoutLimits(url) : Promise.resolve()
   }
 
   private async executor(): Promise<Db> {
@@ -288,12 +288,12 @@ let database: RootDb | null = null
 let isClosedForShutdown = false
 
 /** The process's database, opened on first use for the engine `resolveEngine()` chose. */
-export function getDatabase(): Db {
+export function getDatabase({ migrate = true }: { migrate?: boolean } = {}): Db {
   if (database) return database
   if (isClosedForShutdown) throw new Error('The database is closed because the host shut down')
   const engine = resolveEngine()
   assertTestDatabase(engine)
-  database = engine.kind === 'postgres' ? new PostgresDb(engine.url) : new SqliteDb()
+  database = engine.kind === 'postgres' ? new PostgresDb(engine.url, migrate) : new SqliteDb()
   return database
 }
 

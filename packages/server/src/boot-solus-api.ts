@@ -74,6 +74,8 @@ export interface SolusApiService {
 }
 
 export interface SolusApiServiceOptions {
+  /** Use the current Postgres schema when another Cloud process owns migrations. */
+  existingDatabase?: boolean
   /** The bind address the connection handlers advertise. */
   host: string
   /** The listener's port, read when a client asks; the caller knows it only after listening. */
@@ -114,7 +116,7 @@ async function createSolusApiServiceAsHost(options: SolusApiServiceOptions): Pro
   }))
   const settings = solusApiSettings(true, getInstallationId())
   const tokens = new AccessTokenVerifier({ ...apiModeConfig(), audience: SOLUS_API_AUDIENCE })
-  const db = getDatabase()
+  const db = getDatabase({ migrate: !options.existingDatabase })
   try {
     await db.get(sql`SELECT 1 AS ready`)
   } catch (error) {
