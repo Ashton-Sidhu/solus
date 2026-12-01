@@ -63,6 +63,7 @@ import { ComposerAttachmentButton } from "./ComposerAttachmentButton";
 import {
   ComposerAttachmentStrip,
   ComposerAttachmentThumbnail,
+  PreparingComposerImage,
 } from "../../components/ComposerAttachmentStrip";
 import { VideoPreviewModal, type VideoPreviewSource } from "../../components/ui/VideoPreviewModal";
 import { ComposerEditor, type ComposerEditorHandle } from "../../components/ComposerEditor";
@@ -179,7 +180,7 @@ export interface ThreadComposerProps {
   readonly onChangeDraftMessage: (value: string) => void;
   readonly hostAttachmentCount?: number;
   readonly hostMedia?: readonly import("../../lib/composerImages").DraftComposerAttachment[];
-  readonly onPickDraftMedia: () => Promise<void>;
+  readonly onPickDraftMedia: import("./useSubmitAfterNativeImages").PickComposerMedia;
   readonly onPickDraftFiles: () => Promise<void>;
   readonly onNativePasteImages: (uris: ReadonlyArray<string>, onPreviewReady: () => void) => Promise<boolean>;
   readonly onNativePasteText: (paste: ComposerTextPaste) => Promise<void>;
@@ -289,7 +290,6 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const inputRef = props.editorRef ?? fallbackInputRef;
   const [isFocused, setIsFocused] = useState(false);
   const pendingPastedTextAttachmentCountRef = useRef(0);
-  const pendingNativeImagePasteCountRef = useRef(0);
   const [pendingPastedTextAttachmentCount, setPendingPastedTextAttachmentCount] = useState(0);
   const settingsRoutePresentedRef = useRef(false);
   const settingsSheetPresentation = useThreadSettingsSheetPresentation({
@@ -571,7 +571,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   };
   const handleSend = async (followUp?: ActiveTurnComposerAction) => {
     if (isSubmissionLocked || sendBlockedReason !== null) return;
-    // Sending now would leave a still-converting pasted image out of the turn, so wait for it.
+    // Wait for the image before sending the turn.
     if (nativeImageSubmit.deferSend(followUp)) return;
     if (pendingPastedTextAttachmentCountRef.current > 0) return;
     if (usageLimitsOffered && isUsageLimitsCommand(draftMessage) && draftAttachments.length === 0) {
@@ -587,7 +587,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       const draft = getComposerDraftSnapshot(composerDraftKey);
       return (
         pendingPastedTextAttachmentCountRef.current === 0 &&
-        pendingNativeImagePasteCountRef.current === 0 &&
+        !nativeImageSubmit.hasPendingImages() &&
         draft.text === draftAtSend.text &&
         draft.attachments.length === draftAtSend.attachments.length &&
         draft.attachments.every(
@@ -619,6 +619,8 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   });
 
   const pendingNativeImageCount = nativeImageSubmit.preparingImageCount;
+  const compactPendingImageCount = Math.min(compactAttachmentLimit, pendingNativeImageCount);
+  const compactOverflow = stripAttachments.length + pendingNativeImageCount - compactAttachmentLimit;
   const hasEditingAttachments =
     (queuedEdit !== null && queuedEdit.existingAttachments.length > 0) ||
     stripAttachments.length > 0 ||
@@ -872,7 +874,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                 size={usesLargeControls ? "large" : "regular"}
                 disabled={isSubmissionLocked}
                 supportsFiles={props.serverConfig !== null}
-                onPickMedia={props.onPickDraftMedia}
+                onPickMedia={() => nativeImageSubmit.pickMedia(props.onPickDraftMedia)}
                 onPickFiles={props.onPickDraftFiles}
               />
               <Animated.View
@@ -937,10 +939,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                       nativeImageSubmit.adjustImageReservations(-reservedCount);
                       return;
                     }
-                    pendingNativeImagePasteCountRef.current += 1;
-                    void nativeImageSubmit.pasteImages(uris, reservedCount).finally(() => {
-                      pendingNativeImagePasteCountRef.current -= 1;
-                    });
+                    void nativeImageSubmit.pasteImages(uris, reservedCount);
                   }}
                   onPasteImagesPending={nativeImageSubmit.adjustImageReservations}
                   onPasteText={(paste) => {
@@ -1032,9 +1031,17 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   }}
                 />
               </Animated.View>
-              {!isExpanded && stripAttachments.length > 0 ? (
+              {!isExpanded && (stripAttachments.length > 0 || compactPendingImageCount > 0) ? (
                 <View className="h-[44px] shrink-0 flex-row items-center gap-1 pl-1">
-                  {stripAttachments.slice(0, compactAttachmentLimit).map((attachment) => (
+                  {Array.from({ length: compactPendingImageCount }, (_, index) => (
+                    <PreparingComposerImage
+                      key={index}
+                      uri={nativeImageSubmit.preparingImageUris[index]}
+                      size={30}
+                      radius={8}
+                    />
+                  ))}
+                  {stripAttachments.slice(0, compactAttachmentLimit - compactPendingImageCount).map((attachment) => (
                     <ComposerAttachmentThumbnail
                       environmentId={props.environmentId}
                       key={attachment.id}
@@ -1047,10 +1054,10 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                       onPressVideo={isSubmissionLocked ? undefined : onPressVideo}
                     />
                   ))}
-                  {stripAttachments.length > compactAttachmentLimit ? (
+                  {compactOverflow > 0 ? (
                     <View className="size-[30px] items-center justify-center rounded-lg bg-subtle-strong">
                       <Text className="text-foreground-muted text-2xs font-t3-bold">
-                        +{stripAttachments.length - compactAttachmentLimit}
+                        +{compactOverflow}
                       </Text>
                     </View>
                   ) : null}

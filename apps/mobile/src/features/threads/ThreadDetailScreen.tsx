@@ -323,7 +323,7 @@ export interface ThreadDetailScreenProps {
   readonly onChangeDraftMessage: (value: string) => void;
   readonly hostAttachmentCount?: number;
   readonly hostMedia?: readonly import("../../lib/composerImages").DraftComposerAttachment[];
-  readonly onPickDraftMedia: () => Promise<void>;
+  readonly onPickDraftMedia: import("./useSubmitAfterNativeImages").PickComposerMedia;
   readonly onPickDraftFiles: () => Promise<void>;
   readonly onNativePasteImages: (uris: ReadonlyArray<string>, onPreviewReady: () => void) => Promise<boolean>;
   readonly onNativePasteText: (paste: ComposerTextPaste) => Promise<void>;

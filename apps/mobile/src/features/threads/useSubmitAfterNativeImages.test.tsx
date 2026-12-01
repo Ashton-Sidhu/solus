@@ -149,3 +149,24 @@ it("keeps native paste slots across the file handoff, including partial provider
   await state.finish(true);
   expect(state.queue.preparingImageCount).toBe(0);
 });
+
+it("shows a selected photo and holds Send until its attachment is ready", async () => {
+  using state = setup();
+  let select: (uris: readonly string[]) => void;
+  let finish: (accepted: boolean) => void;
+  const selection = state.queue.pickMedia((showPreview) => {
+    select = showPreview;
+    return new Promise<boolean>((resolve) => { finish = resolve; });
+  });
+  expect(state.queue.preparingImageCount).toBe(0);
+  act(() => select!(["selected.heic"]));
+  expect(state.queue.preparingImageUris).toEqual(["selected.heic"]);
+  expect(state.queue.deferSend("queue")).toBe(true);
+  expect(state.onSubmit).not.toHaveBeenCalled();
+  await act(async () => {
+    finish!(true);
+    await selection;
+  });
+  expect(state.queue.preparingImageCount).toBe(0);
+  expect(state.onSubmit).toHaveBeenCalledExactlyOnceWith("queue");
+});

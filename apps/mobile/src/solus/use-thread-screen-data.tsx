@@ -31,8 +31,14 @@ import { isChat } from "@solus/contracts/chat";
 import { codebaseMark } from "@solus/contracts/codebase-badge";
 import { questionTakesAttachments } from "@solus/contracts/question-answer";
 import { useRememberThreadProject } from "../features/threads/useRememberThreadProject";
-import { videoMimeType } from "@solus/contracts/media-types";
-import type { DraftComposerAttachment } from "../lib/composerImages";
+import { MAX_VIDEO_UPLOAD_BYTES, videoMimeType } from "@solus/contracts/media-types";
+import {
+  convertPastedImagesToAttachments,
+  pickComposerMedia,
+  type DraftComposerAttachment,
+} from "../lib/composerImages";
+import { takeComposerMedia } from "./composer-media";
+import { startComposerDraftOperation } from "../state/composerDraftOperations";
 import { composerUploadMedia } from "./upload-images";
 import {
   pendingInputAnswers,
@@ -46,11 +52,7 @@ import {
 } from "@t3tools/client-runtime/state/pending-user-input";
 import { connectionTone } from "../features/connection/connectionTone";
 import { hasOwnCard } from "@solus-mobile/features/conversation/lib/pending-requests";
-import {
-  pickComposerMedia,
-  pickComposerFiles,
-  pastedComposerImages,
-} from "@solus-mobile/features/threads/composer-attachment-pickers";
+import { pickComposerFiles } from "@solus-mobile/features/threads/composer-attachment-pickers";
 import { modelInstanceId, runOptionSelections } from "./model-picker-catalog";
 import { modelLabel } from "@solus-mobile/features/conversation/lib/run-settings";
 import { RequestCards, RequestPanels } from "./RequestCards";
@@ -239,41 +241,63 @@ export function useThreadScreenData({
     setEditUploads([]);
     setPickingEdit(false);
   }, [editRunId]);
-  const currentEdit = useRef(editRunId);
+  const activeComposer = useRef<string | null>(composerKey);
   useLayoutEffect(() => {
-    currentEdit.current = editRunId;
-  }, [editRunId]);
-  const pickFiles = async (pick: typeof pickComposerFiles, onPreviewReady?: () => void) => {
+    activeComposer.current = composerKey;
+    return () => { activeComposer.current = null; };
+  }, [composerKey]);
+  const pickFiles = async (
+    pick: (isCurrent: () => boolean) => Promise<{
+      files: Awaited<ReturnType<typeof pickComposerFiles>>;
+      error?: string | null;
+    }>,
+    errorTitle: string,
+    onPreviewReady?: () => void,
+  ) => {
     if (!controller.mayDrive) return false;
     if (edit && pickingEdit) return false;
     if (edit) setPickingEdit(true);
-    return pick()
-      .then(async (files) => {
-        if (!files.length) return false;
-        if (edit) {
-          const uploads = await controller.uploadPickedFiles(files);
-          onPreviewReady?.();
-          if (currentEdit.current === edit.runId)
-            setEditUploads((old) => [
-              ...old,
-              ...uploads.map((file, i) => ({ ...file, previewUri: files[i]!.uri })),
-            ]);
-        } else {
-          onPreviewReady?.();
-          await controller.attach(files);
-        }
-        return true;
-      })
-      .catch(() => {
-        Alert.alert(
-          "Could not attach file",
-          "Check the file and the host connection, then try again.",
-        );
-        return false;
-      })
-      .finally(() => {
-        if (edit && currentEdit.current === edit.runId) setPickingEdit(false);
-      });
+    const operation = startComposerDraftOperation(composerKey);
+    const isCurrent = () => !operation.signal.aborted &&
+      connectionScope === hostQueryScope(hostId) && composerKey === currentDraftKey() &&
+      activeComposer.current === composerKey && controller.mayDrive;
+    function reportFailure() {
+      if (isCurrent()) {
+        Alert.alert(errorTitle, "Check the file and the host connection, then try again.");
+      }
+    }
+    try {
+      const { files, error } = await pick(isCurrent);
+      if (!isCurrent()) return false;
+      if (error) Alert.alert(errorTitle, error);
+      if (!files.length) return false;
+      if (edit) {
+        const uploads = await controller.uploadPickedFiles(files);
+        if (!isCurrent()) return false;
+        setEditUploads((old) => [
+          ...old,
+          ...uploads.map((file, i) => ({ ...file, previewUri: files[i]!.uri })),
+        ]);
+      } else {
+        // The controller publishes the local tiles synchronously and owns the uploads.
+        void controller.attach(files).catch(reportFailure);
+      }
+      onPreviewReady?.();
+      return !error;
+    } catch {
+      reportFailure();
+      return false;
+    } finally {
+      if (edit && activeComposer.current === composerKey) setPickingEdit(false);
+      operation.finish();
+    }
+  };
+  const existingMediaCount = () => {
+    const current = store.metaSnapshotOf();
+    return (edit
+      ? edit.existingAttachments.length + editUploads.length
+      : current.attachments.length + current.uploading + current.failedAttachments.length) +
+      getComposerDraftSnapshot(composerKey).attachments.length;
   };
   const question = meta.questions.find(q => !q.expired && !hasOwnCard(q));
   const isAsyncQuestion = question?.responseMode === "message";
@@ -651,13 +675,22 @@ export function useThreadScreenData({
     hostAttachmentCount: edit
       ? editUploads.length + Number(pickingEdit)
       : meta.attachments.length + meta.uploading + meta.failedAttachments.length,
-    onPickDraftMedia: async () => {
-      await pickFiles(pickComposerMedia);
-    },
+    onPickDraftMedia: (onImagesSelected) => pickFiles(async (isCurrent) => {
+      const result = await pickComposerMedia({
+        existingCount: existingMediaCount(),
+        maxVideoBytes: MAX_VIDEO_UPLOAD_BYTES,
+        acceptSelection: isCurrent,
+        onImagesSelected,
+      });
+      return { files: await takeComposerMedia(result.attachments, isCurrent), error: result.error };
+    }, "Could not attach photo or video"),
     onPickDraftFiles: async () => {
-      await pickFiles(pickComposerFiles);
+      await pickFiles(async () => ({ files: await pickComposerFiles() }), "Could not attach file");
     },
-    onNativePasteImages: (uris, onPreviewReady) => pickFiles(() => pastedComposerImages(uris), onPreviewReady),
+    onNativePasteImages: (uris, onPreviewReady) => pickFiles(async (isCurrent) => {
+      const result = await convertPastedImagesToAttachments({ uris, existingCount: existingMediaCount() });
+      return { files: await takeComposerMedia(result.attachments, isCurrent), error: result.error };
+    }, "Could not paste images", onPreviewReady),
     onNativePasteText: async (paste) =>
       setComposerDraftText(composerKey, getComposerDraftSnapshot(composerKey).text + paste.text),
     onRetryHostAttachment: (id: string) => { void controller.retryAttachment(id); },

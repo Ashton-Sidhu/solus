@@ -443,6 +443,26 @@ describe("composer file attachments", () => {
       ]);
     });
 
+    it("preserves GIF bytes and the video extension when the picker reports generic types", async () => {
+      mocks.pickMedia.mockResolvedValue({
+        canceled: false,
+        assets: [
+          { ...image, uri: "file:///picker/photo.gif", fileName: "photo.gif", mimeType: "application/octet-stream" },
+          { ...video, fileName: "clip", mimeType: "application/octet-stream", fileSize: 42 },
+        ],
+      });
+      const result = await pickComposerMedia({ existingCount: 0, maxVideoBytes: 1024 });
+
+      expect(result).toMatchObject({
+        attachments: [
+          { name: "photo.gif", mimeType: "image/gif" },
+          { name: "clip.mov", mimeType: "video/quicktime" },
+        ],
+        error: null,
+      });
+      expect(mocks.copy).toHaveBeenCalledWith("file:///picker/photo.gif", `${STORED}-photo.gif`);
+    });
+
     it.each([
       {
         reason: "actual size exceeds the server limit",

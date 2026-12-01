@@ -440,6 +440,7 @@ export async function pickComposerMedia(input: {
   readonly existingCount: number;
   readonly maxVideoBytes?: number;
   readonly acceptSelection?: () => boolean;
+  readonly onImagesSelected?: (uris: readonly string[]) => void;
 }): Promise<{
   readonly attachments: ReadonlyArray<DraftComposerAttachment>;
   readonly error: string | null;
@@ -486,6 +487,15 @@ export async function pickComposerMedia(input: {
     };
   }
 
+  if (input.onImagesSelected) {
+    const selectedImageUris = result.assets.slice(0, remainingSlots).flatMap((asset) => {
+      const mimeType = asset.mimeType?.toLowerCase();
+      if (asset.type === "video" || mimeType?.startsWith("video/")) return [];
+      return asset.type === "image" || mimeType?.startsWith("image/") ? [asset.uri] : [];
+    });
+    if (selectedImageUris.length) input.onImagesSelected(selectedImageUris);
+  }
+
   const attachments: DraftComposerAttachment[] = [];
   let error: string | null = null;
 
@@ -498,7 +508,7 @@ export async function pickComposerMedia(input: {
       );
       break;
     }
-    const mimeType = asset.mimeType?.toLowerCase();
+    const mimeType = asset.mimeType?.trim().toLowerCase();
     if (asset.type === "video" || mimeType?.startsWith("video/")) {
       if (input.maxVideoBytes === undefined) {
         error = m(msg("Video attachments are unavailable here."));
@@ -507,11 +517,16 @@ export async function pickComposerMedia(input: {
       try {
         const { File } = await import("expo-file-system");
         const file = new File(asset.uri);
+        const fileMimeType = videoMimeType({ name: file.name, mimeType: file.type ?? "" });
+        let name = asset.fileName?.trim() || file.name || "video";
+        const extension = file.name.match(/\.[^.]+$/)?.[0];
+        if (fileMimeType && extension && !videoMimeType({ name, mimeType: "" })) name += extension;
         attachments.push(
           await createComposerFileAttachment({
             uri: asset.uri,
-            name: asset.fileName?.trim() || file.name || "video",
-            mimeType: mimeType || file.type || "application/octet-stream",
+            name,
+            mimeType: videoMimeType({ name, mimeType: mimeType ?? "" }) ?? fileMimeType ??
+              (mimeType || file.type || "application/octet-stream"),
             sizeBytes: asset.fileSize ?? null,
             maxBytes: clampFileAttachmentUploadBytes(input.maxVideoBytes),
           }),
@@ -531,20 +546,21 @@ export async function pickComposerMedia(input: {
     const name = asset.fileName?.trim() || "image";
     // Android content streams can exceed their reported size; measure the file before loading bytes into JS.
     let sourceBytes: number | null = null;
+    let supportedMimeType = imageMimeType({ name, mimeType: mimeType ?? "" });
     try {
       const { File } = await import("expo-file-system");
-      sourceBytes = new File(asset.uri).size;
+      const file = new File(asset.uri);
+      sourceBytes = file.size;
+      supportedMimeType ??= imageMimeType({ name: file.name, mimeType: mimeType || file.type || "" });
     } catch {
       sourceBytes = null;
     }
     // Pass through supported, under-cap originals unchanged to preserve transparency and animation.
     const originalMimeType =
-      mimeType !== undefined &&
-      isProviderSendTurnSupportedImageMimeType(mimeType) &&
       sourceBytes !== null &&
       sourceBytes > 0 &&
       sourceBytes <= PROVIDER_SEND_TURN_MAX_IMAGE_BYTES
-        ? mimeType
+        ? supportedMimeType
         : null;
 
     let image: { base64: string; mimeType: string; name: string; uri: string };

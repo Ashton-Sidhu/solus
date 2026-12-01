@@ -32,6 +32,10 @@ unsent. After the draft starts, the chip points to its conversation.
 
 ## Attachments
 
+On mobile, the composer shows a preview when the photo library returns a
+selected image. Solus prepares and uploads the image to the selected host.
+Pasted images and photos use the same preparation tile.
+
 Open an attached file from the draft or the sent message to preview it.
 Shell scripts, TSX, MDX, CommonJS TypeScript, Perl, awk, and csh can be
 previewed even when the Linux file picker supplies a generic or ambiguous
