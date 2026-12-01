@@ -32,6 +32,12 @@ unsent. After the draft starts, the chip points to its conversation.
 
 ## Attachments
 
+Open an attached file from the draft or the sent message to preview it.
+Shell scripts, TSX, MDX, CommonJS TypeScript, Perl, awk, and csh can be
+previewed even when the Linux file picker supplies a generic or ambiguous
+file type. Desktop and web show MDX as source. Native mobile also offers a
+Markdown view.
+
 On desktop and web, open an image in your draft. The preview shows the image
 name and its position among the draft's images. Use the arrows or the Left and
 Right arrow keys to go to the other images. Select the pencil, **Draw on

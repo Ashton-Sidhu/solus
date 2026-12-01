@@ -995,6 +995,16 @@ two-line composer, audience menu, and internal note label. Solus starts each
 comment with an empty audience. The selected host posts it with Solus task
 RPCs and retains any unsent comment and its audience for retry or discard.
 
+## Source attachment previews
+
+The draft and sent attachment screens use T3's shared preview classifier.
+Linux MIME labels for shell scripts, TSX, MDX, CommonJS TypeScript, Perl, awk,
+and csh now open the source or Markdown preview
+([#45684](https://github.com/pingdotgg/t3code/pull/45684),
+[#46563](https://github.com/pingdotgg/t3code/pull/46563),
+[#46619](https://github.com/pingdotgg/t3code/pull/46619)). The preview still
+checks the bytes before it displays text.
+
 ## Checkout file downloads and folder links
 
 The Files menu and chat file links use the existing T3 native share action. For checkout files, the Solus asset adapter requests an attachment URL from the selected host. This applies to source and binary files as well as media. The T3 file tree uses the existing shallow directory query. The Solus host uses the checkout root to check folder links and exclude cycles. See [T3 Code #33827](https://github.com/pingdotgg/t3code/pull/33827) and [#44381](https://github.com/pingdotgg/t3code/pull/44381).
