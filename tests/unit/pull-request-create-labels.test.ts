@@ -1,6 +1,6 @@
 import { afterEach, expect, mock, spyOn, test } from 'bun:test'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { PullRequest } from '@solus/contracts/providers'
@@ -14,6 +14,7 @@ import { installWorkspaceToolOperations } from '@solus/server/data/workspace/too
 import { getDatabase } from '@solus/server/db/database'
 import { installPullRequestToolHost, pullRequestTools } from '@solus/server/execution/agents/tools/pull-request-tools'
 import { actAsHostForTests } from '@solus/server/execution/seats/acting-identity'
+import * as gitExec from '@solus/server/git/exec'
 import { hostUserKey } from '@solus/server/host/host-user'
 import { GitHubProvider } from '@solus/server/providers/github/provider'
 import { ShareManager } from '@solus/server/sharing/share-manager'
@@ -35,30 +36,48 @@ afterEach(async () => {
 
 async function fixture({
   existing = false, race = false, canLabel = true, labelError = false, restricted = false,
-  provider = 'codex',
+  provider = 'codex', sibling = false, fork = false, needsPush = false,
 }: {
   existing?: boolean; race?: boolean; canLabel?: boolean; labelError?: boolean; restricted?: boolean
-  provider?: AgentToolContext['provider']
+  provider?: AgentToolContext['provider']; sibling?: boolean; fork?: boolean; needsPush?: boolean
 } = {}) {
   const number = ++nextNumber
   const sessionId = `create-labels-${number}`
   const url = `https://github.com/acme/app/pull/${number}`
-  const cwd = mkdtempSync(join(tmpdir(), 'solus-pr-create-labels-'))
-  cleanups.push(() => rmSync(cwd, { recursive: true, force: true }))
+  const directory = realpathSync(mkdtempSync(join(tmpdir(), 'solus-pr-create-')))
+  cleanups.push(() => rmSync(directory, { recursive: true, force: true }))
+  const cwd = join(directory, 'session checkout')
+  mkdirSync(cwd)
   const git = (...args: string[]) => execFileSync('git', args, { cwd, stdio: 'pipe' })
   git('init', '-b', 'feature')
   git('config', 'protocol.https.allow', 'never')
-  git('remote', 'add', 'origin', 'https://github.com/acme/app.git')
+  git('remote', 'add', 'origin', fork ? 'https://github.com/fork/app.git' : 'https://github.com/acme/app.git')
+  if (fork) git('remote', 'add', 'upstream', 'https://github.com/acme/app.git')
   git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false',
     '-c', 'core.hooksPath=/dev/null', 'commit', '--allow-empty', '-m', 'Start')
   git('update-ref', 'refs/remotes/origin/feature', 'HEAD')
   git('branch', '--set-upstream-to=origin/feature')
+  git('branch', 'unchecked/nested')
+  const siblingPath = join(directory, 'sibling checkout')
+  const siblingGit = (...args: string[]) => execFileSync('git', args, { cwd: siblingPath, stdio: 'pipe' })
+  if (sibling) {
+    git('worktree', 'add', '-b', 'stack/layer', siblingPath)
+    if (!needsPush) {
+      siblingGit('update-ref', 'refs/remotes/origin/stack/layer', 'HEAD')
+      siblingGit('branch', '--set-upstream-to=origin/stack/layer')
+    }
+  }
+
+  const push = mock(async (_args: string[], _cwd: string) => '')
+  const runGit = gitExec.runAsync
+  spyOn(gitExec, 'runAsync').mockImplementation((bin, args, folder, options) =>
+    bin === 'git' && args[0] === 'push' ? push(args, folder) : runGit(bin, args, folder, options))
 
   const pr: PullRequest = {
     number, url, title: input.title, headSha: 'head', baseSha: 'base', baseRepo: repo,
-    headRepo: { owner: repo.owner, repo: repo.repo, isFork: false }, author: 'dev', authorAvatarUrl: '',
+    headRepo: { owner: fork ? 'fork' : repo.owner, repo: repo.repo, isFork: fork }, author: 'dev', authorAvatarUrl: '',
     state: 'open', createdAt: '', updatedAt: '', draft: false, labels: [{ name: 'keep', color: 'fff' }],
-    additions: 0, deletions: 0, body: input.body, baseRef: 'main', headRef: 'feature',
+    additions: 0, deletions: 0, body: input.body, baseRef: 'main', headRef: sibling ? 'stack/layer' : 'feature',
     changedFiles: null, mergeable: null, mergeStateStatus: null,
     capabilities: {
       diff: false, diffFileContents: false, inlineComments: false, threadReplies: false, threadResolution: false,
@@ -70,9 +89,9 @@ async function fixture({
     },
   }
   let isOpen = existing
-  spyOn(GitHubProvider.prototype, 'getPullRequestsByHead').mockImplementation(async (_repo, [head]) =>
-    new Map([[head.key, isOpen ? [pr] : []]]))
-  spyOn(GitHubProvider.prototype, 'defaultPullRequestBase').mockResolvedValue('main')
+  const lookup = spyOn(GitHubProvider.prototype, 'getPullRequestsByHead').mockImplementation(async (_repo, [head]) =>
+    new Map([[head.key, isOpen && head.branch === pr.headRef ? [pr] : []]]))
+  const defaultBase = spyOn(GitHubProvider.prototype, 'defaultPullRequestBase').mockResolvedValue('main')
   const create = spyOn(GitHubProvider.prototype, 'createPullRequest').mockImplementation(async () => {
     isOpen = true
     if (race) throw new Error('A PR already exists for this branch.')
@@ -100,7 +119,7 @@ async function fixture({
   })
   cleanups.push(() => client.close())
   return {
-    client, create, changeLabels, number, refresh, sessionId, url,
+    client, create, changeLabels, number, refresh, sessionId, url, git, siblingGit, siblingPath, push, lookup, defaultBase,
     call: (args: object) => withWorkspaceToolAuthority(TEST_HANDLER_CTX.principal, () =>
       client.callTool({ name: tool.name, arguments: { ...input, ...args } })),
   }
@@ -114,17 +133,111 @@ test.each([
   const { client, call, create, changeLabels, number, refresh, sessionId, url } = await fixture(scenario)
   const [{ inputSchema }] = (await client.listTools()).tools
   expect(inputSchema.properties?.labels).toMatchObject({ type: 'array', minItems: 1, maxItems: 25 })
+  expect(inputSchema.properties?.head).toMatchObject({ type: 'string' })
   expect(inputSchema.required).toEqual(['title', 'body'])
   const result = await call({ labels: [' enhancement '] })
   expect(result.isError).toBeFalsy()
   expect(result.structuredContent).toEqual({
-    host: repo.host, repository: 'acme/app', number, url, created: !scenario.existing && !scenario.race,
+    host: repo.host, repository: 'acme/app', number, url, created: !scenario.existing && !scenario.race, headBranch: 'feature',
   })
   expect(create).toHaveBeenCalledTimes(scenario.existing ? 0 : 1)
   expect(changeLabels).toHaveBeenCalledTimes(1)
   expect(changeLabels).toHaveBeenCalledWith(repo, number, { add: ['enhancement'], remove: [] })
   expect(refresh).toHaveBeenCalledTimes(1)
   expect(await sessionsOfPullRequest(repository, number)).toContain(sessionId)
+})
+
+test.each([false, true])('uses a sibling checkout and keeps fork routing (existing PR: %s)', async (existing) => {
+  const { call, create, git, lookup, number, push, sessionId, siblingPath } = await fixture({
+    existing, sibling: true, fork: true, needsPush: !existing,
+  })
+  const forCheckout = spyOn(GitHubProvider.prototype, 'forCheckout')
+  const result = await call({ head: 'stack/layer' })
+  expect(result.isError).toBeFalsy()
+  expect(forCheckout).toHaveBeenLastCalledWith(siblingPath)
+  expect(result.structuredContent).toMatchObject({ number, headBranch: 'stack/layer', created: !existing })
+  expect(lookup).toHaveBeenCalledWith(repo, [expect.objectContaining({
+    branch: 'stack/layer', repository: { ...repo, owner: 'fork' },
+  })])
+  if (existing) {
+    expect(push).not.toHaveBeenCalled()
+    expect(create).not.toHaveBeenCalled()
+  } else {
+    expect(push).toHaveBeenCalledWith([
+      'push', '--set-upstream', '--', 'origin', 'refs/heads/stack/layer:refs/heads/stack/layer',
+    ], siblingPath)
+    expect(create).toHaveBeenCalledWith(repo, expect.objectContaining({
+      baseRef: 'main', headRef: 'fork:stack/layer', headRepo: 'app',
+    }))
+  }
+  expect(git('branch', '--show-current').toString().trim()).toBe('feature')
+  expect(await sessionsOfPullRequest(repository, number)).toContain(sessionId)
+})
+
+test('rejects missing and unchecked-out local branches before lookup or push', async () => {
+  const { call, create, git, lookup, push } = await fixture()
+  git('update-ref', 'refs/remotes/origin/remote-only', 'HEAD')
+  for (const [head, message] of [
+    ['unchecked', 'No local branch'],
+    ['remote-only', 'No local branch'],
+    ['unchecked/nested', 'not checked out'],
+  ]) {
+    const result = await call({ head })
+    expect(result.isError).toBe(true)
+    expect(result.content).toContainEqual({ type: 'text', text: expect.stringContaining(message) })
+  }
+  expect(lookup).not.toHaveBeenCalled()
+  expect(push).not.toHaveBeenCalled()
+  expect(create).not.toHaveBeenCalled()
+})
+
+test('can name the current branch without changing checkouts', async () => {
+  const { call, push } = await fixture()
+  const result = await call({ head: 'feature' })
+  expect(result.isError).toBeFalsy()
+  expect(result.structuredContent).toMatchObject({ headBranch: 'feature', created: true })
+  expect(push).not.toHaveBeenCalled()
+})
+
+test.each(['Git repository', 'code host repository'])('refuses a checkout with a different %s', async (repositoryType) => {
+  const { call, create, git, lookup, push, siblingGit, siblingPath } = await fixture({ sibling: true })
+  if (repositoryType === 'Git repository') {
+    rmSync(join(siblingPath, '.git'))
+    siblingGit('init', '-b', 'stack/layer')
+    siblingGit('remote', 'add', 'origin', 'https://github.com/acme/app.git')
+  } else {
+    git('config', 'extensions.worktreeConfig', 'true')
+    siblingGit('config', '--worktree', 'remote.upstream.url', 'https://github.com/other/app.git')
+  }
+  const result = await call({ head: 'stack/layer' })
+  expect(result.isError).toBe(true)
+  expect(result.content).toContainEqual({ type: 'text', text: expect.stringContaining(repositoryType) })
+  expect(lookup).not.toHaveBeenCalled()
+  expect(push).not.toHaveBeenCalled()
+  expect(create).not.toHaveBeenCalled()
+})
+
+test.each(['before push', 'after push', 'when no push is needed'])('refuses a branch switch %s', async (when) => {
+  const { call, create, defaultBase, push, siblingGit } = await fixture({
+    sibling: true, needsPush: when !== 'when no push is needed',
+  })
+  const switchBranch = () => siblingGit('switch', 'unchecked/nested')
+  if (when === 'after push') {
+    push.mockImplementation(async () => {
+      switchBranch()
+      return ''
+    })
+  } else {
+    defaultBase.mockImplementation(async () => {
+      switchBranch()
+      return 'main'
+    })
+  }
+  const result = await call({ head: 'stack/layer' })
+  expect(result.isError).toBe(true)
+  expect(result.content).toContainEqual({ type: 'text', text: expect.stringContaining('no longer on branch') })
+  expect(push).toHaveBeenCalledTimes(when === 'after push' ? 1 : 0)
+  expect(create).not.toHaveBeenCalled()
 })
 
 test.each([

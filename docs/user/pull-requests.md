@@ -12,3 +12,8 @@ the same repository. Refresh the list after adding a repository to a container.
 
 Select a project to see its pull requests, or select **All projects** for the
 project list across hosts.
+
+An agent can pass a local branch name as `head` to `pull_request_create`. The
+branch must be checked out in the session's Git repository. Without `head`,
+the tool uses the session's current branch. The result gives the local branch
+as `headBranch` and links the pull request to the calling session.
