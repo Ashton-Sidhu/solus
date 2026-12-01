@@ -1,4 +1,6 @@
 import { z } from 'zod'
+import { realpath } from 'node:fs/promises'
+import { resolve } from 'node:path'
 import { createLogger } from '../../../logger'
 import type { AgentPullRequestSummary } from '../../../providers/types'
 import type { CheckItem } from '@solus/contracts/checks-types'
@@ -208,7 +210,7 @@ function tool<T extends Fields>(
   inputFields: T,
   writes: boolean,
   run: (input: z.output<z.ZodObject<T>>, session: ToolSession, context: AgentToolContext) => Promise<object>,
-  /** The tool works in the calling session's checkout and nowhere else (it pushes, or it starts a run). */
+  /** The tool needs a calling session because it pushes or starts a run. */
   needsSession = false,
 ): AgentTool<T> {
   return {
@@ -314,6 +316,43 @@ const threadLinks: AgentTool<typeof threadLinkFields> = {
   },
 }
 
+async function pullRequestWorktree(session: ToolSession, branch: string): Promise<ToolSession> {
+  const ref = `refs/heads/${branch}`
+  // Git can match refs below this prefix. Require the full local ref.
+  const match = await runAsync('git', ['for-each-ref', '--format=%(refname)%00%(worktreepath)', '--', ref], session.cwd, { raw: true })
+  const prefix = `${ref}\0`
+  if (!match.startsWith(prefix)) throw new Error(`No local branch named "${branch}" in this repository.`)
+  const worktreePath = match.slice(prefix.length, -1)
+  const cwd = worktreePath ? await realpath(worktreePath).catch(() => null) : null
+  if (!cwd) throw new Error(`Branch "${branch}" is not checked out. Check it out in a worktree first.`)
+  assertPathInScope('gitRunAction', session.principal, cwd)
+
+  const [sessionGitDir, headGitDir] = await Promise.all([session.cwd, cwd].map(async (folder) => {
+    const directory = await runAsync('git', ['rev-parse', '--git-common-dir'], folder, { raw: true })
+    return realpath(resolve(folder, directory.slice(0, -1)))
+  }))
+  if (sessionGitDir !== headGitDir) throw new Error('The head checkout must be in the calling session’s Git repository.')
+  const target = await toolCodeHost(cwd)
+  if (!target || repositoryKeyOf(target.scoped.repo) !== repositoryKeyOf(session.repo)) {
+    throw new Error('The head checkout must use the calling session’s code host repository.')
+  }
+  return { ...session, ...target.scoped, cwd, syncHost: target.syncHost }
+}
+
+async function assertPullRequestBranch(cwd: string, branch: string): Promise<void> {
+  const ref = await runAsync('git', ['symbolic-ref', '--quiet', 'HEAD'], cwd).catch(() => null)
+  if (ref !== `refs/heads/${branch}`) throw new Error(`The checkout is no longer on branch "${branch}".`)
+}
+
+async function pullRequestHeadSession(callingSession: ToolSession, head: string | undefined) {
+  const currentBranch = await getWorkingBranch(callingSession.cwd)
+  const branch = head ?? currentBranch
+  if (!branch) throw new Error('Check out a branch before creating a pull request.')
+  const session = branch === currentBranch ? callingSession : await pullRequestWorktree(callingSession, branch)
+  await assertPullRequestBranch(session.cwd, branch)
+  return { session, branch }
+}
+
 async function pushForPullRequest(
   session: ToolSession, branch: string, destination: NonNullable<Awaited<ReturnType<typeof resolvePushDestination>>>,
   base: string | undefined, signal: AbortSignal, push: boolean,
@@ -329,15 +368,19 @@ async function pushForPullRequest(
   if (push) {
     const unavailable = await currentIdentity('a pull request push').gitUnavailableReason()
     if (unavailable) throw new Error(unavailable)
+    await assertPullRequestBranch(cwd, branch)
     await runAsync('git', ['push', '--set-upstream', '--', remote, `refs/heads/${branch}:refs/heads/${head.branch}`], cwd, { signal })
   }
   return { baseRef, isFork }
 }
 
-async function shouldPushPullRequestHead(cwd: string, remote: string, branch: string): Promise<boolean> {
-  const upstream = await runAsync('git', ['rev-parse', '--symbolic-full-name', '@{upstream}'], cwd).catch(() => null)
-  if (upstream?.trim() !== `refs/remotes/${remote}/${branch}`) return true
-  return !await runAsync('git', ['merge-base', '--is-ancestor', 'HEAD', '@{upstream}'], cwd).then(() => true, () => false)
+async function shouldPushPullRequestHead(
+  cwd: string, branch: string, { remote, head }: NonNullable<Awaited<ReturnType<typeof resolvePushDestination>>>,
+): Promise<boolean> {
+  const ref = `refs/heads/${branch}`
+  const upstream = await runAsync('git', ['for-each-ref', '--format=%(upstream)', '--', ref], cwd).catch(() => null)
+  if (upstream !== `refs/remotes/${remote}/${head.branch}`) return true
+  return !await runAsync('git', ['merge-base', '--is-ancestor', ref, upstream], cwd).then(() => true, () => false)
 }
 
 async function reusePullRequest(
@@ -349,21 +392,21 @@ async function reusePullRequest(
   if (push) await pushForPullRequest(session, branch, destination, input.base, signal, true)
   if (!shouldDraft) return pr
   const current = push ? await locate(session, { number: pr.number }) : pr
+  await assertPullRequestBranch(session.cwd, branch)
   return session.provider.review.updatePullRequestLifecycle(session.repo, current.number, 'draft', current.headSha)
 }
 
 const prCreate = tool(
-  'pull_request_create', 'Push this session’s branch, then open and link its PR, or return its open PR.',
+  'pull_request_create', 'Push this session’s branch, or head in another worktree of this repository. Open and link its PR, or return its open PR.',
   {
-    ...environmentFields, title: nonEmpty, body: z.string(), base: nonEmpty.optional(),
+    ...environmentFields, title: nonEmpty, body: z.string(), base: nonEmpty.optional(), head: nonEmpty.optional(),
     draft: z.boolean().optional(), private: z.boolean().optional(), labels: names.optional(),
   },
-  true, async (input, session, context) => {
+  true, async (input, callingSession, context) => {
     if (input.private) throw new Error('GitHub has no private pull requests. Nothing was pushed. Leave out private to open a public one.')
+    const { session, branch } = await pullRequestHeadSession(callingSession, input.head)
     const { repo, provider, cwd } = session
     const sessionId = session.sessionId!
-    const branch = await getWorkingBranch(cwd)
-    if (!branch) throw new Error('Check out a branch before creating a pull request.')
     const destination = await resolvePushDestination(cwd, branch)
     if (!destination) throw new Error('Configure a push remote before creating a pull request.')
     const { head } = destination
@@ -371,11 +414,12 @@ const prCreate = tool(
     const existing = () => pullRequestForHead(session, head)
     let pr = await existing()
     let created = false
-    const push = await shouldPushPullRequestHead(cwd, destination.remote, head.branch)
+    const push = await shouldPushPullRequestHead(cwd, branch, destination)
     if (pr?.state === 'open') {
       pr = await reusePullRequest(session, pr, input, branch, destination, push, context.abortSignal)
     } else {
       const { baseRef, isFork } = await pushForPullRequest(session, branch, destination, input.base, context.abortSignal, push)
+      await assertPullRequestBranch(cwd, branch)
       try {
         pr = await provider.review.createPullRequest(repo, {
           baseRef, headRepo: isFork ? head.repository.repo : undefined,
@@ -409,7 +453,7 @@ const prCreate = tool(
     if (!linked.ok) throw new Error(`The PR is open at ${pr.url}. Linking it to this session failed. ${linked.text}`)
     const record = await getSessionRecord(recordScopeOf(session.principal), sessionId)
     return {
-      ...identity(pr), created, note,
+      ...identity(pr), headBranch: branch, created, note,
       next: record?.delegation ? 'End your reply with: PR <full URL>, head <SHA>, checks and reviews <state>.' : undefined,
     }
   },
