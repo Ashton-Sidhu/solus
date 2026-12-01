@@ -20,7 +20,7 @@ import { DeviceCloudAddress } from './cloud-address'
 import { hostDisplayName } from '@solus/server/platform/host-display-name'
 import { loopbackAuthorizer } from './loopback-authorizer'
 import { desktopOrganizationInsightsRequests, desktopSettingsRequests } from './settings-client'
-import { organizationInsightsSummaryRequestSchema, organizationInsightsPageRequestSchema, organizationInsightsTraceRequestSchema } from '@solus/contracts/organization-insights'
+import { organizationInsightsFilterSchema, organizationInsightsPageRequestSchema, organizationInsightsTraceRequestSchema } from '@solus/contracts/organization-insights'
 import {
   createManagedHost,
   deleteManagedHost,
@@ -278,8 +278,8 @@ export function registerAccountIpc(broadcast: (channel: string, payload: Account
   const insights = desktopOrganizationInsightsRequests(session)
   ipcMain.handle(ACCOUNT_CHANNELS.organizationInsightsSummary, (_event, rawOrganizationId, rawRequest) => {
     const organizationId = organizationIdSchema.safeParse(rawOrganizationId)
-    const request = organizationInsightsSummaryRequestSchema.safeParse(rawRequest)
-    return organizationId.success && request.success ? insights.organizationInsightsSummary(organizationId.data, request.data) : INVALID_REQUEST
+    const filter = organizationInsightsFilterSchema.safeParse(rawRequest)
+    return organizationId.success && filter.success ? insights.organizationInsightsSummary(organizationId.data, filter.data) : INVALID_REQUEST
   })
   ipcMain.handle(ACCOUNT_CHANNELS.organizationInsightsTurns, (_event, rawOrganizationId, rawRequest) => {
     const organizationId = organizationIdSchema.safeParse(rawOrganizationId)

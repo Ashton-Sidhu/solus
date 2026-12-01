@@ -34,8 +34,8 @@ export function organizationInsightsRequests(send: (path: string) => Promise<Res
     return organizationInsightsResult(response, schema)
   }
   return {
-    organizationInsightsSummary: (organizationId, request) =>
-      read(organizationInsightsSummaryPath(organizationId, request), organizationInsightsSummarySchema),
+    organizationInsightsSummary: (organizationId, filter) =>
+      read(organizationInsightsSummaryPath(organizationId, filter), organizationInsightsSummarySchema),
     organizationInsightsTurns: (organizationId, request) =>
       read(organizationInsightsTurnsPath(organizationId, request), organizationInsightsPageSchema),
     organizationInsightsTrace: (organizationId, request) =>
@@ -43,7 +43,7 @@ export function organizationInsightsRequests(send: (path: string) => Promise<Res
   }
 }
 
-/** One answer: 401 is signed out; 403 and 404 forbidden (not an owner, not a member, or gone). */
+/** One answer: 401 is signed out; 403 and 404 forbidden (not a member, or a turn the caller may not see). */
 export async function organizationInsightsResult<Value>(response: Response, schema: z.ZodType<Value>): Promise<OrganizationInsightsResult<Value>> {
   const body: unknown = await response.json().catch(() => null)
   if (response.status === 401) return { kind: 'signed-out' }

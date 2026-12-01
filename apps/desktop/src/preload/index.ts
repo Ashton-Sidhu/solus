@@ -7,7 +7,7 @@ import type { ClientNotificationRequest, NotificationSoundLog } from '@solus/con
 import type { ShareDialogLog } from '@solus/contracts/sharing'
 import type { AccountSettingsPatchRequest } from '@solus/contracts/settings'
 import type { HostPolicyAssignRequest, HostPolicyCreateRequest, OrganizationSettingsPatchRequest, PolicyWriteRequest } from '@solus/contracts/policy-api'
-import type { OrganizationInsightsPageRequest, OrganizationInsightsSummaryRequest, OrganizationInsightsTraceRequest } from '@solus/contracts/organization-insights'
+import type { OrganizationInsightsFilter, OrganizationInsightsPageRequest, OrganizationInsightsTraceRequest } from '@solus/contracts/organization-insights'
 import type { AccountAgentProfilePatchRequest } from '@solus/contracts/agent-profile'
 import type { AccountDocumentRequest } from '@solus/contracts/account-documents'
 import type { VaultSaveKeyRequest, VaultConnectRequest, VaultDisconnectRequest } from '@solus/contracts/vault'
@@ -151,8 +151,8 @@ const nativeApi: NativeSolusAPI = {
   organizationSettingsGet: (organizationId: string) => ipcRenderer.invoke('solus:organization-settings-get', organizationId),
   organizationSettingsPatch: (organizationId: string, request: OrganizationSettingsPatchRequest) =>
     ipcRenderer.invoke('solus:organization-settings-patch', organizationId, request),
-  organizationInsightsSummary: (organizationId: string, request: OrganizationInsightsSummaryRequest) =>
-    ipcRenderer.invoke('solus:organization-insights-summary', organizationId, request),
+  organizationInsightsSummary: (organizationId: string, filter: OrganizationInsightsFilter) =>
+    ipcRenderer.invoke('solus:organization-insights-summary', organizationId, filter),
   organizationInsightsTurns: (organizationId: string, request: OrganizationInsightsPageRequest) =>
     ipcRenderer.invoke('solus:organization-insights-turns', organizationId, request),
   organizationInsightsTrace: (organizationId: string, request: OrganizationInsightsTraceRequest) =>

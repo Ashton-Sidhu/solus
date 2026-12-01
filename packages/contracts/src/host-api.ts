@@ -72,7 +72,7 @@ import type { DocDestination, DocProviderId, DocProviderStatus, PlanPublishReque
 import type { GoogleAuthStatus } from './google-auth'
 import type { HostConfigPatch, HostConfigSnapshot, TypeSafeKeyStatus } from './host-config'
 import type { AccountSettingsPatchRequest, AccountSettingsResponse, ExecutionPreferences, HostPersonalSettings, PersonalSettingsPatch, PersonalSettingsPatchResult } from './settings'
-import type { OrganizationInsightsPage, OrganizationInsightsPageRequest, OrganizationInsightsSummary, OrganizationInsightsSummaryRequest, OrganizationInsightsTrace, OrganizationInsightsTraceRequest } from './organization-insights'
+import type { OrganizationInsightsFilter, OrganizationInsightsPage, OrganizationInsightsPageRequest, OrganizationInsightsSummary, OrganizationInsightsTrace, OrganizationInsightsTraceRequest } from './organization-insights'
 import type { HostPoliciesResponse, HostPolicyAssignRequest, HostPolicyCreateRequest, HostPolicySummary, OrganizationPolicyResponse, OrganizationSettingsPatchRequest, OrganizationSettingsResponse, PolicyHost, PolicyWriteRequest } from './policy-api'
 import type { PolicySet } from './policy'
 
@@ -1730,7 +1730,7 @@ export type PolicyApiResult<Value> =
 /** A read of an organization's Insights (`organization-insights.ts`). */
 export type OrganizationInsightsResult<Value> =
   | { kind: 'ok'; value: Value }
-  /** 403 or 404: not an owner of the organization, not a member, or the organization is gone. */
+  /** 403 or 404: not a member of the organization, or a turn the caller may not see. */
   | { kind: 'forbidden' }
   | SettingsRequestFailure
 
@@ -1861,7 +1861,7 @@ export interface NativeSolusAPI {
   organizationSettingsGet(organizationId: string): Promise<PolicyApiResult<OrganizationSettingsResponse>>
   organizationSettingsPatch(organizationId: string, request: OrganizationSettingsPatchRequest): Promise<PolicyApiResult<OrganizationSettingsResponse>>
   /** An organization's Insights, for its owners (`organization-insights.ts`), on behalf of the signed-in account. */
-  organizationInsightsSummary(organizationId: string, request: OrganizationInsightsSummaryRequest): Promise<OrganizationInsightsResult<OrganizationInsightsSummary>>
+  organizationInsightsSummary(organizationId: string, filter: OrganizationInsightsFilter): Promise<OrganizationInsightsResult<OrganizationInsightsSummary>>
   organizationInsightsTurns(organizationId: string, request: OrganizationInsightsPageRequest): Promise<OrganizationInsightsResult<OrganizationInsightsPage>>
   organizationInsightsTrace(organizationId: string, request: OrganizationInsightsTraceRequest): Promise<OrganizationInsightsResult<OrganizationInsightsTrace>>
   /** The desktop update status. Owned by the main process, which runs the
