@@ -2,6 +2,10 @@
 @import "uniwind";
 @import "./generated-uniwind-themes.css";
 
+/* Worktree builds must find mobile classes even when the automatic scan skips their path. */
+@source "./src";
+@source "./solus-core";
+
 /* ─── Theme tokens ──────────────────────────────────────────────────── */
 @layer theme {
   :root {
@@ -16,8 +20,6 @@
 }
 
 /* ─── Typography ────────────────────────────────────────────────────── */
-@source "../../../../apps/mobile/src/features/threads/{ThreadArtifact,ThreadMcpApp,McpAppWebView,ThreadMcpLiveApp,ThreadToolAudio,ThreadMcpPipDock,PendingSecretCard,PendingApprovalCard,RequestActionButton,WorktreeOfferCard}.tsx";
-
 @theme {
   /* Defaults only. The font preference sets these families at runtime. */
   --font-sans: "DMSans-Regular";
