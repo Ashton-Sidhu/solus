@@ -251,7 +251,7 @@
   {/if}
   {@render turnContent()}
 {/if}
-<TurnImageGallery messages={turn.images} {serverId} />
+<TurnImageGallery messages={turn.images} {serverId} {tabId} />
 {#if !live}
   <TurnArtifacts {turn} {nextStartedAt} {tabId} placedPullRequests={replyCards?.placed ?? NO_PLACED_PULL_REQUESTS} />
 {/if}

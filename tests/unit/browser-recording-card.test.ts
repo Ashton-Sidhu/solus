@@ -1,8 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import type { BrowserRecordingRef } from '@solus/contracts/browser-types'
-import type { Attachment, Message } from '@solus/contracts/types'
+import type { Message } from '@solus/contracts/types'
 import {
-  addRecordingAttachment,
   recordControl,
   recordingCaption,
   recordingClock,
@@ -57,7 +56,7 @@ describe('recording card', () => {
   test('a recording a limit ended says why; a stop needs no note', () => {
     expect(recordingStopNote(recording())).toBeNull()
     expect(recordingStopNote(recording({ stoppedBy: 'duration-limit' }))).toBe('Stopped at the 5-minute limit')
-    expect(recordingStopNote(recording({ stoppedBy: 'size-limit' }))).toBe('Stopped at the 50 MB limit')
+    expect(recordingStopNote(recording({ stoppedBy: 'size-limit' }))).toBe('Stopped at the 50 MiB limit')
     expect(recordingStopNote(recording({ stoppedBy: 'page-closed' }))).toBe('Stopped when the page closed')
   })
 
@@ -71,32 +70,6 @@ describe('recording card', () => {
       { id: 'r1', role: 'assistant', content: '', browserRecording: recording(), timestamp: 1 },
     ]
     expect(groupMessages(messages)).toEqual([{ kind: 'browser-recording', message: messages[0] }])
-  })
-})
-
-describe('recording composer attachment', () => {
-  test('attaches the host file as a video without an upload', () => {
-    const attachments: Attachment[] = []
-    expect(addRecordingAttachment(attachments, 'host-a', recording())).toBe(true)
-    // WHY: the agent reads the host path; the chip plays a video file. The
-    // host id keeps the path from being sent to another machine.
-    expect(attachments[0]).toMatchObject({
-      type: 'file',
-      mimeType: 'video/mp4',
-      path: '/host/assets/recording.mp4',
-      hostPath: '/host/assets/recording.mp4',
-      hostServerId: 'host-a',
-      size: 3_250_000,
-    })
-    expect(attachments[0]!.name).toMatch(/^recording-\d{8}-\d{6}\.mp4$/)
-  })
-
-  test('one recording is attached once', () => {
-    const attachments: Attachment[] = []
-    addRecordingAttachment(attachments, 'host-a', recording())
-    // WHY: a stop and a limit can both answer for one recording.
-    expect(addRecordingAttachment(attachments, 'host-a', recording())).toBe(false)
-    expect(attachments).toHaveLength(1)
   })
 })
 

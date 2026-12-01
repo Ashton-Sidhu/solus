@@ -306,7 +306,7 @@
       // and a recording a limit stopped all follow the host's page events.
       browserStore.onSurfaceRequested = (key, sessionId) => revealBrowserSurface(session, key, sessionId);
       browserStore.onRecordingSaved = (serverId, result) =>
-        deliverRecording(session.leadingInput, serverId, result);
+        deliverRecording(session, serverId, result);
       const unsubBrowser = browserStore.subscribe();
       // Devices load on first use; their first event loads them (device-feature.ts).
       const unsubDevices = followDeviceRequests(session);

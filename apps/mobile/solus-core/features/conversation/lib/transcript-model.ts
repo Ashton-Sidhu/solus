@@ -3,7 +3,7 @@ import type { ProviderStartup } from '@solus/contracts/provider-startup'
 import { EMPTY_THREAD_HISTORY_META, applyHistoryPageMeta, type ThreadHistoryMeta } from "@t3tools/client-runtime/state/thread-history-merge"
 import { backgroundCommandWake, type BackgroundCommandWake } from '@solus/client-core/background-command-wake'
 import { agentActivityOfTool, type AgentActivity } from '@solus/contracts/agent-activity'
-import type { BrowserSnapshotRef } from '@solus/contracts/browser-types'
+import type { BrowserRecordingRef, BrowserSnapshotRef } from '@solus/contracts/browser-types'
 import { claudeAutoFallbackText } from '@solus/contracts/claude-auto-mode'
 import type { Activity, WorktreeOfferResolution } from '@solus/contracts/activity'
 import type { McpAppReference } from '@solus/contracts/mcp-apps'
@@ -40,6 +40,7 @@ export type Delivery = 'sending' | 'queued' | 'sent' | 'failed'
 export type TranscriptItem =
   | { kind: 'user'; id: string; text: string; sender?: PromptSender; via?: PromptVia; timestamp?: number; sourceSessionId?: string; delivery: Delivery; waitsForTurn?: boolean; error: string | null; attachments: readonly MessageAttachment[]; backgroundCommand?: BackgroundCommandWake }
   | { kind: 'assistant'; id: string; text: string; replyHtmlLayout?: import('@solus/contracts/session-history').ReplyHtmlLayout[]; streaming?: boolean; timestamp?: number; sourceSessionId?: string; forkPointId?: string }
+  | { kind: 'browser_recording'; id: string; recording: BrowserRecordingRef }
   | { kind: 'browser_snapshot'; id: string; snapshot: BrowserSnapshotRef }
   | { kind: 'image'; id: string; path: string }
   | ToolItem
@@ -400,6 +401,11 @@ export class TranscriptModel {
     if (event.type === 'browser_snapshot_captured') {
       this.finishStream()
       this.append({ kind: 'browser_snapshot', id: this.mintId('snapshot'), snapshot: event.snapshot })
+      return
+    }
+    if (event.type === 'browser_recording_captured') {
+      this.finishStream()
+      this.append({ kind: 'browser_recording', id: this.mintId('recording'), recording: event.recording })
       return
     }
     // Each group answers whether it owned the event; anything else is not shown yet.

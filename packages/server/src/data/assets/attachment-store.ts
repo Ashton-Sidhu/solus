@@ -190,8 +190,9 @@ export async function storeAttachmentBytes(
   mime: string,
   buffer: Buffer,
   attachmentsDir?: string,
+  limit = MAX_ATTACHMENT_UPLOAD_BYTES,
 ): Promise<string> {
-  if (buffer.length > MAX_ATTACHMENT_UPLOAD_BYTES) throw new Error('Attachment exceeds the 10 MB limit.')
+  if (buffer.length > limit) throw new Error(`Attachment exceeds the ${limit / 1024 / 1024} MB limit.`)
   const filePath = await attachmentUploadPath(bucketId, name, mime, attachmentsDir)
   let handle: Awaited<ReturnType<typeof open>> | undefined
   try {

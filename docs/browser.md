@@ -42,3 +42,16 @@ Playwright protocol or channel logging is enabled on the host.
 
 In Solus desktop or web, select **Download video** in the upper-right corner
 of the recording player. Solus downloads the video to the device you are using.
+
+## Attach a saved capture to chat
+
+On desktop and web, select **Attach to chat** in the saved capture notification.
+The same action is available in a chat's screenshot preview and recording card.
+On native mobile, select **Attach to chat** on the capture in the conversation.
+Solus adds the file to the draft of the chat where the capture began. You can
+remove it from the draft or send it with your next message.
+
+This action is available for captures made with a chat on the same host.
+A browser recording stops after five minutes or as it approaches 50 MiB. The
+saved video keeps the portion that fits. The agent gets the size limit when it
+starts recording.

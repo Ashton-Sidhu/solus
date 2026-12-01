@@ -468,6 +468,7 @@ export const RESOURCE_ACTION_OF_METHOD = {
   // Sessions — the agent's cards: what it may run, its questions, its plan, a rate limit
   respondPermission: 'drive.approve', respondQuestion: 'drive.approve', secretRequestAnswer: 'drive.approve', decideSessionPlan: 'drive.approve',
   acceptPlan: 'drive.approve', rateLimitDecision: 'drive.approve',
+  browserAttachCapture: 'drive.attach',
   attachUpload: 'drive.attach', attachUploadToken: 'drive.attach', integrationResourceAttach: 'drive.attach',
   deviceOpen: 'drive.devices', deviceClose: 'drive.devices',
   mcpAppToolInfo: 'drive.apps', mcpAppCallTool: 'drive.apps', mcpAppReadResource: 'drive.apps', mcpAppUpdateModelContext: 'drive.apps',

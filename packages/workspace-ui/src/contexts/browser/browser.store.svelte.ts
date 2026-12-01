@@ -633,11 +633,12 @@ export class BrowserStore {
    * hand and a capture an agent took are the same kind of thing in the same
    * store — which is the point of the evidence loop.
    */
-  captureEvidence(key: string, attach?: BrowserEvidenceTarget, caption?: string): Promise<BrowserEvidence> {
+  captureEvidence(key: string, attach?: BrowserEvidenceTarget, caption?: string, sessionId?: string): Promise<BrowserEvidence> {
     const { serverId, path } = splitHostKey(key)
     const request: BrowserCaptureRequest = { browserPageId: path }
     if (attach) request.attach = attach
     if (caption) request.caption = caption
+    if (sessionId) request.sessionId = sessionId
     return serverConnections.apiFor(serverId).browserCaptureEvidence(request)
   }
 
@@ -660,21 +661,21 @@ export class BrowserStore {
   recordingRequests = new SvelteMap<string, 'starting' | 'stopping'>()
   recordingErrors = new SvelteMap<string, string>()
   private startedRecordings = new Set<string>()
-  /** Set by the shell: a stopped recording goes to the active composer. */
+  /** Set by the shell to offer actions for a saved recording. */
   onRecordingSaved: ((serverId: string, result: BrowserRecordingResult) => void) | null = null
 
   recordingRequest(key: string | null): 'starting' | 'stopping' | null {
     return key ? this.recordingRequests.get(key) ?? null : null
   }
 
-  async startRecording(serverId: string, browserPageId: string): Promise<void> {
+  async startRecording(serverId: string, browserPageId: string, sessionId?: string): Promise<void> {
     const key = hostKey(serverId, browserPageId)
     if (this.recordingRequests.has(key)) return
     this.recordingRequests.set(key, 'starting')
     this.recordingErrors.delete(key)
     try {
-      await serverConnections.apiFor(serverId).browserRecordingStart(browserPageId)
-      this.startedRecordings.add(key)
+      const state = await serverConnections.apiFor(serverId).browserRecordingStart(browserPageId, sessionId)
+      if (state.startedBy === 'user') this.startedRecordings.add(key)
     } catch (error) {
       this.recordingErrors.set(key, error instanceof Error ? error.message : String(error))
       throw error

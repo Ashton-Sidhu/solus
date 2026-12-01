@@ -1101,3 +1101,12 @@ read-only.
 - **Sync setup.** A setup card with the `sync` step names its sub-steps and its
   failure with `@solus/client-core/session-sync-card`, and a failed turn with
   `recovery: 'sync'` offers Retry (`retrySessionSync`).
+
+## Attach Browser captures to chat
+
+T3 Code [#46418](https://github.com/pingdotgg/t3code/pull/46418) stages saved
+Preview captures in the originating chat. Solus mobile exposes the same action
+on its host capture cards in the shared phone and tablet thread feed. It keeps
+the T3 draft attachment store and media player. The selected Solus host
+validates the capture and stages it in the thread's upload folder before the
+native composer stores the local preview and upload reference.

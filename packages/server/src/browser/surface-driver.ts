@@ -401,7 +401,7 @@ export interface BrowserRecordingEncoder {
    *  so far, which is how the recorder enforces the size limit. */
   frame(jpeg: Uint8Array): Promise<{ recordedBytes: number }>
   /** Stop recording and return the MP4. */
-  finish(): Promise<Uint8Array>
+  finish(): Promise<{ bytes: Uint8Array; sizeLimited: boolean }>
   dispose(): Promise<void>
 }
 

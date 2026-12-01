@@ -5,7 +5,7 @@
   import TurnImages from "./TurnImages.svelte";
   import { galleryHrefs, hasGallerySlides } from "./lib/turn-images";
 
-  let { messages, serverId }: { messages: Message[]; serverId?: string } = $props();
+  let { messages, serverId, tabId }: { messages: Message[]; serverId?: string; tabId: string } = $props();
   let api = $state<CarouselAPI>();
   let count = $state(0);
   const snapshots = $derived(messages.flatMap((message) => message.browserSnapshot ? [message.browserSnapshot] : []));
@@ -35,7 +35,7 @@
   </div>
   <Carousel.Content class="-ms-2">
     {#each messages as message (message.id)}
-      <TurnImages {message} {serverId} {snapshots} getGallery={() => galleryHrefs(messages)} />
+      <TurnImages {message} {serverId} {tabId} {snapshots} getGallery={() => galleryHrefs(messages)} />
     {/each}
   </Carousel.Content>
 </Carousel.Root>

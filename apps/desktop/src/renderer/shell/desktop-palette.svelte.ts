@@ -38,7 +38,7 @@ import {
 import type { ProjectSource } from "@solus/workspace-ui/components/servers/lib/open-project-flow";
 
 import type { Command } from "@solus/workspace-ui/components/command-palette/lib/commands";
-import { browserRecordingCommands, focusLeadingComposer } from "@solus/workspace-ui/components/browser/lib/recording-actions";
+import { browserRecordingCommands } from "@solus/workspace-ui/components/browser/lib/recording-actions";
 import { newChatCommand } from "@solus/workspace-ui/components/command-palette/lib/new-chat-command";
 import { workReviewPaletteCommands } from "@solus/workspace-ui/components/work/lib/work-review-commands";
 import { saveFileAsWorkCommands } from "@solus/workspace-ui/components/files/lib/save-file-as-work";
@@ -441,7 +441,7 @@ export function createDesktopPalette(
       run: () => session.openBrowser(),
     });
     // Start or stop recording the page the browser pane shows.
-    commands.push(...browserRecordingCommands(() => focusLeadingComposer(session.router)));
+    commands.push(...browserRecordingCommands(session));
     commands.push({
       id: "forwarded-ports",
       label: "Forwarded ports…",

@@ -114,7 +114,7 @@ function fakeEncoder(): BrowserRecordingEncoder {
   const run = ++encoderCount
   return {
     frame: async () => ({ recordedBytes: 0 }),
-    finish: async () => new Uint8Array([0, 0, 0, 8, 0x66, 0x74, 0x79, 0x70, run]),
+    finish: async () => ({ bytes: new Uint8Array([0, 0, 0, 8, 0x66, 0x74, 0x79, 0x70, run]), sizeLimited: false }),
     dispose: async () => {},
   }
 }
@@ -148,6 +148,7 @@ describe('browser recording tools', () => {
     const emitted: NormalizedEvent[] = []
     const start = await tools.browserRecordStartAgentTool.execute({ browserPageId }, context(emitted))
     expect(start.ok).toBe(true)
+    expect(start.text).toContain('50 MiB (maxSizeBytes: 52428800)')
 
     const stop = await tools.browserRecordStopAgentTool.execute(
       { browserPageId, attach_to_pr_number: 42, caption: 'The menu opens' },
@@ -159,6 +160,7 @@ describe('browser recording tools', () => {
     if (captured?.type !== 'browser_recording_captured') throw new Error('no recording event')
     const { recording } = captured
     expect(recording.assetId).toMatch(/\.mp4$/)
+    expect(recording.chat?.sessionId).toBe('session-1')
     expect(existsSync(recording.hostPath)).toBe(true)
     // The agent can paste the line to show the video in its reply.
     expect(stop.text).toContain(`![The menu opens](${recording.hostPath})`)

@@ -29,6 +29,33 @@ function conversationFeed(
   )(order);
 }
 
+it("routes a saved Browser recording to a conversation card with its originating chat", () => {
+  const model = new TranscriptModel("session");
+  const recording = {
+    browserPageId: "page",
+    assetId: "clip.mp4",
+    hostPath: "/host/clip.mp4",
+    url: "https://example.test",
+    title: "Page",
+    viewport: "Desktop",
+    durationMs: 1000,
+    sizeBytes: 32,
+    capturedAt: 1,
+    chat: { sessionId: "session", token: "clip-token" },
+  };
+  model.apply({ type: "browser_recording_captured", recording });
+  const render = vi.fn(() => null);
+  const feed = conversationFeed(
+    { item: key => model.items.get(key), subscribeFeedItems: () => () => {} },
+    model.order, "session", render,
+  );
+  const row = feed.get()[0];
+  if (row?.type !== "conversation-card") throw new Error("Expected a Browser recording card");
+  row.render();
+  expect(model.items.get(row.id)).toMatchObject({ kind: "browser_recording", recording });
+  expect(render).toHaveBeenCalledWith(row.id);
+});
+
 it("opens host turn items with the same text, call details and fork target as legacy history", () => {
   const model = TranscriptModel.fromHistory("session", { before: null, messages: [
     { role: "user", content: "", timestamp: 1, messageId: "u", turnItem: {

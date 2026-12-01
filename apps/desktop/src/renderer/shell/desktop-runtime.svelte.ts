@@ -357,10 +357,9 @@ export function installDesktopRuntime(core: DesktopAppCore) {
       // it, so the request is answered app-wide rather than by a surface that
       // may not be mounted. It is shown beside the asking session's conversation only.
       browserStore.onSurfaceRequested = (key, sessionId) => revealBrowserSurface(session, key, sessionId);
-      // A stopped recording goes to the composer the user is writing in, from
-      // whichever entry point stopped it, and when a limit stopped it.
+      // The saved action follows the recording's originating chat.
       browserStore.onRecordingSaved = (serverId, result) =>
-        deliverRecording(session.leadingInput, serverId, result);
+        deliverRecording(session, serverId, result);
       const unsubBrowser = browserStore.subscribe();
       // A device an agent opens is revealed beside its own conversation only.
       // Devices load on first use; their first event loads them (device-feature.ts).

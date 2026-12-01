@@ -1,3 +1,6 @@
+import { EnvironmentId } from "@t3tools/contracts";
+import { ThreadMarkdownVideo } from "../features/threads/ThreadMarkdownVideo";
+import { BrowserCaptureAttachButton } from "./browser/BrowserCaptureAttachButton";
 import { useState, type ReactNode } from "react";
 import { View } from "react-native";
 import type { ConversationStore } from "@solus-mobile/features/conversation/conversation-store";
@@ -128,11 +131,39 @@ export function ConversationCard({ store, id }: { store: ConversationStore; id: 
       );
     case "browser_snapshot":
       return (
-        <ConversationMedia
-          store={store}
-          label={browserSnapshotLabel(item.snapshot)}
-          source={{ assetId: item.snapshot.assetId }}
-        />
+        <View className="gap-2">
+          <ConversationMedia
+            store={store}
+            label={browserSnapshotLabel(item.snapshot)}
+            source={{ assetId: item.snapshot.assetId }}
+          />
+          {store.controller.mayDrive && (
+            <BrowserCaptureAttachButton
+              hostId={store.controller.hostId}
+              sessionId={store.controller.run.sessionId}
+              capture={item.snapshot}
+            />
+          )}
+        </View>
+      );
+    case "browser_recording":
+      return (
+        <View className="gap-2">
+          <ThreadMarkdownVideo source={{
+            type: "media",
+            environmentId: EnvironmentId.make(store.controller.hostId),
+            name: item.recording.title || "Browser recording",
+            mimeType: "video/mp4",
+            resource: { _tag: "attachment", attachmentId: item.recording.assetId },
+          }} />
+          {store.controller.mayDrive && (
+            <BrowserCaptureAttachButton
+              hostId={store.controller.hostId}
+              sessionId={store.controller.run.sessionId}
+              capture={item.recording}
+            />
+          )}
+        </View>
       );
     case "notice":
     case "compaction":

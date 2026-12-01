@@ -1,4 +1,3 @@
-import type { Attachment } from '@solus/contracts/types'
 import type { BrowserPage, BrowserRecordingRef } from '@solus/contracts/browser-types'
 
 /**
@@ -34,7 +33,7 @@ export function recordingSize(bytes: number): string {
 export function recordingStopNote(recording: BrowserRecordingRef): string | null {
   switch (recording.stoppedBy) {
     case 'duration-limit': return 'Stopped at the 5-minute limit'
-    case 'size-limit': return 'Stopped at the 50 MB limit'
+    case 'size-limit': return 'Stopped at the 50 MiB limit'
     case 'page-closed': return 'Stopped when the page closed'
     default: return null
   }
@@ -52,51 +51,6 @@ export function recordingCaption(recording: BrowserRecordingRef): string {
     recordingClock(recording.durationMs),
     recordingSize(recording.sizeBytes),
   ].filter(Boolean).join(' · ')
-}
-
-/** Stable for one recording, so attaching it twice replaces the chip. */
-export function recordingAttachmentId(assetId: string): string {
-  return `browser-recording:${assetId}`
-}
-
-function fileStamp(at: number): string {
-  const date = new Date(at)
-  const pad = (value: number) => String(value).padStart(2, '0')
-  return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}`
-    + `-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`
-}
-
-/**
- * The composer attachment for a finished recording.
- *
- * The file is already on the host, so nothing is uploaded: the attachment
- * carries the host path and the host that owns it, the same shape a video the
- * user dropped in has after its upload.
- */
-export function recordingAttachment(serverId: string, recording: BrowserRecordingRef): Attachment {
-  return {
-    id: recordingAttachmentId(recording.assetId),
-    type: 'file',
-    name: `recording-${fileStamp(recording.capturedAt)}.mp4`,
-    mimeType: 'video/mp4',
-    path: recording.hostPath,
-    hostPath: recording.hostPath,
-    hostServerId: serverId,
-    size: recording.sizeBytes,
-  }
-}
-
-/** Add a recording to a composer once. Returns false when it is already there:
- *  a stop and a limit can both answer for one recording. */
-export function addRecordingAttachment(
-  attachments: Attachment[],
-  serverId: string,
-  recording: BrowserRecordingRef,
-): boolean {
-  const attachment = recordingAttachment(serverId, recording)
-  if (attachments.some((candidate) => candidate.id === attachment.id)) return false
-  attachments.push(attachment)
-  return true
 }
 
 export type RecordControl =
