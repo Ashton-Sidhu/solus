@@ -23,7 +23,7 @@
   import { Globe as GlobeIcon, MessageCircleMore as ChatCircleDotsIcon, FileText as FileTextIcon, Server as ServerIcon, Workflow as WorkflowIcon } from "@lucide/svelte";
   import { GitPullRequestIcon, IssueOpenedIcon } from "../ui/octicons";
   import { getClientShellContext, getSurfaceContext } from "../../contexts";
-  import { filePreviewMediaKind, parseFileHref, requestFilePreview } from "../../lib/filePreview";
+  import { filePreviewMediaKind, parseFileHref, requestFilePreview, type FilePreviewRequest } from "../../lib/filePreview";
   import { routeForHref } from "../../lib/agent-links";
   import { hoverIntent } from "../../lib/hover-intent";
   import FileIcon from "../ui/file-icon/FileIcon.svelte";
@@ -36,6 +36,7 @@
   import { getMarkdownImageContext, markdownAssetId } from "./lib/markdown-image";
   import { parseSessionHref } from "@solus/contracts/session-link";
   import { parseHostHref } from "@solus/contracts/host-link";
+  import { projectFolderMarkdown, projectFolderPath } from "@solus/contracts/project-folder-reference";
   import { serversStore } from "../../contexts/connections/servers.store.svelte";
   import { connectionsNav } from "../connections/connections-nav.svelte";
   import HostOperatingSystemIcon from "../servers/HostOperatingSystemIcon.svelte";
@@ -92,7 +93,10 @@
   const hostFacts = $derived(
     hostRef ? [knownHost ? null : "Not one of your hosts", hostRef.route, hostRef.address, hostRef.state].filter(Boolean).join(" · ") : undefined,
   );
-  const fileRef = $derived(parseFileHref(href));
+  const projectFolder = $derived(projectFolderPath(href));
+  const fileRef = $derived<FilePreviewRequest | null>(
+    projectFolder ? { path: projectFolder } : parseFileHref(href),
+  );
   const assetId = $derived(markdownAssetId(href));
   let assetHref = $state("");
 
@@ -129,7 +133,9 @@
       : null,
   );
   const fileReference = $derived(
-    fileRef ? fileReferenceText(fileRef.line ? `${fileRef.path}:${fileRef.line}` : fileRef.path) : undefined,
+    projectFolder
+      ? projectFolderMarkdown(projectFolder)
+      : fileRef ? fileReferenceText(fileRef.line ? `${fileRef.path}:${fileRef.line}` : fileRef.path) : undefined,
   );
   // The same tab a click would preview against, so the tooltip names the
   // directory the link would actually open in.
@@ -352,7 +358,7 @@
     onclick={handleClick}
   ><span class="solus-token__icon">
       <!-- Only trusted package SVG and static local symbols enter this markup. -->
-      <FileIcon {path} size={12} />
+      <FileIcon path={projectFolder ? `${path}/` : path} size={12} />
 </span><span>{#if fileCopyParts}<span class="solus-token__copy-only">{fileCopyParts.open}</span><span class={fileCopyParts.isLabelCopied ? undefined : "solus-token__shown-only"}>{@render fileLabel()}</span><span class="solus-token__copy-only">{fileCopyParts.close}</span>{/if}</span>
   </button>
   {/snippet}

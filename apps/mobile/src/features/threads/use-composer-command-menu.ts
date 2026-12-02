@@ -1,3 +1,4 @@
+import { projectFolderMarkdown } from "@solus/contracts/project-folder-reference";
 import { threadPullRequestKeyOf } from "@t3tools/client-runtime/thread-pull-requests";
 import * as Dialog from "../../components/ui/Dialog";
 import type {
@@ -9,12 +10,15 @@ import type {
 } from "@t3tools/contracts";
 import {
   type ComposerEnvironmentCandidate,
+  type ComposerProjectCandidate,
   matchComposerEnvironmentItems,
+  matchComposerProjectItems,
   matchComposerThreadItems,
 } from "@t3tools/client-runtime/composerThreadItems";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 
 const EMPTY_THREAD_SHELLS: ReadonlyArray<EnvironmentThreadShell> = [];
+const EMPTY_PROJECTS: ReadonlyArray<ComposerProjectCandidate> = [];
 const EMPTY_ENVIRONMENTS: ReadonlyArray<ComposerEnvironmentCandidate> = [];
 const NO_LINKED_ENVIRONMENTS: ReadonlyMap<EnvironmentId, string> = new Map();
 import { COMPOSER_CONTEXT_MAX_RECORDS } from "@t3tools/contracts";
@@ -235,7 +239,10 @@ export function resolveComposerCommandSelection(input: {
   const { draftMessage, trigger, item } = input;
   let replacement = "";
   if (item.type === "path") {
-    replacement = `${serializeComposerFileLink(item.path)} `;
+    const link = item.projectFolder
+      ? projectFolderMarkdown(item.path)
+      : serializeComposerFileLink(item.path);
+    replacement = `${link} `;
   } else if (item.type === "skill") {
     replacement = `$${item.skill.name} `;
   } else if (item.type === "slash-command") {
@@ -253,6 +260,8 @@ export function useComposerCommandMenu({
   ownerKey,
   environmentId,
   threadShells = EMPTY_THREAD_SHELLS,
+  projects = EMPTY_PROJECTS,
+  currentProjectId = null,
   environments = EMPTY_ENVIRONMENTS,
   linkedEnvironments = NO_LINKED_ENVIRONMENTS,
   currentThreadId = null,
@@ -276,6 +285,8 @@ export function useComposerCommandMenu({
   readonly draftMessage: string;
   readonly ownerKey: string | null;
   readonly environmentId: EnvironmentId | null;
+  readonly projects?: ReadonlyArray<ComposerProjectCandidate>;
+  readonly currentProjectId?: ProjectId | null;
   readonly threadShells?: ReadonlyArray<EnvironmentThreadShell>;
   readonly environments?: ReadonlyArray<ComposerEnvironmentCandidate>;
   /** The machines `environmentId` links to, by name, whose threads the picker also offers. */
@@ -551,6 +562,18 @@ export function useComposerCommandMenu({
         ...threadItems,
         ...environmentItems,
         ...modelItems,
+        ...(environmentId
+          ? matchComposerProjectItems({
+              projects,
+              environmentId,
+              currentProjectId,
+              query: trigger.query,
+            }).map((item) => ({
+              ...item,
+              kind: "directory" as const,
+              projectFolder: true as const,
+            }))
+          : []),
         ...pathSearch.entries.map((entry) => {
           // A match in another folder of the session shows `<folder>/<path>` and inserts its absolute path.
           const parts = (entry.label ?? entry.path).normalize("NFC").split("/");

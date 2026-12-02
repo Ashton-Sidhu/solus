@@ -38,6 +38,7 @@ export type ComposerCommandItem =
       readonly type: "path";
       readonly path: string;
       readonly kind: "file" | "directory";
+      readonly projectFolder?: true;
       readonly label: string;
       readonly description: string;
     }

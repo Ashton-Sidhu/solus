@@ -2,13 +2,14 @@ const count = (value: number, one: string, many: string) => `${value.toLocaleStr
 
 /**
  * The count at the foot of the `@` menu: what the menu shows. Files the search
- * found, then the MCP resources that match; nothing of a kind it shows none of,
+ * found, and the projects and MCP resources that match. It only counts shown kinds,
  * so a menu of resources alone never says "0 files". Null files: the search has
  * not answered yet.
  */
-export function atMenuFooter(fileTotal: number | null, resourceCount: number): string {
+export function atMenuFooter(fileTotal: number | null, resourceCount: number, projectCount = 0): string {
   const parts: string[] = []
   if (fileTotal) parts.push(count(fileTotal, 'file', 'files'))
+  if (projectCount) parts.push(count(projectCount, 'project', 'projects'))
   if (resourceCount) parts.push(count(resourceCount, 'resource', 'resources'))
   return parts.join(' · ')
 }

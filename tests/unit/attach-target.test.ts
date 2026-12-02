@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, mock, test } from 'bun:test'
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
+import { projectFolderMarkdown } from '@solus/contracts/project-folder-reference'
 import { attachablePromptPaths, pathsNamedInPrompt, PROMPT_PATH_LIMIT } from '@solus/server/execution/sessions/prompt-paths'
 import { DatabaseSync } from './helpers/bun-sqlite'
 
@@ -212,6 +213,13 @@ describe('the paths of a prompt whose folder is attached', () => {
     // WHY: a pasted log names many files. Each one attached its repository before, so a session got folders that nobody asked for.
     const log = `The build failed:\n  at ${at('repo/packages/app/src/main.ts')}:3\n  at ${at('plain/docs/notes.md')}:1\nMake the change in ${at('plain')}.`
     expect(await attachablePromptPaths(log)).toEqual([at('plain')])
+  })
+
+  test('a composer project reference carries context without attaching a folder', async () => {
+    const project = at('plain')
+    const otherFolder = at('repo')
+    expect(await attachablePromptPaths(`Compare ${projectFolderMarkdown(project)} with ${otherFolder}`))
+      .toEqual([otherFolder])
   })
 
   test('a file attaches its folder when the person pointed at it with a mention', async () => {

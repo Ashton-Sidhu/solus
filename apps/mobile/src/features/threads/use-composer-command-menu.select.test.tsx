@@ -1,3 +1,5 @@
+import { collectComposerInlineTokens } from "@t3tools/shared/composerInlineTokens";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
@@ -96,3 +98,52 @@ it("/ ranks a skill whose name matches exactly above skills that only mention it
   expect(menu?.items[0]?.id).toBe("skill:review");
   act(() => root.unmount());
 });
+
+it.each([false, true])(
+  "inserts the same-host folder in draft and session menus (session: %s)",
+  async (hasThread) => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    const host = EnvironmentId.make("run-host");
+    const project = {
+      id: ProjectId.make("library"),
+      environmentId: host,
+      title: "Shared Library",
+      workspaceRoot: "/code/Shared Code",
+    };
+    const onChangeDraftMessage = vi.fn();
+    let menu: ReturnType<typeof useComposerCommandMenu> | undefined;
+    function Probe({ environmentId }: { environmentId: EnvironmentId }) {
+      menu = useComposerCommandMenu({
+        draftMessage: "Read @library",
+        ownerKey: "composer",
+        environmentId,
+        projectCwd: "/code/current",
+        projects: [project],
+        selectedProviderStatus: null,
+        hasThread,
+        hasCompactableConversation: false,
+        onChangeDraftMessage,
+        onOpenModelPicker: vi.fn(),
+      });
+      return null;
+    }
+
+    const root = createRoot(document.createElement("div"));
+    await act(async () => root.render(<Probe environmentId={host} />));
+    const folder = menu?.items.find((item) => item.type === "path");
+    expect(folder).toMatchObject({ kind: "directory", label: "Shared Library" });
+    if (!folder) throw new Error("Expected the project folder in the menu");
+    await act(async () => menu?.onSelect(folder));
+    const inserted = "Read [Shared Code](%2Fcode/Shared%20Code) ";
+    expect(onChangeDraftMessage).toHaveBeenCalledWith(inserted);
+    expect(collectComposerInlineTokens(inserted)).toMatchObject([
+      { type: "mention", value: project.workspaceRoot },
+    ]);
+
+    await act(async () =>
+      root.render(<Probe environmentId={EnvironmentId.make("another-host")} />),
+    );
+    expect(menu?.items).toEqual([]);
+    act(() => root.unmount());
+  },
+);

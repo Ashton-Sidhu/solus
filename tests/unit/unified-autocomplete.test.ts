@@ -7,6 +7,9 @@ import {
 import { fuzzy, rank } from '@solus/workspace-ui/components/editor/unified-autocomplete/rank'
 import {
   buildRows,
+  fileMenuItem,
+  projectMenuItem,
+  resourceMenuItem,
   ghostFor,
   inlineTitlePrefix,
   isSelectable,
@@ -20,6 +23,7 @@ import {
   sessionRefPreview,
   sessionRefTitle,
 } from '@solus/workspace-ui/components/editor/unified-autocomplete/reference-index.svelte'
+import { parseReferenceTokens, serializeReferenceToken } from '@solus/workspace-ui/components/editor/reference-tokens'
 import type { SessionMeta } from '@solus/contracts/types'
 
 // The query and row helpers need no mounted workspace or MCP subscriptions.
@@ -681,4 +685,33 @@ describe('menu rows', () => {
       rows.map((row) => row.type === 'item' ? row.item.token.path : null),
     ).toEqual(files.map((file) => file.token.path))
   })
+})
+
+test('a project name inserts its absolute folder and leaves existing file rows available', () => {
+  const project = projectMenuItem({ folderName: 'Shared Library', path: '/work/Shared Code' })
+  const file = fileMenuItem('src/shared.ts', false)
+  const resource = resourceMenuItem({
+    integrationId: 'docs', uri: 'docs://shared-guide', name: 'Shared guide',
+  }, { name: 'Docs', slug: 'docs' })
+  const rows = buildRows(input('@shared', {
+    projects: [project], worktreeFiles: [file], mcpResources: [resource],
+  }))
+  expect(rows.filter(isSelectable).map((row) => row.key)).toEqual([
+    'projects:project:/work/Shared Code',
+    'worktree:file:src/shared.ts',
+    'resource:resource:docs:docs://shared-guide',
+  ])
+  const reference = serializeReferenceToken(project.token)
+  expect(reference).toBe('[Shared Code](%2Fwork/Shared%20Code)')
+  expect(parseReferenceTokens(reference)[0]?.token).toMatchObject({
+    kind: 'file', path: '/work/Shared Code', projectFolder: true,
+  })
+  expect(autocompleteSelectionAction('Tab', !!project.directoryPath)).toBe('activate')
+  expect(buildRows(input('@', { projects: [project] })).every((row) => row.key !== 'projects')).toBe(true)
+})
+
+test('folder link round-trips the Windows host path and markdown punctuation', () => {
+  const path = String.raw`C:\work\Library (test) #1`
+  const { token } = projectMenuItem({ folderName: 'Library (test) #1', path })
+  expect(parseReferenceTokens(serializeReferenceToken(token))[0]?.token).toEqual(token)
 })

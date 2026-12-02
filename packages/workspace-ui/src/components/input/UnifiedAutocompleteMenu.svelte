@@ -283,7 +283,7 @@
       <span
         class="flex w-4 shrink-0 items-center justify-center text-(--solus-text-tertiary)"
         >{#if isFileEntry}
-          <FileIcon path={entry.item.token.path} size={14} />
+          <FileIcon path={entry.item.token.projectFolder ? `${entry.item.token.path}/` : entry.item.token.path} size={14} />
         {:else if entry.type === "item" && entry.item.user}
           <UserAvatar user={entry.item.user} size={16} />
         {:else if entry.type === "item" && entry.item.account}
