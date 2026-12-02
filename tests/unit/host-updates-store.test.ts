@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from 'bun:test'
+import { afterEach, beforeEach, expect, jest, test } from 'bun:test'
 import type { HostUpdateStatus } from '@solus/contracts/host-update-types'
 import type { ServerConnections } from '@solus/client-core/server-connections'
 import type { LinkReadiness } from '@solus/client-core/host-readiness'
@@ -179,6 +179,48 @@ test('restart progress survives disconnect and settles only from the new host sn
   await f.store.load('host')
   expect(f.store.operations.get('host')?.phase).toBe('succeeded')
   expect(f.store.hostUpdateFor('host')?.currentVersion).toBe('2.0.0')
+})
+
+test('a missed update event cannot leave restart progress on the host map', async () => {
+  jest.useFakeTimers()
+  try {
+    const f = await fixture()
+    f.store.start()
+    await f.store.load('host')
+    const operation = { operationId: 'op', version: '2.0.0', phase: 'restarting' } as const
+    f.store.applyStatus('host', { ...installable(null), serverUpdate: { supported: true, reason: null, operation } })
+    f.disconnect()
+    let reads = 0
+    f.read(async () => {
+      reads += 1
+      if (reads === 1) throw new Error('Status request timed out')
+      return {
+        ...installable(null),
+        serverUpdate: { supported: true, reason: null, operation: { ...operation, phase: reads === 2 ? 'restarting' : 'succeeded' } },
+      }
+    })
+    jest.advanceTimersByTime(10_000)
+    expect(reads).toBe(0)
+
+    f.reconnect()
+    await f.store.load('host')
+    expect(reads).toBe(1)
+    expect(f.store.operations.get('host')?.phase).toBe('restarting')
+
+    jest.advanceTimersByTime(5_000)
+    expect(reads).toBe(2)
+    await f.store.load('host')
+    expect(f.store.operations.get('host')?.phase).toBe('restarting')
+
+    jest.advanceTimersByTime(5_000)
+    expect(reads).toBe(3)
+    await f.store.load('host')
+    expect(f.store.operations.get('host')?.phase).toBe('succeeded')
+    jest.advanceTimersByTime(10_000)
+    expect(reads).toBe(3)
+  } finally {
+    jest.useRealTimers()
+  }
 })
 
 test('a late install acknowledgement cannot overwrite restart progress', async () => {

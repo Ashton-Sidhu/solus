@@ -27,3 +27,7 @@ without one.
 
 While a host restarts, the clients cannot reach it. The step then reads
 **Reconnecting**, and the host map does not show the host as a problem.
+
+Desktop and web read update status when the connection comes back. While an
+update is active and the host is connected, they read it again every five
+seconds if the host has not yet reported the result.

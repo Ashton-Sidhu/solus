@@ -77,7 +77,9 @@ export function installHostUpdateNotices(session: ReturnType<typeof createAppCor
         const host = hostLabel(item.serverId)
         const providerUpdate = item.target === 'solus' ? undefined
           : hostUpdatesStore.providerUpdatesFor(item.serverId).find((provider) => provider.agent === item.target)?.update
-        const steps = outcome.phase === 'running' ? serverUpdateProgress(outcome.operation, hostUpdatesStore.statuses.has(item.serverId)) : null
+        const steps = outcome.phase === 'running'
+          ? serverUpdateProgress(outcome.operation, serversStore.readinessFor(item.serverId).readiness === 'ready')
+          : null
         const shown: UpdateOutcome = outcome.phase !== 'running' ? outcome
           : {
               phase: 'running',

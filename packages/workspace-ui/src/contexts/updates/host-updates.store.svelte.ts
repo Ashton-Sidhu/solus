@@ -19,6 +19,7 @@ type UpdateConnections = Pick<typeof serverConnections, 'resolveId' | 'readiness
 }
 
 const CLOUD_CHECK: HostUpdateStatus['check'] = { kind: 'idle', reason: 'Kept up to date by Solus cloud.' }
+const UPDATE_POLL_MS = 5_000
 
 /**
  * What a cloud host that Solus cloud operates reports once it runs a build that
@@ -46,6 +47,7 @@ export class HostUpdatesStore {
   private readonly notices = new SvelteMap<string, string>()
   private readonly outcomes = new SvelteMap<string, ManualOutcome>()
   private readonly loading = new Map<string, Promise<void>>()
+  private readonly polls = new Map<string, ReturnType<typeof setTimeout>>()
   private started = false
 
   start(): void {
@@ -79,6 +81,25 @@ export class HostUpdatesStore {
     const operation = status.serverUpdate?.operation
     if (operation) this.operations.set(serverId, operation)
     else this.operations.delete(serverId)
+    if (isServerUpdateActive(operation)) this.schedulePoll(serverId)
+    else this.stopPoll(serverId)
+  }
+
+  private schedulePoll(serverId: string): void {
+    if (!this.started || this.loading.has(serverId) || this.polls.has(serverId)
+      || !isServerUpdateActive(this.operations.get(serverId))
+      || this.connections.readinessFor(serverId).readiness !== 'ready') return
+    this.polls.set(serverId, setTimeout(() => {
+      this.polls.delete(serverId)
+      void this.load(serverId)
+    }, UPDATE_POLL_MS))
+  }
+
+  private stopPoll(serverId: string): void {
+    const timer = this.polls.get(serverId)
+    if (timer === undefined) return
+    clearTimeout(timer)
+    this.polls.delete(serverId)
   }
 
   /** Asks the host to start its Solus update; `hostUpdater` is the one caller. Answers why it did not start, or null. */
@@ -114,6 +135,7 @@ export class HostUpdatesStore {
   }
 
   private clear(serverId: string): void {
+    this.stopPoll(serverId)
     this.invalidate(serverId)
     this.epochs.set(serverId, (this.epochs.get(serverId) ?? 0) + 1)
     this.statuses.delete(serverId)
@@ -124,11 +146,13 @@ export class HostUpdatesStore {
 
   async load(serverId: string): Promise<void> {
     if (this.loading.has(serverId)) return this.loading.get(serverId)
+    if (this.connections.readinessFor(serverId).readiness !== 'ready') return
     const generation = this.invalidate(serverId)
     const promise = (async () => {
       try {
-        const capabilities = await this.connections.capabilitiesFor(serverId)
-        if (!capabilities.hostUpdates) return
+        // An active update already proves support. Its result must not depend on a separate read after restart.
+        if (!isServerUpdateActive(this.operations.get(serverId)) && !(await this.connections.capabilitiesFor(serverId)).hostUpdates) return
+        if (this.generations.get(serverId) !== generation) return
         const status = await this.connections.apiFor(serverId).hostUpdateStatus()
         if (this.generations.get(serverId) === generation && this.connections.readinessFor(serverId).readiness === 'ready') {
           this.saveStatus(serverId, status)
@@ -137,7 +161,11 @@ export class HostUpdatesStore {
       } catch (error) {
         if (this.generations.get(serverId) === generation) this.errors.set(serverId, error instanceof Error ? error.message : String(error))
       }
-    })().finally(() => { if (this.loading.get(serverId) === promise) this.loading.delete(serverId) })
+    })().finally(() => {
+      if (this.loading.get(serverId) !== promise) return
+      this.loading.delete(serverId)
+      this.schedulePoll(serverId)
+    })
     this.loading.set(serverId, promise)
     return promise
   }
