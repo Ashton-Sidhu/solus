@@ -1,5 +1,6 @@
 import { Alert } from "react-native";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import type { SessionCompletionTarget } from "@solus/client-core/session-completion";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import { showThreadUndoNotice } from "../features/home/thread-undo-notice";
 import { scopedThreadKey } from "../lib/scopedEntities";
@@ -56,6 +57,7 @@ async function updateList(
   thread: EnvironmentThreadShell,
   run: () => Promise<boolean>,
   action?: "settle" | "snooze" | "unpin",
+  undoSettle?: () => Promise<boolean>,
 ) {
   const key = scopedThreadKey(thread.environmentId, thread.id);
   const claim = ThreadUndo.begin("solus-list", key);
@@ -74,9 +76,8 @@ async function updateList(
         async (step) => {
           switch (step.action) {
             case "unsettle":
-              return change(thread, () =>
-                solus.threadList.setSettled(thread.environmentId, thread.id, false),
-              );
+              return undoSettle?.() ?? change(thread, () =>
+                solus.threadList.setSettled(thread.environmentId, thread.id, false));
             case "pin":
               return pin(thread, true);
             case "snooze":
@@ -202,12 +203,24 @@ export const listActions = {
     })),
   unarchiveThread: (t: EnvironmentThreadShell) =>
     change(t, () => solus.threadList.setArchived(t.environmentId, t.id, false)),
-  settleThread: (t: EnvironmentThreadShell) =>
-    updateList(
+  settleThread(t: EnvironmentThreadShell) {
+    let completed: SessionCompletionTarget[] = [];
+    const scope = hostQueryScope(t.environmentId);
+    const checkScope = () => {
+      if (hostQueryScope(t.environmentId) !== scope) throw new Error("The connection changed.");
+    };
+    return updateList(
       t,
-      () => change(t, () => solus.threadList.setSettled(t.environmentId, t.id, true)),
+      () => change(t, async () => {
+        completed = await solus.threadList.completeTree(t.environmentId, t.id, checkScope);
+      }),
       "settle",
-    ),
+      () => change(t, async () => {
+        checkScope();
+        await Promise.all(completed.map(({ serverId, sessionId }) => solus.threadList.setSettled(serverId, sessionId, false)));
+      }),
+    );
+  },
   unsettleThread: (t: EnvironmentThreadShell) =>
     updateList(t, () => change(t, () => solus.threadList.setSettled(t.environmentId, t.id, false))),
   snoozeThread: (t: EnvironmentThreadShell, date: string) =>

@@ -13,6 +13,7 @@ const host = vi.hoisted(() => ({
   generateSessionMetadata: vi.fn(),
   setSessionTitle: vi.fn(),
   setListControls: vi.fn(),
+  completeTree: vi.fn(),
   setSettled: vi.fn(),
   snooze: vi.fn(),
   setArchived: vi.fn(),
@@ -59,17 +60,23 @@ const thread = toThreadShell("mac", {
 });
 beforeEach(() => {
   vi.clearAllMocks();
+  host.completeTree.mockResolvedValue([{ serverId: "mac", sessionId: "session" }]);
   dismissThreadUndoNotice();
 });
 
-it("settles a session on its own host and undoes the settle and pin removal", async () => {
+it("settles the session tree and undoes the completion on each host and the pin removal", async () => {
+  host.completeTree.mockResolvedValueOnce([
+    { serverId: "windows", sessionId: "child" },
+    { serverId: "mac", sessionId: "session" },
+  ]);
   await listActions.settleThread({ ...thread, pinnedAt: new Date(2000).toISOString() });
-  expect(host.setSettled).toHaveBeenCalledWith("mac", "session", true);
+  expect(host.completeTree).toHaveBeenCalledWith("mac", "session", expect.any(Function));
   expect(host.load).not.toHaveBeenCalled();
   expect(host.refreshSessionRow).toHaveBeenCalledWith("mac", "session");
   const notice = readThreadUndoNotice();
   expect(notice?.action).toBe("Settled");
   await notice?.undo();
+  expect(host.setSettled).toHaveBeenCalledWith("windows", "child", false);
   expect(host.setSettled).toHaveBeenLastCalledWith("mac", "session", false);
   expect(host.togglePin).toHaveBeenCalledOnce();
 });
@@ -91,7 +98,7 @@ it("restores an archived session and reports a rejected action without offering 
     ["mac", "session", true],
     ["mac", "session", false],
   ]);
-  host.setSettled.mockRejectedValueOnce(new Error("Host disconnected"));
+  host.completeTree.mockRejectedValueOnce(new Error("Host disconnected"));
   expect(await listActions.settleThread(thread)).toBe(false);
   expect(host.alert).toHaveBeenCalledWith("Could not update the session", "Host disconnected");
   expect(readThreadUndoNotice()).toBeNull();

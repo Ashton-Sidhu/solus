@@ -272,7 +272,8 @@ Remaining host and route work:
   no operation to admit and transfer that session across hosts.
 - Offline settle and snooze in T3's `createThreadTriageOutbox` replay a
   command ID against a synchronized shell observation. Solus `listActions`
-  calls `setSettled` or `snooze` on the selected host. Its
+  completes the saved session tree at each session's home or calls `snooze`
+  on the selected host. Its
   `sessionUpdate` operation does not accept the idempotent command ID and
   observed triage revision. Archive restore still uses
   `listActions.unarchiveThread` and the scoped `setArchived`.

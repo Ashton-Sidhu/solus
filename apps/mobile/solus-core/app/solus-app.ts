@@ -346,7 +346,13 @@ export class SolusApp {
       reload: (hostId) => this.shells.reload(hostId),
     })
     this.shells.subscribeHosts((hostId) => this.showShell(hostId))
-    this.threadList = new ThreadListState((hostId) => this.connections.connection(hostId), storage)
+    this.threadList = new ThreadListState(
+      (hostId) => this.connections.connection(hostId),
+      storage,
+      (runnerHostId) => this.hostIdForInstallation(runnerHostId)
+        ?? this.registry.hosts().find((host) => host.uplink?.hostId === runnerHostId)?.id
+        ?? runnerHostId,
+    )
     this.historyPrefetch = new HistoryPrefetch({
       cache: this.sessionCache,
       connection: (hostId) => this.connections.connection(hostId),

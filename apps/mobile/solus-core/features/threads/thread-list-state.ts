@@ -2,6 +2,7 @@ import type { AgentActivity } from "@solus/contracts/agent-activity";
 import type { AttentionEntry } from "@solus/contracts/attention-types";
 import type { HostApi } from "@solus/client-core/host-api";
 import type { HostEventSubscriber } from "@solus/client-core/host-event-subscriber";
+import { completeSessionTree, type SessionCompletionTarget } from "@solus/client-core/session-completion";
 import type { SessionPullRequestState, SessionPullRequestWatchOutcome } from "@solus/contracts/session-pull-requests";
 import { EMPTY_SESSION_VIEW, UNSETTLED_SESSION_STATE, type SessionChange, type SessionState, type SessionView } from "@solus/contracts/session-state";
 import { sessionExecutionStatus, type SessionExecution } from "@solus/contracts/session-execution";
@@ -40,6 +41,8 @@ export interface ThreadListConnection {
     | "sessionPullRequestPut"
     | "sessionPullRequestDelete"
     | "sessionPullRequestWatch"
+    | "sessionRecordList"
+    | "sessionRecordGet"
     | "sessionUpdate"
     | "setSessionTitle"
     | "setSessionReadState"
@@ -101,6 +104,7 @@ export class ThreadListState {
   constructor(
     private readonly connectionFor: (hostId: string) => ThreadListConnection | null,
     private readonly storage: KeyValueStore,
+    private readonly resolveHostId: (runnerHostId: string) => string = (id) => id,
   ) {
     this.expansion = readShelfExpansion(storage.getItem(SHELF_EXPANSION_KEY));
   }
@@ -224,6 +228,15 @@ export class ThreadListState {
     };
     await connection.api.togglePinnedSession(pin);
     await this.loadPins(thread.hostId);
+  }
+
+  completeTree(hostId: string, sessionId: string, checkScope: () => void): Promise<SessionCompletionTarget[]> {
+    return completeSessionTree({ serverId: hostId, sessionId }, {
+      apiFor: (serverId) => this.requireConnection(serverId).api,
+      childHome: (serverId, child) => child.runnerHostId ? this.resolveHostId(child.runnerHostId) : serverId,
+      settle: (target) => this.setSettled(target.serverId, target.sessionId, true),
+      checkScope,
+    });
   }
 
   /** Settle a session in this person's list, or make a settled one active

@@ -3,6 +3,8 @@ import type { SessionDigest, SessionTree, SessionTreeNode } from '@solus/contrac
 import type { SessionExecution, SessionTurnOutcome } from '@solus/contracts/session-execution'
 import type { SessionRecord } from '@solus/contracts/types'
 import { HostEventSubscriber } from '@solus/client-core/host-event-subscriber'
+import { completeSessionTree } from '@solus/client-core/session-completion'
+import { EMPTY_SESSION_VIEW } from '@solus/contracts/session-state'
 import { childRows, childRowsIn, descendantsOf, mergedFileChanges, treeOwnedArtifacts, treeTimeline, treeTotals, turnChanges } from '@solus/client-core/session-tree'
 import { linkSections, scopedArtifacts } from '@solus/client-core/session-overview'
 import { SessionTreeWatch, type SessionTreeView } from '@solus/client-core/session-tree-watch'
@@ -25,6 +27,77 @@ function record(sessionId: string, parentSessionId: string | null, extra: Partia
     slug: null, isWorktree: false, branch: null, projectRoot: null, delegation: null, place: null, startedBy: null, ...extra,
   }
 }
+
+describe('completing a session tree', () => {
+  const remote = record('windows-child', 'parent')
+  const grandchild = record('closed-grandchild', remote.sessionId)
+  const completed = record('completed-child', 'parent', { view: { ...EMPTY_SESSION_VIEW, settledAt: 10 } })
+  const recordsByHost = new Map([
+    ['mac', [record('windows-child', 'parent', { runnerHostId: 'windows' }), completed]],
+    ['windows', [remote, grandchild]],
+  ])
+  const root = { sessionId: 'parent', serverId: 'mac' }
+  function completion() {
+    const writes: string[] = []
+    return {
+      writes,
+      apiFor: (serverId: string) => ({
+        sessionRecordList: async (filter?: { parentSessionId?: string; scope?: 'all' | 'list' }) => {
+          expect(filter?.scope).toBe('all')
+          return {
+            indexing: false,
+            records: (recordsByHost.get(serverId) ?? []).filter((child) => child.parentSessionId === filter?.parentSessionId),
+          }
+        },
+        sessionRecordGet: async (id: string) => recordsByHost.get(serverId)?.find((child) => child.sessionId === id) ?? null,
+      }),
+      childHome: (serverId: string, child: SessionRecord) => child.runnerHostId ?? serverId,
+      settle: async ({ serverId, sessionId }: { serverId: string; sessionId: string }) => { writes.push(`${serverId}/${sessionId}`) },
+    }
+  }
+
+  test('settles closed children at their homes and discovers their descendants there', async () => {
+    const operation = completion()
+    const updated = await completeSessionTree(root, operation)
+    expect(operation.writes).toEqual(['windows/closed-grandchild', 'windows/windows-child', 'mac/parent'])
+    expect(updated.map(({ sessionId }) => sessionId)).not.toContain(completed.sessionId)
+  })
+
+  test('leaves the parent active when a child cannot be settled', async () => {
+    const operation = completion()
+    await expect(completeSessionTree(root, {
+      ...operation,
+      settle: async (target) => {
+        if (target.serverId === 'windows') throw new Error('Host disconnected')
+        await operation.settle(target)
+      },
+    })).rejects.toThrow('Host disconnected')
+    expect(operation.writes).toEqual([])
+  })
+
+  test('does not write completions from a previous connection scope', async () => {
+    const operation = completion()
+    let isCurrent = true
+    await expect(completeSessionTree(root, {
+      ...operation,
+      apiFor: (serverId) => {
+        const api = operation.apiFor(serverId)
+        return {
+          ...api,
+          sessionRecordList: async (filter) => {
+            const response = await api.sessionRecordList(filter)
+            isCurrent = false
+            return response
+          },
+        }
+      },
+      checkScope: () => {
+        if (!isCurrent) throw new Error('The connection changed.')
+      },
+    })).rejects.toThrow('The connection changed.')
+    expect(operation.writes).toEqual([])
+  })
+})
 
 function digest(sessionId: string, files: Array<[string, number, number]>, extra: Partial<SessionDigest> = {}): SessionDigest {
   return {

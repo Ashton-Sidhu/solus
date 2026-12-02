@@ -38,6 +38,8 @@ import type { ListProjectOption } from '../../components/ui/list-page/list-page'
 import { pickerProjectKeys } from '../../components/session/unified-picker/lib/picker-scope'
 import { executionAttention } from '../../components/session/lib/sidebar-session-status'
 import { delegatedRows, nestedRowParents } from '../../components/session/lib/session-tree'
+import { completeSessionTree } from '@solus/client-core/session-completion'
+import { knownRunnerFor } from '@solus/client-core/session-runner'
 import { SidebarReturnOrder } from '../../components/session/lib/sidebar-return-order'
 import type { PinnedEntry, SidebarSection } from '../../components/session/lib/sidebar-list-items'
 import {
@@ -1385,37 +1387,50 @@ export class SessionSidebarStore {
       this.closeRow(row)
       return
     }
-    // The list changes before the home answers, so the row moves at once.
     if (row.lifecycle === 'completed') {
       const unsettling = sessionListStore.setSettled(target, false)
       if (!row.tabIds.length) await this.openListedSession(row)
       await unsettling
       return
     }
-    // The sessions it delegated are finished with it: they settle and close too.
-    const targets = [target, ...this.closeDelegatedRows(row, (child) => this.canShelve(child))]
-    const settling = Promise.all(targets.map((settled) => sessionListStore.setSettled(settled, true)))
-    this.closeRow(row)
-    const { toasts } = await import('../../lib/toasts')
-    try {
-      await settling
-    } catch (error) {
-      toasts.error("Couldn't change session status", { description: error instanceof Error ? error.message : String(error) })
-      return
+    const serverId = sessionListStore.homeFor(target)
+    const connection = serverConnections.ensure(serverId)
+    const generation = connection.link.sessionGeneration
+    const organizationId = this.activeOrganizationId()
+    const checkScope = () => {
+      if (this.activeOrganizationId() !== organizationId || serverConnections.connectionFor(serverId) !== connection
+        || connection.link.sessionGeneration !== generation) throw new Error('The connection changed.')
+    }
+    const targets = await completeSessionTree({ ...target, serverId }, {
+      checkScope,
+      apiFor: (serverId) => serverConnections.apiFor(serverId),
+      childHome: (serverId, child) => {
+        if (isSolusApiId(serverId) || !child.runnerHostId) return serverId
+        const runner = knownRunnerFor(child.runnerHostId) ?? serverConnections.resolveId(child.runnerHostId)
+        return sessionListStore.homeFor({ ...child, serverId: runner })
+      },
+      settle: (session) => sessionListStore.setSettled(session, true),
+    })
+    const settledIds = new Set(targets.map(({ sessionId }) => sessionId))
+    for (const candidate of this.allRows) {
+      if (settledIds.has(this.sessionIdOfRow(candidate) ?? '')) this.closeRow(candidate)
     }
     // Undo makes the session active again, as the mobile list's Undo does.
-    toasts.undo('Session marked as completed.', () => {
-      void Promise.all(targets.map((settled) => sessionListStore.setSettled(settled, false))).catch(() => {
+    const { toasts } = await import('../../lib/toasts')
+    toasts.undo('Session marked as completed.', async () => {
+      try {
+        checkScope()
+        await Promise.all(targets.map((settled) => sessionListStore.setSettled(settled, false)))
+      } catch {
         toasts.error("Couldn't make it active again")
-      })
+      }
     })
   }
 
   /**
    * Close the rows of the sessions a row's session delegated, at any depth
    * (`delegatedRows`), before the row itself closes. Returns the sessions of
-   * the closed rows that `canChange` accepts, so the row's settle or archive
-   * applies to them too.
+   * the closed rows that `canChange` accepts, so the row's archive applies to them too.
    */
   private closeDelegatedRows(row: SidebarSession, canChange: (child: SidebarSession) => boolean): SessionListTarget[] {
     const target = this.sessionOfRow(row)

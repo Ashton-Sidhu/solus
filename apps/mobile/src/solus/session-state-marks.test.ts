@@ -40,6 +40,7 @@ function threadListHost() {
       listAttention: async () => [], pinnedSessionsList: vi.fn(), togglePinnedSession: vi.fn(),
       sessionPullRequests: vi.fn(), sessionPullRequestPut: vi.fn(), sessionPullRequestDelete: vi.fn(),
       sessionPullRequestWatch: vi.fn(), sessionUpdate: vi.fn(), setSessionTitle: vi.fn(),
+      sessionRecordList: vi.fn(), sessionRecordGet: vi.fn(),
       setSessionReadState: vi.fn(),
     },
     events,
