@@ -52,8 +52,9 @@
     readiness: MergeReadiness | null;
     /** The moves that open a session rather than write to the host. */
     onAgentAction: (move: MergeAction) => Promise<void>;
-    /** A full-width button in Review Mode or a pill in the PR header. */
-    layout?: "card" | "band";
+    /** A full-width button in Review Mode, or the middle segment of the
+     *  page's action capsule. */
+    layout?: "card" | "capsule";
   } = $props();
 
   let menuOpen = $state(false);
@@ -131,30 +132,42 @@
 
 <!-- The tone classes are the state, so they are the one choice made here: in
      the card a move is a filled button and a state a quiet ringed one in its
-     own colour; in the band every state is the band's quiet pill and only the
-     text carries the colour.
+     own colour.
 
-     In the band this is the one slot that is not `shrink-0`. Its label is a
-     readiness headline of any length ("Conflicts with <base>"), so no rung can
-     reserve room for it: when the row is tight the label truncates, rather than
-     pushing the overflow and the ✕ off the band's edge. -->
+     In the capsule a move is a tint of its colour and a state is the colour
+     on the text alone, so the segment says "you can act" only when you can.
+     The capsule sits on the page with the header's own pill surface, so the
+     tint is the one coloured thing at the foot. It is the one segment of the
+     capsule that is not `shrink-0`: its label is a readiness headline of any
+     length ("Conflicts with <base>"), so when the pane is tight the label
+     truncates rather than pushing Comment and the agent off the capsule. -->
 <div
   bind:this={triggerEl}
   data-testid="pr-primary-action"
-  class="flex min-w-0 items-stretch overflow-hidden transition-[scale] duration-150 active:scale-[0.985] {layout === 'band'
-      ? 'no-drag pointer-events-auto h-8 rounded-full bg-background text-workspace-chrome shadow-[0_0_0_0.5px_color-mix(in_oklch,var(--foreground)_5%,transparent),0_1px_6px_color-mix(in_oklch,var(--foreground)_6%,transparent)] pointer-coarse:h-10'
-      : 'h-[34px] w-full rounded-[10px]'} {layout === 'band'
+  class="flex min-w-0 items-stretch overflow-hidden transition-[scale] duration-150 active:scale-[0.985] {layout === 'capsule'
+      ? 'h-[34px] rounded-full text-workspace-chrome pointer-coarse:h-[42px]'
+      : 'h-[34px] w-full rounded-[10px]'} {layout === 'capsule'
     ? !action
       ? 'text-muted-foreground'
-      : action.tone === 'primary'
-        ? 'text-primary'
-        : action.tone === 'negative'
-          ? 'text-(--solus-art-negative)'
-          : action.tone === 'positive'
-            ? 'text-(--solus-art-positive)'
+      : action.tone === 'positive'
+        ? 'text-[color-mix(in_oklch,var(--solus-art-positive)_75%,var(--foreground))]'
+        : action.tone === 'primary'
+          ? 'text-[color-mix(in_oklch,var(--primary)_80%,var(--foreground))]'
+          : action.tone === 'negative'
+            ? 'text-[color-mix(in_oklch,var(--solus-art-negative)_85%,var(--foreground))]'
             : action.tone === 'review'
               ? 'text-[color-mix(in_oklch,var(--review)_70%,var(--foreground))]'
               : 'text-muted-foreground'
+    : ''} {layout === 'capsule' && filled
+    ? action?.tone === 'positive'
+      ? 'bg-[color-mix(in_oklch,var(--solus-art-positive)_11%,transparent)]'
+      : action?.tone === 'primary'
+        ? 'bg-[color-mix(in_oklch,var(--primary)_13%,transparent)]'
+        : action?.tone === 'negative'
+          ? 'bg-[color-mix(in_oklch,var(--solus-art-negative)_10%,transparent)]'
+          : 'bg-[var(--wash-2)]'
+    : ''} {layout === 'capsule'
+    ? ''
     : !action
     ? 'text-muted-foreground shadow-[shadow:var(--elev-ring)]'
     : filled && action.tone === 'negative'
@@ -178,9 +191,7 @@
           {...props}
           type="button"
           variant="ghost"
-          class="inline-flex h-full min-w-0 flex-1 items-center justify-center gap-1.5 overflow-hidden rounded-none border-0 bg-transparent text-inherit shadow-none hover:text-inherit disabled:pointer-events-auto disabled:opacity-100 {layout === 'band'
-            ? 'font-normal px-2.5 hover:bg-[var(--wash-1)] aria-expanded:bg-[var(--wash-1)] pointer-coarse:px-3.5 @max-[54rem]/band:px-2 @max-[54rem]/band:pointer-coarse:px-[12.5px]'
-            : 'font-medium px-3.5 hover:bg-[color-mix(in_oklch,currentColor_10%,transparent)] aria-expanded:bg-[color-mix(in_oklch,currentColor_10%,transparent)]'} {action?.move || hasMenu ? 'cursor-pointer' : 'cursor-default'}"
+          class="inline-flex h-full min-w-0 flex-1 items-center justify-center gap-1.5 overflow-hidden rounded-none border-0 bg-transparent text-inherit shadow-none hover:text-inherit disabled:pointer-events-auto disabled:opacity-100 font-medium px-3.5 hover:bg-[color-mix(in_oklch,currentColor_10%,transparent)] aria-expanded:bg-[color-mix(in_oklch,currentColor_10%,transparent)] {action?.move || hasMenu ? 'cursor-pointer' : 'cursor-default'}"
           disabled={!!running || !action || (!action.move && !hasMenu)}
           aria-haspopup={!action?.move && hasMenu ? "menu" : undefined}
           aria-expanded={!action?.move && hasMenu ? menuOpen : undefined}
@@ -188,9 +199,9 @@
         >
           {#if running}
             <CircleNotchIcon strokeWidth={1.5} class="size-4 shrink-0 animate-spin [animation-duration:0.9s]" aria-hidden="true" />
-          {:else if layout === "band" && action}
-            <!-- The glyph is what survives once the label drops, so it names the
-                 move, not the pull request. -->
+          {:else if layout === "capsule" && action}
+            <!-- The glyph names the move, not the pull request, so it reads
+                 before the label does. -->
             {#if action.glyph === "merge" || action.glyph === "auto-merge"}
               <GitMergeIcon class="size-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
             {:else if action.glyph === "ready"}
@@ -212,8 +223,11 @@
             {/if}
           {/if}
           {#if action}
-            {#if layout === "band"}
-              <span class="min-w-0 truncate @max-[54rem]/band:hidden">{running ? runningLabel : action.short}</span>
+            {#if layout === "capsule"}
+              <!-- The capsule names the whole move while the page has room and
+                   the verb alone on a narrow page; both stay in the markup. -->
+              <span class="min-w-0 truncate @max-[30rem]/capsule:hidden">{running ? runningLabel : action.label}</span>
+              <span class="hidden min-w-0 truncate @max-[30rem]/capsule:inline">{running ? runningLabel : action.short}</span>
             {:else}
               <span class="min-w-0 truncate">{running ? runningLabel : action.label}</span>
             {/if}
@@ -221,9 +235,12 @@
         </Button>
       {/snippet}
     </Tooltip.Trigger>
-    <Tooltip.Content side="bottom" value={running ? runningLabel : action?.title} />
+    <Tooltip.Content side={layout === "capsule" ? "top" : "bottom"} value={running ? runningLabel : action?.title} />
   </Tooltip.Root>
-  {#if hasMenu && action?.move}
+  <!-- The caret is there only when its menu has a choice in it. In the card
+       a state with a menu opens it from the label itself; the capsule shows
+       the caret then too, so a menu always looks like one. -->
+  {#if hasMenu && (action?.move || layout === "capsule")}
     <span class="my-1.5 w-px shrink-0 bg-current opacity-25" aria-hidden="true"></span>
     <Tooltip.Root disabled={menuOpen}>
       <Tooltip.Trigger onclick={() => (menuOpen = !menuOpen)}>
@@ -232,9 +249,7 @@
             {...props}
             type="button"
             variant="ghost"
-            class="inline-flex h-full shrink-0 cursor-pointer items-center justify-center rounded-none border-0 bg-transparent px-0 text-inherit shadow-none hover:text-inherit pointer-coarse:tap-area {layout === 'band'
-              ? 'w-7 hover:bg-[var(--wash-1)] aria-expanded:bg-[var(--wash-1)]'
-              : 'w-7 hover:bg-[color-mix(in_oklch,currentColor_10%,transparent)] aria-expanded:bg-[color-mix(in_oklch,currentColor_10%,transparent)]'}"
+            class="inline-flex h-full shrink-0 cursor-pointer items-center justify-center rounded-none border-0 bg-transparent px-0 text-inherit shadow-none hover:text-inherit pointer-coarse:tap-area w-7 hover:bg-[color-mix(in_oklch,currentColor_10%,transparent)] aria-expanded:bg-[color-mix(in_oklch,currentColor_10%,transparent)]"
             disabled={!!running}
             aria-label="More ways to merge"
             aria-haspopup="menu"
@@ -248,7 +263,7 @@
           </Button>
         {/snippet}
       </Tooltip.Trigger>
-      <Tooltip.Content side="bottom" value="More ways to merge" />
+      <Tooltip.Content side={layout === "capsule" ? "top" : "bottom"} value="More ways to merge" />
     </Tooltip.Root>
   {/if}
 </div>
@@ -257,7 +272,7 @@
   <DropdownMenu.Root bind:open={menuOpen}>
     <DropdownMenu.Content
       customAnchor={triggerEl}
-      side="bottom"
+      side={layout === "capsule" ? "top" : "bottom"}
       align="end"
       sideOffset={6}
       collisionPadding={8}

@@ -44,6 +44,28 @@ function page(browserPageId: string, createdAt: number): BrowserPage {
 }
 
 describe('BrowserStore page reconciliation', () => {
+  test('shows a popup opened from the page on screen, then returns to its opener', async () => {
+    const opener = page('opener', 2)
+    const popup = { ...page('popup', 3), openerPageId: 'opener' }
+    let listed = [page('first', 1), opener]
+    connections.registerPrimary('host-a', { browserListPages: async () => listed })
+    const store = new BrowserStore()
+    await store.loadPages('host-a')
+    store.activeKey = store.keyOf('host-a', 'opener')
+
+    listed = [page('first', 1), opener, popup]
+    await store.loadPages('host-a')
+    // WHY: a sign-in waits in the popup. A person who does not see it thinks
+    // the sign-in button did nothing.
+    expect(store.activeKey).toBe(store.keyOf('host-a', 'popup'))
+
+    listed = [page('first', 1), opener]
+    await store.loadPages('host-a')
+    // WHY: the popup closed itself when the sign-in finished; the result is in
+    // the opener, not in whichever page happens to sort first.
+    expect(store.activeKey).toBe(store.keyOf('host-a', 'opener'))
+  })
+
   test('removes pages the host no longer lists and repairs the active page', async () => {
     let listed = [page('one', 1), page('gone', 2)]
     connections.registerPrimary('host-a', {

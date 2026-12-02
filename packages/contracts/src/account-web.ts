@@ -30,9 +30,3 @@ export function accountSettingsDestination(pathname: string): 'appearance' | 'ag
 }
 
 export const ACCOUNT_THEME_COOKIE = 'solus-appearance'
-export const LEGACY_THEME_COOKIE = 'solus-theme'
-
-/** The old console pin is a first preference only when the account has no theme of its own. */
-export function legacyAccountTheme(previous: string | undefined, mirror: string | undefined, stored: ThemeMode | undefined): ThemeMode | undefined {
-  return !mirror && !stored && (previous === 'light' || previous === 'dark') ? previous : undefined
-}

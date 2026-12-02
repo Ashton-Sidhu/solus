@@ -55,7 +55,7 @@ import { answerSocketRequest } from './transport/solus-api/router'
 import { AccessTokenVerifier, type TokenVerdict } from './admission/access-tokens'
 import { CloudflaredConnector, resolveCloudflaredBinary } from './transport/uplink/connector'
 import { createHostSelfTest } from './transport/uplink/self-test'
-import { readStoredTunnel, registerAndLink, UplinkLinkManager, type WebhookDrainReason } from './transport/uplink/link'
+import { readStoredTunnel, registerAndLink, UplinkLinkError, UplinkLinkManager, type WebhookDrainReason } from './transport/uplink/link'
 import { HostRegistrar, HostRegistrationError, enrollAtBoot, readStoredCloudMachine, readStoredRegistration } from './host/host-registration'
 import { createWebhookServices } from './execution/webhooks/webhook-runtime'
 import { createWebhookService } from './execution/webhooks/webhook-service'
@@ -95,6 +95,9 @@ import { ShareManager, type ShareChange } from './sharing/share-manager'
 import { GUEST_VISIT_TTL_MS } from './admission/doors'
 import { profileTargetFor, registerSeatHandlers } from './transport/handlers/seat-handlers'
 import { registerIntegrationHandlers } from './transport/handlers/integration-handlers'
+import { AtlassianCliSetups } from './integrations/atlassian-cli/atlassian-cli-setup'
+import { cliConnectionStore } from './integrations/atlassian-cli/cli-connections'
+import { hostEnvironment } from './integrations/atlassian-cli/cli-home'
 import { registerMcpAppHandlers } from './transport/handlers/mcp-app-handlers'
 import { registerMcpTaskHandlers } from './transport/handlers/mcp-task-handlers'
 import { McpTasks } from './integrations/mcp-tasks'
@@ -247,7 +250,7 @@ import { registerAutomationHandlers } from './transport/handlers/automation-hand
 import { startAutomationScheduler, stopAutomationScheduler } from './execution/automations/automation-scheduler'
 import { hasAutomationWork, setAutomationUpdatesPaused, setAutomationBackgroundSessionDispatcher, setAutomationWorktreeCreator } from './execution/automations/automation-runner'
 import { listRuns, nextAutomationDueAt, onAutomationsChanged, pauseAutomationsOf } from './data/automations/automations-store'
-import { setRemoteHosts, setSessionController, setSessionOrchestration, type ReachCaller } from './execution/agents/tools/session-tools'
+import { connectRemoteHost, setRemoteHosts, setSessionController, setSessionOrchestration, type ReachCaller } from './execution/agents/tools/session-tools'
 import { RemoteHosts, reachOfPrincipal } from './execution/orchestration/remote-hosts'
 import { organizationApisOf } from './execution/orchestration/remote-session-read'
 import { hostMesh } from './execution/orchestration/host-mesh'
@@ -393,6 +396,8 @@ export interface BootOptions {
   }
   /** Optional voice transcription implementation supplied by the desktop host. */
   transcribeAudio?: (samples: Float32Array, options?: VoiceTranscriptionOptions) => Promise<{ error: string | null; transcript: string | null }>
+  /** Optional boot-time enrollment started ahead of bootCore on a fresh standalone host. */
+  startupEnrollment?: Promise<HostRegistration | null>
 }
 
 export interface BootedServer {
@@ -430,7 +435,12 @@ const systemErrorSchema = z.object({ code: z.string().optional() })
  * its environment, else the one stored on disk. Answers a registration only when this
  * boot made it.
  */
-async function adoptStartupRegistration(): Promise<HostRegistration | null> {
+async function adoptStartupRegistration(startupEnrollment?: Promise<HostRegistration | null>): Promise<HostRegistration | null> {
+  if (startupEnrollment) {
+    const enrolled = await startupEnrollment
+    adoptRegistration(enrolled ?? readStoredRegistration())
+    return enrolled
+  }
   // The link code leaves the environment first, whatever happens next.
   const code = readBootLinkCode()
   // The Solus API service is no machine: it registers nowhere.
@@ -558,7 +568,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   // code in its environment enrolls with it (plans/034-one-cloud-machine-kind.md §3),
   // and the registration — that one, or the one stored before — says whether this is
   // a cloud machine, which decides that no credential-free door opens on it.
-  const enrolledAtBoot = await adoptStartupRegistration()
+  const enrolledAtBoot = await adoptStartupRegistration(opts.startupEnrollment)
   // And the workspace service refuses to start half-configured (cloud-service-model.md §15).
   applyApiMode()
   const apiMode = isApiMode()
@@ -891,6 +901,8 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   const sessionDeps: SessionDeps = {
     sessionRuntime: opts.sessionRuntime,
     orchestrator,
+    // A sender on another host hears where its exchange stands through the client its host connects with.
+    exchanges: { received: orchestrator.received, send: (clientId, update) => { void events.publish(clientId, 'exchange.updated', update) } },
     agentIdFromContext: opts.agentIdFromContext,
     shares,
     clientEvents,
@@ -1227,8 +1239,24 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     // The writes are made below; a registration happens only once the host serves.
     recordRegisteredClient: (integration, clientId) => integrationWrites.recordRegisteredClient(integration, clientId),
   })
+  // Atlassian through its CLI (docs/plans/atlassian-cli-server.md): the host installs the CLI, signs each person in,
+  // and keeps each person's connection in the vault on this host. A setup's changes go to that person's clients.
+  const atlassianCliSetups = new AtlassianCliSetups({
+    dataDirectory: dataDir(),
+    platform: process.platform,
+    arch: process.arch,
+    fetch,
+    solusVersion: appVersion(),
+    host: hostEnvironment(),
+    connections: cliConnectionStore({ vault: credentialVault, rows: integrationConnectionStore, integrations, events: integrationConnectionEvents }),
+    publish: (personKey, setup) => { void events.publish(personConnections.of(personKey), 'integration.cliSetupChanged', { setup }) },
+    // A refusal is on the row of one of the person's `cli` records.
+    needsSignIn: (personKey) => integrations.list(ANY_ORGANIZATION, personKey)
+      .some((integration) => integration.auth.kind === 'cli' && integrationConnectionStore.get(integration.id, personKey)?.status === 'needs-sign-in'),
+  })
   const integrationConnections = new IntegrationConnections({
     store: integrationConnectionStore, integrations, vault: credentialVault, clients: hostIntegrationClients, oauth: integrationOAuth, events: integrationConnectionEvents,
+    cliSetups: atlassianCliSetups,
     // The Solus GitHub app's token, read as the person, is GitHub's MCP server's credential (§13.1).
     firstPartyCredential: async (_client, personKey) => {
       const token = await withUserScope(personKey, () => githubCredentials().accountToken())
@@ -1473,6 +1501,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     remote: { hosts: remoteHosts, reachOf },
     hostLabel: hostDisplayName,
     local: localMcpServers,
+    cliSetups: atlassianCliSetups,
   })
   setSessionController({
     // fork_session reads sessions as the person the calling turn works for.
@@ -1680,7 +1709,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   })
   const hostLoad = new HostLoadWatch({ publish: (clientIds, load) => { events.publish(clientIds, 'host.loadChanged', load) } })
   registerHostResourceHandlers(server, { reader: new HostResourceReader(), telemetry: resourceTelemetry, load: hostLoad })
-  registerSkillsHandlers(server, { sessionRuntime: opts.sessionRuntime, seats })
+  registerSkillsHandlers(server, { sessionRuntime: opts.sessionRuntime, seats, events })
   registerPinnedSessionsHandlers(server)
   domainEventUnsubscribes.push(registerHostListHandlers(server, { broadcast: (topic, payload) => events.broadcast(topic, payload) }))
   registerSessionReadStateHandlers(server)
@@ -1720,6 +1749,12 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   await interruptOwnSessionExecutions(Date.now())
   const interruptedSessions = await interruptSweep
   orchestrator.recover()
+  // A session on another host did not stop with this host: each such host says where the exchanges
+  // this host restored stand now. The sender's person reaches it, as the sender's tool call did.
+  void orchestrator.resumeRemote(async (senderSessionId, hostId) => {
+    const host = await connectRemoteHost(hostId, senderSessionId ? { sessionId: senderSessionId } : null)
+    return 'error' in host ? null : host
+  })
   if (interruptedSessions) orchestrator.reportChildrenInterruptedByRestart(interruptedSessions)
   startAutomationScheduler()
   // A call or a build that was in progress when the host last stopped did not finish; then the app schedules and the runs start.
@@ -2597,17 +2632,36 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   // The workspace service has no tunnel and no link to resume (cloud-service-model.md §15).
   if (!apiMode) {
     tunnelPort = await bindTunnelListener(tunnelHttp, readStoredTunnel()?.proxiedPort ?? DEFAULT_TUNNEL_LISTENER_PORT)
+    const resumeLink = () =>
+      registrar.resumeUntilAnswered(async (remote, isRetrying) => {
+        // A policy that turns the tunnel off does not stop a link at the host's own address, which has no tunnel.
+        if (hostPolicies().hostSetting('cloudTunnel')?.value === false && !uplinkManager.isReachedDirectly()) return
+        await uplinkManager.resume(remote, isRetrying)
+        // A personal host that enrolled at this boot is linked as one that a person registers is: at its first registration.
+        // A cloud machine with no link asks by itself (`UplinkLinkManager.resume`).
+        if (enrolledAtBoot && !enrolledAtBoot.organizationId && !uplinkManager.currentTunnel()) {
+          await uplinkManager.link().catch((error) => uplinkManager.noteLinkFailure(error instanceof Error ? error.message : String(error)))
+        }
+      })
+    // A machine that just enrolled at this boot has no stored link: skip the redundant
+    // GET /link check and link directly, falling back to `resumeUntilAnswered` on a
+    // transient control-plane failure so retries still run.
+    const bootLink = enrolledAtBoot && !uplinkManager.currentTunnel()
+      ? (async () => {
+        if (hostPolicies().hostSetting('cloudTunnel')?.value === false && !enrolledAtBoot.hasManagedCompute) return
+        try {
+          await uplinkManager.link()
+        } catch (error) {
+          if (error instanceof UplinkLinkError && error.code === 'control-plane-unreachable') {
+            await resumeLink()
+            return
+          }
+          uplinkManager.noteLinkFailure(error instanceof Error ? error.message : String(error))
+        }
+      })()
+      : resumeLink()
     // A policy that turns the tunnel off keeps a stored link from resuming (plans/030 §6.7).
-    void registrar.resumeUntilAnswered(async (remote, isRetrying) => {
-      // A policy that turns the tunnel off does not stop a link at the host's own address, which has no tunnel.
-      if (hostPolicies().hostSetting('cloudTunnel')?.value === false && !uplinkManager.isReachedDirectly()) return
-      await uplinkManager.resume(remote, isRetrying)
-      // A personal host that enrolled at this boot is linked as one that a person registers is: at its first registration.
-      // A cloud machine with no link asks by itself (`UplinkLinkManager.resume`).
-      if (enrolledAtBoot && !enrolledAtBoot.organizationId && !uplinkManager.currentTunnel()) {
-        await uplinkManager.link().catch((error) => uplinkManager.noteLinkFailure(error instanceof Error ? error.message : String(error)))
-      }
-    }).catch((err) => {
+    void bootLink.catch((err) => {
       log.warn('uplink_resume_failed', { error: err instanceof Error ? err.message : String(err) })
     }).finally(() => {
       runnerDelivery?.start()

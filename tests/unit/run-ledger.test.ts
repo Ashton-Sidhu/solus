@@ -93,30 +93,3 @@ describe('active runs (restart receipts)', () => {
     expect(activeRuns().get('isolated')?.backgroundTools).toEqual([{ toolId: 'tool', name: 'Bash' }])
   })
 })
-
-describe('first boot after the JSON receipts', () => {
-  test('queue and exchange files are imported once, in order, and removed', () => {
-    const legacy = mkdtempSync(join(tmpdir(), 'solus-legacy-queue-'))
-    try {
-      const entry = (queueId: string): SavedQueueEntry => ({ queueId, sessionId: 'legacy-session', prompt: queueId, enqueuedAt: 1, reason: 'busy',
-        revision: 0, kind: 'prompt', held: false, input, options: { prompt: queueId } })
-      writeFileSync(join(legacy, 'session.json'), JSON.stringify({ version: 1, entries: [entry('first'), entry('second')] }))
-      mkdirSync(join(legacy, 'exchanges'))
-      writeFileSync(join(legacy, 'exchanges', 'exchange.json'), JSON.stringify({
-        version: 1, exchangeId: 'legacy-exchange', kind: 'prompt', senderSessionId: 'A', senderAgentSessionId: 'thread-A',
-        targetSessionId: 'B', targetAgentSessionId: 'thread-B', provider: 'codex', notify: true, state: 'settled',
-        parentExchangeIds: [], dispatchedAt: Date.now(), settledAt: Date.now(), outcome: 'completed', outputsText: '',
-        reportText: 'Done', deliveryState: 'pending',
-      }))
-      const ledger = new RunLedger(legacy)
-      expect(ledger.loadQueue().filter((item) => item.sessionId === 'legacy-session').map((item) => item.queueId)).toEqual(['first', 'second'])
-      expect(ledger.loadExchanges().find((item) => item.exchangeId === 'legacy-exchange')).toMatchObject({ deliveryState: 'pending', reportText: 'Done' })
-      expect(existsSync(join(legacy, 'session.json'))).toBe(false)
-      expect(existsSync(join(legacy, 'exchanges', 'exchange.json'))).toBe(false)
-      // A second boot finds nothing more to import and keeps the rows.
-      expect(new RunLedger(legacy).loadQueue().filter((item) => item.sessionId === 'legacy-session')).toHaveLength(2)
-    } finally {
-      rmSync(legacy, { recursive: true, force: true })
-    }
-  })
-})

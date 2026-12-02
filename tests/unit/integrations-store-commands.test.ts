@@ -35,6 +35,8 @@ const connectModule = runes.source('mcp-connect', 'packages/workspace-ui/src/com
   './mcp-address-form.svelte': addressModule,
   '@solus/contracts/integrations/oauth-callback': file('packages/contracts/src/integrations/oauth-callback.ts'),
   '@solus/contracts/integrations/server-source': file('packages/contracts/src/integrations/server-source.ts'),
+  '@solus/contracts/atlassian-cli': file('packages/contracts/src/atlassian-cli.ts'),
+  '../atlassian-cli/lib/cli-setup-steps': file('packages/workspace-ui/src/components/settings/atlassian-cli/lib/cli-setup-steps.ts'),
 })
 const { McpCommandForm } = await import(commandModule) as typeof import('@solus/workspace-ui/components/settings/lib/mcp-command.svelte')
 const { McpConnect } = await import(connectModule) as typeof import('@solus/workspace-ui/components/settings/lib/mcp-connect.svelte')
@@ -527,5 +529,21 @@ describe('the environment variables of a command form', () => {
     expect(form.rowProblem(unnamed)).toBe('Give this value a name.')
     form.removeVariable(twice.id)
     expect(form.rowProblem(first)).toBeNull()
+  })
+
+  test('the editor warns only when a save removes a saved name, and with it the values saved for it', () => {
+    const form = new McpCommandForm('env-drops', () => true, command('search', ['OPENSEARCH_URL', 'OPENSEARCH_PASSWORD']))
+    expect(form.dropsSavedNames).toBe(false)
+    // A new name and an empty row remove nothing.
+    form.addVariable('OPENSEARCH_PROFILE')
+    form.addVariable()
+    expect(form.dropsSavedNames).toBe(false)
+    // WHY: the person's saved secret for the old name is deleted on save; the editor must say so before they save.
+    form.envRows[1].name = 'OPENSEARCH_SECRET'
+    expect(form.dropsSavedNames).toBe(true)
+    // A new command has no saved values to remove.
+    const added = new McpCommandForm('env-drops', () => true)
+    added.addVariable('TOKEN')
+    expect(added.dropsSavedNames).toBe(false)
   })
 })

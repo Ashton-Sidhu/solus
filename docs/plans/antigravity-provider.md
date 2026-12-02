@@ -93,7 +93,7 @@ The `session/prompt` response ends the turn: `end_turn` gives `task_complete`; `
 
 A request whose tool call id starts with `interaction_` is a question from the agent, not a permission. It shows as a question card.
 
-agy's `ask_question` arrives as `elicitation/create` (form mode), which Solus advertises with `clientCapabilities.elicitation.form`. It shows as the MCP form card (`kind: mcp_form`) and is read and answered by the MCP form rules in `codex-permissions.ts`. Accept sends the fields; decline and Stop send only the action. An unattended run cancels the form.
+agy's `ask_question` arrives as `elicitation/create` (form mode), which Solus advertises with `clientCapabilities.elicitation.form`. It shows as the MCP form card (`kind: mcp_form`) and is read and answered by the MCP form rules in `codex-permissions.ts`. Accept sends the fields; decline and Stop send only the action. An unattended run cancels the form. agy gives each choice question `<id>` a text field `<id>_other`; the card's own typed answer ("Something else…") is that field, so it is not shown as a question, and the answer's remark goes back as `<id>_other` (`antigravity-question-form.ts`).
 
 ### 5.4 Kept history
 

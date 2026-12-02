@@ -5,6 +5,8 @@ import type { HostApi } from '@solus/client-core/host-api'
 import { parseBranchRefs, type BranchRef, type GitState, type GitStateOptions, type IpcContext, type RunConfig } from '@solus/contracts/types'
 import { dispatchTo, folderLocation } from '@solus/workspace-ui/contexts/workspace/run-location'
 
+const ref = (name: string): BranchRef => ({ name, activeAt: 0, remoteOnly: false, isDefault: false, current: false })
+
 const previousWindow = globalThis.window
 const previousState = (globalThis as unknown as { $state?: unknown }).$state
 
@@ -37,7 +39,7 @@ describe('SessionEnvironmentStore refs', () => {
       value: {
         solus: {
           worktreeListProject: async () => { throw new Error('worktree lookup failed') },
-          worktreeBranches: async () => ['main', 'feature'],
+          worktreeBranches: async () => [ref('main'), ref('feature')],
         },
       },
     })
@@ -47,7 +49,7 @@ describe('SessionEnvironmentStore refs', () => {
     stubHosts({ 'test-host': window.solus })
     store.refsByRoot[hostKey('test-host', '/repo')] = {
       worktrees: [{ path: '/repo/.worktrees/existing', branch: 'existing' }],
-      branches: parseBranchRefs(['main']),
+      branches: parseBranchRefs([ref('main')]),
     }
 
     const ok = await store.refreshRefs('test-host', '/repo', { session: {} } as IpcContext, { force: true })
@@ -55,11 +57,7 @@ describe('SessionEnvironmentStore refs', () => {
     expect(ok).toBe(false)
     expect(store.refsFor('test-host', '/repo')).toEqual({
       worktrees: [{ path: '/repo/.worktrees/existing', branch: 'existing' }],
-      // An older host answers with names only.
-      branches: [
-        { name: 'main', activeAt: 0, remoteOnly: false, isDefault: false },
-        { name: 'feature', activeAt: 0, remoteOnly: false, isDefault: false },
-      ],
+      branches: [ref('main'), ref('feature')],
     })
   })
 
@@ -74,7 +72,7 @@ describe('SessionEnvironmentStore refs', () => {
     })
     const hostWith = (branch: string) => ({
       worktreeListProject: async () => [],
-      worktreeBranches: async () => [branch],
+      worktreeBranches: async () => [ref(branch)],
     })
     const { SessionEnvironmentStore } = await import('@solus/workspace-ui/contexts/git/session-environment.store.svelte')
     const store = new SessionEnvironmentStore()
@@ -98,8 +96,8 @@ describe('SessionEnvironmentStore refs', () => {
         { snapshot: <T>(value: T) => value },
       ),
     })
-    let finishBranchLoad!: (branches: string[]) => void
-    const branchLoad = new Promise<string[]>((resolve) => { finishBranchLoad = resolve })
+    let finishBranchLoad!: (branches: BranchRef[]) => void
+    const branchLoad = new Promise<BranchRef[]>((resolve) => { finishBranchLoad = resolve })
     const api = {
       worktreeListProject: async () => [],
       worktreeBranches: async () => branchLoad,
@@ -112,7 +110,7 @@ describe('SessionEnvironmentStore refs', () => {
     const refresh = store.refreshRefs('loading-host', '/repo', { session: {} } as IpcContext, { force: true })
     expect(store.refsLoadingFor('loading-host', '/repo')).toBe(true)
 
-    finishBranchLoad(['main', 'feature'])
+    finishBranchLoad([ref('main'), ref('feature')])
     expect(await refresh).toBe(true)
     expect(store.refsLoadingFor('loading-host', '/repo')).toBe(false)
     expect(store.refsFor('loading-host', '/repo').branches.map((ref) => ref.name)).toEqual(['main', 'feature'])
@@ -126,7 +124,6 @@ describe('SessionEnvironmentStore refs', () => {
       writable: true,
       value: Object.assign(<T>(value: T) => value, { snapshot: <T>(value: T) => value }),
     })
-    const ref = (name: string): BranchRef => ({ name, activeAt: 0, remoteOnly: false, isDefault: false })
     let finishFetch!: (branches: BranchRef[]) => void
     const fetched = new Promise<BranchRef[]>((resolve) => { finishFetch = resolve })
     const api = {
@@ -157,8 +154,8 @@ describe('SessionEnvironmentStore refs', () => {
     )
     const repoRoot = '/srv/dispatch/solus'
     const branchOptions: Array<{ remoteOnly?: boolean } | undefined> = []
-    let finishBranchLoad!: (branches: string[]) => void
-    const branchLoad = new Promise<string[]>((resolve) => { finishBranchLoad = resolve })
+    let finishBranchLoad!: (branches: BranchRef[]) => void
+    const branchLoad = new Promise<BranchRef[]>((resolve) => { finishBranchLoad = resolve })
     const api = {
       resolveDispatchHistoryRoots: async () => [{ repoKey: 'github.com/openai/solus', path: repoRoot }],
       worktreeListProject: async () => [
@@ -205,7 +202,7 @@ describe('SessionEnvironmentStore refs', () => {
 
     // WHY: origin refs can take long enough that an empty picker looks broken.
     expect(store.dispatchBranchesLoadingFor(run)).toBe(true)
-    finishBranchLoad(['main', 'feature', 'release'])
+    finishBranchLoad([ref('main'), ref('feature'), ref('release')])
     expect(await refresh).toBe(true)
     expect(store.dispatchBranchesLoadingFor(run)).toBe(false)
 

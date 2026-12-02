@@ -47,7 +47,6 @@ import {
 import { DEFAULT_WORKTREE_BRANCH_NAMING, worktreeBranchNamingSchema } from './worktree-branch-naming'
 import { DEFAULT_CODEBASE_NAMING, codebaseNamingSchema } from './codebases'
 import { MAX_ISSUE_SOURCES, issueSourceSchema } from './task-sources'
-import { syntaxThemeSchema } from './syntax-theme'
 import { THEME_CSS_MAX_LENGTH, themeCssLoadsFiles } from './theme-css'
 
 // ─── Vocabulary ───
@@ -153,6 +152,16 @@ const MAX_SIDEBAR_ROW_TOKENS = 32
 /** The most lines a session row can have. */
 export const MAX_SIDEBAR_ROW_LINES = 4
 
+/** The hover actions or tooltip lines of a session row: `shown` in order, and
+ *  `hidden`. Ids, not an enum: a client keeps the ids another version knows and
+ *  it does not. An id in neither list takes its default. Empty is the default. */
+const MAX_SIDEBAR_ROW_CHOICE_IDS = 32
+const sidebarRowChoiceIdsSchema = z.array(z.string().min(1).max(MAX_SIDEBAR_ROW_TOKEN)).max(MAX_SIDEBAR_ROW_CHOICE_IDS)
+const sidebarRowChoicesSchema = z.object({
+  shown: sidebarRowChoiceIdsSchema,
+  hidden: sidebarRowChoiceIdsSchema,
+}).partial().strict()
+
 const sidebarRowLineSchema = z.array(z.string().min(1).max(MAX_SIDEBAR_ROW_TOKEN)).max(MAX_SIDEBAR_ROW_TOKENS)
 
 const modelSelectionSchema = z.object({
@@ -177,8 +186,6 @@ function fontPresetSchema(key: FontPreferenceKey) {
 export const PERSONAL_SETTING_SCHEMAS = {
   voiceDictionary: voiceDictionarySchema.describe('Preferred terms and explicit replacements for desktop and web dictation.'),
   themeMode: z.enum(['system', 'light', 'dark']),
-  lightSyntaxTheme: syntaxThemeSchema.nullable(),
-  darkSyntaxTheme: syntaxThemeSchema.nullable(),
   themeCss: z.string().max(THEME_CSS_MAX_LENGTH).refine((css) => !themeCssLoadsFiles(css), { message: 'Theme CSS cannot load files: no @import, no image-set(), and url() only with data: or #id.' }).describe('Custom CSS that restyles Solus on desktop and web. Call read_theme for the guide first. An empty string removes it.'),
   activeAgent: z.enum(AGENT_IDS).describe('The agent that new sessions start on. It does not change the agent of a conversation that has one.'),
   defaultPermissionMode: z.enum(PERMISSION_MODES),
@@ -246,7 +253,10 @@ export const PERSONAL_SETTING_SCHEMAS = {
     lines: z.array(sidebarRowLineSchema).min(1).max(MAX_SIDEBAR_ROW_LINES),
     hidden: sidebarRowLineSchema,
     sameHeight: z.boolean(),
-  }).partial().strict().describe('The layout of a session row in the session sidebar on desktop and web. lines: the lines of the row from the top, 1 to 4, each the items on that line in order; hidden: the items that do not show. An item is an id, or id:form: title (forms truncate, wrap), status, projectIcon, projectName, owner, host (forms wide: the name leaves in a narrow sidebar, full: the name at every width, compact: icon only), branch (forms wide, compact), pullRequest, startedSessions, provider, spacer. The title cannot be hidden; a hidden status keeps its mark at the end of the top line. An item a layout does not name takes its default line. sameHeight: keep every line that has items, so all rows have the same height. Empty is the default layout.'),
+    compact: z.boolean(),
+  }).partial().strict().describe('The layout of a session row in the session sidebar on desktop and web. lines: the lines of the row from the top, 1 to 4, each the items on that line in order; hidden: the items that do not show. An item is an id, or id:form: title (forms truncate, wrap), status, projectIcon, projectName, owner, host (forms wide: the name leaves in a narrow sidebar, full: the name at every width, compact: icon only), branch (forms wide, compact), pullRequest, startedSessions, provider, spacer. The title cannot be hidden; a hidden status keeps its mark at the end of the top line. An item a layout does not name takes its default line. sameHeight: keep every line that has items, so all rows have the same height. compact: less space above, below, and between the lines of a row. Empty is the default layout.'),
+  sidebarRowActions: sidebarRowChoicesSchema.describe('The hover actions of a session row in the session sidebar on desktop and web. shown: the actions that show, in order; hidden: the actions that do not. Ids: pin, snooze, wake, complete, reopen, archive (shown by default), rename, markUnread, stop, openBeside, fork, more (hidden by default). An id in neither list takes its default. Empty is the default.'),
+  sidebarTooltipItems: sidebarRowChoicesSchema.describe('The lines of the tooltip of a session in the session sidebar on desktop and web, under its title, which always shows. shown: the lines that show, in order; hidden: the lines that do not. Ids: project, task, agent, host, branch, status (shown by default), lifecycle, pullRequest, owner, path, created (hidden by default). An id in neither list takes its default. Empty is the default.'),
   sidebarApps: z.array(z.object({
     host: z.string().min(1).max(MAX_SIDEBAR_APP_REF),
     appId: z.string().min(1).max(MAX_SIDEBAR_APP_REF),
@@ -308,8 +318,6 @@ export function addShowMeLens(document: PersonalSettingsDocument): PersonalSetti
 export const DEFAULT_PERSONAL_SETTINGS: PersonalSettings = {
   voiceDictionary: DEFAULT_VOICE_DICTIONARY,
   themeMode: 'system',
-  lightSyntaxTheme: null,
-  darkSyntaxTheme: null,
   themeCss: '',
   activeAgent: 'claude-code',
   defaultPermissionMode: 'full-access',
@@ -353,6 +361,8 @@ export const DEFAULT_PERSONAL_SETTINGS: PersonalSettings = {
   projectPanelHiddenItems: ['environment.usage'],
   sidebarPlaces: { order: [], hidden: [] },
   sidebarRowLayout: {},
+  sidebarRowActions: {},
+  sidebarTooltipItems: {},
   sidebarApps: [],
   issueSources: [],
   issueSavedViews: [],

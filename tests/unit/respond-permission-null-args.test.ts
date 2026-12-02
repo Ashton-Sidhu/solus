@@ -1,4 +1,5 @@
 import { describe, expect, mock, test } from 'bun:test'
+import { NO_EXCHANGES } from './helpers/session-handler-orchestration'
 
 const { registerSessionHandlers } = await import('@solus/server/transport/handlers/session-handlers')
 const { withActor } = await import('./helpers/actors')
@@ -10,7 +11,7 @@ function answerHandler() {
   const handlers = new Map<string, Handler>()
   const server = { register: (name: string, handler: Handler) => handlers.set(name, (args, ctx) => handler(args, withActor(ctx as never))) } as never
   const sessionRuntime = { dispatch: { admission: null }, inputRequests: { respondToPermission } }
-  registerSessionHandlers(server, { sessionRuntime, orchestrator: { mayAnswer: () => true }, agentIdFromContext: () => 'claude-code' } as never)
+  registerSessionHandlers(server, { sessionRuntime, ...NO_EXCHANGES, agentIdFromContext: () => 'claude-code' } as never)
   const respond = (args: unknown[]) => handlers.get('respondPermission')!(args, { clientId: 'ws:owner', principal: { kind: 'owner' } })
   return { respond, respondToPermission }
 }

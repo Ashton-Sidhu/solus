@@ -7,7 +7,7 @@ import type { SettingsPageTarget } from "./components/settings-page-targets";
 
 /** What each page holds besides its row's label, so search finds a setting by its own name. */
 const SETTINGS_SEARCH_TERMS = {
-  SettingsAgentProfile: ["skills", "MCP servers", "model instructions"],
+  SettingsAgentProfile: ["skills", "MCP servers", "Atlassian", "model instructions"],
   SettingsSolusAccount: [
     msg("sign in", { $context: "settings search keyword" }),
     msg("sign out", { $context: "settings search keyword" }),

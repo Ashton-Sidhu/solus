@@ -3,6 +3,7 @@ import type { ProviderRow } from '../../servers/lib/host-onboarding'
 import type { SetupAgent } from '@solus/contracts/types'
 import { formatCheckedAt } from '../../settings/lib/update-status-text'
 import { isProviderUpdateActive } from '@solus/contracts/host-update-types'
+import type { ServerUpdateOperation } from '@solus/contracts/server-update'
 import { MANAGE_PROVIDER_WITH_SOLUS_DESCRIPTION, providerInstallAction, providerUpdateDetail, providerUpdateManagementText } from '@solus/client-core/provider-update-text'
 import { setupAgentLabel } from '@solus/client-core/host-update-text'
 
@@ -18,9 +19,18 @@ export function checkStatusLine(check: UpdateCheckState): string {
 
 export function hostUpdateLine(status: HostUpdateStatus | undefined): string {
   if (!status) return 'Update status not reported by this host'
-  if (status.install === 'desktop') return `Solus ${status.currentVersion} · Updates with the Solus app.`
-  if (status.install === 'cloud') return `Solus ${status.currentVersion} · Kept up to date by Solus cloud.`
-  return `Solus ${status.currentVersion} · ${checkStatusLine(status.check)}`
+  if (status.install === 'desktop') return `${status.currentVersion} · Updates with the Solus app`
+  if (status.install === 'cloud') return `${status.currentVersion} · Updated by Solus cloud`
+  return `${status.currentVersion} · ${checkStatusLine(status.check)}`
+}
+
+/** The end of the host's Solus update in one line; a running update shows its steps. The host page names the host, so the line does not. */
+export function hostOperationLine(operation: ServerUpdateOperation): string {
+  const line = operation.phase === 'succeeded' ? `Updated to ${operation.version}`
+    : operation.phase === 'failed' ? 'Update failed'
+      : operation.phase === 'cancelled' ? 'Update cancelled'
+        : `Updating to ${operation.version}…`
+  return operation.message ? `${line}: ${operation.message}` : line
 }
 
 /** What a provider row can do on its host, decided by its caller. */

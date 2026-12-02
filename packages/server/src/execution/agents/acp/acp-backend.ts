@@ -54,6 +54,7 @@ import type { AcpAgent, AcpAgentLaunch } from './acp-agent'
 import { AcpThreadPlaces } from './acp-thread-places'
 import { buildHandoff, composeHandoffSeed } from '../session-handoff'
 import { mcpElicitResult, mcpElicitationResponse, normalizeMcpElicitationRequest } from '../codex/codex-permissions'
+import { foldOtherFields, unfoldOtherAnswers } from './antigravity-question-form'
 
 const log = createLogger('AcpBackend', 'acp-backend.ts')
 
@@ -821,15 +822,17 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
       !form.questions.some((question) => question.id === '__action')
       ? { requiredFields: form.requiredFields }
       : undefined
+    const questions = agentAnswerableForm ? foldOtherFields(form.questions) : form.questions
     const answers = await this.waitForAnswer<Record<string, string>>(turn, threadId, (finish) => ({ kind: 'form', threadId, toolName: 'AskUserQuestion', finish }), (questionId) => ({
       type: 'question_request',
       questionId,
-      questions: form.questions,
+      questions,
       kind: 'mcp_form',
       agentAnswerableForm,
     }))
     if (!answers) return { action: 'cancel' }
-    const result = mcpElicitResult(mcpElicitationResponse(params, answers))
+    const fields = agentAnswerableForm ? unfoldOtherAnswers(form.questions, questions, answers) : answers
+    const result = mcpElicitResult(mcpElicitationResponse(params, fields))
     return result.action === 'accept' ? { action: 'accept', content: result.content ?? {} } : { action: result.action }
   }
 

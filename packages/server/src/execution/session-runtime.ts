@@ -25,6 +25,8 @@ import { inheritSessionOrganization } from './sessions/turn-organization'
 import { getIndexedSession } from '../db/session-indexer'
 import { cancelProvisionalSessionHandoff, resolveSessionLineageById, sessionIdOfThread } from '../data/sessions/session-lineage'
 import { type RunExchanges, type SessionOrchestrator } from './orchestration/session-orchestrator'
+import type { SessionExchanges } from './orchestration/session-exchanges'
+import type { SessionChildColumns } from '../data/sessions/session-delegations'
 import type { RateLimitHold } from './orchestration/session-orders'
 import { ClaudeGoalStore } from '../data/sessions/claude-goal-store'
 import type { AgentBackend, RunHandle } from './agents/agent-backend'
@@ -68,11 +70,15 @@ function isTurnPrompt(event: NormalizedEvent): boolean {
   return event.type === 'user_message' && event.delivery !== 'steer'
 }
 
-/** The hooks the session orchestrator takes run facts through. */
+/** What the control plane tells the orchestration layer: each fact about a run
+ *  goes to the session role (`received`), each fact about a sender to the sender role. */
 type OrchestrationHooks = Pick<SessionOrchestrator,
-  | 'runQueued' | 'runStarted' | 'runRateLimited' | 'runSettled' | 'runCancelled' | 'sessionStarted'
-  | 'reportsAccepted' | 'reportsDisposed' | 'inputRequested' | 'inputResolved' | 'runEvent' | 'targetStopped' | 'isWaitingForAgents' | 'cancelSentBy' | 'senderTurnEnded'
-  | 'backgroundExchangeIds' | 'backgroundEnded' | 'childrenAtWork' | 'stopChildren' | 'delegatedRequestOf' | 'standingOf'>
+  | 'reportsAccepted' | 'reportsDisposed' | 'isWaitingForAgents' | 'cancelSentBy' | 'senderTurnEnded'
+  | 'childrenAtWork' | 'stopChildren' | 'delegatedRequestOf' | 'standingOf'> & {
+  received: Pick<SessionExchanges,
+    | 'runQueued' | 'runStarted' | 'runRateLimited' | 'runSettled' | 'runCancelled' | 'sessionStarted'
+    | 'inputRequested' | 'inputResolved' | 'runEvent' | 'targetStopped' | 'backgroundExchangeIds' | 'backgroundEnded'>
+}
 
 export interface SessionRunLifecycle {
   agentSessionId: Promise<{ agentSessionId: string; taskId?: string }>
@@ -113,9 +119,13 @@ export interface SessionRunRequest {
   exchangeIds?: string[]
   /** Stored report receipts accepted by this follow-up. */
   reportExchangeIds?: string[]
-  /** The session that created this one, recorded with the new thread's first
-   *  index row so the child is never indexed without its parent. */
+  /** The session that created this one and the message it sent: a delegated
+   *  child reports to it. An independent child has none. */
   delegation?: { parentSessionId: string; messageId: string; createdAt: number }
+  /** Where a new child sits in its parent's tree, recorded with the new thread's
+   *  first index row so the child is never indexed without its parent. Set by the
+   *  host of the parent, which can be another host. */
+  place?: SessionChildColumns
   /** What started this session, recorded with the new thread's first index row
    *  and the session's record (docs/plans/session-starter.md). Set on a run that
    *  makes a session; a later run leaves it unset, and the record keeps its value. */
@@ -302,7 +312,7 @@ export class SessionRuntime extends EventEmitter {
 
   constructor(backends: Map<AgentId, AgentBackend>, opts: SessionRuntimeOptions = {}) {
     super()
-    this.runLedger = opts.queueDirectory ? new RunLedger(opts.queueDirectory) : undefined
+    this.runLedger = opts.queueDirectory ? new RunLedger() : undefined
     this.sessionPermissionModes = new SessionPermissionStore(opts.queueDirectory ? join(opts.queueDirectory, 'policies', 'permissions.json') : undefined)
     this.handoffs = new ProviderHandoffs(this, opts.buildHandoff ?? buildHandoff,
       opts.queueDirectory ? join(opts.queueDirectory, 'handoff-carry') : undefined)
@@ -502,7 +512,7 @@ export class SessionRuntime extends EventEmitter {
     if (run?.reportExchangeIds?.length) this.orchestration?.reportsDisposed(run.reportExchangeIds)
     if (!exchanges) return
     const cancelled = { ...exchanges, exchangeIds: run!.exchangeIds!.splice(0) }
-    this.orchestration?.runCancelled(cancelled, outcome, reason)
+    this.orchestration?.received.runCancelled(cancelled, outcome, reason)
   }
 
   /** The run's turn ended. Reported once: the ids leave the run as they go. */
@@ -520,12 +530,12 @@ export class SessionRuntime extends EventEmitter {
     // finish its own exchanges after a handoff.
     if (!isPreviousThread) {
       this.orchestration.senderTurnEnded(run.sessionId)
-      if (!hasBackgroundWork) this.orchestration.backgroundEnded(run.sessionId)
+      if (!hasBackgroundWork) this.orchestration.received.backgroundEnded(run.sessionId)
     }
     const exchanges = this.runExchanges(run)
     if (!exchanges) return
     const session = this.activeSessions.get(run.sessionId)
-    this.orchestration.runSettled({
+    this.orchestration.received.runSettled({
       ...exchanges,
       exchangeIds: run.exchangeIds!.splice(0),
       outcome,
@@ -648,7 +658,7 @@ export class SessionRuntime extends EventEmitter {
 
   private async _acceptTurn(request: SessionRunRequest, deviceId?: string): Promise<SessionRunLifecycle> {
     const turn = this.turns.stoppable(request.sessionId)
-    if (this.scheduler.applyingQueuedSwitch.has(request.sessionId) || turn?.phase.phase === 'starting') {
+    if (turn?.phase.phase === 'starting') {
       return this.scheduler.enqueueRequest(request, { sessionId: request.sessionId, reason: 'busy', deviceId })
     }
     if (request.target.kind === 'session') {
@@ -837,7 +847,7 @@ export class SessionRuntime extends EventEmitter {
     // Stop ends the running turn only (plan 004 D12). Queued prompts, other
     // people's included, stay, and the next one starts when this turn exits.
     const queuedRunIds = new Set((this.scheduler.requestQueue.get(sessionId) ?? []).flatMap((req) => req.run.runId ? [req.run.runId] : []))
-    this.orchestration?.targetStopped(sessionId, queuedRunIds)
+    this.orchestration?.received.targetStopped(sessionId, queuedRunIds)
     this.launcher.failedSetupPrompts.delete(sessionId)
     const moveController = this.sessionCheckouts.worktreeMoves.get(sessionId)
     moveController?.abort(new Error('Interrupted'))

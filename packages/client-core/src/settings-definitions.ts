@@ -137,10 +137,6 @@ export const settingsDefinitions = {
   "appearance.section-custom-theme": {
     label: "Custom theme",
   },
-  "appearance.syntax-theme": {
-    label: "VS Code syntax themes",
-    description: "Import code colors from a VS Code theme file for light or dark mode.",
-  },
   "appearance.custom-css": {
     label: "Custom CSS",
     description: "CSS that restyles Solus on desktop and web. Ask an agent to write it, or paste your own. It cannot load files.",
@@ -159,7 +155,7 @@ export const settingsDefinitions = {
   },
   "appearance.sidebar-rows": {
     label: "Session rows",
-    description: "How many lines each session row in the sidebar has, the items it shows, on which line and in which order, and whether the title wraps. Pins, folder rows, and the Snoozed and Completed shelves keep one line.",
+    description: "How many lines each session row in the sidebar has, the items it shows, on which line and in which order, whether the title wraps, the hover actions, and the lines of the tooltip. Pins, folder rows, and the Snoozed and Completed shelves keep one line.",
   },
   "appearance.sidebar-motion": {
     label: "Sidebar animation",
@@ -487,6 +483,10 @@ export const settingsDefinitions = {
   "providers.auto-compact-after": {
     label: "Auto-compact after",
     description: "Compact after 100,000 to 1,000,000 tokens. Leave empty for Claude's default.",
+  },
+  "providers.auto-memory": {
+    label: "Auto memory",
+    description: "Turn off the notes Claude saves and reads across sessions, for all projects on this host. CLAUDE.md files still load.",
   },
   "providers.launch-arguments": {
     label: "Launch arguments",

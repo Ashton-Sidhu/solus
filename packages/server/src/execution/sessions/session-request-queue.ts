@@ -19,7 +19,6 @@ export interface QueuedRequest {
   rateLimitSessionId?: string
   releaseAt?: number
   rateLimitType?: string
-  kind?: 'prompt' | 'provider_switch'
   revision?: number
   held?: boolean
   error?: string
@@ -81,13 +80,7 @@ export class SessionRequestQueue {
       || this.claimed.get(sessionId)?.some(({ run }) => matches(run.options)) === true
   }
 
-  lastSwitchInput(sessionId: string): SessionRunInput | undefined {
-    return this.queues.get(sessionId)?.findLast((entry) => entry.kind === 'provider_switch')?.run.input
-      ?? this.claimed.get(sessionId)?.findLast((entry) => entry.kind === 'provider_switch')?.run.input
-  }
-
   edit(entry: QueuedRequest, mutation: Extract<SessionQueueMutation, { kind: 'edit' }>, reports?: { reportExchangeIds?: string[]; exchangeIds?: string[] }, defaultModel?: string): void {
-    if (entry.kind === 'provider_switch') throw new Error('Remove the switch and queue a new provider choice.')
     const options = entry.run.options
     const oldText = options.displayPrompt ?? entry.prompt
     const last = options.prompt.lastIndexOf(oldText)
@@ -132,26 +125,17 @@ export class SessionRequestQueue {
     }
   }
 
-  /** A moved or removed switch changes the provider for following prompts.
-   * Keep the original turn options so moving a prompt back restores them. */
+  /** The session's provider thread changed: each queued prompt runs with the
+   * settings it was sent with, on the thread of its own provider. */
   rebind(sessionId: string, current: SessionRunInput): void {
     const previous = (this.queues.get(sessionId) ?? []).map((entry) => ({ entry, input: entry.run.input, revision: entry.revision }))
-    let target: SessionRunInput | undefined
     for (const entry of this.queues.get(sessionId) ?? []) {
-      if (entry.kind === 'provider_switch') { target = entry.run.input; continue }
       const requested = entry.requestedInput ?? entry.run.input
-      // A deprecated queued switch can change a legacy prompt's provider.
-      // An explicit edit takes precedence over that inherited choice.
-      const pendingSwitch = entry.hasEditedModel ? undefined : target
-      const effective = pendingSwitch ?? requested
       const input = entry.run.input
-      if (input.provider !== effective.provider || input.model !== effective.model || input.reasoningEffort !== effective.reasoningEffort || input.fastMode !== effective.fastMode || input.contextWindow !== effective.contextWindow) {
+      if (input.provider !== requested.provider || input.model !== requested.model || input.reasoningEffort !== requested.reasoningEffort || input.fastMode !== requested.fastMode || input.contextWindow !== requested.contextWindow) {
         entry.revision = (entry.revision ?? 0) + 1
       }
-      entry.run.input = { ...requested, provider: effective.provider, model: effective.model,
-        preferredModel: effective.preferredModel, reasoningEffort: effective.reasoningEffort,
-        contextWindow: effective.contextWindow, fastMode: effective.fastMode,
-        agentSessionId: pendingSwitch ? null : requested.provider === current.provider ? current.agentSessionId : requested.agentSessionId }
+      entry.run.input = { ...requested, agentSessionId: requested.provider === current.provider ? current.agentSessionId : requested.agentSessionId }
     }
     try { this.save(sessionId) } catch (error) {
       for (const saved of previous) {
@@ -255,7 +239,7 @@ export class SessionRequestQueue {
     const active = this.claimed.get(sessionId) ?? []
     const entries: SavedQueueEntry[] = [...active, ...pending].map((entry) => ({
       queueId: entry.queueId, sessionId, prompt: entry.prompt, enqueuedAt: entry.enqueuedAt,
-      reason: entry.reason, revision: entry.revision ?? 0, kind: entry.kind ?? 'prompt', held: !!entry.held,
+      reason: entry.reason, revision: entry.revision ?? 0, held: !!entry.held,
       error: entry.error, input: entry.run.input, options: entry.run.options,
       requestedInput: entry.requestedInput, hasEditedModel: entry.hasEditedModel,
       author: entry.run.actor?.user ?? entry.author, sourceSessionId: entry.sourceSessionId,

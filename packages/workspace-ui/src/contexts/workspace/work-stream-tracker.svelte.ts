@@ -160,8 +160,8 @@ export class WorkStreamTracker {
   }
 
   private completeArtifactPreview(session: Session, event: ArtifactCreatedEvent, workRef: Message['workRef']): Message {
-    // Match only the originating call. Older hosts without a tool id append a
-    // completed card; their unmatched streaming cards are removed at turn end.
+    // Match only the originating call. An artifact with no tool id (a Codex
+    // image) appends a completed card; unmatched streaming cards are removed at turn end.
     // The persisted document is the last word: a progressive render stops the
     // moment this lands, so what stays on screen is the work, not a tick of it.
     this.lastProgressiveTickByTool.delete(`${session.id}:${event.toolId}`)

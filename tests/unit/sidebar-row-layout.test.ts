@@ -11,6 +11,7 @@ import {
   moveSidebarRowToken,
   resolveSidebarRowLayout,
   resolveSidebarRowLines,
+  setSidebarRowCompact,
   setSidebarRowLineCount,
   setSidebarRowSameHeight,
   setSidebarRowTokenForm,
@@ -55,6 +56,33 @@ describe('sidebar row layout', () => {
     expect(isDefaultSidebarRowLayout(moved)).toBe(false)
     const back = moveSidebarRowToken(moved, 'host', 0, 3)
     expect(storedSidebarRowLayout(back)).toEqual({})
+  })
+
+  test('a row of three lines sits tighter than a row of two, and compact rows tighter still', () => {
+    // Two lines keep 8px above, below, and between them; compact takes 6px.
+    expect(sidebarRowHeightHint(setSidebarRowCompact(DEFAULT_SIDEBAR_ROW_LAYOUT, true))).toBe(56)
+    const three = setSidebarRowLineCount(DEFAULT_SIDEBAR_ROW_LAYOUT, 3)
+    const kept = setSidebarRowSameHeight(moveSidebarRowToken(three, 'branch', 2, 0), true)
+    // Three lines of 19px, 6px apart, 6px above and below.
+    expect(sidebarRowHeightHint(kept)).toBe(81)
+    // Compact: 4px above and below, 5px between them.
+    const compact = setSidebarRowCompact(kept, true)
+    expect(sidebarRowHeightHint(compact)).toBe(75)
+    // Four lines take the three-line spacing.
+    const four = setSidebarRowSameHeight(
+      moveSidebarRowToken(moveSidebarRowToken(setSidebarRowLineCount(DEFAULT_SIDEBAR_ROW_LAYOUT, 4), 'branch', 2, 0), 'provider', 3, 0),
+      true,
+    )
+    expect(sidebarRowHeightHint(four)).toBe(6 + 4 * 19 + 3 * 6 + 6)
+    expect(sidebarRowHeightHint(setSidebarRowCompact(four, true))).toBe(4 + 4 * 19 + 3 * 5 + 4)
+  })
+
+  test('compact is saved and read back, and turning it off saves as empty again', () => {
+    const stored = storedSidebarRowLayout(setSidebarRowCompact(DEFAULT_SIDEBAR_ROW_LAYOUT, true))
+    expect(stored.compact).toBe(true)
+    expect(personalSettingsDocumentSchema.safeParse({ sidebarRowLayout: stored }).success).toBe(true)
+    expect(resolveSidebarRowLayout(stored).compact).toBe(true)
+    expect(storedSidebarRowLayout(setSidebarRowCompact(resolveSidebarRowLayout(stored), false))).toEqual({})
   })
 
   test('a saved layout round-trips through the settings schema', () => {
@@ -184,7 +212,7 @@ describe('the lines of one row', () => {
     const kept = setSidebarRowSameHeight(layout, true)
     expect(resolveSidebarRowLines(kept, noPr).map((line) => line.line)).toEqual([0, 1, 2])
     // Same height reserves the line in the size hint too.
-    expect(sidebarRowHeightHint(kept)).toBe(89)
+    expect(sidebarRowHeightHint(kept)).toBe(81)
   })
 
   test('the title moved beside the project gives a one-line row', () => {

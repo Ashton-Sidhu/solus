@@ -382,38 +382,6 @@ describe('durable queue controls', () => {
     claude.releaseOne()
     expect(await started).toMatchObject({ prompt: 'second', model: 'gpt-6-astra', reasoningEffort: 'high', fastMode: true })
   })
-
-  test('provider switches and prompts run in delivery order without stopping the current work', async () => {
-    const claude = holdingBackend('claude-code', 'switch-thread')
-    const codex = holdingBackend('codex', 'switch-codex')
-    const plane = new sessionRuntimeModule.SessionRuntime(new Map([['claude-code', claude.value], ['codex', codex.value]]))
-    plane.on('error', () => {})
-    cleanups.push(() => { plane.shutdown(); claude.releaseAll(); codex.releaseAll() })
-    await plane.dispatch.submitPrompt(ctx('switch'), { prompt: 'first' }, { clientId: 'owner', actor: HOST_ACTOR })
-    await Promise.resolve()
-    await plane.scheduler.sessionQueueChange(ctx('switch', 'switch-thread-1'), { kind: 'switch', provider: 'codex', modelConfig: {
-      modelId: 'gpt-6-astra', reasoningEffort: 'medium', contextWindow: 1_050_000, fastMode: false,
-    } }, HOST_ACTOR)
-    await plane.dispatch.submitPrompt(ctx('switch', 'switch-thread-1'), { prompt: 'second', delivery: 'queue' }, { clientId: 'owner', actor: HOST_ACTOR })
-    await plane.scheduler.sessionQueueChange(ctx('switch', 'switch-thread-1'), { kind: 'switch', provider: 'claude-code', modelConfig: {
-      modelId: 'claude-sonnet-5', reasoningEffort: 'medium', contextWindow: 1_000_000, fastMode: false,
-    } }, HOST_ACTOR)
-    await plane.dispatch.submitPrompt(ctx('switch', 'switch-thread-1'), { prompt: 'third', delivery: 'queue' }, { clientId: 'owner', actor: HOST_ACTOR })
-    expect(plane.scheduler.sessionQueue(ctx('switch')).entries.map((item) => [item.kind, item.provider])).toEqual([
-      ['provider_switch', 'codex'], ['prompt', 'codex'], ['provider_switch', 'claude-code'], ['prompt', 'claude-code'],
-    ])
-    expect(claude.requests).toHaveLength(1)
-    expect(codex.requests).toHaveLength(0)
-    const second = codex.nextStart()
-    claude.releaseOne()
-    await second
-    expect(codex.requests[0]?.prompt).toBe('second')
-    await Promise.resolve()
-    const third = claude.nextStart()
-    codex.releaseOne()
-    await third
-    expect(claude.requests[1]?.prompt).toBe('third')
-  })
 })
 
 // plans/004-shared-host-collaboration.md D12: Stop ends the running turn and

@@ -219,12 +219,12 @@ export class RunLauncher {
       const activeRun = this.rt.activeRunRequests.get(request.sessionId)
       if (activeRun?.runId) {
         (activeRun.exchangeIds ??= []).push(...steeredIds)
-        this.rt.orchestration?.runStarted({ runId: activeRun.runId, sessionId: request.sessionId, exchangeIds: steeredIds })
+        this.rt.orchestration?.received.runStarted({ runId: activeRun.runId, sessionId: request.sessionId, exchangeIds: steeredIds })
       } else {
         // A backgrounded turn has already released its run record.
         request.exchangeIds = steeredIds
         const steered = this.rt.runExchanges(request)
-        if (steered) this.rt.orchestration?.runStarted(steered)
+        if (steered) this.rt.orchestration?.received.runStarted(steered)
         void handle.runPromise.then(
           () => this.rt.settleRunExchanges(request, handle.abortController.signal.aborted ? 'interrupted' : 'completed', handle, {}),
           () => this.rt.settleRunExchanges(request, handle.abortController.signal.aborted ? 'interrupted' : 'failed', handle, {}),

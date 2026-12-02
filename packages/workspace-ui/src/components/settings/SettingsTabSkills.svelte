@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
-  import { Check, Download, ExternalLink, LoaderCircle, Plus } from "@lucide/svelte";
+  import { LoaderCircle, Plus } from "@lucide/svelte";
   import { SearchField } from "../ui/search-field";
   import { getWorkspaceContext, hosts } from "../../contexts";
   import { Button } from "../ui/button";
@@ -8,12 +8,13 @@
   import SettingsRow from "./SettingsRow.svelte";
   import SettingsHostUnsupported from "./SettingsHostUnsupported.svelte";
   import ShowMoreRow from "./ShowMoreRow.svelte";
-  import { localApi } from "@solus/client-core/local-api";
+  import SkillAddFlow from "./skill-add/SkillAddFlow.svelte";
+  import { skillAddFlowForHost } from "./skill-add/skill-add-flow.svelte";
   import { serverConnections } from "@solus/client-core/server-connections";
   import type { HostApi } from "@solus/client-core/host-api";
   import type { RemoteSkill } from "@solus/contracts/types";
   import { supportsSettingsSurface } from "@solus/client-core/host-capabilities";
-  import { skillsForHost, ListWindow, SkillSearch } from "./skills.store.svelte";
+  import { skillsForHost } from "./skills.store.svelte";
   import { LIST_PAGE_SIZE, pageOf } from "./lib/list-page";
   import { toasts } from "../../lib/toasts";
   import { checkoutPlace, runHost } from "../../contexts/workspace/run-location";
@@ -21,27 +22,26 @@
   interface Props { serverId: string; api: HostApi; hostLabel: string }
   let { serverId, api, hostLabel }: Props = $props();
   const workspace = getWorkspaceContext();
-  const search = new SkillSearch();
   const inventory = $derived(skillsForHost(serverId));
+  const flow = $derived(skillAddFlowForHost(serverId));
   const capabilities = $derived(hosts.get(serverId)?.capabilityRecord);
   const isSupported = $derived(supportsSettingsSurface(capabilities, "skills"));
   const canInstall = $derived(capabilities?.skillsInstall === true);
   const canManage = $derived(capabilities?.skillsManage === true);
+  const canReadSources = $derived(capabilities?.skillsFromSource === true);
   // The page is the installed list. Adding is a mode the user enters and leaves,
-  // so only one input — filter or registry search — is ever on screen.
-  let isAdding = $state(false);
-  let query = $state("");
+  // so only one input — filter or the add field — is ever on screen. An install
+  // still running opens on its rows.
+  // svelte-ignore state_referenced_locally
+  let isAdding = $state(skillAddFlowForHost(serverId).installing);
+  let addFlowEl = $state<{ focus(): void } | null>(null);
   let filter = $state("");
   let showAllInstalledSkills = $state(false);
-  let searchEl = $state<HTMLInputElement | null>(null);
   let filterEl = $state<HTMLInputElement | null>(null);
   let confirmRemove = $state<string | null>(null);
   const matchingSkills = $derived(inventory.matching(filter));
   const installedExpanded = $derived(showAllInstalledSkills && matchingSkills.length > LIST_PAGE_SIZE);
   const installedPage = $derived(pageOf(matchingSkills, installedExpanded));
-  // Paging restarts when the search results change.
-  const resultsWindow = $derived.by(() => { void search.results; return new ListWindow(); });
-  const visibleResults = $derived(resultsWindow.slice(search.results));
   // A member's skills are their own, in their seats; the host's reach every agent on it.
   const audience = $derived(inventory.scope === "member" ? `your agents on ${hostLabel}` : `every agent and project on ${hostLabel}`);
   const installedLabel = $derived(inventory.loaded && inventory.skills.length > 0 ? `Installed skills · ${inventory.skills.length}` : "Installed skills");
@@ -52,14 +52,6 @@
     confirmRemove = null;
     setFilter("");
     if (canManage) void targetInventory.load(targetApi);
-  });
-  $effect(() => {
-    const value = query;
-    const targetApi = api;
-    const supported = isSupported;
-    search.cancel();
-    const timer = setTimeout(() => { if (supported) void search.search(targetApi, value); }, 350);
-    return () => { clearTimeout(timer); search.cancel(); };
   });
   $effect(() => {
     const targetServerId = serverId;
@@ -80,12 +72,12 @@
   async function openAdd() {
     isAdding = true;
     await tick();
-    searchEl?.focus();
+    addFlowEl?.focus();
   }
 
   async function closeAdd() {
     isAdding = false;
-    query = "";
+    if (!flow.installing) flow.reset();
     await tick();
     filterEl?.focus();
   }
@@ -99,13 +91,12 @@
     void workspace.lifecycle.refreshPluginCommands(cwd, activeTabId || undefined, { onlyIfStale: false });
   }
 
-  async function install(skill: RemoteSkill) {
-    const targetServerId = serverId;
-    if (await inventory.install(api, skill, canManage)) {
-      toasts.success(`${skill.name} installed globally`);
-      refreshCommands(targetServerId);
-    }
-    if (targetServerId === serverId) searchEl?.focus();
+  /** Installs one chosen skill; null when it installed. An install can take minutes, and the person may have left this page by then. */
+  async function installOne(skill: RemoteSkill, githubToken: string | undefined): Promise<string | null> {
+    if (await inventory.install(api, skill, canManage, serverConnections.eventsFor(serverId), githubToken)) return null;
+    const error = inventory.errors.get(skill.id) ?? "Could not install the skill. Try again.";
+    toasts.error(`Could not install ${skill.name}`, { description: error });
+    return error;
   }
 
   async function remove(name: string) {
@@ -118,16 +109,6 @@
   }
 </script>
 
-{#snippet showMore(window: ListWindow, total: number)}
-  {#if window.remaining(total) > 0}
-    <button type="button"
-      class="flex w-full cursor-pointer items-center justify-center gap-1.5 px-4 py-3 text-workspace-chrome text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:bg-muted focus-visible:text-foreground focus-visible:outline-none pointer-coarse:min-h-11"
-      onclick={() => window.showMore()}>
-      Show {Math.min(ListWindow.PAGE, window.remaining(total))} more
-      <span class="text-[0.875em] opacity-70">· {window.remaining(total)} remaining</span>
-    </button>
-  {/if}
-{/snippet}
 
 {#if capabilities === undefined}
   <p class="py-8 text-center text-workspace-chrome text-muted-foreground" role="status">Checking skill support…</p>
@@ -136,56 +117,11 @@
 {:else}
 
   {#if isAdding}
-    <SettingsSection label="Add from skills.sh" description="Installs for {audience}.">
-      {#snippet action()}
-        <Button variant="ghost" size="sm" class="text-muted-foreground pointer-coarse:min-h-11" onclick={closeAdd}>Done</Button>
-      {/snippet}
-      <div class="flex items-center">
-        <SearchField bind:ref={searchEl} bind:value={query} placeholder="Search skills.sh…"
-          class="min-h-11 rounded-none border-0 px-4 py-2.5 text-workspace-chrome focus-within:border-0 [&_input]:text-workspace-chrome"
-          onkeydown={(event) => { if (event.key === "Escape") { event.preventDefault(); void closeAdd(); } }} />
-      </div>
-      {#if !query.trim()}
-        <p class="p-8 text-center text-workspace-chrome text-muted-foreground">Type to search the skills.sh registry.</p>
-      {:else if search.error}
-        <div class="flex flex-wrap items-center justify-between gap-3 p-4">
-          <p role="alert" class="text-workspace-chrome text-(--solus-status-error)">{search.error}</p>
-          <Button variant="outline" size="sm" class="pointer-coarse:min-h-11" onclick={() => search.search(api, query)}>Retry</Button>
-        </div>
-      {:else if search.searching || !search.hasSearched}
-        <p class="flex items-center justify-center gap-2 p-8 text-workspace-chrome text-muted-foreground" role="status"><LoaderCircle size={14} class="animate-spin motion-reduce:animate-none" />Searching skills.sh…</p>
-      {:else if search.results.length === 0}
-        <p class="p-8 text-center text-workspace-chrome text-muted-foreground">No skills found for “{query.trim()}”.</p>
-      {:else}
-        {#each visibleResults as skill (skill.id)}
-          <SettingsRow label={skill.name} description={skill.repo} testId="skill-row" bodyVisible={inventory.errors.has(skill.id)}>
-            {#snippet labelExtra()}
-              <a href={skill.url} onclick={(event) => { event.preventDefault(); localApi.openExternal(skill.url); }}
-                class="ml-1.5 inline-flex align-middle text-muted-foreground hover:text-foreground" aria-label="Open {skill.name} on skills.sh">
-                <ExternalLink size={14} />
-              </a>
-            {/snippet}
-            {#snippet control()}
-              <div class="flex items-center gap-3">
-                {#if skill.installs}<span class="text-[0.875em] tabular-nums text-muted-foreground @max-[30rem]/pane:hidden">{skill.installs} installs</span>{/if}
-                {#if inventory.isInstalled(skill)}
-                  <div class="flex items-center gap-1.5 text-workspace-chrome text-(--solus-accent)" data-testid="skill-installed"><Check size={14} />Installed</div>
-                {:else}
-                  <Button variant="outline" size="sm" class="pointer-coarse:min-h-11" onclick={() => install(skill)} disabled={inventory.busy !== null || !canInstall} data-testid="skill-install">
-                    {#if inventory.busy === skill.id}<LoaderCircle size={14} class="animate-spin motion-reduce:animate-none" />Installing…
-                    {:else}<Download size={14} />Install{/if}
-                  </Button>
-                {/if}
-              </div>
-            {/snippet}
-            {#snippet body()}
-              {#if inventory.errors.get(skill.id)}<p role="alert" class="break-words text-workspace-chrome text-(--solus-status-error)">{inventory.errors.get(skill.id)}</p>{/if}
-            {/snippet}
-          </SettingsRow>
-        {/each}
-        {@render showMore(resultsWindow, search.results.length)}
-      {/if}
-    </SettingsSection>
+    <SkillAddFlow bind:this={addFlowEl} {flow} {serverId} {api} {canReadSources} verb="Install" audience={hostLabel}
+      description="From skills.sh, a GitHub repository, or a website. Installs for {audience}."
+      tokenAllowed isPresent={(skill) => inventory.isInstalled(skill)} present={inventory.skills} installOne={installOne}
+      installProgress={inventory.installProgress} doneNote="New sessions on {hostLabel} can use them now."
+      oninstalled={() => refreshCommands(serverId)} onclose={closeAdd} />
   {:else}
     <SettingsSection label={installedLabel} description="Available to {audience}.">
       {#snippet action()}
@@ -213,7 +149,7 @@
           <p role="status" class="flex items-center justify-center gap-2 p-8 text-workspace-chrome text-muted-foreground"><LoaderCircle size={14} class="animate-spin motion-reduce:animate-none" />Loading installed skills…</p>
         {/if}
         {#if inventory.loaded && !inventory.error && matchingSkills.length === 0}
-          <p class="p-8 text-center text-workspace-chrome text-muted-foreground">{filter.trim() ? `No installed skills match “${filter.trim()}”.` : "No skills installed yet. Use Add skill to install one from skills.sh."}</p>
+          <p class="p-8 text-center text-workspace-chrome text-muted-foreground">{filter.trim() ? `No installed skills match “${filter.trim()}”.` : "No skills installed yet. Use Add skill to install one from skills.sh, GitHub, or a website."}</p>
         {/if}
         {#each installedPage.rows as skill (skill.path)}
           <SettingsRow label={skill.name} description={skill.source ?? "Local"} testId="global-skill-row" bodyVisible={confirmRemove === skill.path || inventory.errors.has(skill.name)}>

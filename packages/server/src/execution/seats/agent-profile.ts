@@ -166,12 +166,13 @@ interface IntegrationApplyOutcome {
 
 /**
  * A host record as the profile names it: the record, never its connection.
- * Null for a `stdio` integration and a `headers` server: each belongs to the
- * host it was added on, with the values saved there, so a read, a push, and an
- * adoption leave it out (docs/plans/mcp-first-class.md §7.8, mcp-add-server.md).
+ * Null for a `stdio` integration, a `headers` server, and a `cli` server: each
+ * belongs to the host it was added on, with the values or the sign-in saved
+ * there, so a read, a push, and an adoption leave it out
+ * (docs/plans/mcp-first-class.md §7.8, mcp-add-server.md, atlassian-cli-server.md).
  */
 function integrationEntryOf(integration: Integration): AgentProfileIntegrationEntry | null {
-  if (integration.kind === 'stdio' || integration.auth.kind === 'env' || integration.auth.kind === 'headers') return null
+  if (integration.kind === 'stdio' || integration.auth.kind === 'env' || integration.auth.kind === 'headers' || integration.auth.kind === 'cli') return null
   return { kind: 'integration', slug: integration.slug, name: integration.name, url: integration.url, auth: integration.auth, disabledTools: integration.disabledTools }
 }
 

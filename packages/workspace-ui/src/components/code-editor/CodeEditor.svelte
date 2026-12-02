@@ -6,6 +6,7 @@
   import { EditorView, keymap, lineNumbers, placeholder as placeholderExtension, tooltips, type KeyBinding } from "@codemirror/view";
   import { codeEditorTheme, type CodeEditorSize } from "./lib/code-editor-theme";
   import { codeLanguage, type CodeLanguage } from "./lib/code-languages";
+  import { completionSwatch } from "./lib/completion-swatch";
   import { codeMarksField, fixAtCursor, setCodeMarks, type CodeFix, type CodeLineMark, type CodeProblem } from "./lib/code-marks";
 
   /**
@@ -78,7 +79,7 @@
   const languageParts = new Compartment();
 
   function languageExtensions(): Extension[] {
-    return [codeLanguage(language), ...(complete ? [autocompletion({ override: [complete], icons: false })] : []), ...extensions];
+    return [codeLanguage(language), ...(complete ? [autocompletion({ override: [complete], icons: false, addToOptions: [completionSwatch] })] : []), ...extensions];
   }
 
   /** Replaces a span of the text, as the person's own edit: it is undone with ⌘Z. */

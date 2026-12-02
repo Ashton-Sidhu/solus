@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { serverUpdateStepLine } from "@solus/client-core/server-update-steps";
   import { HOST_READINESS_ACTION_LABELS } from "@solus/client-core/host-readiness";
   import { routeKindLabel, type RouteState } from "@solus/client-core/host-route-control";
   import type { RouteKind } from "@solus/contracts/host-routes";
@@ -51,10 +52,11 @@
       <HostStateIcon state={machine.state} label={machine.problem?.label} count={machine.state === "running" ? machine.sessions : undefined} />
       {#if machine.hasUpdate}<HostStateIcon state="update" />{/if}
       <span class="min-w-0 flex-1 truncate text-chrome-dense text-muted-foreground tabular-nums">
-        {#if machine.problem}{machine.problem.headline}{#if machine.problem.detail}. {machine.problem.detail}{/if}
+        {#if machine.update}{serverUpdateStepLine(machine.update)}
+          {:else if machine.problem}{machine.problem.headline}{#if machine.problem.detail}. {machine.problem.detail}{/if}
         {:else}{#if machine.cpu !== null}CPU {machine.cpu}%{/if}{#if machine.memory !== null} · memory {machine.memory}%{/if}{#if machine.latencyMs !== null} · {machine.latencyMs} ms{/if}{/if}
       </span>
-      {#if machine.problem?.action}
+      {#if machine.problem?.action && !machine.update}
         <Button variant="outline" size="xs" class="shrink-0" onclick={() => onFix(machine)}>{HOST_READINESS_ACTION_LABELS[machine.problem.action]}</Button>
       {/if}
     </div>

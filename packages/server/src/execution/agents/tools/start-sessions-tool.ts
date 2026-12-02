@@ -1,10 +1,9 @@
 import { randomUUID } from 'node:crypto'
-import { resolve } from 'node:path'
 import { z } from 'zod'
 import type { AgentTool } from './agent-tool'
 import {
   ATTACHMENTS_FIELD, HOST_FIELD, REASONING_VALUES, REQUEST_ID_FIELD, WAIT_FIELD,
-  attachTo, clientReadNote, getSessionController, getSessionOrchestration, listAgentTargets, outcomeNote, reachCallerOf, refusalOf, remoteAgentTargets, remoteTarget, sessionLink, waitedBlock,
+  attachTo, clientReadNote, getSessionController, getSessionOrchestration, listAgentTargets, outcomeNote, reachCallerOf, refusalOf, remoteAgentTargets, connectRemoteHost, sessionLink, waitedBlock,
   type SessionToolDeps, type SessionToolResult,
 } from './session-tools'
 import { sessionSettings } from '../../sessions/session-settings'
@@ -15,17 +14,15 @@ import { LOCAL_ORGANIZATION_ID, organizationForNew } from '../../../admission/pr
 import { workspaceToolAuthority } from '../../../admission/workspace-tool-authority'
 import { resolveHomePath } from '../../../platform/paths'
 import { resolveRepoRoot } from '../../../git/git-helpers'
-import { getHeadCommit } from '../../../git/worktree-manager'
-import { runAsync } from '../../../git/exec'
-import { isContainer } from '../../../files/codebase-members'
 import { realPathOf } from '../../../paths'
-import { holdsTooMuch } from '../../sessions/session-codebase-formation'
+import { planIsolatedWorkspace } from '../../sessions/isolated-workspace'
 import { createLogger } from '../../../logger'
 import { NEW_CHAT_DIRECTORY } from '@solus/contracts/chat'
 import { PERMISSION_MODES } from '@solus/contracts/types'
 import type { AgentId, AgentTarget, PermissionMode, ReasoningEffort } from '@solus/contracts/types'
 import { formatExchangeTag, ORCHESTRATION_LIMITS } from '@solus/contracts/session-exchange'
-import { MAX_WAIT_MS, type RemoteTarget, type SpawnedSession, type SpawnOrder } from '../../orchestration/session-orders'
+import { MAX_WAIT_MS, type SpawnedSession, type SpawnOrder } from '../../orchestration/session-orders'
+import type { RemoteHost } from '../../orchestration/remote-hosts'
 import { providerSpent, seatOf, type ProviderSpent } from '../../sessions/provider-usage'
 import { chooseRunner, type Checked, type Runner } from './agent-runner'
 
@@ -115,7 +112,7 @@ interface Choice {
 /** One session, checked and ready to start: what to order and where. */
 interface Launch extends Choice {
   order: SpawnOrder
-  target?: RemoteTarget
+  host?: RemoteHost
 }
 
 export async function startSessions(input: StartSessionsInput, deps: SessionToolDeps): Promise<SessionToolResult> {
@@ -139,7 +136,7 @@ export async function startSessions(input: StartSessionsInput, deps: SessionTool
   // sessions start together and a wait covers all of them at once.
   const outcomes = await Promise.all(launches.map(async (launch, item): Promise<Checked<SpawnedSession>> => {
     try {
-      return await orchestration.spawn(sender, launch.order, waitMs, input.request_id && `${input.request_id}#${item}`, launch.target, batchId)
+      return await orchestration.spawn(sender, launch.order, waitMs, input.request_id && `${input.request_id}#${item}`, launch.host, batchId)
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       log.warn('session_start_failed', { sessionId: callerSessionId, item, error: message })
@@ -214,7 +211,7 @@ async function checkedLaunches(sessions: readonly SessionInput[], deps: SessionT
 /** Where sessions run: this host's catalog, or another host and its catalog. */
 interface Place {
   targets: readonly AgentTarget[]
-  target?: RemoteTarget
+  host?: RemoteHost
 }
 
 /** Use explicit settings, the default worker model, or the caller's model on the same provider.
@@ -232,7 +229,7 @@ function defaultRunnerFor(session: SessionInput, caller: Caller, place: Place): 
   const runner = chooseRunner(place.targets, provider,
     session.model_id ?? worker?.model ?? (inheritsModel ? caller.model : undefined),
     session.reasoning_effort ?? worker?.reasoningEffort ?? (inheritsModel ? caller.reasoningEffort : undefined))
-  return 'error' in runner && place.target ? { error: `${runner.error} (on ${place.target.host.label})` } : runner
+  return 'error' in runner && place.host ? { error: `${runner.error} (on ${place.host.label})` } : runner
 }
 
 /**
@@ -245,7 +242,7 @@ function defaultRunnerFor(session: SessionInput, caller: Caller, place: Place): 
 function fallbackFor(session: SessionInput, caller: Caller, place: Place, runner: Runner): Choice | null {
   const fallback = caller.fallbackModel
   const providerUsage = getSessionController()?.providerUsage
-  if (session.agent_provider || session.model_id || place.target || !fallback || !providerUsage) return null
+  if (session.agent_provider || session.model_id || place.host || !fallback || !providerUsage) return null
   if (fallback.provider === runner.provider) return null
   // A child acts for the person its caller acts for, so it runs under the caller's seat.
   const seat = seatOf(providerUsage, caller.sessionId)
@@ -262,13 +259,13 @@ async function launchFor(session: SessionInput, caller: Caller, place: Place, de
   if ('error' in choice) return choice
   const { runner } = choice
   // A child keeps within its caller's policy; an outside app's work on another host, within what it gets here.
-  const permission = caller.sessionId || !place.target
+  const permission = caller.sessionId || !place.host
     ? { mode: caller.permissionMode ? childPermissionMode(caller.permissionMode, session.permission_mode) : session.permission_mode }
     : appModeThere(session.permission_mode)
   if ('error' in permission) return permission
   const permissionMode = permission.mode
-  if (place.target && !permissionMode) return { error: 'The caller’s permission policy is unavailable. Remote work was not started.' }
-  const workspace = place.target ? remoteWorkspace(session) : await localWorkspace(session, deps.ctx?.cwd)
+  if (place.host && !permissionMode) return { error: 'The caller’s permission policy is unavailable. Remote work was not started.' }
+  const workspace = place.host ? remoteWorkspace(session) : await localWorkspace(session, deps.ctx?.cwd)
   if ('error' in workspace) return workspace
   const order: SpawnOrder = {
     codebaseId: caller.codebaseId,
@@ -284,7 +281,7 @@ async function launchFor(session: SessionInput, caller: Caller, place: Place, de
   }
   const attachError = await attachTo(order, session.attachments, deps)
   if (attachError) return { error: attachError }
-  return { ...choice, order, target: place.target }
+  return { ...choice, order, host: place.host }
 }
 
 /**
@@ -306,10 +303,10 @@ function appModeThere(requested: PermissionMode | undefined): Checked<{ mode: Pe
 async function remotePlace(hostRef: string, deps: SessionToolDeps): Promise<Checked<Place>> {
   const caller = reachCallerOf(deps.ctx)
   if (!caller) return { error: 'start_sessions on another host is unavailable before the calling session is initialized.' }
-  const target = await remoteTarget(hostRef, caller)
-  if ('error' in target) return target
-  const targets = await remoteAgentTargets(target.host)
-  return 'error' in targets ? targets : { targets, target }
+  const host = await connectRemoteHost(hostRef, caller)
+  if ('error' in host) return host
+  const targets = await remoteAgentTargets(host)
+  return 'error' in targets ? targets : { targets, host }
 }
 
 interface Workspace {
@@ -317,6 +314,7 @@ interface Workspace {
   worktreeBaseBranch: string | null
   worktreeSiblingBaseBranch?: string | null
   codebaseId?: null
+  isolation?: 'worktree'
 }
 
 /** Bind a session to its Git checkout or let the launcher plan a task folder for a container. */
@@ -325,39 +323,24 @@ async function localWorkspace(session: SessionInput, callerCwd: string | undefin
   if (session.isolation === 'shared') {
     return session.worktree_base_branch ? { error: 'worktree_base_branch requires isolation=worktree.' } : { cwd, worktreeBaseBranch: null }
   }
-  const [root, commit] = await Promise.all([resolveRepoRoot(cwd), getHeadCommit(cwd)])
-  if (root && commit) {
-    const workspace: Workspace = { cwd: resolveHomePath(root), worktreeBaseBranch: session.worktree_base_branch ?? commit }
-    if (session.worktree_base_branch) return workspace
-    workspace.worktreeSiblingBaseBranch = null
-    const ref = await runAsync('git', ['symbolic-ref', '--quiet', 'HEAD'], cwd).catch(() => null)
-    if (!ref?.startsWith('refs/heads/')) return workspace
-    const branchCommit = await runAsync('git', ['rev-parse', '--verify', ref], resolveHomePath(root)).catch(() => null)
-    if (branchCommit === commit) workspace.worktreeSiblingBaseBranch = ref.slice('refs/heads/'.length)
-    return workspace
-  }
-  const folder = resolve(cwd)
-  if (root || await holdsTooMuch(folder) || !await isContainer(folder)) {
-    return { error: 'An isolated session needs a Git repository with a commit or a folder that contains multiple repositories.' }
-  }
-  const workspace: Workspace = {
-    cwd: resolveHomePath(folder),
-    // HEAD requests worktree setup. A plain member's worktrees use their own defaults.
-    worktreeBaseBranch: session.worktree_base_branch ?? 'HEAD',
-  }
+  const planned = await planIsolatedWorkspace(cwd, session.worktree_base_branch)
+  if ('error' in planned) return planned
+  const workspace: Workspace = planned
   // A different container settles its own codebase in the launcher.
-  if (session.cwd && callerCwd && await realPathOf(folder) !== await realPathOf(resolveHomePath(callerCwd))) workspace.codebaseId = null
+  const isRepository = await resolveRepoRoot(cwd)
+  if (!isRepository && session.cwd && callerCwd && await realPathOf(planned.cwd) !== await realPathOf(resolveHomePath(callerCwd))) workspace.codebaseId = null
   return workspace
 }
 
-/** A path on the other host: it is resolved there, never here. */
+/** A path on the other host: it is resolved there, never here. That host
+ *  reads its own checkout, so it plans the worktree of an isolated session. */
 function remoteWorkspace(session: SessionInput): Checked<Workspace> {
   if (session.isolation === 'shared' && session.worktree_base_branch) return { error: 'worktree_base_branch requires isolation=worktree.' }
-  if (session.isolation === 'worktree' && (!session.cwd || !session.worktree_base_branch)) {
-    return { error: 'An isolated session on another host needs cwd and worktree_base_branch on that host.' }
-  }
+  if (session.isolation === 'worktree' && !session.cwd) return { error: 'An isolated session on another host needs cwd on that host.' }
   // oxlint-disable-next-line solus/require-resolved-cwd -- a path on the other host is resolved there; here it would name this host's home.
-  return { cwd: session.cwd || NEW_CHAT_DIRECTORY, worktreeBaseBranch: session.worktree_base_branch ?? null }
+  const workspace: Workspace = { cwd: session.cwd || NEW_CHAT_DIRECTORY, worktreeBaseBranch: session.worktree_base_branch ?? null }
+  if (session.isolation === 'worktree') workspace.isolation = 'worktree'
+  return workspace
 }
 
 /** Why a session runs on the fallback model. */
@@ -372,7 +355,7 @@ function formatReceipt(launches: readonly Launch[], outcomes: readonly Checked<S
   const head = `Started ${outcomes.filter((outcome) => !('error' in outcome)).length} of ${outcomes.length} sessions.`
   const lines = outcomes.map((outcome, item) => {
     const { order, runner, fallbackFrom } = launches[item]!
-    const host = launches[item]!.target?.host
+    const { host } = launches[item]!
     const name = order.title ? ` "${order.title}"` : ''
     if ('error' in outcome) return `${item + 1}.${name} Not started: ${outcome.error}`
     const { provider } = runner

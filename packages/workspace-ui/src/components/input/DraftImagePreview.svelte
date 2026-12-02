@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import { ChevronLeft, ChevronRight, Eraser, Pencil, Undo2, X } from "@lucide/svelte";
   import { Button } from "../ui/button";
   import { Toggle } from "../ui/toggle";
@@ -25,7 +26,7 @@
   ];
   let dialog: HTMLDialogElement;
   let image: HTMLImageElement;
-  let pencil = $state<HTMLButtonElement>();
+  let annotateButton = $state<HTMLElement | null>(null);
   let drawing: DraftImageDrawing | undefined;
   let dimensions = $state<{ width: number; height: number } | null>(null);
   let editing = $state(false);
@@ -42,15 +43,16 @@
     onClose();
   }
 
-  /** Leaves drawing mode. The marks are discarded; the image does not change. */
-  function exitEdit() {
+  /** Leaves drawing mode and stays on the image. The marks are discarded. */
+  async function exitEdit() {
     if (isSaving) return;
     editing = false;
     hasMarks = false;
     erases = false;
     error = "";
     drawing = undefined;
-    pencil?.focus();
+    await tick();
+    annotateButton?.focus();
   }
 
   function navigate(direction: -1 | 1) {
@@ -71,10 +73,11 @@
     hasMarks = drawing?.hasMarks ?? false;
   }
 
+  /** Done: keep the marks and close the preview in one step. */
   async function save() {
     if (!editing || isSaving) return;
     if (!drawing || !hasMarks || !onSave) {
-      exitEdit();
+      close();
       return;
     }
     const currentDrawing = drawing;
@@ -83,7 +86,7 @@
     try {
       await onSave(() => currentDrawing.flatten(image));
       isSaving = false;
-      exitEdit();
+      close();
     } catch (cause) {
       error = cause instanceof Error ? cause.message : "The drawing could not be saved. Try again or cancel.";
     } finally {
@@ -91,13 +94,22 @@
     }
   }
 
+  /** Keys while the image is only shown: arrows step, D starts annotating. */
+  function handlePreviewKeys(event: KeyboardEvent) {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === "ArrowLeft") navigate(-1);
+    else if (event.key === "ArrowRight") navigate(1);
+    else if (event.key.toLowerCase() === "d" && onSave && dimensions && !isSaving) {
+      event.preventDefault();
+      editing = true;
+    }
+  }
+
   function handleKeys(event: KeyboardEvent) {
     if (event.isComposing || event.defaultPrevented) return;
     const mod = event.metaKey || event.ctrlKey;
     if (!editing) {
-      if (mod || event.altKey) return;
-      if (event.key === "ArrowLeft") navigate(-1);
-      else if (event.key === "ArrowRight") navigate(1);
+      handlePreviewKeys(event);
       return;
     }
     if (isSaving) return;
@@ -127,20 +139,19 @@
   class="@container m-0 size-full max-h-none max-w-none items-center justify-center overflow-hidden border-0 bg-transparent p-0 text-white backdrop:media-backdrop open:flex"
   oncancel={(event) => {
     event.preventDefault();
-    if (editing) exitEdit();
-    else close();
+    close();
   }}
   onclick={(event) => { if (event.target === event.currentTarget && !editing) close(); }}
   onkeydown={handleKeys}
 >
   <button
     type="button"
-    aria-label={editing ? "Cancel drawing" : "Close image preview"}
-    title={editing ? "Cancel drawing (Esc)" : "Close (Esc)"}
+    aria-label="Close image preview"
+    title="Close (Esc)"
     class="absolute top-3 right-3 z-20 grid size-10 place-items-center rounded-lg border border-white/15 bg-black/60 text-white hover:bg-black/80 focus-visible:outline-2 focus-visible:outline-white disabled:opacity-50"
     disabled={isSaving}
     {@attach (element) => element.focus()}
-    onclick={() => (editing ? exitEdit() : close())}
+    onclick={close}
   ><X size={20} /></button>
 
   {#if position && position.count > 1}
@@ -185,12 +196,24 @@
             </div>
             <Button variant="ghost" size="sm" class="text-[length:inherit]" aria-label="Undo" title="Undo (⌘Z)"
               disabled={!hasMarks || isSaving} onclick={undo}><Undo2 /><span class="@max-[40rem]:sr-only">Undo</span></Button>
-            <Button size="sm" class="text-[length:inherit]" disabled={isSaving}
+            <Button variant="ghost" size="sm" class="text-[length:inherit]" title="Leave drawing without saving"
+              disabled={isSaving} onclick={() => void exitEdit()}>Cancel</Button>
+            <Button size="sm" class="text-[length:inherit]" title="Save and close (Enter)" disabled={isSaving}
               {@attach (element: HTMLElement) => element.focus()}
               onclick={() => void save()}>{isSaving ? "Saving…" : "Done"}</Button>
           </div>
           {#if error}<p role="alert" class="px-2 pb-1 text-chrome-dense text-destructive">{error}</p>{/if}
         </div>
+      {:else if onSave}
+        <!-- Annotate sits where the drawing toolbar opens, so the toolbar takes its place. -->
+        <Button
+          bind:ref={annotateButton}
+          size="sm"
+          class="absolute bottom-full left-1/2 z-10 mb-2 -translate-x-1/2 text-workspace-chrome font-medium shadow-lg"
+          title="Annotate (D)"
+          disabled={!dimensions || isSaving}
+          onclick={() => (editing = true)}
+        ><Pencil />Annotate<kbd class="-mr-0.5 rounded bg-black/15 px-1 font-sans text-[0.6875rem] leading-4">D</kbd></Button>
       {/if}
       <img
         bind:this={image}
@@ -224,18 +247,6 @@
       <span class="min-w-0 truncate">{label}</span>
       {#if position && position.count > 1}
         <span class="shrink-0 tabular-nums">({position.index + 1}/{position.count})</span>
-      {/if}
-      {#if onSave}
-        <button
-          bind:this={pencil}
-          type="button"
-          aria-label="Draw on image"
-          title="Draw on image"
-          aria-pressed={editing}
-          class="grid size-6 shrink-0 place-items-center rounded-md text-white/80 hover:bg-white/15 hover:text-white aria-pressed:bg-primary aria-pressed:text-primary-foreground focus-visible:outline-2 focus-visible:outline-white disabled:opacity-50"
-          disabled={!dimensions || isSaving}
-          onclick={() => (editing ? exitEdit() : (editing = true))}
-        ><Pencil size={14} /></button>
       {/if}
     </div>
     {#if error && !editing}<p role="alert" class="mt-1 text-workspace-chrome text-red-300">{error}</p>{/if}

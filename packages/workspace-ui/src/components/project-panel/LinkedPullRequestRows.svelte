@@ -6,6 +6,7 @@
     EyeOff as EyeOffIcon,
     FileDiff as FileDiffIcon,
     GitBranch as GitBranchIcon,
+    GitMerge as GitMergeIcon,
     Glasses as EyeglassesIcon,
     Globe as GlobeIcon,
     History as HistoryIcon,
@@ -419,9 +420,15 @@
       : [primary?.label, blockerNote].filter(Boolean).join(". ") || undefined,
   );
 
-  // Auto-merge is the one move drawn as a glyph: its word is the longest on
-  // the line, and the rail is narrow. Its tooltip names it.
+  // Merge and auto-merge are drawn as glyphs: the rail is narrow, and the
+  // tooltip names the move. A merge keeps its glyph after it lands. Each
+  // move shows a spinner while it runs; the tooltip says what it does.
+  const isMoveRunning = $derived(!merged && (merging || refreshingBeforeMerge));
   const isAutoMergeMove = $derived(primary?.kind === "enable-auto-merge" && !merged);
+  const isMergeMove = $derived(merged || primary?.kind === "merge");
+  const glyphMoveLabel = $derived(
+    merged ? "Merged" : isMoveRunning ? moveLabel : primary?.label,
+  );
 
   function runNextMove() {
     if (!primary || merging || merged) return;
@@ -564,19 +571,23 @@
                 ? 'text-(--solus-status-error)'
                 : 'text-(--solus-status-complete)'}"
             disabled={!primary || merging || merged}
-            aria-label={isAutoMergeMove ? primary?.label : undefined}
+            aria-label={isMoveRunning || isAutoMergeMove || isMergeMove ? glyphMoveLabel : undefined}
             onclick={runNextMove}
           >
-            {#if isAutoMergeMove}
-              {#if merging}<SpinnerIcon size={14} class="motion-safe:animate-spin" />{:else}<AutoMergeIcon size={14} />{/if}
+            {#if isMoveRunning}
+              <SpinnerIcon size={14} class="motion-safe:animate-spin" />
+            {:else if isAutoMergeMove}
+              <AutoMergeIcon size={14} />
+            {:else if isMergeMove}
+              <GitMergeIcon size={14} />
             {:else}
               {moveLabel}
-              {#if primary && nextMoveOpensDraft(primary.kind) && !merging}<ArrowUpRightIcon size={12} />{/if}
+              {#if primary && nextMoveOpensDraft(primary.kind)}<ArrowUpRightIcon size={12} />{/if}
             {/if}
           </button>
         {/snippet}
       </TooltipUI.Trigger>
-      <TooltipUI.Content value={moveTooltip} />
+      <TooltipUI.Content value={merged ? "Merged" : moveTooltip} />
     </TooltipUI.Root>
   {:else if armedLabel}
     <!-- Auto-merge is on: the same glyph, tinted, where the move would stand. -->

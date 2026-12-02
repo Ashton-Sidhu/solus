@@ -72,20 +72,6 @@ async function reusableCheckout(
   }
 }
 
-async function cleanLegacyReviewArtifacts(checkoutPath: string): Promise<void> {
-  try {
-    // Managed checkouts are host-owned exact revisions. Remove only untracked
-    // Solus guide files left by older versions; tracked repository content is
-    // never touched by git clean.
-    await runAsync('git', ['clean', '-fdx', '--', '.solus/review'], checkoutPath)
-  } catch (error) {
-    log.warn('managed_pr_checkout_legacy_review_cleanup_failed', {
-      checkoutPath,
-      error: String(error),
-    })
-  }
-}
-
 /**
  * Materialize an exact external pull-request revision in host-managed storage.
  * The clone and both exact revision fetches are partial (`PARTIAL_CLONE_ARGS`):
@@ -101,7 +87,6 @@ async function materializeManagedPrCheckout(
   const checkoutPath = managedPrCheckoutPath(repo, target, options.root)
   const existing = await reusableCheckout(checkoutPath, target)
   if (existing) {
-    await cleanLegacyReviewArtifacts(checkoutPath)
     log.info('managed_pr_checkout_reused', {
       host: repo.host,
       owner: repo.owner,

@@ -22,9 +22,11 @@
     /** The person saved values before: an empty field keeps them. */
     hasSavedValues?: boolean;
     disabled?: boolean;
+    /** In the command field's popover: the heading and its hint are for screen readers only. */
+    isCompact?: boolean;
   }
 
-  let { form, idPrefix, showValues = false, hasSavedValues = false, disabled = false }: Props = $props();
+  let { form, idPrefix, showValues = false, hasSavedValues = false, disabled = false, isCompact = false }: Props = $props();
 
   /** The rows whose value the person chose to show. */
   const shown = new SvelteSet<number>();
@@ -64,7 +66,7 @@
 </script>
 
 <div class="flex flex-col gap-2">
-  <div class="flex flex-col gap-0.5">
+  <div class="flex flex-col gap-0.5 {isCompact ? 'sr-only' : ''}">
     <span id="{idPrefix}-label" class="text-workspace-chrome font-medium text-foreground">Environment variables</span>
     <p id="{idPrefix}-hint" class="text-chrome-dense text-(--solus-text-secondary)">
       {showValues ? "Each value is a secret that only you can use." : "The names only. Each person gives their own values."}

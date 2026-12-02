@@ -90,8 +90,8 @@ describe('async session creation', () => {
     startup.resolve({ sessionId: orders[0]!.sessionId! })
     await drain()
     const run = { sessionId: orders[0]!.sessionId!, runId: 'child-run', exchangeIds: [accepted.exchangeId] }
-    orchestrator.runStarted(run)
-    orchestrator.runSettled({ ...run, provider: 'codex', outcome: 'completed', resultText: 'Review passed.' })
+    orchestrator.received.runStarted(run)
+    orchestrator.received.runSettled({ ...run, provider: 'codex', outcome: 'completed', resultText: 'Review passed.' })
     await drain()
     expect(prompts).toHaveLength(1)
     expect(prompts[0]).toContain('Review passed.')
@@ -124,8 +124,8 @@ describe('a failed run reports why it failed', () => {
 
   test('its own error, never the previous turn\'s reply', async () => {
     const { orchestrator, accepted, run, drain } = await startedChild('Earlier work is done.')
-    orchestrator.runStarted(run)
-    orchestrator.runSettled({ ...run, provider: 'codex', outcome: 'failed', error: 'spawn ENOENT' })
+    orchestrator.received.runStarted(run)
+    orchestrator.received.runSettled({ ...run, provider: 'codex', outcome: 'failed', error: 'spawn ENOENT' })
     await drain()
     expect(orchestrator.readExchange('parent', accepted.exchangeId)).toMatchObject({
       state: 'settled', outcome: 'failed', report: { reply: 'The turn ended with an error: spawn ENOENT' },
@@ -135,7 +135,7 @@ describe('a failed run reports why it failed', () => {
   test('a run that could not start reports the reason', async () => {
     const { orchestrator, accepted, run, drain } = await startedChild('Earlier work is done.')
     const reason = 'The turn could not start: The working directory /gone no longer exists.'
-    orchestrator.runCancelled(run, 'failed', reason)
+    orchestrator.received.runCancelled(run, 'failed', reason)
     await drain()
     expect(orchestrator.readExchange('parent', accepted.exchangeId)).toMatchObject({
       state: 'settled', outcome: 'failed', report: { reply: reason },

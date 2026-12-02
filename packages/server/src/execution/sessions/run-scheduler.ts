@@ -8,13 +8,10 @@ import { AUTO_MODEL_ID } from '@solus/contracts/model-routing'
 import { createLogger } from '../../logger'
 import type { AgentTool } from '../agents/tools/agent-tool'
 import { solusToolbox } from '../agents/tools/solus-toolbox'
-import { runInputFromContext } from '../agents/run-input'
-import { actingPreferences } from '../person-settings'
-import { getIndexedSession } from '../../db/session-indexer'
 import { resolveSessionLineageById } from '../../data/sessions/session-lineage'
 import type { BackendSession, NormalizedEvent, IpcContext, QueuedPromptSnapshot, QueuedPromptReason, SessionRunInput } from '@solus/contracts/types'
-import { isSessionBusyStatus, isSteerableStatus, MODEL_PROFILES } from '@solus/contracts/types'
-import { HOST_ACTOR, type Actor } from '../../admission/actor'
+import { isSessionBusyStatus, isSteerableStatus } from '@solus/contracts/types'
+import type { Actor } from '../../admission/actor'
 import type { ActivityKind } from '@solus/contracts/activity'
 import { sameUser } from '@solus/contracts/user'
 import type { SessionRuntime, SessionRunRequest, SessionRunLifecycle } from '../session-runtime'
@@ -30,7 +27,6 @@ const MAX_QUEUE_DEPTH = 32
  */
 export class RunScheduler {
   readonly requestQueue: SessionRequestQueue
-  readonly applyingQueuedSwitch = new Set<string>()
   private readonly reservedQueueEntries = new Set<string>()
 
   constructor(private readonly rt: SessionRuntime, runLedger: RunLedger | undefined) {
@@ -68,15 +64,7 @@ export class RunScheduler {
       position?: 'first' | 'last'
     },
   ): SessionRunLifecycle {
-    // A prompt keeps the provider it was sent with (plans/021). Behind a
-    // deprecated queued switch from an older client, it takes that switch's
-    // provider: such a client sends the provider it had before the switch.
-    const target = this.requestQueue.lastSwitchInput(metadata.sessionId)
-    if (target) {
-      run.input = { ...run.input, provider: target.provider, agentSessionId: null, model: target.model,
-        preferredModel: target.preferredModel, reasoningEffort: target.reasoningEffort,
-        contextWindow: target.contextWindow, fastMode: target.fastMode }
-    }
+    // A prompt keeps the provider it was sent with (plans/021).
     const requestedInput = { ...run.input }
     const { options } = run
     const queueKey = metadata.sessionId
@@ -134,7 +122,7 @@ export class RunScheduler {
     this.rt.publish(queueKey, queuedEvent)
     this.publishQueue(queueKey)
     const queuedExchanges = this.rt.runExchanges(run)
-    if (queuedExchanges) this.rt.orchestration?.runQueued(queuedExchanges)
+    if (queuedExchanges) this.rt.orchestration?.received.runQueued(queuedExchanges)
 
     const done = queuedDone.then(() => ({}))
     void done.catch(() => {})
@@ -185,16 +173,11 @@ export class RunScheduler {
   async sessionQueueChange(ctx: IpcContext, input: SessionQueueMutation, actor: Actor): Promise<SessionQueueSnapshot> {
     const sessionId = this.rt.sessionIdForCtx(ctx)
     if (!sessionId) throw new Error('A session is required to change its queue.')
-    const mutation = sessionQueueMutationSchema.parse(input)
-    if (mutation.kind !== 'switch') return this.changeSessionQueue(sessionId, mutation, actor)
-    await this.queueProviderSwitch(sessionId, runInputFromContext(ctx, actingPreferences(ctx.session.organizationId)), mutation, actor)
-    this.publishQueue(sessionId)
-    return this.queueSnapshot(sessionId)
+    return this.changeSessionQueue(sessionId, sessionQueueMutationSchema.parse(input), actor)
   }
 
-  /** A queue change by session id, for a person's client and an agent's tool.
-   *  The deprecated provider switch needs a client's run input, so only a client sends it. */
-  async changeSessionQueue(sessionId: string, mutation: Exclude<SessionQueueMutation, { kind: 'switch' }>, actor: Actor): Promise<SessionQueueSnapshot> {
+  /** A queue change by session id, for a person's client and an agent's tool. */
+  async changeSessionQueue(sessionId: string, mutation: SessionQueueMutation, actor: Actor): Promise<SessionQueueSnapshot> {
     if (mutation.kind === 'resume') {
       const entries = this.requestQueue.get(sessionId) ?? []
       if (entries.some((entry) => this.reservedQueueEntries.has(entry.queueId))) throw new Error('A queue change is still being applied. Try Resume after it finishes.')
@@ -232,7 +215,7 @@ export class RunScheduler {
   }
 
   private async changeQueueEntry(entry: QueuedRequest,
-    mutation: Exclude<SessionQueueMutation, { kind: 'switch' | 'resume' }>, actor: Actor, policy?: WorkPolicy): Promise<void> {
+    mutation: Exclude<SessionQueueMutation, { kind: 'resume' }>, actor: Actor, policy?: WorkPolicy): Promise<void> {
     if (mutation.kind === 'remove') {
       this.cancelQueued(entry.sessionId, entry.queueId, actor)
       this.processQueueForSession(entry.sessionId)
@@ -243,7 +226,7 @@ export class RunScheduler {
       this.requestQueue.edit(entry, mutation, undefined, this.defaultModelForEdit(entry, mutation, policy))
       this.recordHeldPromptChange(entry, actor, 'edited')
     } else {
-      if (entry.kind === 'provider_switch' || entry.held) throw new Error('Resume the queue before steering a prompt.')
+      if (entry.held) throw new Error('Resume the queue before steering a prompt.')
       const active = this.rt.activeSessions.get(entry.sessionId)
       if (!active?.agentSessionId || !isSteerableStatus(active.status)) throw new Error('There is no active turn to steer.')
       if (entry.run.input.provider !== active.backendId) throw new Error('A prompt cannot steer across a queued provider switch.')
@@ -286,55 +269,6 @@ export class RunScheduler {
     return metadata.defaultModel
   }
 
-  /** @deprecated plans/021: a provider change happens when a prompt on another
-   *  provider starts. Kept for one release for clients that still queue a switch. */
-  private async queueProviderSwitch(sessionId: string, sourceInput: SessionRunInput, mutation: Extract<SessionQueueMutation, { kind: 'switch' }>, actor: Actor): Promise<void> {
-    this.rt.assertNewWorkAllowed()
-    enforce(hostPolicies().forWork(await organizationOfSession(sessionId)).selectionDenial(mutation.provider, mutation.modelConfig.modelId))
-    const backend = this.rt.backendFor(mutation.provider)
-    if (backend.metadata.available === false) throw new Error(backend.metadata.unavailableReason ?? 'This provider is unavailable on the host.')
-    if (mutation.modelConfig.modelId === AUTO_MODEL_ID) throw new Error('Choose a specific model for a provider switch.')
-    const modelId = mutation.modelConfig.modelId ?? backend.metadata.defaultModel
-    const profile = MODEL_PROFILES[mutation.provider]?.[modelId]
-    if (modelId && !profile && !backend.metadata.models.some((model) => model.id === modelId)) throw new Error('This model is unavailable for the selected provider.')
-    if (profile && (!profile.reasoningLevels.includes(mutation.modelConfig.reasoningEffort)
-      || mutation.modelConfig.fastMode && !profile.supportsFastMode
-      || mutation.modelConfig.contextWindow !== null && !profile.contextWindows.includes(mutation.modelConfig.contextWindow))) {
-      throw new Error('These options are unavailable for the selected model.')
-    }
-    let depth = 0
-    for (const queue of this.requestQueue.values()) depth += queue.length
-    if (depth >= MAX_QUEUE_DEPTH) throw new Error('Request queue full — back-pressure')
-    const config = mutation.modelConfig
-    const input = { ...sourceInput }
-    input.provider = mutation.provider
-    input.model = modelId
-    input.preferredModel = modelId || null
-    input.reasoningEffort = config.reasoningEffort
-    input.contextWindow = config.contextWindow
-    input.fastMode = config.fastMode
-    const text = `Switch to ${mutation.provider}${config.modelId ? ` · ${config.modelId}` : ''}`
-    const entry: QueuedRequest = {
-      queueId: crypto.randomUUID(), sessionId, kind: 'provider_switch', prompt: text,
-      enqueuedAt: Date.now(), reason: 'busy', held: true, resolve: () => {}, reject: () => {},
-      run: { sessionId, target: { kind: 'session', sessionId }, input, tools: [], actor,
-        options: { prompt: '', displayPrompt: text } },
-    }
-    // Reserve delivery order before the asynchronous seat check.
-    this.requestQueue.enqueue(entry)
-    this.reservedQueueEntries.add(entry.queueId)
-    try { await this.rt.seatForTurn(actor, mutation.provider) } catch (error) {
-      entry.error = error instanceof Error ? error.message : String(error)
-      this.requestQueue.save(sessionId)
-      this.publishQueue(sessionId)
-      throw error
-    } finally { this.reservedQueueEntries.delete(entry.queueId) }
-    entry.held = false
-    this.requestQueue.save(sessionId)
-    this.publishQueue(sessionId)
-    this.processQueueForSession(sessionId)
-  }
-
   private rebindQueue(sessionId: string): void {
     const active = this.rt.activeSessions.get(sessionId)
     const first = this.requestQueue.get(sessionId)?.[0]
@@ -343,39 +277,6 @@ export class RunScheduler {
     const current = active?.runInput ?? (first && first.run.input.provider === provider ? first.run.input : first?.requestedInput ?? first?.run.input)
     if (current) this.requestQueue.rebind(sessionId, { ...current, provider: provider ?? current.provider,
       agentSessionId: active?.agentSessionId ?? lineage?.providerSessionId ?? current.agentSessionId })
-  }
-
-  private async applyQueuedProviderSwitch(entry: QueuedRequest): Promise<void> {
-    const sessionId = entry.sessionId
-    this.applyingQueuedSwitch.add(sessionId)
-    try {
-      const target = entry.run.input
-      const session = this.rt.activeSessions.get(sessionId)
-      const current = resolveSessionLineageById(sessionId)?.active
-      const threadId = session?.agentSessionId ?? current?.providerSessionId ?? target.agentSessionId
-      const sourceProvider = session?.backendId ?? current?.provider ?? getIndexedSession(threadId ?? '')?.provider
-      if (sourceProvider && threadId && sourceProvider !== target.provider) {
-        // Check the incoming budget before committing a provider change.
-        await this.rt.handoffs.assertHandoffFits(threadId, sourceProvider, target, this.requestQueue.get(sessionId)?.[0]?.run.options.prompt ?? '', session?.status)
-      }
-      const result = sourceProvider === target.provider
-        ? null : await this.rt.handoffs.switchSessionProvider(sessionId, target.provider, threadId, entry.run.actor ?? HOST_ACTOR)
-      const active = this.rt.activeSessions.get(sessionId)
-      if (active) active.runInput = { ...target, agentSessionId: result ? result.restoredSessionId ?? null : threadId ?? null }
-      this.requestQueue.settle(entry)
-      this.requestQueue.rebind(sessionId, { ...target, agentSessionId: result ? result.restoredSessionId ?? null : threadId ?? null })
-      this.rt.publish(sessionId, { type: 'provider_switch_applied', provider: target.provider,
-        modelConfig: { modelId: target.preferredModel, reasoningEffort: target.reasoningEffort, contextWindow: target.contextWindow, fastMode: target.fastMode }, result })
-    } catch (error) {
-      try { this.requestQueue.settle(entry, error instanceof Error ? error.message : String(error)) } catch (saveError) {
-        this.requestQueue.holdUncertain(entry, `The host could not save the result. Check its history before resuming: ${String(saveError)}`)
-        log.error('queue_settlement_save_failed', { sessionId, queueId: entry.queueId, error: String(saveError) })
-      }
-    } finally {
-      this.applyingQueuedSwitch.delete(sessionId)
-      this.publishQueue(sessionId)
-      this.processQueueForSession(sessionId)
-    }
   }
 
   cancelQueuedPrompt(ctx: IpcContext, queueId: string, actor: Actor): boolean {
@@ -449,16 +350,14 @@ export class RunScheduler {
   }
 
   private isQueuedRequestReady(req: QueuedRequest): boolean {
-    if (req.held || this.applyingQueuedSwitch.has(req.sessionId)) return false
+    if (req.held) return false
     if (this.rt.statuses.isStoppingProviderRun(req.sessionId)) return false
     if (this.rt.turns.stoppable(req.sessionId)?.phase.phase === 'starting') return false
-    const isProviderSwitch = req.kind === 'provider_switch'
-    if (isProviderSwitch && this.rt.statuses.isSessionBusy(req.sessionId)) return false
     // A change on the same provider must wait if it needs a new query with
     // different settings. A handoff starts a different provider thread.
     const session = this.rt.activeSessions.get(req.sessionId)
     if (session?.agentSessionId && session.backendId === req.run.input.provider
-      && (isProviderSwitch || (req.hasEditedModel && hasOpenBackgroundQuery(session, this.rt.backgroundTasks) && !usesActiveModel(req.run.input, session.runInput)))
+      && req.hasEditedModel && hasOpenBackgroundQuery(session, this.rt.backgroundTasks) && !usesActiveModel(req.run.input, session.runInput)
       && this.rt.backendFor(session.backendId).isSessionRunning(session.agentSessionId)) return false
     if (req.reason !== 'rate_limit') return true
     if (!req.rateLimitSessionId) return true
@@ -493,10 +392,6 @@ export class RunScheduler {
     log.info('queued_request_processing', { queueId: req.queueId })
 
     this.rt.publish(req.sessionId, { type: 'prompt_dequeued', queueId: req.queueId })
-    if (req.kind === 'provider_switch') {
-      void this.applyQueuedProviderSwitch(req)
-      return true
-    }
 
     const reqInput = req.run.input
     const dispatchSession = this.rt.activeSessions.get(req.sessionId)
@@ -547,7 +442,7 @@ export class RunScheduler {
       .filter((entry) => entry.run.options.via !== 'session-report' && entry.run.options.via !== 'question-answer')
       .map((r) => ({
         queueId: r.queueId,
-        kind: r.kind ?? 'prompt', revision: r.revision ?? 0, held: r.held, error: r.error,
+        revision: r.revision ?? 0, held: r.held, error: r.error,
         provider: r.run.input.provider,
         modelConfig: { modelId: r.run.input.preferredModel, reasoningEffort: r.run.input.reasoningEffort, contextWindow: r.run.input.contextWindow, fastMode: r.run.input.fastMode },
         attachments: r.run.options.queueAttachments,

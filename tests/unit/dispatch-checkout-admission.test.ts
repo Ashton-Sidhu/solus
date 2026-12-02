@@ -7,6 +7,7 @@ import { DatabaseSync } from './helpers/bun-sqlite'
 import type { DispatchRepository, IpcContext } from '@solus/contracts/types'
 import type { SessionRunRequest } from '@solus/server/execution/session-runtime'
 import type { HostOrganizationsResponse, HostRegistration } from '@solus/contracts/uplink'
+import { NO_EXCHANGES } from './helpers/session-handler-orchestration'
 
 mock.module('node:sqlite', () => ({ DatabaseSync }))
 
@@ -148,7 +149,7 @@ async function harness(projectsFolder = 'projects') {
         watchers: { watches: new Map(), watchSession: () => {} },
         launcher: { dispatchCheckoutPathOf: setup.dispatchCheckoutPathOf },
       } as never,
-      orchestrator: { mayAnswer: () => true },
+      ...NO_EXCHANGES,
       agentIdFromContext: () => 'codex',
       shares,
     },

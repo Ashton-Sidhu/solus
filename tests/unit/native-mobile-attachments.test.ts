@@ -204,7 +204,7 @@ describe('native attachments in a conversation', () => {
     const inlineFiles: string[] = []
     const api = new FakeApi()
       .on('watchSession', () => ({}))
-      .on('serverGetCapabilities', () => ({ promptImageRefs: true, attachStreamUpload: true }))
+      .on('serverGetCapabilities', () => ({ attachUpload: true, attachStreamUpload: true }))
       .on('attachUpload', (ctx: IpcContext, request: AttachmentUploadRequest) => {
         inlineFiles.push(request.name)
         uploadContexts.push(ctx)
@@ -266,7 +266,7 @@ describe('native send while an attachment uploads', () => {
     const uploads: Array<{ resolve: (path: string) => void; reject: (error: Error) => void }> = []
     const api = new FakeApi()
       .on('watchSession', () => ({}))
-      .on('serverGetCapabilities', () => ({ promptImageRefs: true }))
+      .on('serverGetCapabilities', () => ({ attachUpload: true }))
       .on('attachUpload', (_ctx: IpcContext, request: AttachmentUploadRequest) =>
         new Promise<string>((resolve, reject) => { uploads.push({ resolve: () => resolve(`/h/${request.name}`), reject }) }))
       .on('prompt', () => ({ disposition: 'started' }))

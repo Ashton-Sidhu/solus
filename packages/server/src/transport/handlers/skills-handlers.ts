@@ -1,8 +1,11 @@
 import { appendFile } from 'fs/promises'
+import { z } from 'zod'
 import path from 'path'
 import type { SessionRuntime } from '../../execution/session-runtime'
-import { searchSkills, installSkill, listInstalledSkills, removeSkill } from '../../skills/skills-provider'
+import { searchSkills, installSkill, listInstalledSkills, listSourceSkills, removeSkill } from '../../skills/skills-provider'
 import type { MemberSkillHomes } from '../../skills/skills-cli'
+import type { SkillProgress } from '../../skills/source-skills'
+import type { HostEventPublisher } from '../events/host-event-publisher'
 import type { SeatStore } from '../../execution/seats/seat-manager'
 import { projectScopeOf } from '@solus/contracts/types'
 import { expandHome } from '../../files/host-path'
@@ -40,8 +43,21 @@ function memberSkillHomes(ctx: HandlerCtx, seats: SeatStore): MemberSkillHomes |
   }
 }
 
-/** Registers the opt-in skills.sh registry handlers (Settings → Skills). */
-export function registerSkillsHandlers(server: SolusServer, deps: { sessionRuntime: SessionRuntime; seats: SeatStore }): void {
+/** A client names its call so it can tell its own progress apart; anything else is not a name. */
+const operationIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,100}$/)
+/** A token is checked in full where it is used (`githubTokenEnv`); here only its type and size. */
+const githubTokenSchema = z.string().max(300).optional()
+
+/** Progress of one call, sent only to the client that made it and named it. */
+function progressFor(events: HostEventPublisher, ctx: HandlerCtx, operationId: string | undefined): SkillProgress {
+  const clientId = ctx.clientId
+  const parsed = operationIdSchema.safeParse(operationId)
+  if (!clientId || !parsed.success) return () => {}
+  return (event) => { void events.publish(clientId, 'skills.progressed', { operationId: parsed.data, ...event }) }
+}
+
+/** Registers the opt-in skills handlers (Settings → Skills): skills.sh, GitHub repositories, and websites. */
+export function registerSkillsHandlers(server: SolusServer, deps: { sessionRuntime: SessionRuntime; seats: SeatStore; events: HostEventPublisher }): void {
   server.register('skillsList', (_args, ctx) => listInstalledSkills(memberSkillHomes(ctx, deps.seats)))
 
   server.register('skillsRemove', async ([name], ctx) => {
@@ -55,12 +71,20 @@ export function registerSkillsHandlers(server: SolusServer, deps: { sessionRunti
     return searchSkills(query)
   })
 
+  server.register('skillsFromSource', ([source, operationId, githubToken], ctx) =>
+    listSourceSkills(z.string().max(2000).parse(source), progressFor(deps.events, ctx, operationId), githubTokenSchema.parse(githubToken)))
+
   server.register('skillsInstall', async (args, ctx) => {
-    const [id] = args
+    const [id, operationId, githubToken] = args
+    const progress = progressFor(deps.events, ctx, operationId)
     // Always install into every active provider — the cross-provider opt-in goal.
     const agents = deps.sessionRuntime.getBackendIds()
-    const result = await installSkill(id, agents, memberSkillHomes(ctx, deps.seats))
-    if (result.ok) await deps.sessionRuntime.history.refreshPluginCommands()
+    progress({ phase: 'installing', agents })
+    const result = await installSkill(id, agents, memberSkillHomes(ctx, deps.seats), githubTokenSchema.parse(githubToken))
+    if (result.ok) {
+      progress({ phase: 'finishing' })
+      await deps.sessionRuntime.history.refreshPluginCommands()
+    }
     return result
   })
 

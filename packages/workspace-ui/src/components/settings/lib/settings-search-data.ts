@@ -134,11 +134,6 @@ export const appearanceSettings: SettingItem[] = [
     keywords: ["dark", "light", "appearance", "mode", "system"],
   },
   {
-    id: "syntax-theme",
-    ...settingsDefinitions["appearance.syntax-theme"],
-    keywords: ["syntax", "vscode", "import", "code", "diff", "json", "highlight"],
-  },
-  {
     id: "custom-css",
     ...settingsDefinitions["appearance.custom-css"],
     keywords: ["theme", "css", "style", "colors", "custom", "restyle"],
@@ -182,7 +177,7 @@ export const appearanceSettings: SettingItem[] = [
   {
     id: "sidebar-rows",
     ...settingsDefinitions["appearance.sidebar-rows"],
-    keywords: ["row", "rows", "layout", "card", "line", "lines", "title", "wrap", "branch", "host", "project", "status", "pull request", "hide", "order", "reorder"],
+    keywords: ["row", "rows", "layout", "card", "line", "lines", "title", "wrap", "branch", "host", "project", "status", "pull request", "hide", "order", "reorder", "hover", "actions", "pin", "snooze", "wake", "archive", "done", "reopen", "rename", "unread", "fork", "tooltip"],
   },
   {
     id: "sidebar-motion",

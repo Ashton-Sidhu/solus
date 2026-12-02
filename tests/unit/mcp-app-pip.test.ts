@@ -61,7 +61,9 @@ test('one app floats over a conversation, and its turn stays mounted wherever th
   const virtualizer = svelteModule(region + 'lib/transcript-virtualizer.svelte.ts', 'virtualizer', [["'./transcript-geometry'", JSON.stringify(geometry)]])
   const disclosure = svelteModule(region + 'lib/transcript-disclosure.svelte.ts', 'disclosure')
   const mcpAppViews = svelteModule(region + 'lib/mcp-app-views.svelte.ts', 'mcp-app-views')
+  const historyWindow = svelteModule(region + 'lib/conversation-history-window.svelte.ts', 'history-window')
   const viewState = svelteModule(region + 'lib/conversation-view-state.svelte.ts', 'view-state', [
+    ["'./conversation-history-window.svelte'", JSON.stringify(historyWindow)],
     ["'./mcp-app-views.svelte'", JSON.stringify(mcpAppViews)],
     ["'./transcript-disclosure.svelte'", JSON.stringify(disclosure)],
     ["'./transcript-virtualizer.svelte'", JSON.stringify(virtualizer)],
@@ -127,6 +129,22 @@ test('one app floats over a conversation, and its turn stays mounted wherever th
     saved.returnPip();
     read();
     assert.ok(!view.virtualizer.pinnedKeys.includes('turn-3'), 'a turn given back to its card is no longer kept');
+
+    // WHY: a video in picture in picture lives in its turn. A turn that
+    // unmounts destroys the video and closes the window under the reader.
+    const turn = document.createElement('div');
+    turn.dataset.transcriptTurnId = 'turn-5';
+    const video = document.createElement('video');
+    turn.append(video);
+    content.append(turn);
+    let pictureInPicture = video;
+    Object.defineProperty(document, 'pictureInPictureElement', { configurable: true, get: () => pictureInPicture });
+    read();
+    assert.ok(view.virtualizer.pinnedKeys.includes('turn-5'), 'the turn of a video in picture in picture is kept');
+    pictureInPicture = null;
+    read();
+    assert.ok(!view.virtualizer.pinnedKeys.includes('turn-5'), 'the turn is no longer kept once picture in picture ends');
+    turn.remove();
     disconnect();
   `)
 }, 60_000)

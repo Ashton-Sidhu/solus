@@ -577,7 +577,7 @@ export const solusPrDetail = hostQuery(
         actions: SOLUS_PR_ACTIONS.filter((action) => pr.viewerPermissions.actions.includes(action)),
         comment: pr.viewerPermissions.comment,
         labels: pr.viewerPermissions.manageLabels,
-        editChangeRequest: pr.viewerPermissions.editPullRequest ?? false,
+        editChangeRequest: pr.viewerPermissions.editPullRequest,
         resolve: false,
         verdicts: pr.viewerPermissions.reviewVerdicts,
         requestReviewers: pr.viewerPermissions.requestReviewers,

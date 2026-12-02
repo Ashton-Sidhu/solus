@@ -9,6 +9,7 @@
   import TranscriptCard from "../conversation/TranscriptCard.svelte";
   import { HostVideoPlayer } from "../ui/video-player";
   import {
+    recordingAspectRatio,
     recordingCaption,
     recordingStopNote,
     recordingTitle,
@@ -36,6 +37,7 @@
   const title = $derived(recordingTitle(recording));
   const caption = $derived(recordingCaption(recording));
   const stopNote = $derived(recordingStopNote(recording));
+  const aspectRatio = $derived(recordingAspectRatio(recording) ?? 16 / 9);
   const request = $derived<HostMediaRequest | null>(
     serverId
       ? {
@@ -62,16 +64,15 @@
     <span>{relativeTime(recording.capturedAt)}</span>
   {/snippet}
   {#snippet body()}
-    <!-- The width cap keeps a 16:9 video at most 20rem tall. -->
-    <HostVideoPlayer
-      {request}
-      label={title}
-      class="mx-auto w-full max-w-[35.5rem]"
-    />
+    <!-- The video keeps its own shape, so a phone recording is not a strip
+         in a wide black box. The width follows from a 22rem height cap. -->
+    <div class="mx-auto" style:width={`min(100%, calc(22rem * ${aspectRatio}))`}>
+      <HostVideoPlayer {request} label={title} {aspectRatio} />
+    </div>
     <!-- A limit or a closed page ended it early: the video is shorter than
          the flow may have been, and the reader has to know why. -->
     {#if stopNote}
-      <p class="px-3 py-1.5 text-review-meta text-(--muted-foreground)">
+      <p class="px-1 pt-1.5 text-review-meta text-(--muted-foreground)">
         {stopNote}
       </p>
     {/if}

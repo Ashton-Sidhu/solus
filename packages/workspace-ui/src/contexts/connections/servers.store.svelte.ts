@@ -556,28 +556,61 @@ class ServersStore {
   }
 
   /**
+   * Waits until `serverId` becomes ready or `delayMs` elapses, waking immediately on
+   * readiness transitions so callers do not sit behind a poll timer after a socket opens.
+   */
+  private waitForReadyOrDelay(serverId: string, delayMs: number): Promise<boolean> {
+    if (this.readinessFor(serverId).readiness === 'ready') return Promise.resolve(true)
+    return new Promise<boolean>((resolve) => {
+      const done = (ready: boolean) => {
+        clearTimeout(timer)
+        unsubscribe()
+        resolve(ready)
+      }
+      const unsubscribe = serverConnections.onReadinessChange((changedId, readiness) => {
+        if (readiness === 'ready' && (changedId === serverId || this.readinessFor(serverId).readiness === 'ready')) {
+          done(true)
+        }
+      })
+      const timer = setTimeout(() => done(this.readinessFor(serverId).readiness === 'ready'), Math.max(0, delayMs))
+    })
+  }
+
+  private managedStateOf(serverId: string) {
+    return this.knownHosts.find((server) => server.id === serverId)?.uplink?.managedState
+  }
+
+  private async ensureManagedHostStarted(serverId: string, hostId: string, source: NonNullable<ReturnType<typeof uplinkAccountSource>>): Promise<'ok' | 'started' | 'failed'> {
+    const isFreshRead = Date.now() - this.lastDirectoryReadAt < 500
+    if (!isFreshRead || !this.managedStateOf(serverId)) await this.refreshDirectory()
+    if (!managedHostNeedsStart(this.managedStateOf(serverId))) return 'ok'
+    const lifecycle = await source.startManagedHost(hostId)
+    return !lifecycle || lifecycle === 'failed' || lifecycle === 'deleting' ? 'failed' : 'started'
+  }
+
+  /**
    * Ask managed compute to run when it is stopped or failed, and wait until this
    * client is connected to it (docs/plans/project-model.md §6). The control plane
-   * pushes nothing, so the directory is read again every few seconds until it says
-   * `ready` and the host's catalog supervisor has dialed it. False when the account
-   * cannot start it, it failed, or it did not come up in time.
+   * pushes nothing, so the directory is read again quickly until it says `ready` and
+   * the host's catalog supervisor has dialed it. False when the account cannot start
+   * it, it failed, or it did not come up in time.
    */
   async startManagedHost(serverId: string, opts: { timeoutMs?: number; pollMs?: number } = {}): Promise<boolean> {
     if (this.readinessFor(serverId).readiness === 'ready') return true
     const hostId = this.knownHosts.find((server) => server.id === serverId)?.uplink?.hostId
     const source = uplinkAccountSource()
     if (!hostId || !source) return false
-    await this.refreshDirectory()
-    if (managedHostNeedsStart(this.knownHosts.find((server) => server.id === serverId)?.uplink?.managedState)) {
-      const lifecycle = await source.startManagedHost(hostId)
-      if (!lifecycle || lifecycle === 'failed' || lifecycle === 'deleting') return false
-    }
+    const startOutcome = await this.ensureManagedHostStarted(serverId, hostId, source)
+    if (startOutcome === 'failed') return false
     const deadline = Date.now() + (opts.timeoutMs ?? 180_000)
+    const pollSchedule = [500, 500, 500, 500, 1_000, 1_000, 1_000, 2_000]
+    let needsRefresh = startOutcome === 'started'
     let dialedReady = false
-    while (Date.now() < deadline) {
-      await this.refreshDirectory()
+    for (let attempt = 0; Date.now() < deadline; attempt += 1) {
+      if (attempt > 0 || needsRefresh) await this.refreshDirectory()
+      needsRefresh = false
       if (this.readinessFor(serverId).readiness === 'ready') return true
-      const state = this.knownHosts.find((server) => server.id === serverId)?.uplink?.managedState
+      const state = this.managedStateOf(serverId)
       if (state === 'failed' || state === 'deleting') return false
       // Dials made while the host was still starting left the ladder backed off for
       // up to 30s; the moment it is ready, dial it anew.
@@ -585,7 +618,9 @@ class ServersStore {
         dialedReady = true
         serverConnections.dialNow(serverId)
       }
-      await new Promise((resolve) => setTimeout(resolve, opts.pollMs ?? 3_000))
+      const stepMs = opts.pollMs ?? pollSchedule[Math.min(attempt, pollSchedule.length - 1)]
+      const remaining = deadline - Date.now()
+      if (remaining <= 0 || await this.waitForReadyOrDelay(serverId, Math.min(stepMs, remaining))) break
     }
     return this.readinessFor(serverId).readiness === 'ready'
   }
@@ -600,8 +635,8 @@ class ServersStore {
     serverConnections.dialNow(serverId)
     const deadline = Date.now() + (opts.timeoutMs ?? 30_000)
     while (Date.now() < deadline) {
-      await new Promise((resolve) => setTimeout(resolve, opts.pollMs ?? 500))
-      if (this.readinessFor(serverId).readiness === 'ready') return true
+      const remaining = deadline - Date.now()
+      if (await this.waitForReadyOrDelay(serverId, Math.min(opts.pollMs ?? 500, remaining))) return true
     }
     return false
   }

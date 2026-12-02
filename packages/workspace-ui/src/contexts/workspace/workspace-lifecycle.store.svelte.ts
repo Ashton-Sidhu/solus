@@ -27,6 +27,9 @@ type ChangedFilesScan = typeof import('../../lib/changedFiles')
  */
 let changedFilesScan: ChangedFilesScan | null = null
 const changedFilesScanLoad = import('../../lib/changedFiles').then((module) => (changedFilesScan = module))
+/** How long the host keeps its own list of skills and plugin commands (`PLUGIN_CMD_TTL` on the server). */
+const PLUGIN_COMMANDS_MAX_AGE_MS = 5 * 60 * 1000
+
 function withChangedFilesScan(run: (scan: ChangedFilesScan) => void): void {
   if (changedFilesScan) run(changedFilesScan)
   else void changedFilesScanLoad.then(run)
@@ -89,6 +92,8 @@ export class WorkspaceLifecycleStore {
   /** The last commands read for each source (host, provider, directory): a
    *  session opened on a source another session read takes them without a read. */
   private readonly pluginCommandsBySource = new Map<string, Session['pluginCommands']>()
+  /** When each source's commands were last read, so an old list is read again. */
+  private readonly pluginCommandsReadAt = new Map<string, number>()
   private composerCommands: { source: string; commands: Session['pluginCommands'] } | null = null
   /** Reads still on the wire, by request key. Boot asks for the active tab's
    *  commands from three places within a frame; the later asks join the first.
@@ -251,9 +256,10 @@ export class WorkspaceLifecycleStore {
    * `onlyIfStale`, a session whose commands were already read for this provider
    * and directory keeps them: selecting a tab is not a reason to ask again.
    * Composers also retain their source. Skill edits pass `onlyIfStale: false`;
-   * host, provider, and directory changes each name a new source.
+   * host, provider, and directory changes each name a new source. With
+   * `maxAgeMs`, commands read longer ago than that are read again.
    */
-  async refreshPluginCommands(workingDirectory: string, tabId?: string, opts: { onlyIfStale?: boolean } = {}): Promise<void> {
+  async refreshPluginCommands(workingDirectory: string, tabId?: string, opts: { onlyIfStale?: boolean; maxAgeMs?: number } = {}): Promise<void> {
     const targetTabId = tabId ?? this.deps.registry.activeTabId
     // Slash commands are a checkout's; a run that names no machine (the account
     // origin before one connects) falls to the workspace service, which has none.
@@ -262,7 +268,8 @@ export class WorkspaceLifecycleStore {
     const targetSession = this.deps.registry.sessionFor(targetTabId)
     const provider = targetSession?.run.provider ?? this.deps.settings.activeAgent
     const source = `${serverId}\0${provider}\0${workingDirectory}`
-    if (opts.onlyIfStale !== false && (targetSession
+    const onlyIfStale = this.isOldPluginCommandRead(source, opts.maxAgeMs) ? false : opts.onlyIfStale
+    if (onlyIfStale !== false && (targetSession
       ? this.pluginCommandSources.get(targetSession) === source
       : this.composerCommands?.source === source)) {
       if (this.deps.registry.activeTabId === targetTabId) {
@@ -270,8 +277,8 @@ export class WorkspaceLifecycleStore {
       }
       return
     }
-    if (this.takeKnownPluginCommands(targetTabId, targetSession, source, opts.onlyIfStale)) return
-    if (opts.onlyIfStale === false) {
+    if (this.takeKnownPluginCommands(targetTabId, targetSession, source, onlyIfStale)) return
+    if (onlyIfStale === false) {
       if (targetSession) this.pluginCommandSources.delete(targetSession)
       else this.composerCommands = null
     }
@@ -284,6 +291,26 @@ export class WorkspaceLifecycleStore {
       })
     this.pluginCommandInflight.set(requestKey, { source, promise })
     return promise
+  }
+
+  /**
+   * Opening the `/` menu reads a tab's commands again when they are older than
+   * the host keeps its own copy. No event tells Solus that a skill was added
+   * outside it (from a terminal), so without this the menu never shows it.
+   * A failed read keeps the old list; the next opening tries again.
+   */
+  async refreshOldPluginCommands(tabId?: string): Promise<void> {
+    const targetTabId = tabId ?? this.deps.registry.activeTabId
+    const run = this.deps.registry.sessionFor(targetTabId)?.run ?? this.deps.defaultRunConfig()
+    const directory = checkoutPlace(run)?.path
+    if (!directory) return
+    await this.refreshPluginCommands(directory, targetTabId, { maxAgeMs: PLUGIN_COMMANDS_MAX_AGE_MS }).catch(() => {})
+  }
+
+  /** True when a source's commands were read longer ago than `maxAgeMs`. */
+  private isOldPluginCommandRead(source: string, maxAgeMs: number | undefined): boolean {
+    const readAt = this.pluginCommandsReadAt.get(source)
+    return maxAgeMs !== undefined && readAt !== undefined && Date.now() - readAt > maxAgeMs
   }
 
   /** Give a session the commands another session read for the same source.
@@ -317,6 +344,7 @@ export class WorkspaceLifecycleStore {
       .getPluginCommands(directory, $state.snapshot(ctx))
     if (this.pluginCommandRequests.get(requestKey) !== requestSequence) return
     this.pluginCommandsBySource.set(source, result)
+    this.pluginCommandsReadAt.set(source, Date.now())
     const currentProvider = this.deps.registry.sessionFor(targetTabId)?.run.provider ?? this.deps.settings.activeAgent
     if (`${this.deps.serverIdFor(targetTabId)}\0${currentProvider}\0${workingDirectory}` !== source) return
 

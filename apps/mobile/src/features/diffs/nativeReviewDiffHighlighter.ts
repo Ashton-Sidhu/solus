@@ -1,4 +1,4 @@
-import { tokenizeCode, type HighlightTheme, type TokenizedCode } from "../../lib/highlights";
+import { tokenizeCode, type HighlightScheme, type TokenizedCode } from "../../lib/highlights";
 import type { NativeReviewDiffFile, NativeReviewDiffSource } from "./nativeReviewDiffTypes";
 import type { NativeReviewDiffRow, NativeReviewDiffToken } from "./nativeReviewDiffSurface";
 import { diffHighlightTraceId, traceDiffHighlight } from "./nativeReviewDiffTrace";
@@ -12,7 +12,7 @@ interface NativeReviewDiffLineRow extends NativeReviewDiffRow {
 export interface HighlightNativeReviewDiffVisibleRowsInput {
   readonly rows: ReadonlyArray<NativeReviewDiffRow>;
   readonly files: ReadonlyArray<NativeReviewDiffFile>;
-  readonly scheme: HighlightTheme;
+  readonly scheme: HighlightScheme;
   readonly firstRowIndex: number;
   readonly lastRowIndex: number;
   readonly overscanRows?: number;

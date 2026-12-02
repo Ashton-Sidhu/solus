@@ -1,4 +1,3 @@
-import { useSyntaxTheme } from "../../solus/use-syntax-theme";
 import type { ProviderStartup } from "@solus/contracts/provider-startup";
 import { providerStartupLabel } from "@solus/client-core/provider-startup";
 import { ProviderIcon } from "../../components/ProviderIcon";
@@ -64,7 +63,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { toolActivityFaviconUrl } from "@t3tools/shared/favicon";
 import { isJavaScriptReplTool } from "@t3tools/shared/toolActivity";
 import { useMarkdownCodeHighlight } from "./markdownCodeHighlightState";
-import { highlightCommand, resolveHighlightTheme, type HighlightedLines } from "../../lib/highlights";
+import { highlightCommand, type HighlightedLines } from "../../lib/highlights";
 import {
   commandHighlightLanguage,
   withVisibleControlCharacters,
@@ -844,10 +843,9 @@ function CommandCodeText({
   readonly theme: "light" | "dark";
 }) {
   const code = withVisibleControlCharacters(command.trim());
-  const palette = resolveHighlightTheme(theme, useSyntaxTheme(theme));
   const lines = useMemo(
-    () => highlightCommand(code, commandHighlightLanguage(code), palette),
-    [code, palette],
+    () => highlightCommand(code, commandHighlightLanguage(code), theme),
+    [code, theme],
   );
   return <HighlightedCodeText code={code} lines={lines} />;
 }

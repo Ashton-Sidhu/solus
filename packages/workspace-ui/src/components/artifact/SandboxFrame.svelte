@@ -637,6 +637,11 @@
   .artifact-iframe {
     display: block;
     width: 100%;
+    /* The page inside lays out at the frame width rounded to a whole pixel,
+       which can be up to 0.5px wider than the frame. The frame then cut off
+       whatever the page drew at its right edge, such as a card's border.
+       A whole-pixel width makes the page exactly as wide as the frame. */
+    width: round(down, 100%, 1px);
     border: 0;
     background: transparent;
     /* Zoom from the center when fullscreen scales it up. */

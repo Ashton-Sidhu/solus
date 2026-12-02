@@ -51,6 +51,7 @@ export function pullRequestFixture(
       reviewerRequests: true,
       reviewerCandidates: true,
       labelManagement: true,
+      viewedFiles: true,
     },
     viewerPermissions: {
       actions: ['merge', 'close', 'reopen', 'ready', 'draft'],
@@ -59,6 +60,7 @@ export function pullRequestFixture(
       resolveThreads: true,
       requestReviewers: true,
       manageLabels: true,
+      editPullRequest: true,
     },
     ...overrides,
   }

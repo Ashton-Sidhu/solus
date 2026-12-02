@@ -24,6 +24,7 @@ import { BrowserTabMenu } from "./BrowserTabMenu";
 import {
   browserPageTitle,
   browserPageUrl,
+  followBrowserPopup,
   latestBrowserPage,
 } from "../../solus/browser/browserPages";
 import {
@@ -117,6 +118,18 @@ function BrowserPreviewScreen({
     setPictureInPicture(NO_PICTURE_IN_PICTURE);
     setSelectedTabId(next);
   };
+  // A popup of the shown page takes the viewer, and its close returns it to
+  // the opener (docs/plans/browser-popups.md).
+  const knownPageIds = useRef<ReadonlySet<string>>(new Set());
+  const shownPage = useRef(tab);
+  useEffect(() => {
+    const next = followBrowserPopup(tabs, knownPageIds.current, shownPage.current);
+    knownPageIds.current = new Set(tabs.map((page) => page.browserPageId));
+    if (next) selectTab(next);
+  }, [tabs]);
+  useEffect(() => {
+    shownPage.current = tab;
+  }, [tab]);
   const live = (focused && foreground) || pictureInPicture.active;
 
   const ready = streaming && !!tab && !tab.devToolsOpen && tab.hostKind !== "none";

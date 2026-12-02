@@ -162,6 +162,7 @@ export function authKindLabel(auth: IntegrationAuth): string {
     case 'bearer': return 'API key'
     case 'headers': return 'Headers'
     case 'env': return 'Environment values'
+    case 'cli': return 'CLI sign-in'
   }
 }
 

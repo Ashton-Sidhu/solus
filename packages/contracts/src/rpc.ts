@@ -132,15 +132,16 @@ export const RPC_INVOKE_METHODS = [
   'continueSetupLocally',
   'resetSession',
   'acceptPlan',
-  // Deprecated (plans/021): a prompt on another provider hands the session off
-  // when it starts. Hosts keep this for one release, for older clients.
-  'switchSessionAgent',
 
   // Agent conversations (cards drive sessions no client is looking at)
   'createHeadlessSession',
   'forkSessionFromResponse',
   'promptHeadlessSession',
   'decideSessionPlan',
+  'readSessionExchanges',
+  'decidePendingPlan',
+  'answerSessionRequest',
+  'releaseSessionRateLimit',
 
   // Permission / interaction
   'respondPermission',
@@ -301,6 +302,7 @@ export const RPC_INVOKE_METHODS = [
 
   // Skills (skills.sh registry — opt-in install across active providers)
   'skillsSearch',
+  'skillsFromSource',
   'skillsInstall',
   'skillsList',
   'skillsRemove',
@@ -448,6 +450,7 @@ export const RPC_INVOKE_METHODS = [
   'integrationConnectSubmit',
   'integrationConnectCancel',
   'integrationDisconnect',
+  'integrationCliSetup',
   // Agent profile: a person's instructions, skills, and MCP servers on this host (plans/020-agent-profile.md)
   'agentProfileRead',
   'agentProfileApply',
@@ -522,9 +525,6 @@ export const RPC_INVOKE_METHODS = [
   'loadWorkAnnotations',
   'applyWorkComment',
   'markWorkCommentRead',
-  'readWorkGoogleComments',
-  'refreshWorkGoogleComments',
-  'sendWorkGoogleComment',
   'readWorkExternalComments',
   'refreshWorkExternalComments',
   'sendWorkExternalComment',

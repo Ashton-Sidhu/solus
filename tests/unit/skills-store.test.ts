@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { derived, get } from 'svelte/internal/client'
-import type { SkillListResult } from '@solus/contracts/skill-types'
+import type { SkillListResult, SkillProgressEvent, SourceSkillsResult } from '@solus/contracts/skill-types'
 import type { RemoteSkill } from '@solus/contracts/types'
 
 const previousState = Object.getOwnPropertyDescriptor(globalThis, '$state')
@@ -71,7 +71,7 @@ describe('Skills settings state', () => {
   test('changing the search query rejects the old response immediately', async () => {
     const search = new SkillSearch()
     const old = pending<RemoteSkill[]>()
-    const first = search.search({ skillsSearch: () => old.promise }, 'design')
+    const first = search.search({ skillsSearch: () => old.promise, skillsFromSource: async () => ({ ok: false, error: '' }) }, 'design')
     search.cancel()
     old.resolve([skill])
     await first
@@ -81,9 +81,66 @@ describe('Skills settings state', () => {
   })
   test('a failed search stops loading and reports an inline error', async () => {
     const search = new SkillSearch()
-    await search.search({ skillsSearch: async () => { throw new Error('Offline') } }, 'design')
+    await search.search({ skillsSearch: async () => { throw new Error('Offline') }, skillsFromSource: async () => ({ ok: false, error: '' }) }, 'design')
     expect(search.error).toContain('Could not search')
     expect(search.searching).toBe(false)
+  })
+  test('a pasted repository is read on the host, not searched on skills.sh', async () => {
+    const search = new SkillSearch()
+    const asked: string[] = []
+    await search.search({
+      skillsSearch: async () => { throw new Error('a source must not be searched') },
+      skillsFromSource: async (source) => { asked.push(source); return { ok: true, source: 'owner/skills', kind: 'github', skills: [skill] } },
+    }, 'npx skills add https://github.com/owner/skills', { canReadSources: true })
+    expect(asked).toEqual(['npx skills add https://github.com/owner/skills'])
+    expect(search.source).toBe('owner/skills')
+    expect(search.results).toEqual([skill])
+  })
+  test('a host that cannot read sources says to update it instead of searching the address', async () => {
+    const search = new SkillSearch()
+    await search.search({
+      skillsSearch: async () => { throw new Error('a source must not be searched') },
+      skillsFromSource: async () => { throw new Error('older host') },
+    }, 'owner/skills', { canReadSources: false })
+    expect(search.error).toContain('Update Solus')
+    expect(search.searching).toBe(false)
+  })
+  test('the clone progress of a read follows that read only, and stops with it', async () => {
+    const listeners = new Set<(event: SkillProgressEvent) => void>()
+    const events = { subscribe: (_topic: string, listener: (event: SkillProgressEvent) => void) => { listeners.add(listener); return () => listeners.delete(listener) } } as never
+    const search = new SkillSearch()
+    const answer = pending<SourceSkillsResult>()
+    let operationId = ''
+    const reading = search.search({
+      skillsSearch: async () => [],
+      skillsFromSource: (_source, id) => { operationId = id ?? ''; return answer.promise },
+    }, 'owner/skills', { canReadSources: true, events })
+    for (const listener of listeners) listener({ operationId: 'another-call', phase: 'cloning', percent: 90 })
+    expect(search.progress).toBeNull()
+    for (const listener of listeners) listener({ operationId, phase: 'cloning', percent: 42, detail: 'Receiving objects' })
+    expect(search.progress).toEqual({ operationId, phase: 'cloning', percent: 42, detail: 'Receiving objects' })
+    answer.resolve({ ok: false, error: 'Could not clone github.com/owner/skills.' })
+    await reading
+    expect(search.error).toBe('Could not clone github.com/owner/skills.')
+    expect(search.progress).toBeNull()
+    expect(listeners.size).toBe(0)
+  })
+  test('an install shows the host\'s stages while it runs and clears them after', async () => {
+    const listeners = new Set<(event: SkillProgressEvent) => void>()
+    const events = { subscribe: (_topic: string, listener: (event: SkillProgressEvent) => void) => { listeners.add(listener); return () => listeners.delete(listener) } } as never
+    const store = new SkillsStore()
+    const seen: Array<SkillProgressEvent | null> = []
+    await store.install({
+      skillsInstall: async (_id, operationId) => {
+        for (const listener of listeners) listener({ operationId: operationId!, phase: 'installing', agents: ['codex'] })
+        seen.push(store.installProgress)
+        return { ok: true, agents: ['codex'] }
+      },
+      skillsList: async () => ({ ok: true, skills: [] }),
+    }, skill, false, events)
+    expect(seen[0]?.phase).toBe('installing')
+    expect(store.installProgress).toBeNull()
+    expect(listeners.size).toBe(0)
   })
   test('a long list mounts one page at a time and grows by one page on request', () => {
     const window = new ListWindow()

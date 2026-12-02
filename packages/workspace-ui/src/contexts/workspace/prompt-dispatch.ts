@@ -493,7 +493,6 @@ export class PromptDispatch {
     resolvedPath: string,
     delivery: PromptDelivery,
   ): boolean {
-    if (session.outboundPrompts.some((entry) => entry.kind === 'provider_switch')) delivery = 'queue'
     const isBusy = isSessionBusyStatus(session.status) || !!session.queueHeld || session.outboundPrompts.some((entry) => !!entry.queueId)
     const input = session.prompt
     const directReview = directReviewRequest(prompt)
@@ -625,7 +624,7 @@ export class PromptDispatch {
       const imagePayload = this.workspace.promptComposer.composeImagePayload(
         sent,
         runServerId,
-        hasHostCapability(serverConnections.cachedCapabilitiesFor(runServerId), 'promptImageRefs'),
+        hasHostCapability(serverConnections.cachedCapabilitiesFor(runServerId), 'attachUpload'),
       )
       const landed = sent.attachments.length > 0 ? sent.attachments : undefined
       this.promptTab(targetTabId, {

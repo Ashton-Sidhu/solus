@@ -4,7 +4,7 @@ import { browserDialogChoices, downloadSizeLabel } from '@solus/client-core/brow
 import type { DeviceState } from '@solus/contracts/device-types'
 import { NativeBrowser } from '../../apps/mobile/solus-core/features/browser/native-browser'
 import { base64OfBytes, FrameBridge } from '../../apps/mobile/src/solus/browser/frame-bridge'
-import { latestBrowserPage } from '../../apps/mobile/src/solus/browser/browserPages'
+import { followBrowserPopup, latestBrowserPage } from '../../apps/mobile/src/solus/browser/browserPages'
 import { previewStreamMessage } from '../../apps/mobile/src/solus/browser/preview-stream-document'
 import { deviceStreamBaseUrl, deviceStreamMessage } from '../../apps/mobile/src/solus/devices/device-stream-document'
 import { threadDevicePreviews } from '../../apps/mobile/src/solus/devices/threadDevicePreviews'
@@ -211,6 +211,18 @@ describe('the viewers', () => {
     ]
     expect(latestBrowserPage(pages, 's1')?.browserPageId).toBe('old')
     expect(latestBrowserPage(pages, 's3')?.browserPageId).toBe('new')
+  })
+
+  test('follow a new popup of the shown page, and return to its opener when it closes', () => {
+    const opener = page('opener', { createdAt: 1 })
+    const popup = page('popup', { createdAt: 2, openerPageId: 'opener' })
+    // WHY: a sign-in waits in the popup. A phone that keeps showing the opener
+    // looks as if the sign-in button did nothing.
+    expect(followBrowserPopup([opener, popup], new Set(['opener']), opener)).toBe('popup')
+    // A popup the viewer already knew is not taken again, so a person can go back.
+    expect(followBrowserPopup([opener, popup], new Set(['opener', 'popup']), opener)).toBeNull()
+    // WHY: the popup closed when the sign-in finished; the result is in the opener.
+    expect(followBrowserPopup([page('first', { createdAt: 0 }), opener], new Set(['first', 'opener', 'popup']), popup)).toBe('opener')
   })
 
   test('keep a device per device host, because Android serials repeat across hosts', () => {

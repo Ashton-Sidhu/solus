@@ -419,7 +419,7 @@ function completionSource(completion: Completion): Node | null {
   if (!qualifier) return null
   const span = document.createElement('span')
   span.className = 'cm-insights-completion-source'
-  span.textContent = `(${qualifier})`
+  span.textContent = qualifier
   return span
 }
 

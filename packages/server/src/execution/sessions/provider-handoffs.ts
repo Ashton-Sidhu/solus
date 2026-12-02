@@ -207,7 +207,7 @@ export class ProviderHandoffs {
     const hasNonRateLimitedQueue = queuedRequests.some(
       (request) => request.rateLimitSessionId !== sessionId,
     )
-    if (!options.atSend && !this.rt.scheduler.applyingQueuedSwitch.has(sessionId) && (hasNonRateLimitedQueue || (!isRateLimited && queuedRequests.length > 0))) {
+    if (!options.atSend && (hasNonRateLimitedQueue || (!isRateLimited && queuedRequests.length > 0))) {
       throw new Error(`Session ${oldAgentSessionId} has queued prompts and cannot switch providers`)
     }
 
@@ -217,18 +217,7 @@ export class ProviderHandoffs {
       // so the renderer sees the card and queued prompt disappear.
       this.rt.rateLimitPark.clearRateLimitTimer(sessionId)
       this.rt.rateLimitPark.rateLimits.clear(sessionId)
-      if (!this.rt.scheduler.applyingQueuedSwitch.has(sessionId)) this.rt.rateLimitPark.rejectRateLimitQueue(sessionId, new Error('Provider switched'))
-      else {
-        for (const entry of this.rt.scheduler.requestQueue.get(sessionId) ?? []) {
-          if (entry.reason !== 'rate_limit') continue
-          entry.reason = 'busy'
-          entry.rateLimitSessionId = undefined
-          entry.releaseAt = undefined
-          entry.rateLimitType = undefined
-          entry.revision = (entry.revision ?? 0) + 1
-        }
-        this.rt.scheduler.requestQueue.save(sessionId)
-      }
+      this.rt.rateLimitPark.rejectRateLimitQueue(sessionId, new Error('Provider switched'))
       this.rt.activeRunRequests.delete(sessionId)
       this.rt.rateLimitPark.broadcastRateLimitResolved(sessionId, 'stop')
       if (!options.atSend) this.rt.statuses.clearTurn(sessionId)
@@ -249,7 +238,7 @@ export class ProviderHandoffs {
     // The next provider owns the conversation. A previous provider's task
     // result no longer wakes that conversation to answer its old exchanges.
     this.rt.orchestration?.senderTurnEnded(sessionId)
-    this.rt.orchestration?.backgroundEnded(sessionId)
+    this.rt.orchestration?.received.backgroundEnded(sessionId)
     const backend = this.rt.backendFor(fromProvider)
     if (session && (this.rt.backgroundTasks.ofThread(sessionId, oldAgentSessionId).length || backend.hasBackgroundTasks?.(oldAgentSessionId)
       || backend.isSessionRunning(oldAgentSessionId))) {

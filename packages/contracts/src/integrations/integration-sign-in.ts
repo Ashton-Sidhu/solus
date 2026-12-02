@@ -46,7 +46,8 @@ export class IntegrationSignIn {
    */
   get signsInOnHost(): boolean {
     const { auth } = this.integration
-    if (auth.kind === 'env' || auth.kind === 'headers') return true
+    // A `cli` server's sign-in is the CLI's, in its own folder on the host (atlassian-cli-server.md decision 4).
+    if (auth.kind === 'env' || auth.kind === 'headers' || auth.kind === 'cli') return true
     if (this.firstParty && firstPartyClientById(this.firstParty).signsInThroughAccount) return false
     return auth.kind === 'oauth' && (auth.registration === 'client-required' || !!auth.clientId || !!auth.scopes)
   }

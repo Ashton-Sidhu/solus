@@ -231,7 +231,7 @@ export class RunHostChanges {
       // record of its own there yet, so there is nothing more to adopt.
       if (result.state === 'current' && session.id === sessionId) void this.adoptRunHost(tabId, runServerId)
     } catch (error) {
-      // An older host has no prepare; the prompt still carries the head and syncs there.
+      // The prompt still carries the head and syncs there.
       console.warn('[Solus] Session prepare failed; the next prompt syncs instead.', error)
     }
   }

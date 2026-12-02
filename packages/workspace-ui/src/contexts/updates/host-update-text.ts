@@ -18,11 +18,38 @@ export function updateNoticeText(lines: UpdateLine[]): ToastText {
   return { message: `${lines.length} updates available`, description: lines.map(lineText).join(' · ') }
 }
 
-export function updateProgressText(entries: Array<UpdateLine & { outcome: UpdateOutcome }>): ToastText {
-  const done = entries.filter((entry) => entry.outcome.phase !== 'running').length
-  const details = entries.flatMap((entry) => entry.outcome.phase === 'running' && entry.outcome.detail ? [entry.outcome.detail] : [])
-  const message = entries.length === 1 ? `Updating ${updateTargetLabel(entries[0].target)} on ${entries[0].host}…` : `Updating ${done} of ${entries.length}…`
-  return details.length ? { message, description: details.join(' · ') } : { message }
+/** One update of a batch while it runs: `fraction` is its progress, 0 to 1, when it reports one (a Solus update does). */
+export type ProgressEntry = UpdateLine & { outcome: UpdateOutcome; fraction?: number }
+
+/**
+ * The running toast. One update names itself in the title and fills the bar by
+ * its steps. A batch has one row for each update, in the order they were asked
+ * for, and keeps a row when its update ends, so the rows do not move; the bar
+ * fills with the average of the updates.
+ */
+export function updateProgressText(entries: ProgressEntry[]): ToastText & { list: boolean; progress?: number } {
+  const hasSolus = entries.some((entry) => entry.target === 'solus')
+  if (entries.length === 1) {
+    const [entry] = entries
+    const detail = entry.outcome.phase === 'running' ? entry.outcome.detail : null
+    return { message: `Updating ${updateTargetLabel(entry.target)} on ${entry.host}…`, list: false, ...(detail ? { description: detail, progress: entry.fraction } : {}) }
+  }
+  // Solus on different hosts reads as hosts; anything else is counted as updates.
+  const isHostsOnly = entries.every((entry) => entry.target === 'solus') && new Set(entries.map((entry) => entry.host)).size === entries.length
+  const rows = entries.map((entry) => `${isHostsOnly ? entry.host : `${updateTargetLabel(entry.target)} on ${entry.host}`}: ${rowState(entry.outcome)}`)
+  const done = (entry: ProgressEntry) => entry.outcome.phase === 'running' ? entry.fraction ?? 0 : 1
+  return {
+    message: isHostsOnly ? `Updating ${entries.length} hosts…` : `Installing ${entries.length} updates…`,
+    description: rows.join('\n'),
+    list: true,
+    progress: hasSolus ? entries.reduce((sum, entry) => sum + done(entry), 0) / entries.length : undefined,
+  }
+}
+
+function rowState(outcome: UpdateOutcome): string {
+  if (outcome.phase === 'succeeded') return 'Done'
+  if (outcome.phase === 'failed') return 'Failed'
+  return outcome.detail ?? 'Starting…'
 }
 
 /** The one result for an "Update all": every failure is named, success is counted. */

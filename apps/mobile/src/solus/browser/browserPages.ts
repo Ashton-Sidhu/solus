@@ -17,6 +17,28 @@ export function latestBrowserPage(
   );
 }
 
+/**
+ * The page the viewer must switch to after the page list changed, or null to
+ * stay. A popup that the shown page just opened is where a sign-in waits; when
+ * the shown popup closes, its opener holds the result
+ * (docs/plans/browser-popups.md).
+ */
+export function followBrowserPopup(
+  pages: ReadonlyArray<BrowserPage>,
+  knownPageIds: ReadonlySet<string>,
+  shown: BrowserPage | null,
+): string | null {
+  if (!shown) return null;
+  const isOpen = (browserPageId: string) => pages.some((page) => page.browserPageId === browserPageId);
+  if (!isOpen(shown.browserPageId)) {
+    return shown.openerPageId && isOpen(shown.openerPageId) ? shown.openerPageId : null;
+  }
+  const popup = pages.find(
+    (page) => page.openerPageId === shown.browserPageId && !knownPageIds.has(page.browserPageId),
+  );
+  return popup?.browserPageId ?? null;
+}
+
 function browserTab(page: BrowserPage) {
   return {
     navStatus:

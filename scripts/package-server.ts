@@ -187,6 +187,8 @@ export async function bundleServerEntry(entry: string, outfile: string): Promise
     '--platform=node',
     '--target=node24',
     '--format=cjs',
+    '--minify',
+    '--keep-names',
     '--log-level=warning',
     '--define:import.meta.url=__filename',
     `--define:process.env.SOLUS_GOOGLE_CLIENT_ID=${JSON.stringify(process.env.SOLUS_GOOGLE_CLIENT_ID ?? '')}`,
@@ -216,6 +218,8 @@ async function buildCliBundle(staging: string): Promise<void> {
     '--platform=node',
     '--target=node24',
     '--format=cjs',
+    '--minify',
+    '--keep-names',
     '--log-level=warning',
     `--outfile=${join(outdir, 'solus.js')}`,
   ])

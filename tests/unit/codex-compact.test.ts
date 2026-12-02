@@ -6,6 +6,7 @@ import type { SlashCommandRunContext } from '@solus/workspace-ui/components/inpu
 let commands: typeof import('@solus/workspace-ui/components/input/slash-commands')
 import { conversationContext, DEFAULT_RUN_SETTINGS } from '../../apps/mobile/solus-core/features/conversation/lib/ipc-context'
 import { TEST_HANDLER_CTX } from './helpers/handler-ctx'
+import { NO_EXCHANGES } from './helpers/session-handler-orchestration'
 
 mock.module('node:sqlite', () => ({ DatabaseSync }))
 // Commands do not need the mounted Svelte workspace or its sign-in stores.
@@ -79,7 +80,7 @@ function setup(ctx: IpcContext) {
   const server = new SolusServer()
   registerSessionHandlers(server, {
     sessionRuntime: runtime, agentIdFromContext: (input) => input?.session.provider ?? 'codex',
-    orchestrator: { mayAnswer: () => true },
+    ...NO_EXCHANGES,
   })
   const notify = (message: Notification) => internals.onNotification(message, client)
   const turn = (status: string) => ({ threadId: ctx.session.agentSessionId!, turn: { id: 'compact-turn', status, items: [] } })

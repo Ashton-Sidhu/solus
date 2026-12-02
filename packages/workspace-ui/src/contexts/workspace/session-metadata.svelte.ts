@@ -136,9 +136,7 @@ export class SessionMetadata {
 
   /**
    * Save a name typed before the session had an id, once its agent session id
-   * exists. A current host names a new session itself; for an older host, name
-   * the thread here from the opening prompt. Silent on failure: the
-   * prompt-derived title is a valid fallback.
+   * exists. The host names a new session itself (`background-session-title.ts`).
    */
   async generateSessionMetadata(tabId: string): Promise<void> {
     const tab = this.workspace.tabs[tabId]
@@ -155,36 +153,6 @@ export class SessionMetadata {
       this.metadataFinalizedTabs.add(tabId)
       await this.workspace.apiFor(tabId).setSessionTitle(session.id, session.title, 'manual').catch(() => {})
     }
-    if (session.titleCustom || !this.workspace.settings.autoRenameSessions) return
-    const runServerId = serverConnections.resolveId(runHost(session.run))
-    const capabilities = serverConnections.cachedCapabilitiesFor(runServerId)
-    if (hasHostCapability(capabilities, 'namesNewSessions')) return
-
-    // Only the opening turn names a thread — a later init is a resume, and a
-    // resumed thread either has a name already or was deliberately left unnamed.
-    const userMessages = session.messages.filter((message) => message.role === 'user' && message.content)
-    if (userMessages.length !== 1) return
-    this.metadataFinalizedTabs.add(tabId)
-
-    const metadataContext = this.workspace.promptComposer.composeSessionMetadataContext(
-      userMessages[0].attachments ?? [],
-      runServerId,
-      hasHostCapability(capabilities, 'promptImageRefs'),
-    )
-    const metadata = await this.workspace.apiFor(tabId)
-      .generateSessionMetadata(userMessages[0].content, checkoutPlace(session.run).path, { ...metadataContext, sessionId: session.id })
-      .catch(() => null)
-    if (!metadata) return
-
-    // The tab may have been closed, reset, renamed by hand, or resumed into a
-    // different session while the naming round trip was in flight.
-    const currentSession = this.workspace.sessionFor(tabId)
-    if (!this.workspace.tabs[tabId] || !currentSession || currentSession.titleCustom) return
-    if (currentSession.id !== session.id) return
-    currentSession.title = metadata.title
-    await this.workspace.apiFor(tabId)
-      .setSessionTitle(currentSession.id, metadata.title, 'generated', metadata.description)
-      .catch(() => {})
   }
 
   /** Rename a session by hand, named by a tab showing it. An empty name clears
@@ -235,7 +203,7 @@ export class SessionMetadata {
       const metadataContext = this.workspace.promptComposer.composeSessionMetadataContext(
         session.messages.flatMap((message) => message.role === 'user' ? message.attachments ?? [] : []),
         runServerId,
-        hasHostCapability(serverConnections.cachedCapabilitiesFor(runServerId), 'promptImageRefs'),
+        hasHostCapability(serverConnections.cachedCapabilitiesFor(runServerId), 'attachUpload'),
       )
       const metadata = await api.generateSessionMetadata(
         openingPrompt,

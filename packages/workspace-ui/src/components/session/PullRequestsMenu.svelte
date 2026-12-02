@@ -75,13 +75,13 @@
   {#if index === firstSettled && index > 0}
     <DropdownMenu.Separator />
   {/if}
-  <!-- Two lines: the title, then where it is and what state it is in. Delete
-       or Backspace unlinks the highlighted row, so the keyboard needs no
-       second stop. -->
+  <!-- Delete or Backspace unlinks the highlighted row, so the keyboard needs
+       no second stop. -->
   <DropdownMenu.Item
     class="group/pr items-start text-workspace-chrome"
     textValue={`${row.reference} ${row.title}`}
     title={`Open ${row.reference} ${row.title}`}
+    aria-label={`${row.title}, ${row.reference}, ${row.stateLabel}${unlink ? "" : ", on this branch"}`}
     onclick={(event) => {
       if (!event.metaKey || !pageUrl) return;
       event.preventDefault();
@@ -97,6 +97,7 @@
     <span
       class="mt-0.5 flex size-4 shrink-0 items-center justify-center"
       style:color={row.badge?.tone ?? "var(--muted-foreground)"}
+      title={row.stateLabel}
       aria-hidden="true"
     >
       <StateIcon size={14} />
@@ -105,12 +106,10 @@
       <span class="truncate {row.isSettled ? 'text-muted-foreground' : 'text-foreground'}">{row.title}</span>
       <span class="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
         <span class="shrink-0 tabular-nums">{row.reference}</span>
-        <span aria-hidden="true">·</span>
-        <span
-          class="truncate"
-          style:color={row.stateTone}
-          >{row.stateLabel}{unlink ? "" : " · on this branch"}</span
-        >
+        {#if !unlink}
+          <span aria-hidden="true">·</span>
+          <span class="truncate">on this branch</span>
+        {/if}
       </span>
     </span>
     <span class="hidden shrink-0 items-center gap-0.5 self-center group-hover/pr:flex group-data-highlighted/pr:flex group-focus-within/pr:flex pointer-coarse:flex">

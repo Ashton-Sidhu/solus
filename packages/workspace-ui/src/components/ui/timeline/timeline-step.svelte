@@ -1,10 +1,13 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import { LoaderCircle as SpinnerIcon } from "@lucide/svelte";
   import type { TimelineStepCopy, TimelineStepState } from "./timeline";
+  import TimelineMarker from "./timeline-marker.svelte";
 
   interface StepProps {
-    layout?: "setup" | "compact";
+    /** `row`: the steps run left to right in an `<ol class="flex">`, each joined to the next by its connector. */
+    layout?: "setup" | "compact" | "row";
+    /** `row` only: how far the connector after this step is filled, 0–100, while the step reports a percentage. */
+    progress?: number;
     entry: TimelineStepState;
     copy: TimelineStepCopy;
     isFirst?: boolean;
@@ -35,14 +38,16 @@
     trailing?: never;
     style?: never;
     body?: never;
+    progress?: never;
   }
 
   let {
-    layout = "setup", entry, copy, isFirst, isLast, onedit, trailing, body,
+    layout = "setup", entry, copy, isFirst, isLast, onedit, trailing, body, progress,
     glyph, tone, ariaHidden, style, children, class: className,
   }: StepProps | ActivityProps = $props();
 
-  const compact = $derived(layout === "compact");
+  // A row step has the compact marker, title and detail; only its direction differs.
+  const compact = $derived(layout === "compact" || layout === "row");
   const isOpen = $derived(entry?.status === "open");
   const isDone = $derived(entry?.status === "done");
   const hasEdit = $derived(isDone && onedit && copy?.editLabel);
@@ -53,6 +58,7 @@
 <li
   class={[
     "flex",
+    layout === "row" && ["min-w-0 items-start", !isLast && "flex-1"],
     layout === "activity" ? "relative gap-2" : compact ? "gap-2.5" : "gap-4.5",
     layout === "setup" && isFirst && "pt-7",
     className,
@@ -75,37 +81,33 @@
       {@render glyph?.()}
     </span>
     {@render children?.()}
-  {:else if entry && copy}
-    <div class={["flex shrink-0 flex-col items-center gap-1.5", compact ? "w-5" : "w-5.5", compact && !isLast && "pb-1.5"]}>
+  {:else if entry && copy && layout === "row"}
+    <TimelineMarker {entry} compact label={markerLabel} hidden={false} />
+    <div class="flex min-w-0 shrink-0 flex-col">
       <span
         class={[
-          "flex shrink-0 items-center justify-center rounded-full",
-          compact ? "size-5" : "size-5.5",
-          entry.marker === "spinner" && "text-(--solus-text-tertiary)",
-          entry.marker === "failed" && "bg-(--solus-status-error-bg) text-(--solus-status-error)",
-          entry.marker === "warning" && "bg-[color:color-mix(in_oklch,var(--warning)_16%,transparent)] text-(--warning)",
-          entry.marker === "check" && "bg-(--solus-status-live-bg) text-(--solus-status-live)",
-          (entry.marker === "number" || entry.marker === "skipped") && "text-[11px] leading-3.5 font-semibold",
-          entry.marker === "number" && isOpen && "bg-(--solus-text-primary) text-background",
-          entry.marker === "number" && !isOpen && "border-[1.5px] border-border text-(--solus-text-tertiary)",
-          entry.marker === "skipped" && "border-[1.5px] border-dashed border-border text-(--solus-text-tertiary)",
+          "leading-5",
+          isOpen || entry.marker === "failed" || entry.marker === "warning"
+            ? "font-semibold text-(--solus-text-primary)"
+            : isDone ? "font-medium text-(--solus-text-secondary)" : "font-medium text-(--solus-text-tertiary)",
         ]}
-        role={markerLabel ? "img" : undefined}
-        aria-label={markerLabel}
-        aria-hidden={compact ? undefined : true}
-      >
-        {#if entry.marker === "spinner"}
-          <SpinnerIcon size={compact ? 20 : 22} strokeWidth={1.5} class="animate-spin motion-reduce:animate-none" />
-        {:else if entry.marker === "failed" || entry.marker === "warning"}
-          <svg width="11" height="11" viewBox="0 0 24 24">
-            <path d="M12 5v9M12 19.5v.01" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" />
-          </svg>
-        {:else if entry.marker === "check"}
-          <svg width="11" height="11" viewBox="0 0 24 24">
-            <path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
-        {:else if entry.marker === "skipped"}–{:else}{entry.number}{/if}
+      >{copy.title}</span>
+      {#if copy.detail}
+        <span class={["max-w-64 truncate text-xs leading-4", entry.marker === "failed" ? "text-(--solus-status-error)" : "text-(--solus-text-tertiary)"]}>{copy.detail}</span>
+      {/if}
+    </div>
+    {#if !isLast}
+      <!-- The connector to the next step. While this step reports a percentage it fills in ink, as the setup card's bar does. -->
+      <span class="relative mt-2.5 h-px min-w-6 flex-1 bg-(--hairline)" aria-hidden="true">
+        {#if progress !== undefined}
+          <span class="absolute inset-y-[-0.5px] left-0 bg-(--solus-text-primary) transition-[width] duration-200 ease-out motion-reduce:transition-none" style:width="{Math.min(100, Math.max(0, progress))}%"></span>
+        {/if}
       </span>
+    {/if}
+    {#if trailing}{@render trailing()}{/if}
+  {:else if entry && copy}
+    <div class={["flex shrink-0 flex-col items-center gap-1.5", compact ? "w-5" : "w-5.5", compact && !isLast && "pb-1.5"]}>
+      <TimelineMarker {entry} {compact} label={markerLabel} hidden={!compact} />
       {#if !isLast}<span class="w-px flex-1 bg-(--hairline)" aria-hidden="true"></span>{/if}
     </div>
 

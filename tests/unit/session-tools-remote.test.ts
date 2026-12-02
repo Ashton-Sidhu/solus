@@ -4,8 +4,8 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { NEW_CHAT_DIRECTORY } from '@solus/contracts/chat'
-import type { RemoteTarget } from '@solus/server/execution/orchestration/session-orchestrator'
 import type { Principal } from '@solus/server/admission/principal'
+import type { RemoteHost } from '@solus/server/execution/orchestration/remote-hosts'
 
 mock.module('node:sqlite', () => ({ DatabaseSync }))
 
@@ -23,7 +23,6 @@ mock.module('node:sqlite', () => ({ DatabaseSync }))
 let sessionTools: typeof import('@solus/server/execution/agents/tools/session-tools')
 let hostTools: typeof import('@solus/server/execution/agents/tools/host-tools')
 let startTool: typeof import('@solus/server/execution/agents/tools/start-sessions-tool')['startSessionsAgentTool']
-let hostDisplayName: typeof import('@solus/server/platform/host-display-name')['hostDisplayName']
 let closeDb: typeof import('@solus/server/db')['closeDb']
 let reachOfPrincipal: typeof import('@solus/server/execution/orchestration/remote-hosts')['reachOfPrincipal']
 let withWorkspaceToolAuthority: typeof import('@solus/server/admission/workspace-tool-authority')['withWorkspaceToolAuthority']
@@ -40,6 +39,8 @@ let turnApis: Array<{ organizationId: string; client: { request: (operation: str
 const previousDataDir = process.env.SOLUS_DATA_DIR
 let dataDir = ''
 
+/** The answers that Host B was given: session, request, and answer. */
+const answeredOnB: unknown[][] = []
 const remoteHost = {
   hostId: 'host-b', installationId: 'install-b', label: 'Host B',
   api: {
@@ -48,6 +49,7 @@ const remoteHost = {
     getSessionInfo: async (sessionId: string) => sessionId === 'thread-on-b'
       ? { provider: 'codex', sessionId: 'solus-on-b', slug: null, firstMessage: null, lastTimestamp: '2026-10-19T16:00:00Z', size: 1, cwd: '/srv/b/solus', projectPath: '/srv/b/solus', status: 'idle' }
       : null,
+    answerSessionRequest: async (...args: unknown[]) => { answeredOnB.push(args); return true },
     loadSession: async (sessionId: string, _projectPath?: string, _ctx?: unknown, _provider?: string, limit?: number) => sessionId === 'solus-on-b'
       ? [{ role: 'user', content: 'Why did Codex ask?', timestamp: 1 }, { role: 'assistant', content: 'It ran without full access.', timestamp: 2 }].slice(-(limit ?? 2))
       : [],
@@ -100,7 +102,6 @@ beforeAll(async () => {
   sessionTools = await import('@solus/server/execution/agents/tools/session-tools')
   hostTools = await import('@solus/server/execution/agents/tools/host-tools')
   startTool = (await import('@solus/server/execution/agents/tools/start-sessions-tool')).startSessionsAgentTool
-  ;({ hostDisplayName } = await import('@solus/server/platform/host-display-name'))
   ;({ closeDb } = await import('@solus/server/db'))
   ;({ reachOfPrincipal } = await import('@solus/server/execution/orchestration/remote-hosts'))
   ;({ withWorkspaceToolAuthority } = await import('@solus/server/admission/workspace-tool-authority'))
@@ -122,6 +123,10 @@ beforeAll(async () => {
     releaseRateLimit: () => false,
     stop: (...args) => { stopped.push(args); return true },
     remoteHostOf: (sender, target) => [ctx.sessionId, APP].includes(sender) && target === 'child-on-b' ? 'Host B' : undefined,
+    // The question that the child on Host B asks, as this host knows it from its exchange.
+    remoteQuestionsOf: (sender, target) => sender === ctx.sessionId && target === 'child-on-b'
+      ? { host: remoteHost as never, questions: [{ questionId: 'q-on-b', questions: [{ question: 'Which store?', options: [{ label: 'Host' }, { label: 'Account' }], multiSelect: false }] }] }
+      : undefined,
   })
 })
 
@@ -167,8 +172,8 @@ describe('start_sessions on another host', () => {
     const [sender, order, , , target] = spawned.at(-1)!
     expect(sender).toBe('solus-parent')
     expect(order).toMatchObject({ cwd: NEW_CHAT_DIRECTORY, modelId: 'model-on-b' })
-    expect((target as RemoteTarget).host.hostId).toBe('host-b')
-    expect((target as RemoteTarget).origin).toEqual({ kind: 'session', hostLabel: hostDisplayName(), sessionId: 'solus-parent' })
+    // The sender is the session that starts it: the other host shows that session as its starter.
+    expect((target as RemoteHost).hostId).toBe('host-b')
   })
 
   test('sends a path on the other host as written, unresolved', async () => {
@@ -245,7 +250,7 @@ describe('a session on another host', () => {
     const [sender, target, order, remote] = sentOrders.at(-1)!
     expect([sender, target]).toEqual(['solus-parent', 'child-on-b'])
     expect(order).toMatchObject({ prompt: 'More work.', attachments: [join(dataDir, 'notes.txt')] })
-    expect((remote as RemoteTarget).host.hostId).toBe('host-b')
+    expect((remote as RemoteHost).hostId).toBe('host-b')
   })
 
   test('send_session to another host is refused for a turn whose person reaches no other host', async () => {
@@ -268,14 +273,28 @@ describe('a session on another host', () => {
     expect(sentOrders).toHaveLength(before)
   })
 
-  test('send_session refuses to release a rate limit on another host', async () => {
-    // WHY: the hold is on the host that runs the session; this host cannot release it,
-    // and a message sent anyway would wait for the old reset with no word of it.
+  test('send_session asks the other host to release the rate limit with the message', async () => {
+    // WHY: the hold is on the host that runs the session, so that host releases it.
+    // The message goes with the release, or it would wait for the old reset.
     sessionTools.setRemoteHosts(remoteHosts as never)
-    const before = sentOrders.length
     const result = await sessionTools.executeSessionTool('send_session', { session_id: 'child-on-b', message: 'Continue.', release_rate_limit: true }, { ctx })
-    expect(result).toEqual({ ok: false, text: 'release_rate_limit works only for a session on this host.' })
-    expect(sentOrders).toHaveLength(before)
+    expect(result.ok).toBe(true)
+    const [, target, order, remote] = sentOrders.at(-1)!
+    expect(target).toBe('child-on-b')
+    expect(order).toMatchObject({ prompt: 'Continue.', releaseRateLimit: true })
+    expect((remote as RemoteHost).hostId).toBe('host-b')
+  })
+
+  test('pending_request reads the question of a session on another host, and that host takes the answer', async () => {
+    // WHY: the host that runs the session holds its requests. An agent that the
+    // user let decide must not get "no question is pending" for a child on another host.
+    const { pendingRequestAgentTool } = await import('@solus/server/execution/agents/tools/pending-request-tool')
+    const listed = await pendingRequestAgentTool.execute({ action: 'list', session_id: 'child-on-b' }, toolContext)
+    expect(JSON.parse(listed.text)).toEqual({ request_ids: ['q-on-b'] })
+
+    const answered = await pendingRequestAgentTool.execute({ action: 'respond', session_id: 'child-on-b', request_id: 'q-on-b', answers: { 'Which store?': 'Host' } }, toolContext)
+    expect(JSON.parse(answered.text)).toEqual({ request_id: 'q-on-b', answered: true })
+    expect(answeredOnB.at(-1)).toEqual(['child-on-b', 'q-on-b', { kind: 'question', answers: { 'Which store?': 'Host' } }])
   })
 
   test('stop_session asks the orchestrator to stop it there', async () => {
@@ -402,8 +421,7 @@ describe('an outside app on another host (plans/035 §0.6)', () => {
     // The app's requester key is a sender with no session, so the host sends it no report.
     const [sender, order, , , target] = spawned.at(-1)!
     expect(sender).toBe(APP)
-    expect((target as RemoteTarget).host.hostId).toBe('host-b')
-    expect((target as RemoteTarget).origin).toBeUndefined()
+    expect((target as RemoteHost).hostId).toBe('host-b')
     // The mode it would start in here, by this host's policy: nothing limits it in this test.
     expect(order).toMatchObject({ permissionMode: 'full-access' })
     expect(lookups).toEqual([OWNER_REACH, OWNER_REACH])
@@ -445,7 +463,7 @@ describe('an outside app on another host (plans/035 §0.6)', () => {
     const [sender, targetId, order, remote] = sentOrders.at(-1)!
     expect([sender, targetId]).toEqual([APP, 'child-on-b'])
     expect(order).toMatchObject({ notify: false })
-    expect((remote as RemoteTarget).origin).toBeUndefined()
+    expect((remote as RemoteHost).hostId).toBe('host-b')
 
     const read = await asApp(OWNER_APP, () => sessionTools.readSessionAgentTool.execute({ session_id: 'thread-on-b' }, appContext))
     expect(JSON.parse(read.text).session.foundOn).toBe('Host B')

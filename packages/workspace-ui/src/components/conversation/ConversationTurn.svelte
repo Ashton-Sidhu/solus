@@ -273,7 +273,7 @@
     wait={settledBackgroundWait(turn.body, ownSession?.backgroundTasks)}
     entries={backgroundWorkEntries(turn.body, ownSession?.backgroundTasks)}
     serverAddresses={backgroundServers.addresses}
-    onShowServers={shell.hasProjectPanel && isSectionShown(settings.projectPanelHiddenItems, "servers") ? () => session.revealRunningServers(tabId) : undefined}
+    onShowServers={session.offersProjectPanel(tabId) && isSectionShown(settings.projectPanelHiddenItems, "servers") ? () => session.revealRunningServers(tabId) : undefined}
     onStop={onStopBackgroundWork}
   />
 {/if}

@@ -23,10 +23,13 @@ export function questionTakesAttachments(request: Pick<QuestionRequest, 'kind'>)
   return !request.kind || request.kind === 'standard'
 }
 
+/** Between a question's choice and its remark in one answer. */
+export const ANSWER_REMARK_SEPARATOR = ' — '
+
 /** One question's choice and remark, followed by host file paths. */
 export function formatAnswer(choice: string, comment?: string, attachmentPaths: readonly string[] = []): string {
   const remark = (comment ?? '').trim()
-  const text = choice && remark ? `${choice} — ${remark}` : choice || remark
+  const text = choice && remark ? `${choice}${ANSWER_REMARK_SEPARATOR}${remark}` : choice || remark
   if (attachmentPaths.length === 0) return text
   return [text, ...attachmentPaths.map((path) => `[Attached file: ${path}]`)].filter(Boolean).join('\n')
 }

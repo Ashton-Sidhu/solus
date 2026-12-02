@@ -529,7 +529,7 @@ describe('session orchestration', () => {
       })
       backend.complete('thread-1', 'waiting on review')
       await until(() => orchestrator.readExchange('solus-sender', parent.exchangeId)?.state === 'waiting_for_children')
-      expect(orchestrator.stop('solus-sender', 'solus-target')).toBe(true)
+      expect(await orchestrator.stop('solus-sender', 'solus-target')).toBe(true)
       expect(orchestrator.readExchange('solus-sender', parent.exchangeId)).toMatchObject({ state: 'settled', outcome: 'interrupted' })
       expect(orchestrator.readExchange('solus-target', child.exchangeId)?.deliveryState).toBe('disposed')
     } finally { plane.shutdown() }
@@ -726,7 +726,7 @@ describe('session orchestration', () => {
       const sent = await orchestrator.send('solus-sender', 'solus-target', { prompt: 'long job', delivery: 'queue', notify: true })
       backend.complete('thread-1')
       await backend.started(3)
-      expect(orchestrator.stop('solus-sender', 'solus-target')).toBe(true)
+      expect(await orchestrator.stop('solus-sender', 'solus-target')).toBe(true)
       await until(() => updates.some((update) => update.phase === 'settled'))
       expect(updates.find((update) => update.phase === 'stopped')).toEqual({ phase: 'stopped', sessionId: 'solus-target' })
       expect(updates.find((update) => update.phase === 'settled')).toMatchObject({ messageId: sent.exchangeId, status: 'interrupted' })
@@ -751,7 +751,7 @@ describe('session orchestration', () => {
       plane.on('event', (sessionId: string, event: NormalizedEvent) => {
         if (sessionId === 'solus-target' && event.type === 'activity') recorded.push(event.activity)
       })
-      expect(orchestrator.stop('solus-sender', 'solus-target')).toBe(true)
+      expect(await orchestrator.stop('solus-sender', 'solus-target')).toBe(true)
       await until(() => recorded.length > 0)
       expect(recorded).toEqual([expect.objectContaining({ kind: 'stopped', subject: { kind: 'session', id: 'solus-target' }, by: expect.objectContaining({ kind: 'agent', sessionId: 'solus-sender' }) })])
     } finally {
@@ -767,7 +767,7 @@ describe('session orchestration', () => {
       const second = await orchestrator.send('solus-sender', 'solus-target', { prompt: 'then this', delivery: 'queue', notify: true })
       backend.complete('thread-1')
       await backend.started(3)
-      expect(orchestrator.stop('solus-sender', 'solus-target')).toBe(true)
+      expect(await orchestrator.stop('solus-sender', 'solus-target')).toBe(true)
       await until(() => updates.some((update) => update.phase === 'settled' && update.messageId === first.exchangeId))
       expect(updates.some((update) => update.phase === 'settled' && update.messageId === second.exchangeId)).toBe(false)
       await backend.started(4)
@@ -888,7 +888,7 @@ describe('session orchestration', () => {
       const cwd = projectDir
       indexer.persistIndexedSessionStart('solus-parent', 'codex', cwd, cwd, 'gpt-test', 'medium')
       indexer.persistIndexedSessionStart('solus-child', 'codex', cwd, cwd, 'gpt-test', 'medium', null, null, {
-        parentSessionId: 'solus-parent', messageId: 'm0', createdAt: Date.now(),
+        parentSessionId: 'solus-parent', rootSessionId: 'solus-parent', depth: 1, messageId: 'm0', createdAt: Date.now(),
       })
       // An independent session has no delegation: it reports to nobody.
       indexer.persistIndexedSessionStart('solus-launched', 'codex', cwd, cwd, 'gpt-test', 'medium')
@@ -1005,7 +1005,7 @@ describe('the sessions of one start_sessions call', () => {
       const threadOfFirst = backend.threads[backend.requests.findIndex((request) => request.prompt.includes('part one'))]!
       backend.complete(threadOfFirst, 'one done')
       await until(() => updates.some((update) => update.phase === 'settled'))
-      expect(orchestrator.stop('solus-sender', second.sessionId)).toBe(true)
+      expect(await orchestrator.stop('solus-sender', second.sessionId)).toBe(true)
       await orchestratorRun(backend, 'thread-2')
       expect(reportsIn(orchestratorRuns(backend, 'thread-2')[0]!).map((report) => report.messageId)).toEqual([first.exchangeId])
     } finally {

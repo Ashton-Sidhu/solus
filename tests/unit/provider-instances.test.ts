@@ -83,6 +83,22 @@ describe('private provider instances', () => {
     store.write('alice', { expectedRevision: 2, change: { kind: 'project', override: { projectRoot: '/repo', selected: {}, enabled: { codex: false } } } })
     expect(() => store.forRun('alice', 'codex', 'session', true, '/repo')).toThrow('disabled')
   }))
+  // WHY: a person turns Claude auto memory off for every project on the host, and a project can
+  // turn it off alone or go back to Claude's own setting. A project with only this choice is kept.
+  test('Claude auto memory follows the project choice, then the instance, and never applies to other providers', () => usingStore((store) => {
+    expect(store.forRun('alice', 'claude-code', undefined, false, '/repo').autoMemory).toBe('default')
+    store.write('alice', { expectedRevision: 0, change: { kind: 'project', override: { projectRoot: '/repo', selected: {}, enabled: {}, claudeAutoMemory: 'off' } } })
+    expect(store.snapshot('alice').projects).toHaveLength(1)
+    expect(store.forRun('alice', 'claude-code', undefined, false, '/repo').autoMemory).toBe('off')
+    expect(store.forRun('alice', 'claude-code', undefined, false, '/other').autoMemory).toBe('default')
+
+    store.write('alice', { expectedRevision: 1, change: { kind: 'save', instance: { ...store.lookup('alice', 'claude-code'), autoMemory: 'off' } } })
+    store.write('alice', { expectedRevision: 2, change: { kind: 'project', override: { projectRoot: '/repo', selected: {}, enabled: {}, claudeAutoMemory: 'default' } } })
+    expect(store.forRun('alice', 'claude-code', undefined, false, '/other').autoMemory).toBe('off')
+    expect(store.forRun('alice', 'claude-code', undefined, false, '/repo').autoMemory).toBe('default')
+    expect(store.forRun('alice', 'codex', undefined, false, '/other').autoMemory).toBe('default')
+    expect(() => store.write('alice', { expectedRevision: 3, change: { kind: 'save', instance: { ...newProviderInstance('codex', 'work', 'Work'), autoMemory: 'off' } } })).toThrow('Auto memory belongs to Claude Code')
+  }))
   test('a private transcript keeps its own home across default changes and cannot be removed with its instance', () => usingStore((store) => {
     const work = newProviderInstance('claude-code', 'work', 'Work')
     store.write('alice', { expectedRevision: 0, change: { kind: 'save', instance: work } })

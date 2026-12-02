@@ -1,5 +1,3 @@
-import { readFileSync, readdirSync, rmSync } from 'node:fs'
-import { join } from 'node:path'
 import { z } from 'zod'
 import { promptImageRefSchema } from '../assets/attachment-store'
 import type { PromptOptions, SessionRunInput } from '@solus/contracts/types'
@@ -45,7 +43,7 @@ const savedOptions = z.custom<PromptOptions>((value) => optionFields.safeParse(v
 export const savedQueueEntrySchema = z.object({
   queueId: z.string(), sessionId: z.string(), prompt: z.string(), enqueuedAt: z.number(),
   reason: z.enum(['busy', 'rate_limit']), revision: z.number().int().nonnegative(),
-  kind: z.enum(['prompt', 'provider_switch']), held: z.boolean(), error: z.string().optional(),
+  held: z.boolean(), error: z.string().optional(),
   input: savedRunInputSchema, requestedInput: savedRunInputSchema.optional(), options: savedOptions, author: userSchema.optional(),
   sourceSessionId: z.string().optional(), rateLimitSessionId: z.string().optional(),
   releaseAt: z.number().optional(), rateLimitType: z.string().optional(), runId: z.string().optional(),
@@ -105,10 +103,7 @@ export class RunLedger {
   readonly activeRuns: ActiveRuns
   private readonly reportsQueuedListeners: Array<(exchangeIds: string[], queueId: string) => void> = []
 
-  /** `legacyDirectory` holds the JSON receipts of earlier versions. They move
-   *  into the ledger once, and the files are removed. */
-  constructor(legacyDirectory?: string) {
-    if (legacyDirectory) importLegacyReceipts(legacyDirectory)
+  constructor() {
     this.activeRuns = new ActiveRuns()
   }
 
@@ -169,7 +164,7 @@ export class RunLedger {
   /** Writes every record in one transaction, or none. */
   saveExchanges(records: readonly SavedExchange[]): void {
     const parsed = records.map((record) => savedExchangeSchema.parse(record))
-    withTx(() => { for (const record of parsed) writeExchange(record, 'replace') })
+    withTx(() => { for (const record of parsed) writeExchange(record) })
   }
 }
 
@@ -234,51 +229,16 @@ export class ActiveRuns {
   }
 }
 
-function writeExchange(record: SavedExchange, conflict: 'replace' | 'ignore'): void {
+function writeExchange(record: SavedExchange): void {
   const { deliveryState, deliveryQueueId, reportText, reply, ...fields } = record
-  const onConflict = conflict === 'ignore' ? 'DO NOTHING' : `DO UPDATE SET
+  getDb().prepare(`INSERT INTO run_exchanges(exchange_id, sender_session_id, target_session_id, run_id, state,
+    delivery_state, delivery_queue_id, payload, report, reply, settled_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(exchange_id) DO UPDATE SET
     sender_session_id = excluded.sender_session_id, target_session_id = excluded.target_session_id,
     run_id = excluded.run_id, state = excluded.state, delivery_state = excluded.delivery_state,
     delivery_queue_id = excluded.delivery_queue_id, payload = excluded.payload, report = excluded.report,
-    reply = excluded.reply, settled_at = excluded.settled_at, updated_at = excluded.updated_at`
-  getDb().prepare(`INSERT INTO run_exchanges(exchange_id, sender_session_id, target_session_id, run_id, state,
-    delivery_state, delivery_queue_id, payload, report, reply, settled_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(exchange_id) ${onConflict}`)
+    reply = excluded.reply, settled_at = excluded.settled_at, updated_at = excluded.updated_at`)
     .run(record.exchangeId, record.senderSessionId, record.targetSessionId, record.runId ?? null, record.state,
       deliveryState ?? null, deliveryQueueId ?? null, JSON.stringify(fields), reportText ?? null, reply ?? null,
       record.settledAt ?? null, Date.now())
-}
-
-const legacyQueueSchema = z.object({ version: z.literal(1), entries: z.array(savedQueueEntrySchema) })
-const legacyExchangeSchema = z.object({ version: z.literal(1), ...exchangeFields })
-
-function jsonFiles(directory: string): string[] {
-  try {
-    return readdirSync(directory).filter((name) => name.endsWith('.json')).map((name) => join(directory, name))
-  } catch (error) {
-    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return []
-    throw error
-  }
-}
-
-/** Earlier versions wrote one JSON file per session queue and per exchange.
- * Import them in one transaction, then remove them. A crash before removal
- * imports them again; existing rows win. */
-function importLegacyReceipts(directory: string): void {
-  const queueFiles = jsonFiles(directory)
-  const exchangeFiles = jsonFiles(join(directory, 'exchanges'))
-  if (!queueFiles.length && !exchangeFiles.length) return
-  const queues = queueFiles.map((file) => legacyQueueSchema.parse(JSON.parse(readFileSync(file, 'utf8'))).entries)
-  const exchanges = exchangeFiles.map((file) => legacyExchangeSchema.parse(JSON.parse(readFileSync(file, 'utf8'))))
-  withTx(() => {
-    const now = Date.now()
-    for (const entries of queues) {
-      entries.forEach((entry, position) => {
-        getDb().prepare('INSERT OR IGNORE INTO run_queue(queue_id, session_id, position, payload, updated_at) VALUES (?, ?, ?, ?, ?)')
-          .run(entry.queueId, entry.sessionId, position, JSON.stringify(entry), now)
-      })
-    }
-    for (const { version: _version, ...record } of exchanges) writeExchange(record, 'ignore')
-  })
-  for (const file of [...queueFiles, ...exchangeFiles]) rmSync(file, { force: true })
 }

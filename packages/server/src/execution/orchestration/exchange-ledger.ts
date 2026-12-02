@@ -1,7 +1,35 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { formatSessionReport, parseOrchestrationItems, type SessionReport } from '@solus/contracts/session-exchange'
 import type { DeliveryState, RunLedger, SavedExchange } from '../../data/sessions/run-ledger'
+import type { ExchangeOutcome, SessionOutput } from '@solus/contracts/session-exchange'
 import { applyExchangeEvent, isOpenExchange, type Exchange, type ExchangeEvent } from './exchange'
+
+/** What a report says when the turn left no reply. */
+export const NO_REPLY = '(no final assistant reply available)'
+
+/** How an exchange ended, as its report says it. */
+export interface ExchangeResult {
+  outcome: ExchangeOutcome
+  reply: string
+  /** The run that ended it; a result from any other run of the exchange is stale. */
+  runId?: string
+  /** The target session as its sender names it to the person. */
+  link?: string
+  taskId?: string
+  model?: string
+  executedModel?: string
+  durationMs?: number
+  toolCallCount?: number
+  /** The outputs as the session host has them; absent, the record's own. */
+  outputs?: SessionOutput[]
+  settledAt?: number
+  /** Other messages from the same sender this run answered; this report names them. */
+  alsoMessageIds?: string[]
+  /** The message whose report covers this one: none is sent for it. */
+  reportedBy?: string
+  /** The sender stopped waiting: nothing is delivered to it. */
+  silenced?: boolean
+}
 
 export interface ExchangeIdentity {
   exchangeId: string
@@ -35,7 +63,7 @@ export class ExchangeLedger {
       if (report && reply !== undefined) report.reply = reply
       this.exchanges.set(record.exchangeId, {
         ...fields, outputs: reportFrom(outputsText)?.outputs ?? [], report,
-        notices: [], revising: false,
+        notices: [], revising: false, answers: [], stops: 0,
       })
     }
     // A queued prompt that carries reports took over their delivery in its own
@@ -68,6 +96,38 @@ export class ExchangeLedger {
   /** Applies one lifecycle event; false when it does not apply. */
   apply(exchange: Exchange, event: ExchangeEvent): boolean {
     return this.update(exchange, (draft) => applyExchangeEvent(draft, event))
+  }
+
+  /**
+   * Ends an exchange with its result, in one write. False when it had ended, or
+   * when a plan revision holds it open for the run that follows.
+   */
+  settle(exchange: Exchange, result: ExchangeResult): boolean {
+    return this.update(exchange, (draft) => {
+      if (result.silenced) { draft.notify = false; draft.revising = false }
+      const settled: ExchangeEvent = { type: 'settled', outcome: result.outcome }
+      if (result.runId) settled.runId = result.runId
+      if (!applyExchangeEvent(draft, settled)) return false
+      const report: SessionReport = {
+        messageId: draft.exchangeId,
+        sessionId: draft.targetSessionId,
+        link: result.link,
+        issueId: result.taskId,
+        provider: draft.provider,
+        model: result.model,
+        executedModel: result.executedModel,
+        status: result.outcome,
+        durationMs: result.durationMs,
+        outputs: result.outputs ?? draft.outputs,
+        reply: result.reply || NO_REPLY,
+      }
+      if (result.alsoMessageIds?.length) report.alsoMessageIds = result.alsoMessageIds
+      draft.report = report
+      if (result.outputs) draft.outputs = result.outputs
+      draft.settledAt = result.settledAt ?? Date.now()
+      draft.reportedBy = result.reportedBy
+      draft.toolCallCount = result.toolCallCount
+    })
   }
 
   /** Moves report delivery forward for every named exchange in one write. A

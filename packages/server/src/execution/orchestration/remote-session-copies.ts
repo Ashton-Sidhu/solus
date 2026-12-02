@@ -23,7 +23,7 @@ export function copyRemoteSessionTree(host: RemoteHost, sessionId: string, paren
 
   const read = async (): Promise<void> => {
     const tree = await host.call('the session tree', () => host.api.sessionTree(sessionId))
-    await storeRemoteSessionTree(parentSessionId, remoteNodes(tree, host.hostId, sessionId, parentSessionId))
+    await storeRemoteSessionTree(parentSessionId, remoteNodes(tree, host.hostId))
   }
   const refresh = (): void => {
     if (reading) {
@@ -59,14 +59,12 @@ export function copyRemoteSessionTree(host: RemoteHost, sessionId: string, paren
 }
 
 /** The other host's nodes as this host stores them, each record checked as a runner's report is. */
-function remoteNodes(tree: SessionTree, hostId: string, rootSessionId: string, parentSessionId: string): RemoteSessionNode[] {
+function remoteNodes(tree: SessionTree, hostId: string): RemoteSessionNode[] {
   return tree.nodes.map((node) => ({
     record: sessionRecordUpsertWireSchema.parse({
       ...recordFacts(node.record),
       // That host names its own sessions with no runner; here they are that host's.
       runnerHostId: node.record.runnerHostId ?? hostId,
-      // That host does not know the session here that started the root.
-      parentSessionId: node.record.sessionId === rootSessionId ? parentSessionId : node.record.parentSessionId,
     }),
     digest: node.digest,
     subagentExecutions: node.subagentExecutions,
@@ -78,6 +76,8 @@ function remoteNodes(tree: SessionTree, hostId: string, rootSessionId: string, p
 function recordFacts(record: SessionRecord): SessionRecordUpsert {
   return {
     sessionId: record.sessionId,
+    // The host that runs the session records where it sits, also under a parent on this host.
+    parentSessionId: record.parentSessionId,
     provider: record.provider,
     projectPath: record.projectPath,
     lastActivityAt: record.lastActivityAt,

@@ -15,7 +15,7 @@ export interface ManagedHostsTiming {
   listingPollMs: number
 }
 
-const DEFAULT_TIMING: ManagedHostsTiming = { listingTimeoutMs: 30_000, listingPollMs: 2_000 }
+const DEFAULT_TIMING: ManagedHostsTiming = { listingTimeoutMs: 30_000, listingPollMs: 500 }
 
 /**
  * The lifecycle of Solus Cloud machines from this client:
@@ -100,7 +100,12 @@ export class ManagedHostsStore {
       while (true) {
         await serversStore.refreshDirectory()
         const listed = serversStore.servers.find((server) => server.uplink?.hostId === outcome.hostId)
-        if (listed) return listed.id
+        if (listed) {
+          // Watch the new machine settle with fast polling and dial it as soon as the
+          // directory reports ready, matching onboarding's reach flow.
+          if (listed.readiness !== 'ready') void serversStore.startManagedHost(listed.id)
+          return listed.id
+        }
         if (Date.now() >= deadline) break
         await new Promise((resolve) => setTimeout(resolve, this.timing.listingPollMs))
       }

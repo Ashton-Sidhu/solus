@@ -81,7 +81,7 @@ export function beginHostQueuedRunEdit(
   const meta = store.metaSnapshotOf();
   if (meta.questions.some((question) => !question.expired)) return false;
   const entry = meta.queue.entries.find((item) => item.queueId === queueId);
-  if (!entry || entry.kind === "provider_switch") return false;
+  if (!entry) return false;
   const threadKey = scopedThreadKey(environmentId, threadId);
   if (getQueuedRunEdit(threadKey)?.runId === queueId) return false;
   const message = hostQueueMessage(environmentId, threadId, entry, resolvePath);

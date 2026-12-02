@@ -1,9 +1,9 @@
-import { serverUpdateText } from './server-update-text'
 import { untrack } from 'svelte'
 import { isSessionBusyStatus } from '@solus/contracts/types'
 import { serverConnections } from '@solus/client-core/server-connections'
 import { updateCheckFailureText } from '@solus/client-core/host-update-text'
 import { providerOperationText } from '@solus/client-core/provider-update-text'
+import { serverUpdateProgress, serverUpdateStepLine } from '@solus/client-core/server-update-steps'
 import { hostUpdatesStore, type HostUpdateItem } from './host-updates.store.svelte'
 import { hostUpdater } from './host-updater.svelte'
 import { updateNoticeText, updateProgressText, updateSummaryText, type UpdateOutcome } from './host-update-text'
@@ -77,13 +77,15 @@ export function installHostUpdateNotices(session: ReturnType<typeof createAppCor
         const host = hostLabel(item.serverId)
         const providerUpdate = item.target === 'solus' ? undefined
           : hostUpdatesStore.providerUpdatesFor(item.serverId).find((provider) => provider.agent === item.target)?.update
+        const steps = outcome.phase === 'running' ? serverUpdateProgress(outcome.operation, hostUpdatesStore.statuses.has(item.serverId)) : null
         const shown: UpdateOutcome = outcome.phase !== 'running' ? outcome
           : {
               phase: 'running',
-              detail: outcome.operation ? serverUpdateText(outcome.operation, host, hostUpdatesStore.statuses.has(item.serverId))
+              // A batch row names its host itself; one update has the host in its title.
+              detail: steps ? (hostUpdater.items.length > 1 ? steps.current : serverUpdateStepLine(steps))
                 : item.state === 'running' ? providerOperationText(providerUpdate ?? item.providerUpdate) : null,
             }
-        return { target: item.target, version: item.providerUpdate?.version ?? item.version, host, outcome: shown }
+        return { target: item.target, version: item.providerUpdate?.version ?? item.version, host, outcome: shown, fraction: steps?.fraction }
       })
       const settled = hostUpdater.isSettled
       const canCancel = hostUpdater.items.some((item) => item.target === 'solus' && hostUpdatesStore.operations.get(item.serverId)?.phase === 'waiting' && hostUpdatesStore.statuses.has(item.serverId))
@@ -101,6 +103,7 @@ export function installHostUpdateNotices(session: ReturnType<typeof createAppCor
           const progress = updateProgressText(entries)
           toasts.show({
             id: UPDATES_TOAST_ID, message: progress.message, description: progress.description, duration: Infinity, closeButton: true,
+            list: progress.list, progress: progress.progress,
             actions: canCancel ? [{ label: 'Cancel Solus update', onAction: () => {
               void hostUpdater.cancelWaiting().then((failures) => {
                 if (failures.length) toasts.error('Could not cancel the Solus update', { description: failures.join('\n') })

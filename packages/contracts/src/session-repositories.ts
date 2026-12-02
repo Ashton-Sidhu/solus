@@ -38,8 +38,8 @@ export const sessionRepositoryFactsSchema = z.strictObject({
 })
 export type SessionRepositoryFacts = z.infer<typeof sessionRepositoryFactsSchema>
 
-/** `format: 2` tells the API that the host writes manifest version 2. The API refuses a request without it (docs/plans/session-storage.md decision 7). */
-export const sessionRepositoryTokenRequestSchema = z.strictObject({ hostId: id, sessionId: id, access: z.enum(['read', 'write']), format: z.literal(2).optional() })
+/** `format: 2` tells the API that the host writes manifest version 2 (docs/plans/session-storage.md decision 7). */
+export const sessionRepositoryTokenRequestSchema = z.strictObject({ hostId: id, sessionId: id, access: z.enum(['read', 'write']), format: z.literal(2) })
 export type SessionRepositoryTokenRequest = z.infer<typeof sessionRepositoryTokenRequestSchema>
 export const sessionRepositoryTokenResponseSchema = sessionRepositoryFactsSchema.extend({
   repository: z.string().regex(/^session-[a-f0-9]{48}$/),

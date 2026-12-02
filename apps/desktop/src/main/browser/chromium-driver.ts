@@ -3,7 +3,17 @@ import { mkdirSync } from 'node:fs'
 import { unlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
-import type { Debugger, DownloadItem, Event as ElectronEvent, WebContents } from 'electron'
+import type {
+  BrowserWindow,
+  BrowserWindowConstructorOptions,
+  Debugger,
+  DidCreateWindowDetails,
+  DownloadItem,
+  Event as ElectronEvent,
+  HandlerDetails,
+  WebContents,
+  WindowOpenHandlerResponse,
+} from 'electron'
 import { z } from 'zod'
 import {
   BROWSER_RING_LIMIT,
@@ -32,10 +42,26 @@ import {
 } from '@solus/server/browser/surface-driver'
 import { BROWSER_GUEST_MARK_SCRIPT } from '@solus/server/browser/guest-mark'
 import { browserGuestStyleScript } from '@solus/server/browser/guest-style'
+import { createLogger } from '@solus/server/logger'
 import { withTimeout } from './cdp-timeout'
 import { beforeGuestClick, GuestClick, restoreGuestClickFocus } from './guest-click'
+import { GuestNavigation } from './guest-navigation'
 import { GuestPaint } from './guest-paint'
 import { captureInTurn } from './screenshot-slot'
+
+const log = createLogger('browser', 'chromium-driver.ts')
+
+/**
+ * A popup window's guest is never shown: every client streams its page
+ * (docs/plans/browser-popups.md). Not throttled, for the same
+ * reason as a headless window: an agent's waits run on the user's clock.
+ */
+const POPUP_WINDOW_OPTIONS: BrowserWindowConstructorOptions = {
+  show: false,
+  width: 1280,
+  height: 800,
+  webPreferences: { backgroundThrottling: false },
+}
 
 /** Console and log text is rung-buffered and shipped to clients and agents, so
  *  one runaway message cannot become the whole payload. */
@@ -237,22 +263,9 @@ export class ChromiumBrowserDriver implements BrowserSurfaceDriver {
     if (contents.isDestroyed()) throw new Error('No live browser surface to attach to.')
     const cdp = contents.debugger
     if (!cdp.isAttached()) cdp.attach('1.3')
-    contents.setWindowOpenHandler(({ url }) => {
-      // A sign-in popup or a `target="_blank"` link would otherwise become a
-      // bare Electron window: outside the pane, outside the page's emulation,
-      // and outside every agent verb, which address browser pages rather than
-      // windows. The same guest follows the link instead, and the toolbar's
-      // Back returns — one page, one surface, one owner. A link that turns out
-      // to be a download aborts the navigation and keeps the current page,
-      // which is why the rejection is ignored rather than reported.
-      // A blank `window.open` names no page to follow. Loading it would replace
-      // the opener with an empty document, so it is only refused: `window.open`
-      // returns null and the page keeps going (a sign-in library falls back to
-      // a redirect, for example).
-      if (url !== '' && url !== 'about:blank') contents.loadURL(url).catch(() => {})
-      return { action: 'deny' }
-    })
     const driver = new ChromiumBrowserDriver(contents, cdp, ownership)
+    contents.setWindowOpenHandler(driver.onWindowOpen)
+    contents.on('did-create-window', driver.onPopupWindow)
     cdp.on('message', driver.onProtocolMessage)
     cdp.on('message', driver.guestClick.onTargetMessage)
     cdp.on('detach', driver.onDebuggerDetach)
@@ -751,6 +764,54 @@ export class ChromiumBrowserDriver implements BrowserSurfaceDriver {
     return this.fileChooser.answer(paths)
   }
 
+  /**
+   * A popup window (`window.open` with window features, blank or not) gets its
+   * own guest, because only that guest has `window.opener`. The registry makes
+   * it a page that every client streams. A `target="_blank"` link instead
+   * loads in this guest, and the toolbar's Back returns: one page, one surface.
+   * A link that turns out to be a download aborts that navigation and keeps the
+   * current page, which is why the rejection is ignored.
+   */
+  private onWindowOpen = ({ url, disposition }: HandlerDetails): WindowOpenHandlerResponse => {
+    if (disposition === 'new-window' && this.guestEvents && !this.disposed) {
+      return { action: 'allow', overrideBrowserWindowOptions: POPUP_WINDOW_OPTIONS }
+    }
+    // A blank tab names no page to follow. Loading it would replace the opener
+    // with an empty document, so it is only refused.
+    if (url !== '' && url !== 'about:blank') this.contents.loadURL(url).catch(() => {})
+    return { action: 'deny' }
+  }
+
+  private onPopupWindow = (window: BrowserWindow, _details: DidCreateWindowDetails): void => {
+    void this.adoptPopup(window)
+  }
+
+  private async adoptPopup(window: BrowserWindow): Promise<void> {
+    const events = this.guestEvents
+    if (!events || this.disposed) {
+      window.destroy()
+      return
+    }
+    const contents = window.webContents
+    try {
+      const driver = await ChromiumBrowserDriver.attach(contents, {
+        kind: 'headless',
+        // Nothing else owns this window: it exists for the popup page.
+        releaseGuest: async () => { if (!window.isDestroyed()) window.destroy() },
+      })
+      events.popup({
+        driver,
+        follow: (listener) => {
+          window.once('closed', listener.closed)
+          new GuestNavigation(contents, listener.report, contents.isLoading() ? 'loading' : 'ready').publish()
+        },
+      })
+    } catch (error) {
+      log.warn('browser_popup_attach_failed', { message: error instanceof Error ? error.message : String(error) })
+      if (!window.isDestroyed()) window.destroy()
+    }
+  }
+
   async insertText(text: string): Promise<void> {
     await this.send('Input.insertText', { text })
   }
@@ -803,6 +864,7 @@ export class ChromiumBrowserDriver implements BrowserSurfaceDriver {
     if (this.contents.isDestroyed()) return
     this.contents.session.off('will-download', this.onWillDownload)
     this.contents.off('did-start-navigation', this.onNavigationStart)
+    this.contents.off('did-create-window', this.onPopupWindow)
     try {
       await this.ownership.releaseGuest()
       this.appliedEmulation = null

@@ -4,10 +4,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from './helpers/bun-sqlite'
 import type { IpcContext } from '@solus/contracts/types'
+import type { ExchangeUpdate } from '@solus/contracts/session-exchange'
 import type { HostOrganizationsResponse, HostRegistration } from '@solus/contracts/uplink'
 import type { WorkspaceCreateWork, WorkspaceWork } from '@solus/contracts/solus-api'
 import { resetTestDatabase } from './helpers/test-db'
 import { FakeTaskProviders, REPO, repoRead } from './helpers/task-fixtures'
+import { NO_EXCHANGES } from './helpers/session-handler-orchestration'
 
 mock.module('node:sqlite', () => ({ DatabaseSync }))
 
@@ -293,17 +295,41 @@ describe('every new session passes the turn admission', () => {
       hostOrganizations, delegations: authorities,
       adoptSession: (sessionId, organizationId, ownerKey, options) => shares.adoptForOrganization({ kind: 'session', id: sessionId }, organizationId, ownerKey, options),
     }
-    dispatch.promptSession = (async (sessionId: string) => { prompted.push(sessionId); return { disposition: 'started' } }) as never
+    /** What the run of each prompt carries: the exchanges it answers. */
+    const promptOrigins: Array<{ exchangeIds?: string[] }> = []
+    dispatch.promptSession = (async (sessionId: string, _prompt: string, _delivery: string, origin: { exchangeIds?: string[] }) => { prompted.push(sessionId); promptOrigins.push(origin); return { disposition: 'started' } }) as never
+    // The session role of this machine, and what it sends to the client of each sender's host.
+    const { SessionOrchestrator } = await import('@solus/server/execution/orchestration/session-orchestrator')
+    const sent: Array<{ clientId: string; update: ExchangeUpdate }> = []
+    const orchestrator = new SessionOrchestrator({
+      activeExchangeIdsFor: () => [], queuedExchanges: () => [], sessionMeta: () => null,
+      createSession: async () => { throw new Error('The handler starts the session') },
+      promptSession: async () => ({ disposition: 'started' }),
+      releaseRateLimit: () => false, stopSession: () => false, respondToPermission: () => false,
+      pendingInputEvents: () => [], replaceQueuedPrompt: () => false, hasQueuedPrompt: () => false, cancelQueuedPrompt: () => false,
+      turnEnding: async () => ({}), taskIdFor: async () => undefined, turnOrganization: async () => undefined, codebase: async () => null,
+      emit: () => {}, invalidatePlanCaches: () => {},
+      recordActivity: async () => { throw new Error('No person acted in this test') },
+      trackWork: (promise) => promise, repliesEnded: () => {}, delegatedRequestChanged: () => {},
+    }, { findPullRequest: async () => null })
     const handlers = new Map<string, Handler>()
     registerSessionHandlers(
       { register: (name: string, handler: Handler) => handlers.set(name, (args, handlerCtx) => handler(args, withActor(handlerCtx))) } as never,
-      { sessionRuntime: { activeSessions, dispatch, sessionPermissionModes: rt.sessionPermissionModes } as never, orchestrator: { mayAnswer: () => true }, agentIdFromContext: () => 'claude-code', shares },
+      { sessionRuntime: { activeSessions, dispatch, sessionPermissionModes: rt.sessionPermissionModes } as never, orchestrator: NO_EXCHANGES.orchestrator, agentIdFromContext: () => 'claude-code', shares,
+        exchanges: { received: orchestrator.received, send: (clientId, update) => { sent.push({ clientId, update }) } } },
     )
     const start = (principal: Principal, organizationId?: string) => handlers.get('createHeadlessSession')!([{ prompt: 'Go.', provider: 'claude-code', modelId: null, reasoningEffort: 'medium', contextWindow: null, cwd: dataDir, organizationId }], { principal })
     const promptFromHost = (principal: Principal, sessionId: string) => handlers.get('promptHeadlessSession')!([{ sessionId, prompt: 'More.', delivery: 'queue', promptId: `p-${sessionId}` }], { principal })
     /** `start_sessions` from a running parent on this machine, as the orchestrator calls it: no actor of its own. */
     const startChild = (parentSessionId = 'parent-a') => dispatch.createSession({ prompt: 'Help.', provider: 'claude-code', modelId: 'opus', reasoningEffort: 'medium', contextWindow: null, cwd: dataDir, delegation: { parentSessionId, messageId: 'exchange-1', createdAt: 1 } })
-    return { start, promptFromHost, startChild, runs, prompted, authorities, actors, activeSessions }
+    /** The same calls from the host of a sender, as its orchestrator makes them: each names the exchange and its sender. */
+    const startFromSender = (principal: Principal, organizationId: string, exchangeId: string, sender = 'parent-on-a') => handlers.get('createHeadlessSession')!(
+      [{ prompt: 'Go.', provider: 'claude-code', modelId: null, reasoningEffort: 'medium', contextWindow: null, cwd: dataDir, organizationId,
+        exchange: { exchangeId, sender, place: { rootSessionId: 'root-on-a', depth: 2 } } }],
+      { principal, clientId: 'client-of-host-a' })
+    const promptFromSender = (principal: Principal, sessionId: string, exchangeId: string) => handlers.get('promptHeadlessSession')!(
+      [{ sessionId, prompt: 'More.', delivery: 'queue', promptId: exchangeId, sender: 'parent-on-a' }], { principal, clientId: 'client-of-host-a' })
+    return { start, promptFromHost, startChild, startFromSender, promptFromSender, runs, prompted, promptOrigins, sent, received: orchestrator.received, handlers, authorities, actors, activeSessions }
   }
 
   /** An organization session on the Solus API, run for Bob: its record is published in A. */
@@ -370,6 +396,63 @@ describe('every new session passes the turn admission', () => {
     authorities.refusal = { code: 'ORGANIZATION_AUTHORITY_MISSING', message: 'Bob no longer holds authority in Acme.' }
     await expect(promptFromHost(MAYA, 'parent-a')).rejects.toMatchObject({ code: 'ORGANIZATION_AUTHORITY_MISSING' })
     expect(prompted).toEqual(['parent-a'])
+  })
+
+  describe('a message from a sender on another host (docs/plans/session-exchanges-on-session-host.md)', () => {
+    // WHY: the host that runs the session keeps the exchange, because only it
+    // knows where the session's turn stands. So the run it starts must carry the
+    // exchange, and what happens to it must reach the client of the sender's host
+    // and no other client.
+    test('a start keeps the exchange: its run carries it, and the sender\'s host hears where it stands', async () => {
+      const { startFromSender, runs, sent, received } = await harness()
+      const started = await startFromSender(BOB_IN_A, 'A', 'exchange-1') as { sessionId: string }
+      // The session sits under its sender, at the place the sender's host gave, and is not a delegation here.
+      expect(runs[0]).toMatchObject({ sessionId: started.sessionId, exchangeIds: ['exchange-1'], place: { parentSessionId: 'parent-on-a', rootSessionId: 'root-on-a', depth: 2 } })
+      expect(runs[0]).not.toHaveProperty('delegation', expect.anything())
+
+      received.runStarted({ sessionId: started.sessionId, runId: 'run-1', exchangeIds: ['exchange-1'] })
+      expect(sent.at(-1)).toEqual({ clientId: 'client-of-host-a', update: expect.objectContaining({ exchangeId: 'exchange-1', sessionId: started.sessionId, state: 'running' }) })
+    })
+
+    test('a parent link names a session on another host only', async () => {
+      // WHY: a caller must not put its session in the tree of a session of this
+      // host, where that session's readers would see it.
+      const { startFromSender, runs, actors } = await harness()
+      await bobsParent(actors)
+      await identity.claimSessionOwner('parent-a', { ownerKey: 'bob', organizationId: 'A' }, { published: true })
+      const indexer = await import('@solus/server/db/session-indexer')
+      indexer.persistIndexedSessionStart('parent-a', 'claude-code', dataDir, '-repo', 'opus', 'medium')
+      await startFromSender(BOB_IN_A, 'A', 'exchange-5', 'parent-a')
+      expect(runs.at(-1)?.place).toBeUndefined()
+    })
+
+    test('a start that this machine refuses ends the exchange, so the sender is not left to wait', async () => {
+      const { startFromSender, runs, sent } = await harness()
+      await expect(startFromSender(ALICE, 'A', 'exchange-2')).rejects.toMatchObject({ code: 'ORGANIZATION_REQUIRED' })
+      expect(runs).toEqual([])
+      expect(sent.at(-1)?.update).toMatchObject({ exchangeId: 'exchange-2', state: 'settled', report: { status: 'failed' } })
+    })
+
+    test('a later message is an exchange of its own; a prompt with no sender is none', async () => {
+      const { promptFromHost, promptFromSender, promptOrigins, actors, activeSessions } = await harness()
+      await bobsParent(actors)
+      activeSessions.set('parent-a', { runInput: { workingDirectory: dataDir } })
+      await promptFromSender(BOB_IN_A, 'parent-a', 'exchange-3')
+      await promptFromHost(BOB_IN_A, 'parent-a')
+      expect(promptOrigins.map((origin) => origin.exchangeIds)).toEqual([['exchange-3'], undefined])
+    })
+
+    test('the sender\'s host reads its exchanges again after its connection came back, and hears the rest as the new client', async () => {
+      const { startFromSender, sent, received, handlers } = await harness()
+      const started = await startFromSender(BOB_IN_A, 'A', 'exchange-4') as { sessionId: string }
+      const run = { sessionId: started.sessionId, runId: 'run-1', exchangeIds: ['exchange-4'] }
+      received.runStarted(run)
+
+      const read = await handlers.get('readSessionExchanges')!([started.sessionId, ['exchange-4', 'never-sent']], { principal: BOB_IN_A, clientId: 'client-after-reconnect' })
+      expect(read).toEqual([expect.objectContaining({ exchangeId: 'exchange-4', state: 'running' })])
+      received.runRateLimited(run, { resetsAt: 9_000 })
+      expect(sent.at(-1)).toEqual({ clientId: 'client-after-reconnect', update: expect.objectContaining({ state: 'rate_limited', rateLimit: { resetsAt: 9_000 } }) })
+    })
   })
 })
 

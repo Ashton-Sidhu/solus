@@ -1,4 +1,5 @@
 import type { AnswerState } from '@solus/client-core/host-catalog'
+import type { ServerUpdateProgress } from '@solus/client-core/server-update-steps'
 import type { HostReadiness, HostReadinessAction, HostReadinessCopy } from '@solus/client-core/host-readiness'
 import type { RouteKind } from '@solus/contracts/host-routes'
 import type { HostOperatingSystem } from '@solus/contracts/types'
@@ -52,7 +53,10 @@ export interface FleetMachine {
   routeInUse: RouteInUse | null
   /** Where the host answers; null for this device. */
   address: string | null
+  /** A release waits there, and no update runs. */
   hasUpdate: boolean
+  /** A Solus update that runs there now: the card shows its step and fills its ring with it. */
+  update: ServerUpdateProgress | null
   /**
    * Why a host that does not answer does not, in the words every client uses
    * (`hostReadinessCopy`): "Needs pairing", "Different server", "Not running",
@@ -95,6 +99,7 @@ export interface FleetMachineInput {
   sessions: number
   load: { cpu: number | null; memory: number | null; latencyMs: number | null; traffic?: Traffic | null } | null
   hasUpdate: boolean
+  update?: ServerUpdateProgress | null
   /** The readiness words of the host (`hostReadinessCopy`). */
   readinessCopy?: HostReadinessCopy
 }
@@ -119,7 +124,8 @@ export function fleetMachine(input: FleetMachineInput): FleetMachine {
     routeKind: input.routeKind,
     routeInUse: input.isThisDevice || !input.dialedRouteKind ? null : routeInUseOf(input.dialedRouteKind, input.readiness),
     address: input.address ?? null,
-    hasUpdate: input.hasUpdate,
+    hasUpdate: input.hasUpdate && !input.update,
+    update: input.update ?? null,
     problem: problemOf(input, state),
   }
 }

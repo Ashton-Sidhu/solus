@@ -37,6 +37,8 @@
   import SidebarActionBar from "./SidebarActionBar.svelte";
   import SidebarRow from "./SidebarRow.svelte";
   import { sidebarRowHeightHint, sidebarRowLayoutOf } from "./lib/sidebar-row-layout";
+  import { sidebarRowActionsOf } from "./lib/sidebar-row-hover";
+  import { runSidebarRowCommand } from "./lib/sidebar-row-commands";
   import PinnedSessionRow from "./PinnedSessionRow.svelte";
   import SessionStatusView from "./SessionStatusView.svelte";
   import SessionProjectView from "./SessionProjectView.svelte";
@@ -284,6 +286,7 @@
   });
   // One layout object for every row: it changes only when the setting does.
   const rowLayout = $derived(sidebarRowLayoutOf(theme.sidebarRowLayout));
+  const hoverActions = $derived(sidebarRowActionsOf(theme.sidebarRowActions));
   const listShared: SidebarListShared = $derived({
     scrollEl,
     motionMs: theme.sidebarMotionMs,
@@ -884,6 +887,8 @@
     prChip={prChipForChoices(prChoices)}
     {prChoices}
     layout={rowLayout}
+    actions={hoverActions}
+    onCommand={(id) => void runSidebarRowCommand(session, task, id)}
     onPath={sidebarStore.onScreenRowId === task.id}
     bulkSelected={selectedTaskIds.has(task.id)}
     sessions={sidebarStore.sessionsFor(task)}

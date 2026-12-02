@@ -170,4 +170,52 @@ describe('plugin command freshness', () => {
     expect(reads).toEqual(['/repo', '/repo'])
   })
 
+  test('opening the slash menu reads commands again once the kept list is older than the host keeps its own', async () => {
+    // WHY: a skill added from a terminal sends no event to Solus. The agent
+    // found it at once, but the menu kept the list it read at boot until reload.
+    ;(globalThis as unknown as { $state: unknown }).$state = Object.assign(
+      <T>(value: T) => value,
+      { snapshot: <T>(value: T) => value },
+    )
+    const session = {
+      run: { provider: 'claude-code', location: folderLocation({ serverId: 'host-a', path: '/repo' }) },
+      pluginCommands: { global: [], project: [] },
+    } as unknown as Session
+    const atBoot = { global: [], project: [] } as PluginCommandsResult
+    const withSkill = { global: [{ name: 'fframes-video', description: '', kind: 'skill' }], project: [] } as PluginCommandsResult
+    let onHost = atBoot
+    const reads: string[] = []
+    let now = 1_000_000
+    spyOn(Date, 'now').mockImplementation(() => now)
+    const { WorkspaceLifecycleStore } = await import('@solus/workspace-ui/contexts/workspace/workspace-lifecycle.store.svelte')
+    const { hosts } = await import('@solus/workspace-ui/contexts/hosts/hosts.svelte')
+    spyOn(hosts, 'hasExecution').mockReturnValue(true)
+    const store = new WorkspaceLifecycleStore({
+      registry: { activeTabId: 'tab-one', sessionFor: () => session } as never,
+      settings: { activeAgent: 'claude-code' } as never,
+      serverIdFor: () => 'host-a',
+      ctxFor: () => ({ session: { provider: 'claude-code' } }) as IpcContext,
+      apiFor: () => ({ getPluginCommands: async (directory: string) => { reads.push(directory); return onHost } }) as never,
+    } as never)
+
+    await store.refreshPluginCommands('/repo', 'tab-one')
+    onHost = withSkill
+
+    // Within the host's own cache time an opening does not ask again.
+    now += 60_000
+    await store.refreshOldPluginCommands('tab-one')
+    expect(reads).toEqual(['/repo'])
+    expect(store.pluginCommands).toBe(atBoot)
+
+    // Past it, the opening reads the list that now has the new skill.
+    now += 5 * 60_000
+    await store.refreshOldPluginCommands('tab-one')
+    expect(reads).toEqual(['/repo', '/repo'])
+    expect(session.pluginCommands).toBe(withSkill)
+    expect(store.pluginCommands).toBe(withSkill)
+
+    // A tab switch still keeps the fresh list without a read.
+    await store.refreshPluginCommands('/repo', 'tab-one', { onlyIfStale: true })
+    expect(reads).toHaveLength(2)
+  })
 })

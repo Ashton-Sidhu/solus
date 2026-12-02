@@ -29,6 +29,10 @@ export const customProviderModelSchema = z.object({
 }).strict()
 export type CustomProviderModel = z.infer<typeof customProviderModelSchema>
 
+/** Claude Code auto memory: `default` keeps Claude's own setting, `off` turns it off for each turn. */
+export const claudeAutoMemorySchema = z.enum(['default', 'off'])
+export type ClaudeAutoMemory = z.infer<typeof claudeAutoMemorySchema>
+
 export const providerInstanceSchema = z.object({
   id: providerInstanceIdSchema,
   provider: instanceProviderSchema,
@@ -45,6 +49,8 @@ export const providerInstanceSchema = z.object({
   environment: z.array(instanceEnvironmentSchema).max(100),
   autoCompactWindow: z.number().int().min(100_000).max(1_000_000).nullable(),
   idleCompaction: z.enum(['default', 'onReturn', 'off']),
+  // Optional so that a save that does not change it still passes on an older host.
+  autoMemory: claudeAutoMemorySchema.optional(),
   customModels: z.array(customProviderModelSchema).max(100),
   hiddenModels: z.array(z.string().max(200)).max(500),
   // The person’s starred models for this provider instance.
@@ -70,6 +76,7 @@ export const providerInstanceSchema = z.object({
     names.add(variable.name)
   }
   if (instance.provider !== 'claude-code' && instance.autoCompactWindow !== null) context.addIssue({ code: 'custom', message: 'Auto-compaction thresholds belong to Claude Code.' })
+  if (instance.provider !== 'claude-code' && instance.autoMemory === 'off') context.addIssue({ code: 'custom', message: 'Auto memory belongs to Claude Code.' })
   // Google Antigravity has only its built-in instance, with a binary path and models. agy keeps
   // its sign-in in one macOS keychain item for every profile, so a home could not hold another account.
   if (instance.provider === 'antigravity' && (instance.homePath || instance.shadowHomePath || instance.launchArgs.length || instance.environment.length)) {
@@ -82,6 +89,8 @@ export const providerProjectOverrideSchema = z.object({
   projectRoot: text.min(1),
   enabled: z.record(providerInstanceIdSchema, z.boolean()),
   selected: z.object({ 'claude-code': providerInstanceIdSchema.optional(), codex: providerInstanceIdSchema.optional(), antigravity: providerInstanceIdSchema.optional() }).strict(),
+  /** Claude Code auto memory in this project. Absent uses the Claude instance's setting. */
+  claudeAutoMemory: claudeAutoMemorySchema.optional(),
 }).strict()
 export type ProviderProjectOverride = z.infer<typeof providerProjectOverrideSchema>
 export type ProviderInstanceChoice = Pick<ProviderInstance, 'id' | 'provider' | 'displayName' | 'enabled' | 'customModels' | 'hiddenModels' | 'favoriteModels' | 'modelOrder' | 'modelGroups'> & { binaryAvailable: boolean }

@@ -212,7 +212,6 @@ export function createNativeReviewDiffTheme(
   scheme: TerminalAppearanceScheme,
   themeId: MobileThemeId,
   appTheme: MobileThemeVariables,
-  codeForeground?: string,
 ): NativeReviewDiffTheme {
   const terminalTheme = getMobileTerminalTheme(themeId, scheme);
   const [, terminalRed] = terminalTheme.palette;
@@ -227,7 +226,7 @@ export function createNativeReviewDiffTheme(
   if (scheme === "dark") {
     return {
       background,
-      text: nativeColor(codeForeground ?? appTheme["--color-md-code-text"]),
+      text: nativeColor(appTheme["--color-md-code-text"]),
       mutedText: nativeColor(appTheme["--color-foreground-muted"]),
       headerBackground: background,
       border: nativeColor(appTheme["--color-border"]),
@@ -246,7 +245,7 @@ export function createNativeReviewDiffTheme(
 
   return {
     background,
-    text: nativeColor(codeForeground ?? appTheme["--color-md-code-text"]),
+    text: nativeColor(appTheme["--color-md-code-text"]),
     mutedText: nativeColor(appTheme["--color-foreground-muted"]),
     headerBackground: background,
     border: nativeColor(appTheme["--color-border"]),

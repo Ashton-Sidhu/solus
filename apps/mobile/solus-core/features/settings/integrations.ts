@@ -415,6 +415,8 @@ export type ConnectFlowState =
   | { step: 'token'; through: ConnectThrough; busy: boolean; error: string | null }
   /** The environment values of a command (mcp-first-class.md §7.7): the names only; the values stay in the panel until Save. */
   | { step: 'values'; names: string[]; busy: boolean; error: string | null }
+  /** A `cli` server (docs/plans/atlassian-cli-server.md §15): its setup has steps of its own, which the host owns. */
+  | { step: 'setup'; integrationId: string }
   | { step: 'finished'; ok: boolean; message: string }
 
 /** What the host answered to Connect. */
@@ -426,6 +428,8 @@ export function connectStarted(result: IntegrationConnectStartResult, name: stri
       return { step: 'token', through: 'host', busy: false, error: null }
     case 'env':
       return { step: 'values', names: result.names, busy: false, error: null }
+    case 'cli':
+      return { step: 'setup', integrationId: result.integrationId }
     case 'connected':
       return { step: 'finished', ok: true, message: `Connected to ${name}.` }
   }
@@ -448,7 +452,8 @@ export interface ConnectTarget {
 export function connectsThroughCloud(target: ConnectTarget, accountUserId: string | null): boolean {
   if (accountUserId === null || target.url === undefined || target.auth === undefined) return false
   // The environment values of a command stay on the host that runs it (mcp-first-class.md §7.8).
-  if (target.auth.kind === 'env') return false
+  // The sign-in of a `cli` server is in the CLI home on its host (atlassian-cli-server.md, decision 4).
+  if (target.auth.kind === 'env' || target.auth.kind === 'cli') return false
   return !(target.auth.kind === 'oauth' && (target.auth.registration === 'client-required' || !!target.auth.clientId))
 }
 

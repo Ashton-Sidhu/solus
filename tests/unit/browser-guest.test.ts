@@ -230,6 +230,13 @@ describe('native browser ownership', () => {
     expect(shouldUseNativeBrowser(false, 'local', 'local', url, 'local:me')).toBe(false)
   })
 
+  test('streams a popup page, because only its own guest has window.opener', () => {
+    // WHY: a <webview> would be a new guest. The sign-in library in the opener
+    // would wait for a message that the popup can no longer send.
+    const popup = { target: { kind: 'url' as const, url: 'https://accounts.example.com/' }, ownerKey: 'local:me', openerPageId: 'browser_opener' }
+    expect(shouldUseNativeBrowser(true, 'local', 'local', popup, 'local:me')).toBe(false)
+  })
+
   test("streams a page in another person's jar, so only its owner hosts it", () => {
     // WHY: a native guest takes this desktop's input straight into the page. A
     // page signed in as bob must not be driven by the desktop's person; they

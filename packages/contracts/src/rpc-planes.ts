@@ -45,12 +45,15 @@ export const RPC_PLANES = {
   stopSessionSubagent: 'execution',
   continueSetupLocally: 'execution',
   resetSession: 'execution',
-  switchSessionAgent: 'execution',
   acceptPlan: 'execution',
   createHeadlessSession: 'execution',
   forkSessionFromResponse: 'execution',
   promptHeadlessSession: 'execution',
   decideSessionPlan: 'execution',
+  readSessionExchanges: 'execution',
+  decidePendingPlan: 'execution',
+  answerSessionRequest: 'execution',
+  releaseSessionRateLimit: 'execution',
 
   // Permission / interaction
   respondPermission: 'execution',
@@ -217,6 +220,7 @@ export const RPC_PLANES = {
 
   // Skills
   skillsSearch: 'execution',
+  skillsFromSource: 'execution',
   skillsInstall: 'execution',
   skillsList: 'execution',
   skillsRemove: 'execution',
@@ -359,6 +363,7 @@ export const RPC_PLANES = {
   integrationConnectSubmit: 'execution',
   integrationConnectCancel: 'execution',
   integrationDisconnect: 'execution',
+  integrationCliSetup: 'execution',
   agentProfileRead: 'execution',
   agentProfileApply: 'execution',
   agentProfilePull: 'execution',
@@ -430,9 +435,6 @@ export const RPC_PLANES = {
   loadWorkAnnotations: 'collaboration',
   applyWorkComment: 'collaboration',
   markWorkCommentRead: 'collaboration',
-  readWorkGoogleComments: 'collaboration',
-  refreshWorkGoogleComments: 'collaboration',
-  sendWorkGoogleComment: 'collaboration',
   readWorkExternalComments: 'collaboration',
   refreshWorkExternalComments: 'collaboration',
   sendWorkExternalComment: 'collaboration',

@@ -6,6 +6,7 @@
     RotateCw as ArrowClockwiseIcon,
     MessageCircleQuestion as ChatCircleQuestionIcon,
     Copy as CopyIcon,
+    LoaderCircle as CircleNotchIcon,
     Ellipsis as DotsThreeIcon,
     ClipboardCheck as GuideIcon,
     Hammer as HammerIcon,
@@ -14,7 +15,7 @@
     Undo2 as UndoIcon,
   } from "@lucide/svelte";
   import { GitPullRequestIcon } from "../ui/octicons";
-  import { tick } from "svelte";
+  import { tick, type Snippet } from "svelte";
   import type {
     PrLifecycleAction,
     PrStateAction,
@@ -34,21 +35,27 @@
    * Mode, which has no band, hands it to the Activity status card instead. So
    * a pull request never shows two.
    *
-   * The band keeps the actions taken in the moment — Review, Check out, and
-   * the merge move. Everything used once a session lives here, in four groups:
-   * the pull request's references, the host page, the agent handoffs and the
-   * review guide, then the host writes that change the pull request's state.
+   * In the band it is one pill: the number, the review's own controls (Review,
+   * and the stack when there is one), then ⋯. The move, Comment, and the agent
+   * are the action capsule's, at the foot of the page. Everything used once a
+   * session lives in the menu, in four groups: the pull request's references,
+   * the host page, the agent handoffs (Check out first) and the review guide,
+   * then the host writes that change the pull request's state. Nothing in the
+   * band repeats a row of the menu.
    */
   let {
     detail,
     inHeader = false,
     number,
+    actions,
     hostName,
     headRef,
     prUrl,
     onOpenPage,
     onRefresh,
     refreshing,
+    onCheckout,
+    checkoutBusy = false,
     onAskQuestion,
     askQuestionBusy = false,
     onFixComments,
@@ -62,6 +69,8 @@
     detail: PullRequest | null;
     inHeader?: boolean;
     number?: number;
+    /** The review's controls, between the number and ⋯ in the band's pill. */
+    actions?: Snippet;
     /** The code host, for the "Open on …" row. */
     hostName?: string;
     /** The head branch, for the copy row — the one ref you might want to type. */
@@ -71,6 +80,10 @@
     onOpenPage?: () => void;
     onRefresh: () => void;
     refreshing: boolean;
+    /** Open an agent session in the pull request's checkout. Absent until the
+     *  pull request can be checked out. */
+    onCheckout?: () => void;
+    checkoutBusy?: boolean;
     onAskQuestion?: () => void;
     askQuestionBusy?: boolean;
     /** Absent while there is no feedback to fix. */
@@ -123,7 +136,7 @@
           : null,
   );
   const showAgentGroup = $derived(
-    !!onAskQuestion || !!onFixComments || canOpenGuide || !!onGenerateGuide,
+    !!onCheckout || !!onAskQuestion || !!onFixComments || canOpenGuide || !!onGenerateGuide,
   );
   const showHostGroup = $derived(showRevert || !!readyAction || !!stateAction);
 
@@ -198,31 +211,8 @@
       #{number}
     </span>
   {/if}
-  {#if inHeader && prUrl}
-    {@const url = prUrl}
-    <Button
-      variant="ghost"
-      size="icon-sm"
-      class="{PAGE_PILL_ICON_BTN} hidden cursor-pointer @min-[60rem]/band:inline-flex"
-      aria-label="Copy pull request link"
-      title="Copy link"
-      onclick={() => void copy(url)}
-    >
-      <LinkIcon class="size-4" strokeWidth={1.5} aria-hidden="true" />
-    </Button>
-  {/if}
-  {#if inHeader && onOpenPage}
-    {@const openPage = onOpenPage}
-    <Button
-      variant="ghost"
-      size="icon-sm"
-      class="{PAGE_PILL_ICON_BTN} hidden cursor-pointer @min-[60rem]/band:inline-flex"
-      aria-label={openPageLabel}
-      title={openPageLabel}
-      onclick={() => void runAction(openPage)}
-    >
-      <ArrowSquareOutIcon class="size-4" strokeWidth={1.5} aria-hidden="true" />
-    </Button>
+  {#if inHeader && actions}
+    {@render actions()}
   {/if}
 
   <Tooltip.Root disabled={open}>
@@ -305,6 +295,17 @@
 
     {#if showAgentGroup}
       <DropdownMenu.Separator />
+    {/if}
+    {#if onCheckout}
+      {@const checkout = onCheckout}
+      <DropdownMenu.Item disabled={checkoutBusy} onSelect={() => void runAction(checkout)}>
+        {#if checkoutBusy}
+          <CircleNotchIcon size={14} class="animate-spin [animation-duration:0.9s] motion-reduce:animate-none" />
+        {:else}
+          <GitPullRequestIcon size={14} />
+        {/if}
+        {checkoutBusy ? "Preparing checkout…" : "Check out"}
+      </DropdownMenu.Item>
     {/if}
     {#if onAskQuestion}
       {@const ask = onAskQuestion}

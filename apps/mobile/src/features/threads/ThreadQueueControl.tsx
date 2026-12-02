@@ -177,7 +177,6 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
   const mayChangeQueue = store?.controller.mayDrive ?? true;
   const queuedRuns = meta
     ? meta.queue.entries
-        .filter((entry) => entry.kind !== "provider_switch")
         .map((entry) => {
           const message = hostQueueMessage(
             target.environmentId,

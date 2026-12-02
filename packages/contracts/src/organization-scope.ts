@@ -17,8 +17,7 @@ import { POLICY_REFUSAL_CODES } from './policy'
  * and sends the same text again.
  */
 export const turnRefusalSchema = z.enum([
-  /** Sent only by an older host. An organization's personal-host policy decides
-   *  whether a person may link their own computer to the cloud; it refuses no turn. */
+  /** Unattended work (a webhook) of an organization that does not allow its work on a personal computer. */
   'PERSONAL_HOSTS_NOT_ALLOWED',
   'ORGANIZATION_NOT_ALLOWED',
   'ORGANIZATION_REQUIRED',

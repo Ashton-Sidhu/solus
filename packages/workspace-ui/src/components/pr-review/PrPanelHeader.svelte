@@ -15,21 +15,20 @@
     onToggleFullScreen,
     onClose,
     tabs,
-    actions,
     menu,
   }: {
     fullScreen: boolean;
     onToggleFullScreen?: () => void;
     onClose: () => void;
     tabs: Snippet;
-    actions: Snippet;
+    /** The pull request's one pill: its number, Review, and ⋯. */
     menu: Snippet;
   } = $props();
 </script>
 
 <div class="@container/band workspace-titlebar shrink-0" data-testid="pr-panel-header">
   <div
-    class="flex min-h-(--solus-chrome-row-h,2.75rem) items-center gap-x-1.5 pr-3 pl-(--band-lead) @max-[30rem]/band:grid @max-[30rem]/band:grid-cols-[auto_minmax(0,1fr)_auto] @max-[30rem]/band:gap-y-1 @max-[30rem]/band:pb-2 @max-[30rem]/band:pl-[max(0px,calc(var(--band-lead)-0.75rem))]"
+    class="flex min-h-(--solus-chrome-row-h,2.75rem) items-center gap-x-1.5 pr-3 pl-(--band-lead) @max-[30rem]/band:grid @max-[30rem]/band:grid-cols-[auto_minmax(0,1fr)_auto] @max-[30rem]/band:pl-[max(0px,calc(var(--band-lead)-0.75rem))]"
     style:--band-lead={fullScreen ? "max(0.75rem, var(--solus-chrome-lead-inset, 0px))" : "0.75rem"}
   >
     <Tooltip.Root>
@@ -49,13 +48,10 @@
     </div>
     <span class="flex-1 @max-[30rem]/band:hidden" aria-hidden="true"></span>
 
+    <!-- On the narrowest pane the back control, the view, and the pull
+         request's pill share one row; the pane controls step aside for the
+         back control. -->
     {@render menu()}
-
-    <!-- On the narrowest pane, keep the back control, view, and PR number
-         on the first row. The same action groups fit on the second row. -->
-    <div class="contents @max-[30rem]/band:col-span-full @max-[30rem]/band:flex @max-[30rem]/band:items-center @max-[30rem]/band:justify-end @max-[30rem]/band:gap-1.5">
-      {@render actions()}
-    </div>
 
     <div class="{PAGE_PILL_GROUP} @max-[30rem]/band:hidden" role="group" aria-label="Pull request pane controls">
       {#if onToggleFullScreen}

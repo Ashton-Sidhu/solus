@@ -561,11 +561,16 @@
   <!-- Pickers centre in the app window. -->
   <div
     use:portal={layer.el}
-    class="fixed inset-0 z-[200] flex items-center justify-center overflow-hidden overscroll-contain modal-backdrop"
+    class="fixed inset-0 z-[200] flex items-center justify-center overflow-hidden overscroll-contain"
     role="presentation"
     onmousedown={handleBackdropMousedown}
     transition:fade={{ duration: 120 }}
   >
+    <!-- The blur is an empty layer behind the dialog, not the dialog's parent.
+         When the blurred element contains the dialog, each frame of the
+         scrolling list redraws the blur of the whole window, and on macOS the
+         window flashes. Clicks pass through to the backdrop handler above. -->
+    <div class="pointer-events-none absolute inset-0 modal-backdrop" aria-hidden="true"></div>
     <div
       bind:this={popoverEl}
       id="directory-picker"

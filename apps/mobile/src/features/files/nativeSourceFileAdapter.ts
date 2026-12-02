@@ -5,7 +5,6 @@ import type {
 } from "../diffs/nativeReviewDiffSurface";
 import type { ResolvedMobileCodeSurface } from "../../lib/appearancePreferences";
 import type { HighlightedLines } from "../../lib/highlights";
-import { nativeDiffTokenColor } from "../diffs/nativeDiffTokenColor";
 
 export const NATIVE_SOURCE_CONTENT_WIDTH = 32_000;
 
@@ -55,7 +54,6 @@ export function buildNativeSourceRows(
 
 export function buildNativeSourceTokens(
   tokenLines: HighlightedLines | null,
-  isAndroid = false,
 ): Readonly<Record<string, ReadonlyArray<NativeReviewDiffToken>>> {
   if (tokenLines === null) {
     return {};
@@ -66,7 +64,7 @@ export function buildNativeSourceTokens(
       nativeSourceRowId(index),
       tokens.map((token) => ({
         content: expandTabs(token.content),
-        color: nativeDiffTokenColor(token.color, isAndroid),
+        color: token.color,
         fontStyle: token.fontStyle,
       })),
     ]),

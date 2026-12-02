@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto'
+import { atlassianCliSetupRequestSchema } from '@solus/contracts/atlassian-cli'
+import type { AtlassianCliSetups } from '../../integrations/atlassian-cli/atlassian-cli-setup'
 import {
   DEFAULT_INTEGRATION_ACCOUNT,
   integrationCatalogListRequestSchema,
@@ -142,8 +144,10 @@ export function registerIntegrationHandlers(server: SolusServer, deps: {
   hostLabel?(): string
   /** Whether a server on this host's loopback runs (§9.3). Absent where the host does not follow its running servers. */
   local?: Pick<LocalMcpServers, 'reachable'>
+  /** The setup of the `cli` integrations on this host (docs/plans/atlassian-cli-server.md §13). */
+  cliSetups: AtlassianCliSetups
 }): void {
-  const { store, catalog, gateway, events, connectionStore, connections, oauth, writes } = deps
+  const { store, catalog, gateway, events, connectionStore, connections, oauth, writes, cliSetups } = deps
   /** The caller's connection to another of their hosts, reached as `start_sessions` reaches it. */
   const remoteHostFor = async (principal: Principal, hostId: string): Promise<RemoteHost> => {
     const reach = deps.remote?.reachOf(principal)
@@ -419,6 +423,9 @@ export function registerIntegrationHandlers(server: SolusServer, deps: {
     switch (integration.auth.kind) {
       case 'none':
         return { kind: 'connected' as const, connection: connections.connectAnonymous(integration, user) }
+      // Its setup has steps of its own; the client reads and drives them with `integrationCliSetup`.
+      case 'cli':
+        return { kind: 'cli' as const, integrationId: integration.id }
       case 'bearer':
         return { kind: 'token' as const, integrationId: integration.id, accountId }
       // A server's headers are given as a command's values are: the card asks for one value for each name.
@@ -458,6 +465,42 @@ export function registerIntegrationHandlers(server: SolusServer, deps: {
   })
 
   server.register('integrationConnectCancel', (args) => ({ cancelled: oauth.cancel(integrationConnectCancelRequestSchema.parse(args[0]).flowId) }))
+
+  server.register('integrationCliSetup', async (args, ctx) => {
+    const request = atlassianCliSetupRequestSchema.parse(args[0])
+    const integration = requireIntegration(request.id, ctx.actor)
+    if (integration.auth.kind !== 'cli') throw new Error(`${integration.name} is not set up in steps.`)
+    const user = requirePersonKey()
+    switch (request.action) {
+      case 'read':
+        // A person who opens the setup is the moment the daily check for a newer CLI is made.
+        void cliSetups.checkForUpdate()
+        break
+      case 'install':
+        // The download goes on after this answer; its states arrive as `integration.cliSetupChanged`.
+        void cliSetups.install(user)
+        break
+      case 'sign-in':
+        await cliSetups.signIn(user)
+        break
+      case 'cancel':
+        cliSetups.cancel(user)
+        break
+      case 'reload-sites':
+        await cliSetups.reloadSites(user)
+        break
+      case 'api-token':
+        await cliSetups.submitApiToken(user, { email: request.email, token: request.token, site: request.site })
+        break
+      case 'choose-site':
+        cliSetups.chooseSite(user, request.cloudId)
+        break
+      case 'rovo-commands':
+        cliSetups.setRovoCommands(user, request.enabled)
+        break
+    }
+    return cliSetups.read(user)
+  })
 
   server.register('integrationDisconnect', async (args, ctx) => {
     const { id, accountId } = integrationAccountRequestSchema.parse(args[0])

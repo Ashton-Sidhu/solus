@@ -17,7 +17,6 @@
     getAgentContext,
   } from "../../contexts";
   import { copyText, toasts } from "../../lib/toasts";
-  import { PAGE_PILL_GROUP } from "../../lib/page-chrome";
   import { formatTimeAgoFromTimestamp } from "../../lib/sessionUtils";
   import { resolveReviewAgent } from "../../lib/reviewAgent";
   import { requestInputFocus } from "../../lib/inputFocus";
@@ -48,9 +47,8 @@
   import PrPanelHeader from "./PrPanelHeader.svelte";
   import PrOverflowMenu from "./PrOverflowMenu.svelte";
   import PrViewTabs from "./PrViewTabs.svelte";
-  import PrCheckoutButton from "./PrCheckoutButton.svelte";
   import PrReviewButton from "./PrReviewButton.svelte";
-  import PrPrimaryAction from "./PrPrimaryAction.svelte";
+  import PrActionCapsule from "./PrActionCapsule.svelte";
   import { mergeReadiness, type MergeAction } from "./lib/merge-readiness";
   import { readsPendingWorkflowRuns } from "./lib/workflow-approval";
   import { isFailing, orderedChecks } from "../prs/lib/checks";
@@ -398,6 +396,11 @@
   let showSubmit = $state(false);
   let activityFeedRef: ActivityFeed | null = $state(null);
   let pageComposerRef: ReturnType<typeof PageComposer> | null = $state(null);
+  let commentOpen = $state(false);
+  let agentOpen = $state(false);
+  // Comment from a view other than Activity goes to Activity first; the
+  // composer opens once its feed has mounted and shows.
+  let commentRequested = $state(false);
   let refreshingPr = $state(false);
   let submitEvent = $state<DraftReview["event"]>("COMMENT");
 
@@ -468,7 +471,7 @@
   // Popped-out mode redirects the Diff tab to Activity + pane (effect below);
   // mounting the inline panel there would keep a full hidden duplicate of the
   // popped-out diff (a second CodeView and parsed patch) alive for the tab's life.
-  // The header and Activity use the same readiness. It also loads when the
+  // The action capsule and Activity use the same readiness. It also loads when the
   // pull request opens directly on Diff, Guide, Map, or Lens.
   const indexedPullRequest = $derived(
     pullRequests.projects.get(getApi(), serverId, prCtx()).get(target.number),
@@ -495,7 +498,7 @@
     void target.headSha;
     untrack(() => void target.loadPendingWorkflowRuns().catch(() => {}));
   });
-  async function runBandAgentAction(action: MergeAction): Promise<void> {
+  async function runCapsuleAgentAction(action: MergeAction): Promise<void> {
     if (action.kind === "resolve-conflicts")
       await session.prReview.startConflictResolverSession(
         { number: target.number, title: reviewDetail?.title ?? target.title },
@@ -566,6 +569,26 @@
     onActiveTabChange?.(next);
     requestInputFocus();
   }
+
+  /** Comment writes to the conversation on Activity, so from another view it
+   *  goes there first and opens the composer once the feed shows. */
+  function openCommentComposer() {
+    pageComposerRef?.foldComposer();
+    if (sub === "activity" && activityFeedRef) {
+      activityFeedRef.openCommentComposer();
+      return;
+    }
+    commentRequested = true;
+    select("activity");
+  }
+
+  // The feed mounts on its first visit, so a Comment that brought the reader
+  // here waits for it.
+  $effect(() => {
+    if (!commentRequested || sub !== "activity" || !activityFeedRef) return;
+    commentRequested = false;
+    activityFeedRef.openCommentComposer();
+  });
 
 
   // File chips in the Guide / threads in Activity open the change beside the
@@ -839,21 +862,11 @@
   />
 {/snippet}
 
-{#snippet headerActions()}
-  <div class={PAGE_PILL_GROUP} role="group" aria-label="Review and checkout">
-    {@render reviewButton()}
-    <PrCheckoutButton {preparingComposer} disabled={!pr} onclick={() => void openPrComposer()} />
-    <PrStackMenu pullRequest={reviewDetail} {serverId} {projectCtx} onOpen={onOpenPullRequest} />
-  </div>
-  {#if readiness}
-    <PrPrimaryAction
-      number={target.number}
-      pullRequest={indexedPullRequest}
-      {readiness}
-      onAgentAction={runBandAgentAction}
-      layout="band"
-    />
-  {/if}
+<!-- The review's own controls, in the band's one pill between the number
+     and ⋯ (PrOverflowMenu). -->
+{#snippet reviewActions()}
+  {@render reviewButton()}
+  <PrStackMenu pullRequest={reviewDetail} {serverId} {projectCtx} onOpen={onOpenPullRequest} />
 {/snippet}
 
 {#snippet reviewButton()}
@@ -886,12 +899,15 @@
     detail={reviewDetail}
     inHeader={!headless}
     number={embedded ? target.number : undefined}
+    actions={reviewActions}
     hostName={target.host}
     headRef={pr?.headRef ?? summary?.headRef}
     {prUrl}
     onOpenPage={prUrl ? openPr : undefined}
     onRefresh={() => void refreshPr()}
     refreshing={refreshingPr}
+    onCheckout={pr && !headless ? () => void openPrComposer() : undefined}
+    checkoutBusy={preparingComposer}
     onAskQuestion={() => void openPrComposer(buildPrQuestionDraft(target))}
     askQuestionBusy={preparingComposer}
     onFixComments={feedbackCount > 0 ? () => void draftCommentFixes() : undefined}
@@ -914,7 +930,6 @@
       onClose={exit}
       tabs={viewTabs}
       menu={overflowMenu}
-      actions={headerActions}
     />
   {:else if !headless}
     <PrDetailChrome
@@ -928,7 +943,6 @@
     >
       {#snippet toolbarActions()}
         {@render overflowMenu()}
-        {@render headerActions()}
       {/snippet}
     </PrDetailChrome>
   {/if}
@@ -1073,6 +1087,8 @@
           onRefreshThreads={() => loadThreads(true)}
           {onRefreshTarget}
           onCommentComposerOpen={() => pageComposerRef?.foldComposer()}
+          showCommentOrb={headless}
+          bind:commentOpen
           {readiness}
           showRailPrimaryAction={headless}
           onFeedbackCount={(count) => (activityFeedbackCount = count)}
@@ -1084,11 +1100,14 @@
         {/key}
       </div>
     {/if}
-    <!-- The agent orb, in the corner. Activity's comment orb sits to its
-         left at the same foot (ActivityFeed). -->
+    <!-- The agent composer opens from the action capsule, and its panel takes
+         the capsule's place at the foot, as the comment panel does. -->
     {#if pr && !headless}
       <PageComposer
         bind:this={pageComposerRef}
+        bind:expanded={agentOpen}
+        glyph={false}
+        panelClass="right-auto left-1/2 -translate-x-1/2 origin-bottom"
         onOpen={() => activityFeedRef?.foldCommentComposer()}
         paneId={paneId ?? session.router.focusedPaneId}
         aim={{ withoutTask: true, serverId }}
@@ -1098,6 +1117,22 @@
         {onAttachFile}
         {onScreenshot}
         label="Work with this pull request"
+      />
+    {/if}
+    <!-- Comment, the pull request's move, and the agent, in one capsule at
+         the foot of every view. Review Mode keeps its rail's move and its
+         comment orb, so it has no capsule. -->
+    {#if !headless}
+      <PrActionCapsule
+        number={target.number}
+        pullRequest={indexedPullRequest}
+        {readiness}
+        onAgentAction={runCapsuleAgentAction}
+        composerOpen={commentOpen || agentOpen}
+        commentUnsent={activityFeedRef?.hasUnsentComment() ?? false}
+        agentUnsent={pageComposerRef?.hasUnsentDraft() ?? false}
+        onComment={openCommentComposer}
+        onAgent={pr ? () => pageComposerRef?.open() : undefined}
       />
     {/if}
   </div>

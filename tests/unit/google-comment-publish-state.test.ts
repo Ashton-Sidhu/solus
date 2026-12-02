@@ -1,15 +1,15 @@
 import { expect, test } from 'bun:test'
-import type { GoogleCommentOperation } from '@solus/contracts/work-comments'
+import type { ExternalCommentOperation } from '@solus/contracts/work-comments'
 import type { DocCommentThread } from '@solus/contracts/work-comments'
 import { formatExternalThreadsForAgent, outboundText, publishState, publishOperation } from '../../packages/workspace-ui/src/components/work/lib/external-comments-view'
 
-function sent(sourceMessageId: string, text: string, quote?: string): GoogleCommentOperation {
+function sent(sourceMessageId: string, text: string, quote?: string): ExternalCommentOperation {
   return { requestId: `req-${sourceMessageId}`, status: 'sent', command: { kind: 'share', requestId: `req-${sourceMessageId}`, sourceMessageId, text, quote } }
 }
-function repliedIn(threadId: string, sourceMessageId: string, text: string): GoogleCommentOperation {
+function repliedIn(threadId: string, sourceMessageId: string, text: string): ExternalCommentOperation {
   return { requestId: `req-${sourceMessageId}`, status: 'sent', command: { kind: 'reply', requestId: `req-${sourceMessageId}`, threadId, sourceMessageId, text } }
 }
-function receipt(status: GoogleCommentOperation['status'], error?: string): GoogleCommentOperation {
+function receipt(status: ExternalCommentOperation['status'], error?: string): ExternalCommentOperation {
   return { requestId: 'req', status, error, command: { kind: 'share', requestId: 'req', sourceMessageId: 'note', text: 'Publish me' } }
 }
 

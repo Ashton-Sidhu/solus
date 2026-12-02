@@ -103,9 +103,30 @@ export interface BrowserGuestEvents {
   fileChooser(open: BrowserFileChooser | null): void
   /** Navigation or a lost frame/debugger invalidates the offered select. */
   selectMenuInvalidated(): void
+  /** The page opened a popup window. The registry makes it a page, or
+   *  disposes its driver when it cannot. */
+  popup(popup: BrowserPopup): void
   /** A finished download at a temporary path. The listener copies it before it
    *  returns; the driver deletes the file afterwards. */
   downloaded(file: { fileName: string; path: string }): Promise<void>
+}
+
+/**
+ * A popup window a guest opened, with the guest Chromium made for it. Only
+ * that guest has the opener relationship (`window.opener`, `postMessage`,
+ * `popup.closed`), so the popup page keeps it for its whole life.
+ */
+export interface BrowserPopup {
+  driver: BrowserSurfaceDriver
+  /** Start to report the popup's navigation and its own close. Called once,
+   *  after the registry made its page. */
+  follow(listener: BrowserPopupListener): void
+}
+
+export interface BrowserPopupListener {
+  report(report: BrowserSurfaceReport): void
+  /** The popup closed itself (`window.close()`) or its guest went away. */
+  closed(): void
 }
 
 const DIALOG_TYPES: readonly BrowserDialog['type'][] = ['alert', 'confirm', 'prompt', 'beforeunload']

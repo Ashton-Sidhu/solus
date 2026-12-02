@@ -11,7 +11,7 @@ import { ThreadDirectory } from '../../apps/mobile/solus-core/features/threads/t
 interface ListQuery { limit: number; cursor?: string; order?: 'created' | 'activity'; includeProviderHistory?: 'true' }
 
 /** A host with `count` sessions; session `s<n>` started at n and was last active at 2n. */
-function fakeHost(count: number, options: { knowsOrder: boolean; knowsProviderHistory?: boolean }) {
+function fakeHost(count: number) {
   const queries: ListQuery[] = []
   const session = (n: number) => ({
     id: `s${n}`, createdAt: new Date(n).toISOString(), updatedAt: new Date(n * 2).toISOString(),
@@ -20,10 +20,6 @@ function fakeHost(count: number, options: { knowsOrder: boolean; knowsProviderHi
   const client = {
     async request(_operation: 'listSessions', input: { query: ListQuery }) {
       queries.push(input.query)
-      if (input.query.includeProviderHistory && options.knowsProviderHistory === false) {
-        throw new WorkspaceRequestError(400, 'INVALID_REQUEST', 'Invalid request.')
-      }
-      if (input.query.order && !options.knowsOrder) throw new WorkspaceRequestError(400, 'INVALID_REQUEST', 'Invalid request.')
       const start = input.query.cursor ? Number(input.query.cursor) : 0
       const end = Math.min(start + input.query.limit, count)
       const items = Array.from({ length: end - start }, (_, i) => session(count - start - i))
@@ -36,7 +32,7 @@ function fakeHost(count: number, options: { knowsOrder: boolean; knowsProviderHi
 
 describe('session record list', () => {
   test('reads only the pages that hold the newest sessions', async () => {
-    const host = fakeHost(4_000, { knowsOrder: true })
+    const host = fakeHost(4_000)
     const list = await host.records.sessionRecordList({ limit: 500 })
     expect(host.queries).toHaveLength(3)
     expect(host.queries.every((query) => query.order === 'activity')).toBe(true)
@@ -45,7 +41,7 @@ describe('session record list', () => {
   })
 
   test('publishes the newest page before requesting the remaining sessions', async () => {
-    const host = fakeHost(450, { knowsOrder: true })
+    const host = fakeHost(450)
     const pages: string[][] = []
     const list = await host.records.sessionRecordList({}, page => {
       expect(host.queries).toHaveLength(1)
@@ -55,32 +51,6 @@ describe('session record list', () => {
     expect(host.queries.map(query => query.limit)).toEqual([32, 200, 200, 200])
     expect(list.records).toHaveLength(450)
     expect(new Set(list.records.map(record => record.sessionId)).size).toBe(450)
-  })
-
-  test('an older host finishes sorting its history before publishing any rows', async () => {
-    const host = fakeHost(450, { knowsOrder: false })
-    let partialReads = 0
-    const list = await host.records.sessionRecordList({}, () => { partialReads++ })
-    expect(partialReads).toBe(0)
-    expect(list.records).toHaveLength(450)
-    expect(list.records[0].sessionId).toBe('s450')
-  })
-
-  test('a host without provider history still pages by last activity', async () => {
-    const host = fakeHost(450, { knowsOrder: true, knowsProviderHistory: false })
-    const list = await host.records.sessionRecordList({ limit: 300 })
-    expect(host.queries.map(query => query.includeProviderHistory)).toEqual(['true', undefined, undefined])
-    expect(host.queries.every(query => query.order === 'activity')).toBe(true)
-    expect(list.records).toHaveLength(300)
-  })
-
-  test('reads every page of a host older than activity order', async () => {
-    const host = fakeHost(450, { knowsOrder: false })
-    const list = await host.records.sessionRecordList({ limit: 100 })
-    // The host rejects both newer options before the creation-ordered pages.
-    expect(host.queries.map((query) => query.order)).toEqual(['activity', 'activity', undefined, undefined, undefined])
-    expect(list.records).toHaveLength(100)
-    expect(list.records[0].sessionId).toBe('s450')
   })
 })
 

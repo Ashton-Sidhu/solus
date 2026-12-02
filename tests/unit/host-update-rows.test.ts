@@ -1,8 +1,9 @@
 import { expect, test } from 'bun:test'
-import { checkStatusLine, hostUpdateLine, providerSummary, providerUpdateRows, type ProviderRowActions } from '@solus/workspace-ui/components/connections/lib/host-update-rows'
+import { checkStatusLine, hostOperationLine, hostUpdateLine, providerSummary, providerUpdateRows, type ProviderRowActions } from '@solus/workspace-ui/components/connections/lib/host-update-rows'
 import type { HostUpdateStatus, ProviderInstallation, ProviderUpdateStatus } from '@solus/contracts/host-update-types'
 import { codingProviderRows } from '@solus/workspace-ui/components/servers/lib/host-onboarding'
 import type { HostReadiness, SetupAgent } from '@solus/contracts/types'
+import type { ServerUpdateOperation } from '@solus/contracts/server-update'
 
 function actions(overrides: Partial<ProviderRowActions> = {}): ProviderRowActions {
   return {
@@ -18,6 +19,14 @@ test('an older host without a status is unknown, not up to date', () => {
   expect(hostUpdateLine(undefined)).toBe('Update status not reported by this host')
   expect(checkStatusLine({ kind: 'idle', reason: 'Development build' })).toBe('Development build')
   expect(checkStatusLine({ kind: 'error', message: 'Offline', latestVersion: '2.0.0', checkedAt: 0 })).toContain('last known release 2.0.0')
+})
+
+test('the host page names the host, so the version and update lines stay short', () => {
+  const status = { install: 'managed', currentVersion: '0.42.0', check: { kind: 'available', latestVersion: '0.43.0', checkedAt: 0 } } as HostUpdateStatus
+  expect(hostUpdateLine(status)).toBe('0.42.0 · 0.43.0 available')
+  const failed: ServerUpdateOperation = { operationId: 'u1', version: '0.43.0', phase: 'failed', message: 'The new server did not start.' }
+  expect(hostOperationLine(failed)).toBe('Update failed: The new server did not start.')
+  expect(hostOperationLine({ ...failed, phase: 'succeeded', message: undefined })).toBe('Updated to 0.43.0')
 })
 
 test('finishing a provider update preserves visible sign-in status and optional account access', () => {

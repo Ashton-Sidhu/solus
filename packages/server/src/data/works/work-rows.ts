@@ -6,7 +6,7 @@ import type { Db } from '../../db/database'
 import { workExternalLinkSchema } from '../../docs/schema'
 import { type RecordScope } from '../../admission/principal'
 import { scopeClause } from '../scope'
-import { attributionJson, parseStoredAttribution, userOfStoredKey } from '../stored-attribution'
+import { attributionJson, parseStoredAttribution } from '../stored-attribution'
 import { resourceLinks } from '../links/schema'
 import { workRevisions, works } from './schema'
 import './database-work-storage'
@@ -25,13 +25,6 @@ const workExtraSchema = z.object({
 })
 const memberSessionIdsSchema = z.array(z.string())
 
-/** A body author as rows written before plan 012 stage 4 hold it. */
-const legacyAuthorSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('person'), userId: z.string(), displayName: z.string() }),
-  z.object({ kind: z.literal('agent'), sessionId: z.string().nullable() }),
-  z.object({ kind: z.literal('upstream'), provider: z.enum(['gdrive', 'confluence']) }),
-  z.object({ kind: z.literal('unknown') }),
-])
 export const revisionReasonSchema: z.ZodType<WorkRevisionReason> = z.enum(['baseline', 'checkpoint', 'agent', 'upstream', 'review', 'restore'])
 
 export const workRowSchema = z.object({
@@ -115,23 +108,6 @@ export function authorJson(author: Attribution | null): string | null {
   return author ? attributionJson(author) : null
 }
 
-/**
- * A stored body author. Null is a body nobody recorded. An older row's person
- * is the user it names (the legacy host-owner key is the host's user), and its
- * agent with no session keeps an empty session id.
- */
-export function authorFromJson(value: string | null): Attribution | null {
-  if (value === null) return null
-  const stored = parseStoredAttribution(value)
-  if (stored) return stored
-  const legacy = legacyAuthorSchema.parse(JSON.parse(value))
-  switch (legacy.kind) {
-    case 'person': return { kind: 'user', user: userOfStoredKey(legacy.userId, legacy.displayName) }
-    case 'agent': return { kind: 'agent', sessionId: legacy.sessionId ?? '' }
-    case 'upstream': return legacy
-    case 'unknown': return null
-  }
-}
 
 /** The fields that ride the `meta` JSON column: everything without a column of
  * its own. Named, so a record passed as its meta cannot store its body here.
@@ -166,7 +142,7 @@ export function workFromRow(row: WorkRow): WorkRecord {
     ...metaFromRow(row),
     contentVersion: row.content_version,
     contentHash: row.content_hash,
-    contentAuthor: authorFromJson(row.content_author),
+    contentAuthor: parseStoredAttribution(row.content_author),
   }
 }
 
@@ -268,7 +244,7 @@ export function revisionSummaryFromRow(row: RevisionSummaryRow): WorkRevisionSum
     revisionId: row.rev,
     reason: row.reason,
     sourceContentVersion: row.source_content_version,
-    author: authorFromJson(row.author),
+    author: parseStoredAttribution(row.author),
     contentHash: row.content_hash,
     capturedAt: isoTime(row.updated_at),
   }

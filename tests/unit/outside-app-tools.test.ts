@@ -112,13 +112,13 @@ describe("an outside app's requester key", () => {
     expect(created[0]?.sourceSessionId).toBeUndefined()
     expect(created[0]?.delegation).toBeUndefined()
     const run = { sessionId: spawned.sessionId, runId: 'run-1', exchangeIds: [spawned.exchangeId] }
-    orchestrator.runStarted(run)
-    orchestrator.inputRequested(run, QUESTION)
+    orchestrator.received.runStarted(run)
+    orchestrator.received.inputRequested(run, QUESTION)
     // A person answers the question; the app has no conversation to answer from.
     expect(orchestrator.mayAnswer(APP_A, spawned.sessionId)).toBe(false)
-    orchestrator.runSettled({ ...run, outcome: 'completed', resultText: 'Parser reviewed.', provider: 'codex' })
+    orchestrator.received.runSettled({ ...run, outcome: 'completed', resultText: 'Parser reviewed.', provider: 'codex' })
     await drain()
-    orchestrator.stop(APP_A, spawned.sessionId)
+    await orchestrator.stop(APP_A, spawned.sessionId)
 
     expect(asSession).not.toContain(APP_A)
     expect(prompts).toEqual([])
@@ -147,8 +147,8 @@ describe('send_session and read_session_exchange from an outside app', () => {
     // The prompt runs for the app's person: it names no sender session.
     expect(prompts).toEqual([{ sessionId: TARGET, order: expect.objectContaining({ senderSessionId: undefined }) }])
 
-    orchestrator.runStarted({ sessionId: TARGET, runId: 'run-2', exchangeIds: [exchangeId!] })
-    orchestrator.runSettled({ sessionId: TARGET, runId: 'run-2', exchangeIds: [exchangeId!], outcome: 'completed', resultText: 'Tests pass.', provider: 'codex' })
+    orchestrator.received.runStarted({ sessionId: TARGET, runId: 'run-2', exchangeIds: [exchangeId!] })
+    orchestrator.received.runSettled({ sessionId: TARGET, runId: 'run-2', exchangeIds: [exchangeId!], outcome: 'completed', resultText: 'Tests pass.', provider: 'codex' })
     await drain()
     // No report was delivered: the only prompt is the app's own message.
     expect(prompts).toHaveLength(1)

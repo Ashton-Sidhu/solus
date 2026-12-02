@@ -32,7 +32,6 @@ function fenceComponent(directory: string): string {
       const CopyIcon = Stub, CheckIcon = Stub, FileIcon = Stub;
       const codeLanguageFileName = () => '';
       // No highlighter: the block shows its plain lines, as before a grammar loads.
-      const syntaxThemes = { light: null, dark: null };
       const loadCodeHighlighter = async () => null, highlightAfterPaint = () => {};
       const plainCodeLines = (code) => code.split('\\n');
     `), 'code-block')

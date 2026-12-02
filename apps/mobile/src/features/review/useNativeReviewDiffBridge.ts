@@ -1,5 +1,3 @@
-import { resolveHighlightTheme } from "../../lib/highlights";
-import { useSyntaxTheme } from "../../solus/use-syntax-theme";
 import { useMemo, useRef, useState } from "react";
 import type { NativeSyntheticEvent } from "react-native";
 
@@ -33,8 +31,6 @@ export function useNativeReviewDiffBridge(input: {
   const { nativeReviewDiffStyle } = useAppearanceCodeSurface();
   const { themeAppearance: scheme, themeId } = useAppearancePreferences();
   const appTheme = useUniwindTheme();
-  const syntax = useSyntaxTheme(scheme);
-  const highlightTheme = resolveHighlightTheme(scheme, syntax);
   const [surfaceGeneration, setSurfaceGeneration] = useState(0);
   const hasMountedContentRef = useRef(false);
   const [collapsedCommentIds, setCollapsedCommentIds] = useState<ReadonlySet<string>>(
@@ -42,8 +38,8 @@ export function useNativeReviewDiffBridge(input: {
   );
 
   const theme = useMemo(
-    () => createNativeReviewDiffTheme(scheme, themeId, appTheme, syntax?.foreground),
-    [appTheme, scheme, themeId, syntax?.foreground],
+    () => createNativeReviewDiffTheme(scheme, themeId, appTheme),
+    [appTheme, scheme, themeId],
   );
   const collapsedFileIdsSet = useMemo(() => new Set(collapsedFileIds), [collapsedFileIds]);
   const rowsJson = useMemo(() => JSON.stringify(data.rows), [data.rows]);
@@ -61,19 +57,19 @@ export function useNativeReviewDiffBridge(input: {
       `${buildNativeReviewTokensResetKey({
         threadKey,
         sectionId,
-        scheme: highlightTheme,
+        scheme,
         diff,
         fileCount: data.files.length,
         rowCount: data.rows.length,
       })}:${surfaceGeneration}`,
-    [data.files.length, data.rows.length, diff, highlightTheme, sectionId, surfaceGeneration, threadKey],
+    [data.files.length, data.rows.length, diff, scheme, sectionId, surfaceGeneration, threadKey],
   );
   const { acknowledgeTokenPatch, rejectTokenPatch, tokensPatchJson, updateVisibleRange } =
     useNativeReviewDiffHighlighting({
       files: data.files,
       rows: data.rows,
       collapsedFileIds: collapsedFileIdsSet,
-      scheme: highlightTheme,
+      scheme,
       resetKey: tokensResetKey,
       enabled: canHighlight,
     });

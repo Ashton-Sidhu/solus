@@ -17,15 +17,15 @@ import {
  */
 export type PrPrimaryTone = 'primary' | 'negative' | 'positive' | 'review' | 'neutral'
 
-/** The mark the band's pill carries, so the move reads once its label drops. */
+/** The mark the action capsule carries beside the label, naming the move. */
 export type PrPrimaryGlyph = 'merge' | 'auto-merge' | 'ready' | 'update' | 'conflict' | 'checks' | 'workflows' | 'closed' | 'blocked' | 'waiting'
 
 export interface PrPrimaryAction {
   /** What one click runs. Null when the button only reports a state. */
   move: MergeAction | null
   label: string
-  /** The label the chrome band's pill carries, where the row is shared with
-   *  the tabs and the other verbs: the verb without its object. */
+  /** The label the action capsule carries on a narrow pane: the verb
+   *  without its object. */
   short: string
   glyph: PrPrimaryGlyph
   tone: PrPrimaryTone

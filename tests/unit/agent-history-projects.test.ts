@@ -149,4 +149,17 @@ describe('agent history projects', () => {
     expect(projects.map((project) => project.path)).toEqual([checkout])
     expect(projects[0]).toMatchObject({ threadCount: 2, lastUsedAt: 300_000, sources: ['claude-code'] })
   })
+
+  test('a Solus chat folder is not offered as a project', async () => {
+    // WHY: Solus runs each chat through Claude Code or Codex in a folder of its
+    // own; offering those folders lists every chat as a project to pick.
+    const project = folder('solus')
+    const chat = folder('solus-chats/dc8937df-85eb-4470-9bbe-19f900e99a01')
+    claudeThread('-solus', 'in-project', project, 100)
+    claudeThread('-chat', 'in-chat', chat, 200)
+    codexThread('2026/11/20', 'in-chat', chat, 300)
+
+    const projects = await read()
+    expect(projects.map((entry) => entry.path)).toEqual([project])
+  })
 })

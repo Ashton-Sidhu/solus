@@ -6,6 +6,7 @@ import { SdkError, SdkErrorCode, type CallToolRequest, type Prompt, type Tool } 
 import { DEFAULT_INTEGRATION_ACCOUNT, type Integration, type IntegrationEnvValue, type IntegrationFacts } from '@solus/contracts/integration-types'
 import { loopbackServerPort } from '@solus/contracts/integrations/local-servers'
 import { hostDisplayName } from '../platform/host-display-name'
+import { atlassianCliMcpServer, DISCONNECTED_CLI_CALLS, type AtlassianCliCalls } from './atlassian-cli/atlassian-cli-server'
 import { solusServerFor } from './solus-servers'
 import { solusMcpServer } from './solus-servers/solus-server'
 import type { AgentToolContext, AgentToolResult } from '../execution/agents/tools/agent-tool'
@@ -154,7 +155,8 @@ export async function httpCredentialFor(
  * request and going to the integration's URL only, so a redirect fails
  * instead of carrying them elsewhere (§4.1 rule 4). A Solus MCP server: an
  * in-memory pair to its server, built for this person, which reads their
- * token on each request (§13.6).
+ * token on each request (§13.6). A `cli` server is the same pair, over the
+ * person's calls of the CLI in place of a token.
  */
 export function upstreamTransport(
   integration: Integration,
@@ -163,9 +165,18 @@ export function upstreamTransport(
   accountId: string,
   environment: IntegrationEnvValue[],
   credentials: IntegrationCredentials | null,
+  cliCalls: AtlassianCliCalls | null = null,
 ): Transport {
   // A command: the SDK starts it with no shell, and this transport holds its one child (§7.3).
   if (integration.kind === 'stdio') return stdioTransport(integration, environment)
+  // A server that runs a vendor's CLI: its tools, in this process, over the person's calls (atlassian-cli-server.md §12.5).
+  if (integration.auth.kind === 'cli') {
+    const [clientEnd, serverEnd] = InMemoryTransport.createLinkedPair()
+    void atlassianCliMcpServer(cliCalls ?? DISCONNECTED_CLI_CALLS, {
+      onRefused: (message) => { if (personKey !== null) credentials?.markNeedsSignIn(integration.id, personKey, message, accountId) },
+    }).connect(serverEnd)
+    return clientEnd
+  }
   const server = solusServerFor(integration.url)
   if (server) {
     const [clientEnd, serverEnd] = InMemoryTransport.createLinkedPair()

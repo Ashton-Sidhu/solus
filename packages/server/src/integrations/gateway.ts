@@ -5,6 +5,7 @@ import { ANY_ORGANIZATION } from '../admission/principal'
 import { createLogger } from '../logger'
 import { currentPersonKey } from '../vault/acting-scope'
 import type { AgentToolContext, AgentToolResult } from '../execution/agents/tools/agent-tool'
+import type { AtlassianCliCalls } from './atlassian-cli/atlassian-cli-server'
 import type { IntegrationCredentials } from './connections'
 import { retiredGoogleConnectorMessage } from './google-workspace'
 import { protectHostCredentials, resolveHostCredentials } from './host-credentials'
@@ -695,13 +696,16 @@ export class IntegrationGateway {
     if (integration.kind === 'stdio') return this.openStdio(integration, address, starter)
     // The host's own work (null) has no connection: it lists anonymously.
     const { credential, hostCredential } = await httpCredentialFor(integration, address, this.credentials, this.store)
+    // A `cli` server has no header: the person's calls of the CLI are its connection.
+    const cliCalls = this.cliCallsFor(integration, personKey)
+    const connected = !!credential || cliCalls !== null
     const key = sessionKey(address)
     this.retire(key)
-    if (integration.auth.kind !== 'none' && !credential && !allowAnonymous) throw new ConnectionRequiredError()
-    const session = this.newSession(address, !!credential)
+    if (integration.auth.kind !== 'none' && !connected && !allowAnonymous) throw new ConnectionRequiredError()
+    const session = this.newSession(address, connected)
     const client = session.client
     const prior = this.priorFor(integrationId)
-    const transport = upstreamTransport(integration, personKey, credential, accountId, [], this.credentials)
+    const transport = upstreamTransport(integration, personKey, credential, accountId, [], this.credentials, cliCalls)
     protectHostCredentials(transport, hostCredential?.redact)
     session.connected = client.connect(transport, prior ? { prior } : undefined)
     this.sessions.set(key, session)
@@ -728,6 +732,12 @@ export class IntegrationGateway {
     // The list cached before an idle close may be old: read it again in the background.
     if (this.knownServers.get(key)?.stale) void this.list(integrationId, personKey, allowAnonymous).catch((error) => log.warn('integration_relist_failed', { integrationId, error: errorText(error) }))
     return session
+  }
+
+  /** The person's calls of a `cli` server's CLI; null for each other server, for the host's own work, and for a person with no setup. */
+  private cliCallsFor(integration: Integration, personKey: string | null): AtlassianCliCalls | null {
+    if (integration.auth.kind !== 'cli' || personKey === null) return null
+    return this.credentials?.cliCallsFor?.(integration.id, personKey) ?? null
   }
 
   /** A session and its client, not yet connected. */
@@ -939,6 +949,7 @@ export class IntegrationGateway {
     if (sessionId) this.askToConnect(integration, sessionId)
     if (integration.auth.kind === 'env') return { ok: false, text: `CONNECTION_REQUIRED: Give the environment values of ${integration.name} in Settings → MCP, then try again.` }
     if (integration.auth.kind === 'headers') return { ok: false, text: `CONNECTION_REQUIRED: Give the header values of ${integration.name} in Settings → MCP, then try again.` }
+    if (integration.auth.kind === 'cli') return { ok: false, text: `CONNECTION_REQUIRED: Set up ${integration.name} in Settings → MCP, then try again.` }
     return { ok: false, text: `CONNECTION_REQUIRED: Sign in to ${integration.name} in Settings → MCP, then try again.` }
   }
 

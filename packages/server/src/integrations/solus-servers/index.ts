@@ -1,4 +1,5 @@
 import { solusServerAddress, solusServerIdOf, type CatalogEntry, type IntegrationProbeResult, type RemoteIntegrationAuth } from '@solus/contracts/integration-types'
+import { ATLASSIAN_CLI_SERVER_ADDRESS } from '@solus/contracts/atlassian-cli'
 import { googleFormsServer } from './google-forms'
 import { googleMeetServer } from './google-meet'
 import { googleSearchConsoleServer } from './google-search-console'
@@ -30,6 +31,17 @@ export function solusServerCatalogEntries(): CatalogEntry[] {
     url: solusServerAddress(server.id),
     source: 'solus',
   }))
+}
+
+/**
+ * The address of a server that runs a vendor's CLI on the host
+ * (docs/plans/atlassian-cli-server.md). It is a Solus MCP server by its
+ * address, but it has no OAuth definition: its sign-in is the CLI's, and its
+ * setup has steps of its own. The catalog does not list it, because Atlassian
+ * is one entry with two connection methods.
+ */
+export function isCliServerAddress(address: string): boolean {
+  return address === ATLASSIAN_CLI_SERVER_ADDRESS
 }
 
 /** The server an integration's address names, or null for a remote server or one this build lacks. */

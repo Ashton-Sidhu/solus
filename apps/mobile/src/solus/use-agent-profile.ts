@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState } from 'react'
 import { useFocusEffect } from '@react-navigation/native'
 import type { AgentProfileKey } from '@solus/contracts/agent-profile'
 import type { RemoteSkill } from '@solus/contracts/types'
+import { parseSkillSource, type SkillProgressEvent } from '@solus/contracts/skill-types'
 import { sameNameHostAddresses } from '@solus/client-core/host-address'
 import { useListened } from '@solus-mobile/app/app-context'
 import { solus as app } from './runtime'
@@ -62,6 +63,9 @@ export function useAgentProfileHosts() {
   return { sync, hosts }
 }
 
+/** Names each skills call this client makes. */
+let skillOperations = 0
+
 export function useAgentProfile() {
   const { sync, hosts } = useAgentProfileHosts()
   const status = useListened(sync.changes, sync.currentProfile)
@@ -81,11 +85,12 @@ export function useAgentProfile() {
     }, [sync]),
   )
 
-  const toolApi = () => {
+  const toolConnection = () => {
     const connection = toolHost ? app.connections.connection(toolHost.hostId) : null
     if (!connection) throw new Error('Connect a host to search skills or check a server.')
-    return connection.api
+    return connection
   }
+  const toolApi = () => toolConnection().api
 
   /** The person's own instructions: a personal setting every prompt carries, synced like the rest of the profile. */
   const saveExtraInstructions = (text: string) => app.personal.set({ extraInstructions: text })
@@ -96,7 +101,27 @@ export function useAgentProfile() {
 
   const removeKeys = (keys: readonly AgentProfileKey[]) => { app.agentProfile.removeKeys(keys) }
 
-  const searchSkills = (query: string): Promise<RemoteSkill[]> => toolApi().skillsSearch(query)
+  /**
+   * Search terms go to skills.sh. A GitHub repository, a website, or a pasted
+   * `npx skills add …` is read on the tool host, which reports each step of
+   * its clone or read to `onProgress`.
+   */
+  const searchSkills = async (query: string, onProgress?: (event: SkillProgressEvent) => void): Promise<RemoteSkill[]> => {
+    if (!parseSkillSource(query)) return toolApi().skillsSearch(query)
+    const connection = toolConnection()
+    // Unique on this client only: the host sends the progress to this client alone.
+    const operationId = `skills-${Date.now()}-${++skillOperations}`
+    const stop = connection.events.subscribe('skills.progressed', (event: SkillProgressEvent) => {
+      if (event.operationId === operationId) onProgress?.(event)
+    })
+    try {
+      const result = await connection.api.skillsFromSource(query, operationId)
+      if (!result.ok) throw new Error(result.error)
+      return result.skills
+    } finally {
+      stop()
+    }
+  }
 
   const addSkill = (skill: RemoteSkill): AgentProfileSetOutcome => app.agentProfile.setEntry(skillEntryFromRemote(skill))
 

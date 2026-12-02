@@ -33,7 +33,7 @@ import { providerForRepo } from '../../../providers/registry'
 import type { PrSync } from '../../../prs/pr-sync'
 import type { AgentTool, AgentToolContext } from './agent-tool'
 import { linkCallerPullRequest } from './session-link-tools'
-import { remoteTarget } from './session-tools'
+import { connectRemoteHost } from './session-tools'
 import { personProjectHolding } from './project-record-tools'
 import { encodeCursor, readAgentSummary, readSections, readCursor, pullRequestReadSection } from './pull-request-read'
 
@@ -296,9 +296,9 @@ const threadLinks: AgentTool<typeof threadLinkFields> = {
       if (input.environmentId !== undefined && input.environmentId !== getInstallationId()) {
         if (!input.threadId) throw new Error('Pass threadId on the target host.')
         if (!callerSessionId) throw new Error(SESSION_REQUIRED)
-        const remote = await remoteTarget(input.environmentId, { sessionId: callerSessionId })
+        const remote = await connectRemoteHost(input.environmentId, { sessionId: callerSessionId })
         if ('error' in remote) throw new Error(remote.error)
-        const { items: links } = await remote.host.call('list session pull requests', () => remote.host.api.sessionPullRequests(sessionId))
+        const { items: links } = await remote.call('list session pull requests', () => remote.api.sessionPullRequests(sessionId))
         return { ok: true, text: JSON.stringify(threadPullRequestPage(links, new Map(), input)), format: 'json' }
       }
       const permission = await authorize(caller.principal, 'read', { kind: 'session', id: sessionId }, {

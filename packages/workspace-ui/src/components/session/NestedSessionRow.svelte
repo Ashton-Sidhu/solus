@@ -42,6 +42,8 @@
     onRenameCancel: () => void;
     onMore: (event: MouseEvent | PointerEvent) => void;
     onClose: () => void;
+    /** The person keeps Archive among the shown hover actions (`sidebarRowActions`). */
+    showsArchive: boolean;
     /** Start a drag of this session onto an input bar. Absent on touch. */
     onDragStart?: (event: DragEvent) => void;
   }
@@ -60,6 +62,7 @@
     onRenameCancel,
     onMore,
     onClose,
+    showsArchive,
     onDragStart,
   }: Props = $props();
 
@@ -175,7 +178,7 @@
       {/if}
     </span>
 
-    {#if session.tabId}
+    {#if session.tabId && showsArchive}
       <span
         class="pointer-events-none absolute inset-y-0 right-0 -mr-1 flex items-center gap-px opacity-0 pointer-coarse:pointer-events-auto pointer-coarse:static pointer-coarse:opacity-100 pointer-fine:group-hover/session:pointer-events-auto pointer-fine:group-hover/session:static pointer-fine:group-hover/session:opacity-100 pointer-fine:group-has-[:focus-visible]/session:pointer-events-auto pointer-fine:group-has-[:focus-visible]/session:static pointer-fine:group-has-[:focus-visible]/session:opacity-100"
       >

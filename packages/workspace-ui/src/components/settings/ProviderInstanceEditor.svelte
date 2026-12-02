@@ -44,6 +44,8 @@
   }
   const isDirty = $derived(JSON.stringify(draft) !== JSON.stringify(instance));
   function discard() { draft = structuredClone(instance); expectedRevision = revision; }
+  // Leave the field out for the default, so that an older host still accepts the save.
+  function setAutoMemory(value: "default" | "off") { if (value === "off") draft.autoMemory = value; else delete draft.autoMemory; }
   function addVariable() { draft.environment.push({ name: "", value: "", sensitive: true }); }
 </script>
 
@@ -75,6 +77,9 @@
     </SettingsRow>
     <SettingsRow {...settingsDefinitions["providers.auto-compact-after"]}>
       {#snippet control()}<Input type="number" aria-label="Claude auto-compaction token threshold" min={100000} max={1000000} value={draft.autoCompactWindow ?? ""} onchange={(event) => (draft.autoCompactWindow = event.currentTarget.value ? Number(event.currentTarget.value) : null)} />{/snippet}
+    </SettingsRow>
+    <SettingsRow {...settingsDefinitions["providers.auto-memory"]}>
+      {#snippet control()}<SettingsSelect value={draft.autoMemory ?? "default"} options={[{ value: "default", label: "Use Claude's setting" }, { value: "off", label: "Off" }]} onSelect={setAutoMemory} ariaLabel="Claude auto memory" />{/snippet}
     </SettingsRow>
   {/if}
   <SettingsRow {...settingsDefinitions["providers.launch-arguments"]} managed={launch.launchArgs}>

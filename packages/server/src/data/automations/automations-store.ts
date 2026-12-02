@@ -13,7 +13,6 @@ import { roleOf, visibleTo, type ResourceRow } from '../../admission/access'
 import type { Actor } from '../../admission/actor'
 import { hostKeyOf, hostUserKey } from '../../host/host-user'
 import type {
-  AgentId,
   Automation,
   AutomationAction,
   AutomationRun,
@@ -22,8 +21,8 @@ import type {
   AutomationTrigger,
 } from '@solus/contracts/types'
 import { executionPreferenceSnapshotSchema, type ExecutionPreferences } from '@solus/contracts/settings'
-import { attributionSchema, userKey, type Attribution, type User } from '@solus/contracts/user'
-import { agentAttribution, followHostUser, hostAttribution, userOfStoredKey } from '../stored-attribution'
+import { attributionSchema, userKey, type Attribution } from '@solus/contracts/user'
+import { followHostUser, hostAttribution } from '../stored-attribution'
 import { announceNotifications, recordNotificationSync } from '../notifications/store'
 import { resolveEngine } from '../../db/engine'
 import { SESSION_AGENT_IDS, agentIdSchema } from '@solus/contracts/types'
@@ -64,36 +63,10 @@ const automationActionSchema = z.object({
     type: z.enum(['doc', 'slides', 'artifact']),
   })).optional(),
 })
-/** A creator as metadata written before plan 012 stage 4 holds it. Strict, so a
- *  stored `Attribution` never reads as one. */
-const legacyCreatorSchema = z.strictObject({
-  kind: z.enum(['user', 'agent']),
-  agentProvider: agentIdSchema.optional(),
-  sessionId: z.string().optional(),
-  userId: z.string().optional(),
-})
-type LegacyCreator = z.infer<typeof legacyCreatorSchema>
-
-/** The name an old creator row gives a person other than the host's user: it saved only their key. */
-const UNNAMED_MEMBER = 'Organization member'
-
-/**
- * An old creator as an attribution. A person with no key was the host's user,
- * who made it in the app; an agent keeps its session and the person its row
- * named, if any.
- */
-function creatorFromLegacy(creator: LegacyCreator): Attribution {
-  const person: User | null = creator.userId ? userOfStoredKey(creator.userId, UNNAMED_MEMBER) : null
-  if (creator.kind === 'user') return person ? { kind: 'user', user: person } : hostAttribution()
-  const agent = agentAttribution(creator.sessionId, creator.agentProvider)
-  if (person && agent.kind === 'agent') agent.for = person
-  return agent
-}
-
 const automationMetadataSchema = z.object({
   archivedAt: z.string().optional(),
   archiveRequested: z.boolean().optional(),
-  createdBy: z.union([legacyCreatorSchema.transform(creatorFromLegacy), attributionSchema.transform(followHostUser)]).optional(),
+  createdBy: attributionSchema.transform(followHostUser).optional(),
   executionPreferences: executionPreferenceSnapshotSchema.optional(),
   lastRunId: z.string().optional(),
   lastRunStatus: runStatusSchema.optional(),

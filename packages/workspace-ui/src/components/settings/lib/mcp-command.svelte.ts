@@ -153,6 +153,13 @@ export class McpCommandForm {
     return parsed.ok ? parsed.names : []
   }
 
+  /** A saved name is gone from the edited command: a save removes the values saved for it. */
+  get dropsSavedNames(): boolean {
+    if (!this.editing) return false
+    const names = new Set(this.envRows.map((row) => row.name.trim()))
+    return envNamesOf(this.editing).some((name) => !names.has(name))
+  }
+
   /** The problem of one field, after a save was tried. */
   problemOf(field: CommandFormProblem['field']): string | null {
     return this.problem?.field === field ? this.problem.reason : null

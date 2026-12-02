@@ -461,6 +461,7 @@ export class PromptDispatch {
       actor: runActor,
       exchangeIds: req.exchangeIds,
       delegation,
+      place: req.place,
       title: req.title,
       // Another host's session, the session that asked here, or the person who asked.
       startedBy: req.startedBy ?? (parentId ? { kind: 'session', sessionId: parentId } : personStarter(runActor)),

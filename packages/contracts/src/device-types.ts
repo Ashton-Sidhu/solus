@@ -223,7 +223,7 @@ export function deviceBuildFits(build: DeviceBuild, device: DeviceSummary): { fi
   return { fits: true }
 }
 
-/** Older hosts do not have the device domain; clients show unavailable. */
+/** The capability of a host with the device domain; a client shows devices unavailable without it. */
 export const DEVICE_CAPABILITY = 'devices'
 
 // ─── Requests ───
@@ -524,7 +524,7 @@ export const deviceRunStartRequestSchema = z.object({
   /** Production builds: what to build for. */
   target: z.enum(DEVICE_RUN_TARGETS).optional(),
   source: z.enum(['main', 'conversation']),
-  /** Named branch to build. Omitted by older clients. */
+  /** Named branch to build. Absent: `main`, or the conversation's own checkout. */
   branch: z.string().min(1).max(255).optional(),
   /** The project or conversation checkout. Resolved on the host. */
   checkoutPath: z.string().trim().min(1).max(4096),
@@ -558,7 +558,7 @@ export interface DeviceProjectInfo {
   platforms: DevicePlatform[]
   /** Up to five project-relative paths that showed it, for a tooltip. */
   markers: string[]
-  /** The app is an Expo project, so its builds have Expo's dev and production presets. Older hosts leave it out. */
+  /** The app is an Expo project, so its builds have Expo's dev and production presets. Absent when it is not. */
   usesExpo?: boolean
   usesReactNative?: boolean
 }

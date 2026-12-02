@@ -29,6 +29,8 @@
     onValueChange: (md: string) => void;
     /** Plugin/skill/builtin command set used to populate the slash menu. */
     pluginCommands: PluginCommandsResult;
+    /** Called each time the slash menu opens, so the owner of `pluginCommands` can read an old list again. */
+    onCommandsOpen?: () => void;
     /** Provider whose built-in commands appear in the slash menu. */
     provider: AgentId;
     /** Directory used for @-file search, plan preload, and work loading. */
@@ -115,6 +117,7 @@
     includeSolusCommands = false,
     onSolusCommand,
     onMcpPrompt,
+    onCommandsOpen,
     onResource,
     onKeyDown,
     enterInsertsNewline = false,
@@ -190,6 +193,7 @@
     pluginCommands: () => pluginCommands,
     onSolusCommand: () => onSolusCommand,
     onMcpPrompt: () => onMcpPrompt,
+    onCommandsOpen: () => onCommandsOpen,
     onResource: () => onResource,
     onRefsChange: () => onRefsChange,
     session,

@@ -44,10 +44,8 @@ export function getDb(): DatabaseSync {
 
   const dataDir = solusDir()
   assertTestDatabase({ kind: 'sqlite', path: join(dataDir, 'solus.db') })
-  // The data folder holds the database, keys, and transcripts: this user's
-  // alone. An older host made it with the default mode, so tighten it too.
+  // The data folder holds the database, keys, and transcripts: this user's alone.
   mkdirSync(dataDir, { recursive: true, mode: 0o700 })
-  chmodSync(dataDir, 0o700)
 
   const openedDb = new DatabaseSync(join(dataDir, 'solus.db'))
   try {

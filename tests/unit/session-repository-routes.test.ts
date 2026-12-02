@@ -79,12 +79,10 @@ test('a host gets only its own delegated repository', async () => {
   expect((await post(tokenPath, 'bob-personal', { ...request, access: 'read' })).status).toBe(404)
 })
 
-test('the token route refuses a host that does not write manifest version 2', async () => {
-  // WHY: an older host would push a version 1 repository that a version 2 reader cannot fetch code for; 503 makes it wait.
-  const { format: _format, ...older } = request
-  const refused = await post(tokenPath, 'personal', older)
-  expect(refused.status).toBe(503)
-  expect(await refused.json()).toEqual({ code: 'storage_unavailable' })
+test('the token route refuses a request that does not name manifest version 2', async () => {
+  // WHY: a version 1 repository cannot be read by a version 2 reader, so the request must name version 2.
+  const { format: _format, ...unnamed } = request
+  expect((await post(tokenPath, 'personal', unnamed)).status).toBe(400)
   expect((await post(tokenPath, 'personal', { ...request, format: 1 })).status).toBe(400)
 })
 

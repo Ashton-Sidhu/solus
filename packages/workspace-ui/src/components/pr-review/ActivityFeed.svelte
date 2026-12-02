@@ -109,6 +109,8 @@
     menu,
     showIdentity = true,
     artifactsEnabled = true,
+    showCommentOrb = true,
+    commentOpen = $bindable(false),
   }: {
     pr: PrActivityTarget;
     /** The list's own group key, so the subtitle chip agrees with the row the
@@ -142,6 +144,11 @@
     onRefreshTarget?: () => Promise<void>;
     /** The comment orb is opening: the host folds its agent orb's panel. */
     onCommentComposerOpen?: () => void;
+    /** False when the host opens the comment composer from its action
+     *  capsule; the panel then opens over the capsule, not in the corner. */
+    showCommentOrb?: boolean;
+    /** Whether the comment panel is open. */
+    commentOpen?: boolean;
     /** Context override for hosts reviewing a PR outside the active tab's
      *  project (the PRs page's project switcher, embedded review panes).
      *  Defaults to the active tab's context. */
@@ -218,7 +225,6 @@
   let posting = $state(false);
   let commentBar = $state<ReturnType<typeof CommentPostingBar> | null>(null);
   let commentOrb = $state<ReturnType<typeof FloatingComposer> | null>(null);
-  let commentOrbOpen = $state(false);
   // The top-level comment the composer answers, if any. The host's
   // conversation is flat, so the reply posts as a new comment that quotes it
   // (comment-reply.ts); the chip over the composer says which one.
@@ -311,7 +317,7 @@
   // Someone else's pull request offers no Edit unless the viewer may push to
   // the repository. A host too old to say offers it, and refuses the save.
   const canEditPullRequest = $derived(
-    detail?.viewerPermissions.editPullRequest !== false,
+    !!detail?.viewerPermissions.editPullRequest,
   );
   // A PR opened by number alone (deep link, `#123` in a message) carries no
   // title until detail lands — hold the masthead's space instead of letting the
@@ -655,17 +661,28 @@
     onCommentComposerOpen?.();
     // An open composer takes the caret now; a folded one takes it when its
     // panel has opened (onOpened).
-    if (commentOrbOpen) {
+    if (commentOpen) {
       await tick();
       commentBar?.focus();
     } else {
-      commentOrbOpen = true;
+      commentOpen = true;
     }
   }
 
   /** Fold the comment panel back to its orb, without taking focus. */
   export function foldCommentComposer() {
-    if (commentOrbOpen) void commentOrb?.fold(false);
+    if (commentOpen) void commentOrb?.fold(false);
+  }
+
+  /** Open the comment panel from the host's action capsule. */
+  export function openCommentComposer() {
+    if (commentOpen) commentBar?.focus();
+    else commentOrb?.open();
+  }
+
+  /** Whether a folded comment composer still holds a draft or a reply. */
+  export function hasUnsentComment(): boolean {
+    return commentUnsent;
   }
 
   function cancelReply() {
@@ -1152,19 +1169,24 @@
      place on this page you write into, so it sits *on* the canvas instead of
      being cut out of it. The send button is a tinted accent square, not a
      solid fill: at this size a saturated block outweighs everything above it. -->
-<!-- The comment composer is an orb in the corner, beside the agent orb
-     (PrReviewPane), and opens into a panel over the timeline: two folded
-     ways to write, one to the host and one to an agent, instead of a bar the
-     page has to make room for. It opens on Reply too. -->
+<!-- The comment composer opens into a panel over the timeline: one of two
+     folded ways to write, one to the host and one to an agent, instead of a
+     bar the page has to make room for. On the page and the docked panel it
+     opens from Comment in the action capsule (PrActionCapsule), and the panel
+     takes the capsule's place at the foot. Review Mode has no capsule, so
+     there it is an orb in the corner. It opens on Reply too. -->
 <FloatingComposer
   bind:this={commentOrb}
-  bind:expanded={commentOrbOpen}
+  bind:expanded={commentOpen}
   label="Comment on this pull request"
   hasUnsent={commentUnsent}
   testId="pr-comment-composer"
   onExpand={onCommentComposerOpen}
+  glyph={showCommentOrb}
   class="right-[calc(0.75rem+2.5rem+0.5rem)] pointer-coarse:right-[calc(0.75rem+3rem+0.5rem)]"
-  panelClass="right-[calc(0.75rem+2.5rem+0.5rem)] w-[min(44rem,calc(100%-1.5rem-3rem))] pointer-coarse:right-[calc(0.75rem+3rem+0.5rem)] pointer-coarse:w-[min(44rem,calc(100%-1.5rem-3.5rem))]"
+  panelClass={showCommentOrb
+    ? "right-[calc(0.75rem+2.5rem+0.5rem)] w-[min(44rem,calc(100%-1.5rem-3rem))] pointer-coarse:right-[calc(0.75rem+3rem+0.5rem)] pointer-coarse:w-[min(44rem,calc(100%-1.5rem-3.5rem))]"
+    : "right-auto left-1/2 -translate-x-1/2 origin-bottom"}
   onOpened={() => commentBar?.focus()}
 >
   {#snippet icon()}

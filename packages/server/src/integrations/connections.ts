@@ -5,6 +5,8 @@ import { ANY_ORGANIZATION } from '../admission/principal'
 import { createLogger } from '../logger'
 import type { ProfileIntegrationOwner } from '../execution/seats/agent-profile'
 import { credentialLocationOf, mcpCredentialRef, type AccountCredentialRead, type Vault } from '../vault/vault'
+import type { AtlassianCliCalls } from './atlassian-cli/atlassian-cli-server'
+import type { AtlassianCliSetups } from './atlassian-cli/atlassian-cli-setup'
 import type { IntegrationClients, IntegrationConnectionStore } from './connection-store'
 import type { IntegrationStore } from './integration-store'
 import type { IntegrationConnectionEvents, IntegrationOAuth } from './oauth'
@@ -40,6 +42,12 @@ export interface IntegrationCredentials {
    * gave none, or the server refused them.
    */
   headersFor?(integrationId: string, personKey: string, accountId?: string): Record<string, string> | null
+  /**
+   * The calls of a `cli` integration's tools for the person
+   * (docs/plans/atlassian-cli-server.md §12.5); null when they have no
+   * connection or the CLI is not installed.
+   */
+  cliCallsFor?(integrationId: string, personKey: string): AtlassianCliCalls | null
 }
 
 /** A credential a first-party connection supplies (§13.1): the token, and the account it belongs to. */
@@ -62,6 +70,8 @@ export interface IntegrationConnectionsDeps {
   clients: Pick<IntegrationClients, 'removeClient'>
   oauth: IntegrationOAuth
   events: IntegrationConnectionEvents
+  /** The setup of the `cli` integrations on this host. Absent where no CLI server runs. */
+  cliSetups?: Pick<AtlassianCliSetups, 'callsFor' | 'signOut'>
   fetch?: typeof fetch
 }
 
@@ -73,7 +83,18 @@ export interface ReconcileOutcome {
 }
 
 /** The kinds that send no `Authorization` header: a command's values go into its process (`environmentFor`), and a `headers` server sends its own (`headersFor`). */
-const WITHOUT_AUTHORIZATION = new Set<Integration['auth']['kind']>(['none', 'env', 'headers'])
+const WITHOUT_AUTHORIZATION = new Set<Integration['auth']['kind']>(['none', 'env', 'headers', 'cli'])
+
+/**
+ * An integration whose connection never moves into the account: it has none
+ * (`none`), or its values are this host's. A `stdio` integration's values stay
+ * on this host (mcp-first-class.md §7.8), and so do a `headers` server's. A
+ * `cli` integration's sign-in is in the CLI's own folder on this host
+ * (atlassian-cli-server.md decision 4).
+ */
+function staysOnHost(integration: Integration): boolean {
+  return integration.auth.kind === 'none' || integration.kind === 'stdio' || integration.auth.kind === 'headers' || integration.auth.kind === 'cli'
+}
 
 /** The values a person gave, as the headers of each request. */
 function headersOf(values: IntegrationEnvValue[]): Record<string, string> {
@@ -236,6 +257,14 @@ export class IntegrationConnections implements IntegrationCredentials {
     return connection
   }
 
+  cliCallsFor(integrationId: string, personKey: string): AtlassianCliCalls | null {
+    const integration = this.deps.integrations.get(integrationId, ANY_ORGANIZATION)
+    if (integration?.auth.kind !== 'cli') return null
+    // A refused sign-in waits for the person to sign in again, as a refused key does.
+    if (this.deps.store.get(integrationId, personKey)?.status !== 'connected') return null
+    return this.deps.cliSetups?.callsFor(personKey) ?? null
+  }
+
   environmentFor(integrationId: string, personKey: string, accountId: string = DEFAULT_INTEGRATION_ACCOUNT): IntegrationEnvValue[] | null {
     const integration = this.deps.integrations.get(integrationId, ANY_ORGANIZATION)
     if (integration?.auth.kind !== 'env') return null
@@ -305,6 +334,14 @@ export class IntegrationConnections implements IntegrationCredentials {
 
   /** Removes the person's token and row; revokes an OAuth token when the server names a revocation endpoint. */
   async disconnect(integration: Integration, personKey: string, accountId: string = DEFAULT_INTEGRATION_ACCOUNT): Promise<boolean> {
+    if (integration.auth.kind === 'cli') {
+      // The sign-out revokes the CLI's token and removes the person's row through the setup's own store.
+      const held = this.deps.store.get(integration.id, personKey, accountId) !== null
+      await this.deps.cliSetups?.signOut(personKey)
+      if (this.deps.store.remove(integration.id, personKey, accountId)) this.deps.events.connectionChanged(personKey, { integrationId: integration.id, accountId, connection: null })
+      log.info('integration_disconnected', { integrationId: integration.id, personKey, accountId })
+      return held
+    }
     if (integration.auth.kind === 'env' || integration.auth.kind === 'headers') {
       const held = this.deps.vault.removeEnvironment(personKey, mcpCredentialRef(integration, accountId))
       const removed = this.deps.store.remove(integration.id, personKey, accountId)
@@ -354,8 +391,7 @@ export class IntegrationConnections implements IntegrationCredentials {
     const held = new Map(cloudConnections.flatMap((connection) => connection.ref.kind === 'mcp' ? [[connection.ref.serverUrl, connection] as const] : []))
     const user = owner.ownerKey
     for (const integration of this.deps.integrations.list(owner.organizationId, owner.ownerKey)) {
-      // A `stdio` integration's values stay on this host (mcp-first-class.md §7.8), and so do a `headers` server's.
-      if (integration.auth.kind === 'none' || integration.kind === 'stdio' || integration.auth.kind === 'headers') continue
+      if (staysOnHost(integration)) continue
       const connection = this.deps.store.get(integration.id, user)
       const cloudHeld = held.get(integration.url)
       if (connection?.source === 'cloud') {

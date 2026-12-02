@@ -186,9 +186,10 @@ let hostChromium: PinnedChromium | null | undefined
 export function pinnedChromium(): PinnedChromium | null {
   if (hostChromium !== undefined) return hostChromium
   const release = pinnedChromiumRelease(process.platform, process.arch)
+  const baseDir = process.env.SOLUS_CHROMIUM_DIR?.trim() || join(dataDir(), 'chrome-for-testing')
   hostChromium = release && new PinnedChromium({
     release,
-    root: join(dataDir(), 'chrome-for-testing', release.platform),
+    root: join(baseDir, release.platform),
     fetch: (url, init) => fetch(url, init),
     extract: (zipPath, directory) => extractZip(zipPath, { dir: directory }),
   })

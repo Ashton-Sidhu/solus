@@ -21,9 +21,8 @@ export interface HostResources {
   cpuCount: number
   availableMemoryBytes: number
   totalMemoryBytes: number
-  /** The disk that holds the Solus data folder, where task folders live.
-   *  Absent from an older host; null when the host could not read it. */
-  disk?: HostDiskSpace | null
+  /** The disk that holds the Solus data folder, where task folders live. Null when the host could not read it. */
+  disk: HostDiskSpace | null
 }
 
 /** The space of one disk volume, in bytes. `availableBytes` is what a person can write, not the root reserve. */
@@ -49,8 +48,8 @@ export interface HostLoad {
   /** Free space on the disk of the Solus data folder while `disk` is severe, coarsely rounded. */
   diskAvailableBytes: number | null
   /** The readings behind each severe cause, rounded so that a slow change does
-   *  not send an event at each sample. A calm cause has none. Absent from an older host. */
-  readings?: HostLoadReadings
+   *  not send an event at each sample. A calm cause has none. */
+  readings: HostLoadReadings
 }
 
 /** Where each cause becomes severe (docs/host-load-warnings.md). The disk limit

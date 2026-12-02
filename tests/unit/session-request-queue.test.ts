@@ -74,7 +74,7 @@ test('restart preserves order, attachments and uncertain receipts, and holds all
   expect(saved).not.toContain('"resolve"')
 })
 
-test('settlement removes a receipt; a failed switch blocks following work', () => {
+test('settlement removes a receipt; a failed entry blocks following work', () => {
   const { store } = storage()
   const queue = new SessionRequestQueue(store)
   const first = entry('first')
@@ -82,54 +82,46 @@ test('settlement removes a receipt; a failed switch blocks following work', () =
   queue.claim('session')
   queue.settle(first)
   expect(new SessionRequestQueue(store).size).toBe(0)
-  const change = entry('switch', { kind: 'provider_switch' })
-  queue.enqueue(change)
+  const failed = entry('failed')
+  queue.enqueue(failed)
   queue.enqueue(entry('later'))
   queue.claim('session')
-  queue.settle(change, 'Required history cannot fit')
-  expect(queue.get('session')?.map((item) => item.queueId)).toEqual(['switch', 'later'])
+  queue.settle(failed, 'Required history cannot fit')
+  expect(queue.get('session')?.map((item) => item.queueId)).toEqual(['failed', 'later'])
   expect(queue.claim('session')).toBeUndefined()
 })
 
-test('moving and removing switches changes subsequent prompt providers', () => {
+test('a new provider thread reaches only the queued prompts of that provider', () => {
+  // WHY: a prompt keeps the provider it was sent with (plans/021). When the
+  // session's thread changes, a prompt on that provider continues the new
+  // thread; a prompt on another provider keeps its own.
   const queue = new SessionRequestQueue()
-  const change = entry('switch', { kind: 'provider_switch' })
-  change.run.input = { ...input, provider: 'codex', model: 'gpt-6-astra', preferredModel: 'gpt-6-astra' }
-  queue.enqueue(change)
-  queue.enqueue(entry('prompt'))
-  queue.rebind('session', input)
-  expect(queue.get('session')?.[1]?.run.input.provider).toBe('codex')
-  queue.move('session', 'prompt', 'switch')
-  queue.rebind('session', input)
-  expect(queue.get('session')?.[0]?.run.input.provider).toBe('claude-code')
-  queue.move('session', 'prompt', null)
-  queue.rebind('session', input)
-  queue.remove('session', 'switch')
-  queue.rebind('session', input)
-  expect(queue.get('session')?.[0]?.run.input.model).toBe('claude-sonnet-5')
+  const onCodex = entry('codex')
+  onCodex.requestedInput = { ...input, provider: 'codex', model: 'gpt-6-astra', preferredModel: 'gpt-6-astra', agentSessionId: 'codex-thread' }
+  queue.enqueue(entry('claude'))
+  queue.enqueue(onCodex)
+  queue.rebind('session', { ...input, agentSessionId: 'native-2' })
+  expect(queue.get('session')?.map((item) => [item.run.input.provider, item.run.input.agentSessionId])).toEqual([
+    ['claude-code', 'native-2'], ['codex', 'codex-thread'],
+  ])
 })
 
-test('an explicit model edit survives reload and a legacy provider switch ahead of it', () => {
+test('an explicit model edit survives reload', () => {
   const { store } = storage()
   const queue = new SessionRequestQueue(store)
-  const change = entry('switch', { kind: 'provider_switch' })
-  change.run.input = { ...input, provider: 'codex', model: 'gpt-6-astra', preferredModel: 'gpt-6-astra' }
   const prompt = entry('prompt')
-  queue.enqueue(change)
   queue.enqueue(prompt)
-  queue.rebind('session', input)
-  expect(prompt.run.input.provider).toBe('codex')
   queue.edit(prompt, {
-    kind: 'edit', queueId: prompt.queueId, revision: prompt.revision!, text: prompt.prompt,
+    kind: 'edit', queueId: prompt.queueId, revision: prompt.revision ?? 0, text: prompt.prompt,
     selection: {
-      provider: 'claude-code',
-      modelConfig: { modelId: 'claude-sonnet-5', reasoningEffort: 'high', contextWindow: 200_000, fastMode: false },
+      provider: 'codex',
+      modelConfig: { modelId: 'gpt-6-astra', reasoningEffort: 'high', contextWindow: null, fastMode: false },
     },
   })
   const restored = new SessionRequestQueue(store)
   restored.rebind('session', input)
-  expect(restored.get('session')?.[1]?.run.input).toMatchObject({
-    provider: 'claude-code', model: 'claude-sonnet-5', reasoningEffort: 'high',
+  expect(restored.get('session')?.[0]?.run.input).toMatchObject({
+    provider: 'codex', model: 'gpt-6-astra', reasoningEffort: 'high',
   })
 })
 

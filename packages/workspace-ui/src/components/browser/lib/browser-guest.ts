@@ -44,10 +44,12 @@ export function shouldUseNativeBrowser(
   canHostNatively: boolean,
   pageServerId: string,
   localServerId: string | null,
-  page: Pick<BrowserPage, 'target' | 'ownerKey'>,
+  page: Pick<BrowserPage, 'target' | 'ownerKey' | 'openerPageId'>,
   devicePersonKey: string | undefined,
 ): boolean {
-  return canHostNatively && pageServerId === localServerId && page.target.kind === 'url'
+  // A popup page keeps the guest Chromium made with its opener: a `<webview>`
+  // would be a new guest without `window.opener`, so it is streamed.
+  return canHostNatively && pageServerId === localServerId && page.target.kind === 'url' && !page.openerPageId
     && (devicePersonKey === undefined || page.ownerKey === devicePersonKey)
 }
 

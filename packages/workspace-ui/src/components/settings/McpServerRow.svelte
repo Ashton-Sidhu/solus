@@ -18,10 +18,13 @@
    * the menu (`McpServerScope`).
    * Until a server is connected, its details are the add dialog's timeline
    * (docs/plans/mcp-add-server.md): the server, its sign-in, then its tools.
+   * The Atlassian CLI server (docs/plans/atlassian-cli-server.md) has the
+   * steps of its setup in place of the sign-in, and, connected, its account,
+   * site, sign-in method, CLI version, and the switch for Rovo commands.
    */
-  import { ChevronDown, ChevronRight, CircleAlert, CircleCheck, CirclePause, CircleX, Ellipsis, Folder, LoaderCircle, Monitor, Pencil, SquareTerminal, ToggleLeft, ToggleRight, Trash2 } from "@lucide/svelte";
+  import { ChevronDown, ChevronRight, CircleAlert, CircleCheck, CirclePause, CircleX, Ellipsis, LoaderCircle, Pencil, Search, SquareTerminal, ToggleLeft, ToggleRight, Trash2 } from "@lucide/svelte";
   import { availabilityLabel, type McpPlaceChoice, type McpScope } from "@solus/client-core/mcp-scope";
-  import type { Snippet } from "svelte";
+  import { tick, untrack, type Snippet } from "svelte";
   import type { FoundPlace, FoundServer, Integration, IntegrationFoundChange } from "@solus/contracts/integration-types";
   import { COMMAND_ADMIN_ONLY, commandLineText } from "@solus/contracts/integrations/command-server";
   import { NOT_RUNNING_LABEL, foundDeleteQuestion, notRunningText, type FoundFileAction } from "@solus/contracts/integrations/found-server-labels";
@@ -29,6 +32,7 @@
   import { Input } from "../ui/input";
   import * as DropdownMenu from "../ui/dropdown-menu";
   import * as Popover from "../ui/popover";
+  import * as Tooltip from "../ui/tooltip";
   import IntegrationConnectForm from "./IntegrationConnectForm.svelte";
   import IntegrationExtraAccounts from "./IntegrationExtraAccounts.svelte";
   import McpServerIcon from "./McpServerIcon.svelte";
@@ -39,10 +43,14 @@
   import McpServerScope from "./McpServerScope.svelte";
   import McpServerPlacesMenu from "./McpServerPlacesMenu.svelte";
   import IntegrationOAuthClientForm from "./IntegrationOAuthClientForm.svelte";
-  import McpCommandFields from "./McpCommandFields.svelte";
+  import McpCommandLine from "./McpCommandLine.svelte";
+  import McpCommandActions from "./McpCommandActions.svelte";
   import McpCommandProcess from "./McpCommandProcess.svelte";
   import McpAuthWordsField from "./McpAuthWordsField.svelte";
   import StepRail from "../steps/StepRail.svelte";
+  import AtlassianCliConnection from "./atlassian-cli/AtlassianCliConnection.svelte";
+  import AtlassianCliSetupRail from "./atlassian-cli/AtlassianCliSetupRail.svelte";
+  import { ATLASSIAN_LOGO_ADDRESS, cliSetupStatusText, isCliIntegration } from "./atlassian-cli/lib/cli-setup-steps";
   import { McpCommandForm } from "./lib/mcp-command.svelte";
   import { mcpStore } from "../../contexts/mcp";
   import { hosts } from "../../contexts";
@@ -110,6 +118,10 @@
   /** A short list needs no search; a long one (Lovable lists 49) does. */
   const offersToolSearch = $derived((toolList?.length ?? 0) > 8);
   let toolQuery = $state("");
+  /** The tool search shows as an icon until the person opens it. */
+  let isSearchingTools = $state(false);
+  let toolSearchEl = $state<HTMLInputElement | null>(null);
+  let toolSearchButtonEl = $state<HTMLElement | null>(null);
   /** The tools whose title, name, or description holds every word of the search. */
   const shownTools = $derived(toolQuery.trim() && toolList
     ? toolList.filter((tool) => matchesSearch(`${tool.title ?? ""} ${tool.name} ${tool.description ?? ""}`, toolQuery))
@@ -119,6 +131,10 @@
   // An integration is personal: only its owner changes it (docs/plans/access-model.md §2.7).
   const canEdit = $derived(hosts.get(serverId)?.me.may("edit", { kind: "integration", id: integration.id, role: integration.role }) ?? true);
   const isCommand = $derived(integration.kind === "stdio");
+  /** The server runs Atlassian's CLI: its connection is a setup in steps. */
+  const isCli = $derived(isCliIntegration(integration));
+  /** The setup in a few words while it is in progress, such as "Installing". */
+  const cliStatus = $derived(isCli && !toolsListable ? cliSetupStatusText(mcpStore.cliSetups.states.get(serverId)?.setup ?? null) : null);
   /** A command or a `headers` server: the person's values stand in for a sign-in (docs/plans/mcp-add-server.md). */
   const takesValues = $derived(labels.valueNames.length > 0);
   // A command runs as code on the host: only `host.admin` changes or starts it (§7.2).
@@ -127,12 +143,13 @@
   /** The row's short state: a command's process, or that a loopback server does not run, else the sign-in. */
   const rowStatus = $derived<{ text: string; tone: "ready" | "muted" | "attention" | "error" }>(isOff
     ? { text: "Off", tone: "muted" }
+    : cliStatus ? cliStatus
     : processStatus && (status.tone === "ready" || !status.canConnect)
     ? { text: processStatus.label, tone: processStatus.tone }
     : isNotRunning && (status.tone === "ready" || !status.canConnect)
       ? { text: NOT_RUNNING_LABEL, tone: "muted" }
       : { text: status.text, tone: status.tone });
-  const subtitle = $derived(integration.launch ? commandLineText(integration.launch) : urlHost(integration.url));
+  const subtitle = $derived(integration.launch ? commandLineText(integration.launch) : isCli ? "Atlassian CLI" : urlHost(integration.url));
   /** Not connected yet: the details are the add dialog's timeline, with the sign-in step open. */
   const showsSetupSteps = $derived(!isCommand && integration.auth.kind !== "none" && !toolsListable);
   const setupSteps = $derived([
@@ -172,6 +189,18 @@
     if (names.length) void mcpStore.integrations.update(serverId, { id: integration.id, disabledTools: names });
   }
 
+  async function openToolSearch() {
+    isSearchingTools = true;
+    await tick();
+    toolSearchEl?.focus();
+  }
+
+  async function closeToolSearch() {
+    isSearchingTools = false;
+    await tick();
+    toolSearchButtonEl?.focus();
+  }
+
   /** A delete from another tool's file asks first, once the menu has closed. */
   function startFileDelete(action: FoundFileAction) {
     fileError = "";
@@ -185,6 +214,14 @@
     if (error) fileError = error;
     else isConfirmingFileDelete = false;
   }
+
+  // The row says where the setup of the CLI stands, open or not.
+  $effect(() => {
+    if (!isCli) return;
+    const hostId = serverId;
+    const id = integration.id;
+    return untrack(() => mcpStore.cliSetups.watch(hostId, id));
+  });
 
   // Tools load once the row is open and the host can list them; never for a server the person has not connected, or one that does not run.
   $effect(() => {
@@ -262,36 +299,8 @@
 {/snippet}
 
 {#snippet command()}
-  {#if commandEditor}
-    {@const editor = commandEditor}
-    <!-- Escape from any field of the form closes the editor. -->
-    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-    <form class="flex flex-col gap-3" onsubmit={(event) => { event.preventDefault(); void saveCommand(); }}
-      onkeydown={(event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); commandEditor = null; } }}>
-      <McpCommandFields form={editor} idPrefix="mcp-command-edit-{integration.id}" disabled={editor.isSaving || isOffline} />
-      <p class="text-chrome-dense text-(--solus-text-secondary)">Saving stops the command. New variable names remove the values saved for the old ones.</p>
-      <div class="flex flex-wrap items-center gap-2">
-        <Button variant="ghost" size="sm" class="text-muted-foreground pointer-coarse:min-h-11" onclick={() => { commandEditor = null; }}>Cancel</Button>
-        <Button type="submit" size="sm" class="pointer-coarse:min-h-11" disabled={editor.isSaving || isOffline}>{editor.isSaving ? "Saving…" : "Save"}</Button>
-      </div>
-    </form>
-  {:else}
-    <!-- One line: the command, the folder it runs in, and its host. -->
-    <div class="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
-      <code class="flex min-w-0 max-w-full items-center gap-1.5 font-mono text-chrome-dense text-foreground" title={subtitle}>
-        <ChevronRight size={12} class="shrink-0 text-muted-foreground" aria-hidden="true" /><span class="truncate">{subtitle}</span>
-      </code>
-      <span class="flex min-w-0 items-center gap-1.5 text-chrome-dense text-muted-foreground" title="Folder">
-        <Folder size={14} class="shrink-0" aria-hidden="true" /><span class="sr-only">In</span><span class="truncate">{integration.launch?.cwd ?? "~"}</span>
-      </span>
-      <span class="flex min-w-0 items-center gap-1.5 text-chrome-dense text-muted-foreground" title="Host">
-        <Monitor size={14} class="shrink-0" aria-hidden="true" /><span class="sr-only">on</span><span class="truncate">{hostLabel}</span>
-      </span>
-      <!-- The process below says why it is off, once. -->
-      <Button variant="outline" size="sm" class="ml-auto shrink-0 pointer-coarse:min-h-11" disabled={!mayRunCommands || !canEdit || isBusy || isOffline}
-        aria-label={mayRunCommands ? "Edit the command" : `Edit the command. ${COMMAND_ADMIN_ONLY}`} onclick={editCommand}><Pencil size={14} />Edit</Button>
-    </div>
-  {/if}
+  <McpCommandLine {integration} editor={commandEditor} canEdit={mayRunCommands && canEdit && !isBusy && !isOffline}
+    editBlockedReason={mayRunCommands ? null : COMMAND_ADMIN_ONLY} {isOffline} onEdit={editCommand} onCancel={() => { commandEditor = null; }} onSave={() => void saveCommand()} />
 {/snippet}
 
 {#snippet cliCopies()}
@@ -317,7 +326,7 @@
   {:else}
     {#if shownTools?.length}
       <div class="rounded-lg border border-border/70 px-3 py-1">
-        <McpToolSwitches integrationName={integration.name} tools={shownTools} {disabledTools} isDisabled={isBusy || isOffline} onToggle={setTool} class="max-h-[36rem]" />
+        <McpToolSwitches integrationName={integration.name} tools={shownTools} {disabledTools} isDisabled={isBusy || isOffline} onToggle={setTool} class="max-h-[36rem]" isQuiet />
       </div>
     {:else}
       <p role="status" class="rounded-lg border border-dashed border-border/70 px-3 py-6 text-center text-workspace-chrome text-muted-foreground">No tools match “{toolQuery.trim()}”.</p>
@@ -340,7 +349,7 @@
       aria-label="{integration.name}, {availabilityLabel(integration, choices)}, {status.text}{isNotRunning ? `, ${NOT_RUNNING_LABEL}` : ''}"
       onclick={toggleOpen}
     >
-      <McpServerIcon name={integration.name} url={integration.url} serverIcon={integration.icon} />
+      <McpServerIcon name={integration.name} url={isCli ? ATLASSIAN_LOGO_ADDRESS : integration.url} serverIcon={integration.icon} />
       <span class="flex min-w-0 flex-1 flex-col">
         <span class="flex min-w-0 items-center gap-2">
           <span class="truncate text-workspace-chrome leading-5 font-medium text-foreground">{integration.name}</span>
@@ -353,8 +362,10 @@
             <span class="truncate">{rowStatus.text}</span>
           </span>
         </span>
-        <!-- Open, a command's line shows in full below, so the header names its kind. -->
-        <span class="truncate text-chrome-dense leading-5 text-muted-foreground {isCommand && !isOpen ? 'font-mono' : ''}">{isCommand && isOpen ? "Command server" : subtitle}</span>
+        <!-- Open, a command's line shows in full below, so the header shows its name and state alone. -->
+        {#if !(isCommand && isOpen)}
+          <span class="truncate text-chrome-dense leading-5 text-muted-foreground {isCommand ? 'font-mono' : ''}">{subtitle}</span>
+        {/if}
       </span>
     </button>
     {#if showConnect && takesValues}
@@ -363,6 +374,9 @@
     {:else if showConnect}
       <Button variant="outline" size="sm" class="shrink-0 pointer-coarse:min-h-11" disabled={isOffline}
         onclick={onConnect} aria-label="{connection ? 'Reconnect' : 'Connect'} {integration.name}">{connection ? "Reconnect" : "Connect"}</Button>
+    {/if}
+    {#if isCommand && isOpen}
+      <McpCommandActions {serverId} {integration} {mayRunCommands} />
     {/if}
     {#if scope}
       <McpServerScope {serverId} {integration} {scope} {isReplacedHere} isDisabled={!canEdit || isBusy || isOffline} />
@@ -447,12 +461,15 @@
       {#if isCommand}
         <div class="flex min-w-0 flex-col gap-3 py-3.5">
           {@render command()}
-          <McpCommandProcess {serverId} {integration} {mayRunCommands} />
+          <McpCommandProcess {serverId} {integration} {mayRunCommands} inCard />
         </div>
       {/if}
       {#if showsSetupSteps}
         <!-- Not connected yet: the add dialog's timeline, with the sign-in step open. -->
         <div class="py-3.5 text-workspace-chrome">
+          {#if isCli}
+          <AtlassianCliSetupRail {serverId} integrationId={integration.id} {hostLabel} {isOffline} before={setupSteps.slice(0, 1)} after={setupSteps.slice(2)} />
+          {:else}
           <StepRail steps={setupSteps}>
             {#snippet detail(step)}
               {#if step.key === "sign-in"}
@@ -471,6 +488,7 @@
               {/if}
             {/snippet}
           </StepRail>
+          {/if}
         </div>
       {:else}
       <!-- The tools come first and take the card's full width: they are what a
@@ -484,14 +502,29 @@
               <span class="text-chrome-dense font-normal text-muted-foreground tabular-nums">{toolsOnCount} of {toolList.length} on</span>
             {/if}
           </p>
+          <!-- Turn all off and on are in the server's menu. -->
           {#if offersToolSearch && toolsListable && !isNotRunning}
-            <!-- Escape clears a search first; an empty search lets Escape close what holds the page. -->
-            <SearchField bind:value={toolQuery} placeholder="Search tools" class="max-w-64 basis-48 text-workspace-chrome"
-              onkeydown={(event) => { if (event.key === "Escape" && toolQuery) { event.preventDefault(); event.stopPropagation(); toolQuery = ""; } }} />
-          {/if}
-          {#if toolList?.length && toolsListable && !isNotRunning}
-            <Button variant="outline" size="sm" class="shrink-0 pointer-coarse:min-h-11" disabled={!canEdit || isBusy || isOffline}
-              onclick={() => setAllTools(isOff)}>{isOff ? "Turn all on" : "Turn all off"}</Button>
+            {#if isSearchingTools || toolQuery}
+              <!-- Escape clears a search first, then closes the field; a closed field lets Escape close what holds the page. -->
+              <SearchField bind:value={toolQuery} bind:ref={toolSearchEl} placeholder="Search tools" class="max-w-64 basis-48 text-workspace-chrome"
+                onkeydown={(event) => {
+                  if (event.key !== "Escape") return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  if (toolQuery) toolQuery = "";
+                  else closeToolSearch();
+                }} />
+            {:else}
+              <Tooltip.Root>
+                <Tooltip.Trigger>
+                  {#snippet child({ props })}
+                    <Button {...props} bind:ref={toolSearchButtonEl} variant="ghost" size="icon-sm" class="shrink-0 text-(--solus-text-secondary) pointer-coarse:tap-area"
+                      aria-label="Search the tools of {integration.name}" onclick={openToolSearch}><Search size={16} /></Button>
+                  {/snippet}
+                </Tooltip.Trigger>
+                <Tooltip.Content value="Search tools" />
+              </Tooltip.Root>
+            {/if}
           {/if}
         </div>
         {@render tools()}
@@ -503,7 +536,9 @@
       {#if integration.auth.kind === "headers"}
         {@render field("Headers", headerNames)}
       {/if}
-      {#if integration.auth.kind !== "none" && !integration.usesHostCredentials}
+      {#if isCli}
+        <AtlassianCliConnection {serverId} integrationId={integration.id} integrationName={integration.name} {hostLabel} {isOffline} {field} />
+      {:else if integration.auth.kind !== "none" && !integration.usesHostCredentials}
         {@render field(takesValues ? "Values" : "Account", account)}
       {/if}
       {/if}

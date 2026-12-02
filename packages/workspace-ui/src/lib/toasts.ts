@@ -42,6 +42,11 @@ export interface ToastSpec {
   class?: string
   /** Leading glyph that replaces the variant's icon. Sonner mounts it without props. */
   icon?: Component
+  /** 0 to 1: a thin bar under the description fills to it. Needs a description. */
+  progress?: number
+  /** Show each line of the description as its own row, such as one row for
+   *  each host of a batch, instead of one line cut off at its end. */
+  list?: boolean
 }
 
 /** Live handle on a running operation's toast. */
@@ -135,6 +140,8 @@ class ToastService {
               title: spec.message,
               text: description,
               opensDialog: isLongToastMessage(description),
+              progress: spec.progress,
+              isList: spec.list === true,
               onExpand: () => this.#expand(active, spec, description),
             },
       duration: spec.duration,

@@ -1,26 +1,30 @@
 /**
  * The session orchestration layer: one session starting another, sending it
  * messages, hearing its results, and a person answering what it asks along the
- * way. It owns every exchange from accept to settle and is the only thing that
- * emits `agent_conversation_update`.
+ * way. Two roles share it (docs/plans/session-exchanges-on-session-host.md).
+ * `SessionExchanges` runs on the host of the target session and writes where
+ * each exchange stands. `SessionOrchestrator` runs on the host of the sender
+ * and is the only thing that emits `agent_conversation_update`.
  *
  * The control plane runs turns and knows nothing about exchanges beyond the
  * opaque ids a run carries. It reports what happens to those runs through the
- * hooks at the bottom of this class; the orchestrator calls back into it only
- * through `OrchestratedRuntime`.
+ * hooks of `SessionExchanges`; both roles call back into it only through
+ * `OrchestratedRuntime`.
  *
  * Host-local receipts preserve exchanges, results, and report delivery. A
- * restart restores queued work as held and marks uncertain running work
- * interrupted; it never repeats provider execution automatically.
+ * restart restores queued work as held and marks uncertain running work of
+ * this host interrupted; it never repeats provider execution automatically.
+ * An exchange to a session on another host stays open, and that host is read again.
  */
 
 import type { Activity, ActivityKind, ActivitySubject } from '@solus/contracts/activity'
-import type { ExchangeOutcome, OrchestrationItem } from '@solus/contracts/session-exchange'
+import type { ExchangeOutcome, OrchestrationItem, PlanDecision } from '@solus/contracts/session-exchange'
 import type { Codebase } from '@solus/contracts/codebases'
-import type { AgentId, GitCheckout, NormalizedEvent, PermissionMode, PromptDelivery, PromptImageRef, ReasoningEffort, SessionMeta, SessionStarterFromHost } from '@solus/contracts/types'
+import type { AgentId, GitCheckout, NormalizedEvent, PermissionMode, PromptDelivery, PromptImageRef, ReasoningEffort, SessionMeta } from '@solus/contracts/types'
 import type { Actor } from '../../admission/actor'
 import type { TurnEnding } from './exchange-reports'
-import type { RemoteHost } from './remote-hosts'
+import type { Exchange } from './exchange'
+import type { SessionChildColumns } from '../../data/sessions/session-delegations'
 
 /** A run of the control plane and the exchanges it answers. */
 export interface RunExchanges {
@@ -67,12 +71,15 @@ export interface CreateSessionOrder {
   codebaseId: string | null
   exchangeIds?: string[]
   delegation?: { parentSessionId: string; messageId: string; createdAt: number }
+  /** Where the new session sits in its parent's tree, from the host of the parent. */
+  place?: SessionChildColumns
   imageAttachmentRefs?: PromptImageRef[]
 }
 
 /** What a sender orders started. `attachments` are absolute paths on this host;
- *  the files go to the host that runs the session. */
-export type SpawnOrder = Omit<CreateSessionOrder, 'exchangeIds' | 'delegation' | 'imageAttachmentRefs'> & { attachments?: string[]; independent?: boolean }
+ *  the files go to the host that runs the session. `isolation` is for a session
+ *  on another host: that host reads its own checkout and plans the worktree. */
+export type SpawnOrder = Omit<CreateSessionOrder, 'exchangeIds' | 'delegation' | 'place' | 'imageAttachmentRefs'> & { attachments?: string[]; independent?: boolean; isolation?: 'worktree' }
 
 /** One message to an existing session. */
 export interface SendOrder {
@@ -194,13 +201,34 @@ export interface SpawnedSession {
   waited?: OrchestrationItem | null
 }
 
-/** Where a created session runs when it is not this host
- *  (docs/plans/cross-host-sessions.md). */
-export interface RemoteTarget {
-  host: RemoteHost
-  /** This host's session that starts it, as the target host shows it. None for an
-   *  outside app's work: the target host records the person who started it. */
-  origin?: SessionStarterFromHost
+/** A message to a session, with whether its rate-limit hold was released first. */
+export type Prompted = PromptDisposition & { rateLimitReleased?: boolean }
+
+/** The ids a start carries: the sender's host chooses them, so the card names the session from the start. */
+export interface SessionStart {
+  exchangeId: string
+  sessionId: string
+  senderSessionId: string | undefined
+  dispatchedAt: number
+  /** Where the session sits under its sender, as the sender's host worked it out. None for an outside app. */
+  place?: SessionChildColumns
+}
+
+/**
+ * The host that runs a session, as a sender's host uses it: this host, or
+ * another one (docs/plans/session-exchanges-on-session-host.md). The sender
+ * role calls only this, so it does not know which of the two it is.
+ */
+export interface SessionHost {
+  /** Starts the session that `order` names. `exchange` is null when nobody waits for its result. */
+  start(exchange: Exchange | null, order: SpawnOrder, start: SessionStart): Promise<void>
+  prompt(exchange: Exchange, message: SendOrder): Promise<Prompted>
+  /** Stops the session's turn; `senderSessionId` is the agent session that asked. False when nothing
+   *  was stopped. Another host answers later. */
+  stop(targetSessionId: string, senderSessionId: string | undefined): boolean | Promise<boolean>
+  /** Releases the session's rate-limit hold, as the person's Send now does. False when no limit holds it. */
+  releaseRateLimit(targetSessionId: string, senderSessionId: string | undefined): boolean | Promise<boolean>
+  decidePlan(targetSessionId: string, decision: 'approve' | 'request_changes', actor: Actor, comment?: string): Promise<PlanDecision>
 }
 
 /** The longest a tool call may wait on a session, in milliseconds. */

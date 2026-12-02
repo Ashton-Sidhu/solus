@@ -1,8 +1,7 @@
 import { sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { historyPageIsFull, historyPageMustCut, startsHistoryTurn, type HistoryFindRequest, type SessionHistoryPage, type WireSessionLoadMessage, type SessionMessageWindow, type SessionMessageWindowRequest } from '@solus/contracts/session-history'
-import { activitySchema, type Activity } from '@solus/contracts/activity'
-import { LINEAGE_SWITCH_ID_PREFIX } from '../activity/activity'
+import { activitySchema } from '@solus/contracts/activity'
 import { getDatabase } from '../../db/database'
 import type { RecordScope } from '../../admission/principal'
 import { scopeClause } from '../scope'
@@ -78,41 +77,12 @@ export async function hasTranscript(scope: RecordScope, sessionId: string): Prom
   return rows.length > 0
 }
 
-/** A handoff divider a runner mirrored before plan 012 stage 6 drew it as activity. */
-const legacySwitchSchema = z.object({
-  messageId: z.string().optional(),
-  timestamp: z.number(),
-  agentChangedToProvider: agentIdSchema,
-  agentChangedFromProvider: agentIdSchema.optional(),
-  agentChangedToModel: z.string().optional(),
-  agentChangedFromModel: z.string().optional(),
-})
-
 function messageOf(sessionId: string, rawJson: string): WireSessionLoadMessage {
-  const stored: unknown = JSON.parse(rawJson)
-  const message = messageSchema.parse(stored)
-  const legacy = message.activity ? null : legacySwitchSchema.safeParse(stored).data
-  if (legacy) message.activity = legacySwitch(sessionId, legacy)
-  return message
+  return messageSchema.parse(JSON.parse(rawJson))
 }
 
 function messagesOf(sessionId: string, rows: Array<z.infer<typeof rowSchema>>): WireSessionLoadMessage[] {
   return rows.map((row) => messageOf(sessionId, row.message))
-}
-
-function legacySwitch(sessionId: string, legacy: z.infer<typeof legacySwitchSchema>): Activity {
-  const activity: Activity = {
-    id: legacy.messageId ?? `${LINEAGE_SWITCH_ID_PREFIX}${sessionId}:${legacy.timestamp}`,
-    subject: { kind: 'session', id: sessionId },
-    at: legacy.timestamp,
-    by: { kind: 'system' },
-    kind: 'agent_switched',
-    provider: legacy.agentChangedToProvider,
-  }
-  if (legacy.agentChangedFromProvider) activity.fromProvider = legacy.agentChangedFromProvider
-  if (legacy.agentChangedToModel) activity.model = legacy.agentChangedToModel
-  if (legacy.agentChangedFromModel) activity.fromModel = legacy.agentChangedFromModel
-  return activity
 }
 
 /** The whole transcript, or its last `limit` rows. */

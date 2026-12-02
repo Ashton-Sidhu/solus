@@ -7,7 +7,7 @@ import type { AccountResponse } from '@solus/contracts/uplink'
 // store. A new machine is only worth opening once the directory lists it, and an
 // action on a host whose compute Solus Cloud does not operate must never reach Solus Cloud.
 
-interface FakeServer { id: string; uplink?: { hostId: string; directoryUrl: string; kind?: 'personal' | 'cloud'; hasManagedCompute?: boolean } }
+interface FakeServer { id: string; readiness?: string; uplink?: { hostId: string; directoryUrl: string; kind?: 'personal' | 'cloud'; hasManagedCompute?: boolean } }
 
 const toastErrors: string[] = []
 const directory = {
@@ -15,6 +15,7 @@ const directory = {
   listing: (): FakeServer[] => [],
   reads: 0,
   removed: [] as string[],
+  started: [] as string[],
 }
 const servers = {
   servers: [] as FakeServer[],
@@ -28,7 +29,10 @@ const servers = {
     directory.removed.push(serverId)
     servers.servers = servers.servers.filter((server) => server.id !== serverId)
   },
-  startManagedHost: async () => true,
+  startManagedHost: async (serverId: string) => {
+    directory.started.push(serverId)
+    return true
+  },
 }
 
 mock.module('@solus/workspace-ui/lib/toasts', () => ({ toasts: { error: (message: string) => { toastErrors.push(message) }, success() {}, info() {} } }))
@@ -86,6 +90,7 @@ beforeEach(() => {
   directory.listing = () => []
   directory.reads = 0
   directory.removed = []
+  directory.started = []
   servers.servers = []
   servers.activeOrganizationId = null
   servers.organizations = []
@@ -120,6 +125,7 @@ describe('creating a cloud machine', () => {
     expect(await store.create({ label: 'Build box' })).toBe('install_new')
     expect(calls).toEqual(['create org_1'])
     expect(directory.reads).toBe(3)
+    expect(directory.started).toEqual(['install_new'])
     expect(store.busy).toBeNull()
     expect(store.error).toBeNull()
   })

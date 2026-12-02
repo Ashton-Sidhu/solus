@@ -84,7 +84,7 @@ export class ProviderEvents {
     // The turn's outcome shows now: completed, or failed when its run failed while the work ran.
     this.rt.statuses.refresh(sessionId)
     if (!this.rt.backgroundTasks.ofThread(sessionId, session.agentSessionId).length) this.rt.activeSessions.delete(sessionId)
-    this.rt.orchestration?.backgroundEnded(sessionId)
+    this.rt.orchestration?.received.backgroundEnded(sessionId)
   }
 
   /**
@@ -299,7 +299,7 @@ export class ProviderEvents {
             // A created child's card knew it by its pending message; from here
             // its updates name the real thread.
             const startedRun = this.rt.runExchanges(initializedRun)
-            if (startedRun) this.rt.orchestration?.sessionStarted(startedRun, initializedRun.input.workingDirectory)
+            if (startedRun) this.rt.orchestration?.received.sessionStarted(startedRun, initializedRun.input.workingDirectory)
             const started: Parameters<PendingStart['resolve']>[0] = { agentSessionId: event.sessionId }
             if (pendingStart.run.options.issueId) started.taskId = pendingStart.run.options.issueId
             pendingStart.resolve(started)
@@ -333,7 +333,7 @@ export class ProviderEvents {
             runReqInput.reasoningEffort,
             firstDispatchRun?.options.displayPrompt ?? firstDispatchRun?.options.prompt ?? null,
             runReqInput.gitContext?.branch ?? null,
-            firstDispatchRun?.delegation,
+            firstDispatchRun?.place && { ...firstDispatchRun.place, messageId: firstDispatchRun.delegation?.messageId, createdAt: firstDispatchRun.delegation?.createdAt },
             firstDispatchRun?.startedBy,
             didCompleteHandoff || forkSource ? () => {
               if (didCompleteHandoff) this.rt.emit('session-provider-changed', { sessionId: initSessionId })
@@ -439,17 +439,17 @@ export class ProviderEvents {
         }
 
         if (event.type === 'session_changed_files_updated') {
-          this.rt.reportToActiveRun(session.sessionId, (run) => this.rt.orchestration?.runEvent(run, event))
+          this.rt.reportToActiveRun(session.sessionId, (run) => this.rt.orchestration?.received.runEvent(run, event))
         } else if (event.type === 'question_request' && event.responseMode === 'message') {
           if (!asyncQuestionStore.saveQuestion(session.sessionId, agentSessionId, event)) return
           this.rt.statuses.questionsChanged(agentSessionId, session.sessionId)
-          this.rt.reportToActiveRun(session.sessionId, (run) => this.rt.orchestration?.runEvent(run, event))
+          this.rt.reportToActiveRun(session.sessionId, (run) => this.rt.orchestration?.received.runEvent(run, event))
         } else if (event.type === 'permission_request' || event.type === 'question_request') {
           session.hasPendingInput = true
           session.pendingInputEvents.push(event)
           this.rt.inputRequests.questionIdToSession.set(event.questionId, session.sessionId)
           this.rt.statuses.refresh(session.sessionId)
-          this.rt.reportToActiveRun(session.sessionId, (run) => this.rt.orchestration?.inputRequested(run, event))
+          this.rt.reportToActiveRun(session.sessionId, (run) => this.rt.orchestration?.received.inputRequested(run, event))
         } else if (event.type === 'plan') {
           const cwd = session.runInput?.workingDirectory ?? getIndexedSession(agentSessionId)?.cwd ?? '~'
           if (event.planToolUseId && event.planContent.trim()) {
@@ -488,8 +488,8 @@ export class ProviderEvents {
           const status = this.rt.statuses.pendingInputStatus(session)
           this.rt.statuses.refresh(session.sessionId)
           this.rt.reportToActiveRun(session.sessionId, (run) => {
-            this.rt.orchestration?.runEvent(run, event)
-            if (status === 'awaiting_input' || status === 'awaiting_plan') this.rt.orchestration?.inputRequested(run, event)
+            this.rt.orchestration?.received.runEvent(run, event)
+            if (status === 'awaiting_input' || status === 'awaiting_plan') this.rt.orchestration?.received.inputRequested(run, event)
           })
         } else if (event.type === 'permission_resolved') {
           this.rt.inputRequests.nameDecision(event)
@@ -503,7 +503,7 @@ export class ProviderEvents {
 
         // A work the turn made is part of what it answers its senders with.
         if (event.type === 'work_created' || event.type === 'artifact_created') {
-          this.rt.reportToActiveRun(session.sessionId, (run) => this.rt.orchestration?.runEvent(run, event))
+          this.rt.reportToActiveRun(session.sessionId, (run) => this.rt.orchestration?.received.runEvent(run, event))
         }
 
         // Both task lifecycle events fall through to delivery below: an async
@@ -598,7 +598,7 @@ export class ProviderEvents {
           // reset or on a person's decision; its senders hear it is parked.
           const parked = run ? this.rt.runExchanges(run) : null
           // The event counts seconds; the orchestrator's readers count milliseconds.
-          if (parked) this.rt.orchestration?.runRateLimited(parked, { resetsAt: event.resetsAt === null ? undefined : event.resetsAt * 1000, limitType: event.rateLimitType })
+          if (parked) this.rt.orchestration?.received.runRateLimited(parked, { resetsAt: event.resetsAt === null ? undefined : event.resetsAt * 1000, limitType: event.rateLimitType })
         }
       }
 
@@ -620,6 +620,18 @@ export class ProviderEvents {
       // No early return when nobody is watching: a session with an empty watch
       // set is an ordinary count, and the buffering and turn accumulation below
       // still have to happen so a client that joins later sees the turn.
+
+      // The provider transcript does not hold a browser capture, so the host
+      // keeps it as an activity. That record sends it live and puts it in each
+      // history read: a reload and a client that opens the session later show it too.
+      if (event.type === 'browser_snapshot_captured' || event.type === 'browser_recording_captured') {
+        const kind: ActivityKind = event.type === 'browser_snapshot_captured'
+          ? { kind: 'browser_captured', snapshot: event.snapshot }
+          : { kind: 'browser_recorded', recording: event.recording }
+        const actor = this.rt.activeRunRequests.get(sessionId)?.actor ?? null
+        void this.rt.recordActivity({ kind: 'session', id: sessionId }, actor, kind, undefined, { sessionId, provider: backend.id })
+        return
+      }
 
       if (event.type === 'text_chunk') {
         // The delivery the run was dispatched with, so a second client's setting cannot change it mid-stream.
@@ -761,7 +773,7 @@ export class ProviderEvents {
       const sessionId = this.rt.sessionOfThread(agentSessionId)
       if (!sessionId) return
       // The wake turn answers the exchanges the backgrounded run left open.
-      const exchangeIds = this.rt.orchestration?.backgroundExchangeIds(sessionId)
+      const exchangeIds = this.rt.orchestration?.received.backgroundExchangeIds(sessionId)
       void this.rt.dispatch.promptSession(sessionId, prompt, 'queue', { via, exchangeIds }).catch((error) => {
         log.warn('background_task_wake_failed', { agentSessionId, error: error instanceof Error ? error.message : String(error) })
         // No turn takes over, so the wait the task held ends here.

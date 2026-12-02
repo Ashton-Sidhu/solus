@@ -6,6 +6,16 @@ import { TranscriptDisclosure } from './transcript-disclosure.svelte'
 import { TranscriptVirtualizer, type TranscriptPosition } from './transcript-virtualizer.svelte'
 
 /**
+ * The turn of the video in picture in picture. Its turn stays mounted: an
+ * unmounted turn destroys the video and closes the picture-in-picture window.
+ * Read from the document, so it is never stale.
+ */
+function pictureInPictureVideoTurnKey(): string | null {
+  const video = document.pictureInPictureElement
+  return video?.closest<HTMLElement>('[data-transcript-turn-id]')?.dataset.transcriptTurnId ?? null
+}
+
+/**
  * What a reader set up in one conversation and expects to find again: which
  * turns and cards are open, the measured row heights, and where they were
  * reading. The pool unmounts cold conversations (`ConversationPool`), so this
@@ -33,10 +43,7 @@ export class ConversationViewState {
   usageGroupsExpanded = $state(false)
   readonly virtualizer = new TranscriptVirtualizer(
     () => this.position === null,
-    () => {
-      const turnKey = this.mcpApps.pipTurnKey
-      return turnKey ? [turnKey] : []
-    },
+    () => [this.mcpApps.pipTurnKey, pictureInPictureVideoTurnKey()].filter((key) => key !== null),
   )
 }
 

@@ -14,6 +14,10 @@
    * person without `host.admin` gets the reason in place of the form. An
    * address goes on, after Continue, as a catalog entry does: the check, the
    * sign-in, and the tools. The sign-in method is chosen only after a refusal.
+   * The one Atlassian entry (docs/plans/atlassian-cli-server.md) starts with
+   * "How to connect". With the Atlassian CLI, the steps of its setup (Install,
+   * Sign in, Choose site) take the place of the sign-in, and the dialog drives
+   * them while it is open.
    */
   import { onMount, untrack } from "svelte";
   import { SvelteMap } from "svelte/reactivity";
@@ -36,6 +40,10 @@
   import McpBasicCredentialsForm from "./McpBasicCredentialsForm.svelte";
   import { commandHostNote, suggestedCommandName } from "@solus/contracts/integrations/command-server";
   import IntegrationOAuthClientForm from "./IntegrationOAuthClientForm.svelte";
+  import AtlassianCliStep from "./atlassian-cli/AtlassianCliStep.svelte";
+  import AtlassianMethodStep from "./atlassian-cli/AtlassianMethodStep.svelte";
+  import { ATLASSIAN_CLI_NAME, ATLASSIAN_LOGO_ADDRESS, cliSetupSteps, cliSetupViewKey, isCliIntegration, qualifiedCliSetup } from "./atlassian-cli/lib/cli-setup-steps";
+  import { keepFocusIn } from "./atlassian-cli/lib/keep-focus.svelte";
   import { mcpStore } from "../../contexts/mcp";
   import { INTEGRATION_OAUTH_LOOPBACK_URL } from "@solus/contracts/integrations/oauth-callback";
   import { toolAccess } from "@solus/contracts/integration-types";
@@ -92,7 +100,16 @@
   const tools = $derived(integration ? hostState?.tools.get(integration.id) : undefined);
   const toolError = $derived(integration ? hostState?.toolErrors.get(integration.id) : undefined);
   const enabledTools = $derived(tools?.filter((tool) => !connect.disabledDraft.has(tool.name)) ?? []);
-  const name = $derived(integration?.name ?? connect.target.name);
+  /** The server connects through the Atlassian CLI: the person chose it, or the dialog opened for its record. */
+  const isCli = $derived(connect.method === "cli" || isCliIntegration(integration));
+  // The entry is "Atlassian" until the person chose the Rovo MCP server, which has the catalog's name.
+  const name = $derived(integration?.name ?? (isCli || step === "method" ? ATLASSIAN_CLI_NAME : connect.target.name));
+  /** The person signs in to the CLI with an API token, not with a code. */
+  let usesApiToken = $state(false);
+  const cliSetup = $derived.by(() => {
+    const setup = integration && isCli ? mcpStore.cliSetups.states.get(serverId)?.setup : null;
+    return setup ? qualifiedCliSetup(setup, connection) : null;
+  });
   const commandForm = $derived(connect.command);
   const addForm = $derived(connect.addForm);
   /** The server is a command: its second step is Start and test. */
@@ -109,8 +126,10 @@
     step,
     isCommand,
     isStarting: connect.isStartingCommand,
+    cliSteps: isCli ? cliSetupSteps(cliSetup, { hostLabel, usesApiToken }) : undefined,
     server: isCommand
       ? { name: integration?.name ?? (commandForm?.name.trim() || (commandPreview ? suggestedCommandName(commandPreview) : "Command")), where: commandForm?.line ?? "" }
+      : isCli ? { name: `${ATLASSIAN_CLI_NAME} · Atlassian CLI`, where: `Runs on ${hostLabel}` }
       : { name: name || urlHost(connect.target.url), where: [urlHost(integration?.url ?? connect.target.url), signInWords(integration?.auth)].filter(Boolean).join(" · ") },
     signedInText: connection?.status === "connected" ? connectionStatusText(connection).text : "Ready",
   }));
@@ -126,6 +145,16 @@
   const valueDrafts = new SvelteMap<string, string>();
 
   onMount(() => { void connect.start(); });
+
+  // The dialog drives the setup of the CLI while it is open: the sign-in starts when the install is done.
+  $effect(() => {
+    const id = open && isCliIntegration(integration) ? integration?.id : undefined;
+    if (!id) return;
+    const hostId = serverId;
+    return untrack(() => mcpStore.cliSetups.drive(hostId, id));
+  });
+  // The host moves the steps of that setup: the keyboard stays in the step that is open.
+  keepFocusIn(() => contentEl, () => (isCli || step === "method" ? `${step}/${cliSetupViewKey(cliSetup, usesApiToken)}` : ""));
 
   // The tools step reads the server's tool list once the host can list it.
   $effect(() => {
@@ -327,10 +356,14 @@
       <McpCommandFields form={commandForm} idPrefix="mcp-command-add" showLine={false} showValues disabled={connect.isStartingCommand || isOffline}
         hasSavedValues={connection?.status === "connected"} />
       {#if integration}
-        <McpCommandProcess {serverId} {integration} {mayRunCommands} withActions={false} />
+        <McpCommandProcess {serverId} {integration} {mayRunCommands} />
       {/if}
     {/if}
   </form>
+{/snippet}
+
+{#snippet cliAddFailure()}
+  <p class="m-0 break-words text-pretty">{connect.addError}</p>
 {/snippet}
 
 {#snippet commandRefusal()}
@@ -365,7 +398,10 @@
 {/snippet}
 
 {#snippet footerButtons()}
-  {#if step === "source"}
+  {#if step === "method"}
+    <Button variant="ghost" size="sm" class="text-muted-foreground pointer-coarse:min-h-11" onclick={close}>Cancel</Button>
+    <Button type="submit" form="mcp-method-form" size="sm" class="pointer-coarse:min-h-11" disabled={isOffline}>Continue</Button>
+  {:else if step === "source"}
     <Button variant="ghost" size="sm" class="text-muted-foreground pointer-coarse:min-h-11" onclick={close}>Cancel</Button>
     <Button type="submit" form="mcp-source-form" size="sm" class="pointer-coarse:min-h-11" disabled={isOffline || connect.sourceKind === "empty"}>Continue</Button>
   {:else if step === "command" && !commandForm?.refusal}
@@ -445,7 +481,7 @@
           <div class="flex flex-col gap-1 pr-8">
             {#if !request.addsServer}
               <span class="mb-3">
-                <McpServerIcon name={name || "Server"} url={integration?.url ?? connect.target.url} icon={request.icon} serverIcon={integration?.icon} />
+                <McpServerIcon name={name || "Server"} url={isCli && !request.icon ? ATLASSIAN_LOGO_ADDRESS : integration?.url ?? connect.target.url} icon={request.icon} serverIcon={integration?.icon} />
               </span>
             {/if}
             <Dialog.Title class="font-medium text-foreground">{title}</Dialog.Title>
@@ -458,13 +494,29 @@
                 {#if item.key === "server" && item.state === "done" && connect.canChangeServer}
                   <button type="button" class="shrink-0 rounded-sm font-medium leading-5 text-(--solus-text-tertiary) outline-none hover:text-(--solus-text-primary) focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 pointer-coarse:min-h-11"
                     aria-label="Change the server" disabled={isOffline || connect.isStartingCommand} onclick={() => void connect.changeServer()}>Change</button>
+                {:else if item.key === "server" && item.state === "done" && connect.canChangeMethod}
+                  <button type="button" class="shrink-0 rounded-sm font-medium leading-5 text-(--solus-text-tertiary) outline-none hover:text-(--solus-text-primary) focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 pointer-coarse:min-h-11"
+                    aria-label="Change how to connect" disabled={isOffline} onclick={() => void connect.changeMethod()}>Change</button>
                 {/if}
               {/snippet}
               {#snippet detail(item)}
-                {#if item.state === "current"}
-                  <div class="mt-3 flex min-w-0 flex-col gap-3">
+                {#if item.state !== "done" && item.state !== "next"}
+                  <div class="mt-3 flex min-w-0 flex-col gap-3" data-step-controls>
                     {#if item.key === "server"}
-                      {#if step === "address"}{@render addressStep()}{:else}{@render sourceStep()}{/if}
+                      {#if step === "method"}
+                        <AtlassianMethodStep formId="mcp-method-form" {hostLabel} disabled={isOffline} onChoose={(method) => void connect.chooseMethod(method)} />
+                      {:else if step === "address"}{@render addressStep()}{:else}{@render sourceStep()}{/if}
+                    {:else if isCli && item.key !== "tools"}
+                      {#if integration}
+                        <AtlassianCliStep {serverId} integrationId={integration.id} step={item.key} bind:usesApiToken {isOffline}
+                          onUseRovo={connect.canChangeMethod ? () => void connect.changeMethod() : undefined} />
+                      {:else if connect.addError}
+                        <!-- The host did not add the record of the CLI server. -->
+                        <div role="alert"><MarkdownAlert alertType="error" content={cliAddFailure} /></div>
+                        <div><Button variant="outline" size="sm" class="pointer-coarse:min-h-11" disabled={isOffline} onclick={() => connect.start()}>Try again</Button></div>
+                      {:else}
+                        {@render pending("Adding the Atlassian CLI server…")}
+                      {/if}
                     {:else if item.key === "sign-in"}
                       {#key signInView}
                         <div class="flex flex-col gap-3" in:fade={{ duration: motionMs }}>

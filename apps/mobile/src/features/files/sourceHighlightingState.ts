@@ -4,14 +4,14 @@ import * as Schema from "effect/Schema";
 import { Atom } from "effect/reactivity";
 
 import { resolveHighlightLanguage } from "../../lib/highlightLanguage";
-import { highlightCode, type HighlightedLines, type HighlightTheme } from "../../lib/highlights";
+import { highlightCode, type HighlightedLines, type HighlightScheme } from "../../lib/highlights";
 
 const SOURCE_HIGHLIGHT_IDLE_TTL_MS = 5 * 60_000;
 
 export interface SourceHighlightInput {
   readonly path: string;
   readonly contents: string;
-  readonly theme: HighlightTheme;
+  readonly theme: HighlightScheme;
 }
 
 class SourceHighlightCacheKey extends Data.Class<SourceHighlightInput> {}
@@ -36,7 +36,7 @@ const sourceHighlightFamily = Atom.family((request: SourceHighlightCacheKey) =>
     }),
   ).pipe(
     Atom.setIdleTTL(SOURCE_HIGHLIGHT_IDLE_TTL_MS),
-    Atom.withLabel(`mobile:source-highlight:${request.path}`),
+    Atom.withLabel(`mobile:source-highlight:${request.theme}:${request.path}`),
   ),
 );
 

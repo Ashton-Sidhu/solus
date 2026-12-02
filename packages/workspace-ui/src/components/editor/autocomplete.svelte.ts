@@ -90,6 +90,8 @@ export interface AutocompleteDeps {
   provider: () => AgentId;
   includeSolusCommands: () => boolean;
   pluginCommands: () => PluginCommandsResult;
+  /** Called each time the `/` menu opens, so the owner of `pluginCommands` can read an old list again. */
+  onCommandsOpen?: () => (() => void) | undefined;
   /** When false, the `/` channel is disabled so the host's own block-command
    *  menu (the document editor) keeps `/`. Defaults to enabled when absent. */
   enableSlash?: () => boolean;
@@ -503,7 +505,7 @@ export class UnifiedAutocompleteController {
     }
     if (trigger.char === "/" && this.#warmedForAnchor !== trigger.anchor) {
       this.#warmedForAnchor = trigger.anchor;
-      this.#warmMcpPrompts();
+      this.#warmCommands();
     }
     if (trigger.char === "#" && this.#warmedForAnchor !== trigger.anchor) {
       this.#warmedForAnchor = trigger.anchor;
@@ -545,10 +547,12 @@ export class UnifiedAutocompleteController {
     );
   }
 
-  /** Opening `/` reads the MCP prompts once if they were never read; a kept list stays fresh through host events. */
-  #warmMcpPrompts() {
+  /** Opening `/` reads the MCP prompts once if they were never read; a kept list stays fresh through host events.
+   *  It also lets the owner of the skills and plugin commands read an old list again. */
+  #warmCommands() {
     const serverId = this.deps.serverId?.();
     if (serverId && this.deps.onMcpPrompt?.()) mcpStore.prompts.ensure(serverId, this.#mcpPlace());
+    this.deps.onCommandsOpen?.()?.();
   }
 
   /** One key, one index: opening `#` warms all six categories concurrently,

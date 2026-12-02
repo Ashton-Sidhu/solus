@@ -1,4 +1,4 @@
-import { reconcileQueuedPromptsForSession } from './session-transcript'
+import { activityMessage, reconcileQueuedPromptsForSession } from './session-transcript'
 import { recordQuestionAnswer } from './question-history'
 import { providerStartupAfter } from '@solus/client-core/provider-startup'
 import type { ContextCompaction, EnrichedError, GitState, Message, Session, StatusCardState, ThreadGoal, ToolProgress, WireNormalizedEvent } from '@solus/contracts/types'
@@ -172,7 +172,7 @@ export class SessionEventReducer {
     // A replay can repeat one from before the loaded window: the older page
     // holds it at its place, so appending it here would draw it twice.
     if (session.historyTruncated && activity.at < (session.messages[0]?.timestamp ?? -Infinity)) return
-    const message: Message = { id: `activity:${activity.id}`, role: 'system', content: '', timestamp: activity.at, activity }
+    const message = activityMessage(activity, `activity:${activity.id}`, activity.at)
     // A fork, a provider switch made at send, and a codebase that the host
     // made at the turn start are recorded as the prompt dispatches, after that
     // prompt's bubble is on screen: each goes before the prompt, where a
@@ -1046,19 +1046,6 @@ export class SessionEventReducer {
         session.queueVersion = (session.queueVersion ?? 0) + 1
         reconcileQueuedPromptsForSession(session, event.entries)
         break
-      // A switch an older client queued with the deprecated `switch` mutation.
-      case 'provider_switch_applied':
-        if (followThreadProvider(session, event.provider)) session.run.modelConfig = { ...event.modelConfig }
-        if (!event.result) break
-        session.agentSessionId = event.result.restoredSessionId ?? null
-        session.handoffPending = !event.result.restoredSessionId
-        session.handoffFrom = undefined
-        session.sessionModel = null
-        session.run.sessionSkills = []
-        session.pluginCommands = { global: [], project: [] }
-        session.rateLimitInfo = null
-        break
-
       case 'prompt_queued': {
         // A queued session report is invisible plumbing — no outbound chip.
         if (event.via === 'session-report') break

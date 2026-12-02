@@ -26,6 +26,8 @@
   import SidebarPreview from "./SidebarPreview.svelte";
   import SidebarRowLayoutChip from "./SidebarRowLayoutChip.svelte";
   import SidebarRowHeightChoice from "./SidebarRowHeightChoice.svelte";
+  import SidebarRowSpacingChoice from "./SidebarRowSpacingChoice.svelte";
+  import SidebarRowHoverChoices from "./SidebarRowHoverChoices.svelte";
   import {
     MAX_SIDEBAR_ROW_LINES,
     SIDEBAR_ROW_ITEMS,
@@ -34,6 +36,7 @@
     findSidebarRowToken,
     insertSidebarRowSpacer,
     moveSidebarRowToken,
+    setSidebarRowCompact,
     setSidebarRowLineCount,
     setSidebarRowSameHeight,
     setSidebarRowTokenForm,
@@ -57,7 +60,7 @@
    * The Session rows dialog's two floating cards (docs/plans/sidebar-row-layout.md):
    * on the left, a copy of the sidebar with real rows on sample sessions; on
    * the right, a lane for each line of the row and one for the hidden items,
-   * then Row height. A chip moves by drag, or by the arrow keys while it has
+   * then Row height, Row spacing, the hover actions, and the tooltip. A chip moves by drag, or by the arrow keys while it has
    * focus; every change saves at once to the synced personal setting.
    * `header` is the dialog's title and close button, `footer` its actions.
    */
@@ -368,6 +371,10 @@
     </section>
 
     <SidebarRowHeightChoice sameHeight={layout.sameHeight} onChange={(sameHeight) => save(setSidebarRowSameHeight(layout, sameHeight))} />
+
+    <SidebarRowSpacingChoice compact={layout.compact} onChange={(compact) => save(setSidebarRowCompact(layout, compact))} />
+
+    <SidebarRowHoverChoices />
 
     <p class="sr-only" aria-live="polite">{announcement}</p>
   </div>

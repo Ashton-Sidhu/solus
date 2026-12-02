@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { serverUpdateStepLine } from "@solus/client-core/server-update-steps";
   import { ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUpRight, Link2, X } from "@lucide/svelte";
   import { HOST_READINESS_ACTION_LABELS } from "@solus/client-core/host-readiness";
   import { reachedMachineDetail } from "@solus/client-core/reached-machines";
@@ -101,12 +102,13 @@
           {#if selected.hasUpdate}<HostStateIcon state="update" />{/if}
         </p>
         <p class="truncate text-chrome-dense text-muted-foreground tabular-nums">
-          {#if selected.problem}{selected.problem.headline}{#if selected.problem.detail}. {selected.problem.detail}{/if}
+          {#if selected.update}{serverUpdateStepLine(selected.update)}
+          {:else if selected.problem}{selected.problem.headline}{#if selected.problem.detail}. {selected.problem.detail}{/if}
           {:else}{#if selected.cpu !== null}CPU {selected.cpu}%{/if}{#if selected.memory !== null} · memory {selected.memory}%{/if}{#if selected.latencyMs !== null} · {selected.latencyMs} ms{/if}{/if}
         </p>
       </div>
       <div class="flex shrink-0 items-center gap-1.5">
-        {#if selected.problem?.action}
+        {#if selected.problem?.action && !selected.update}
           <Button variant="outline" size="sm" class="pointer-coarse:min-h-11" onclick={() => onFix(selected)}>{HOST_READINESS_ACTION_LABELS[selected.problem.action]}</Button>
         {/if}
         {#if canIntroduce(selected.serverId) && (candidates.length || pickedTargets.length)}

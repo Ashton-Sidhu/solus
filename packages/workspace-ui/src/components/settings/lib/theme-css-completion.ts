@@ -1,15 +1,21 @@
 import type { Completion, CompletionContext, CompletionResult } from '@codemirror/autocomplete'
 import { THEME_COLOR_TOKENS, THEME_CSS_HOOKS } from '@solus/contracts/theme-css'
+import type { SwatchCompletion } from '../../code-editor/lib/completion-swatch'
 
 /**
  * Completion for Custom CSS: the color tokens and the `data-slot` selectors
  * that theme CSS may rely on (`@solus/contracts/theme-css`). Only those: other
  * custom properties and class names change between releases, so offering them
  * would teach a theme that breaks. Each row says what the token colors or the
- * slot styles.
+ * slot styles, and a token shows its color as the page paints it now.
  */
 
-const TOKENS: Completion[] = THEME_COLOR_TOKENS.map((entry) => ({ label: entry.token, detail: entry.colors, type: 'variable' }))
+const TOKENS: SwatchCompletion[] = THEME_COLOR_TOKENS.map((entry) => ({
+  label: entry.token,
+  detail: entry.colors,
+  type: 'variable',
+  swatch: `var(${entry.token})`,
+}))
 
 const SLOT_NAMES: Completion[] = THEME_CSS_HOOKS.map((hook) => ({ label: hook.slot, detail: hook.styles, type: 'class' }))
 

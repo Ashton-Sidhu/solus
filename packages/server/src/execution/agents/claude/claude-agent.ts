@@ -171,6 +171,7 @@ export interface ClaudeSeat {
   binaryPath?: string
   idleCompaction?: 'onReturn' | 'off'
   autoCompactWindow?: number
+  autoMemoryOff?: boolean
   launchArgs?: string[]
   environmentOverrides?: NodeJS.ProcessEnv
   /** The host's own login: the CLI stays on its defaults and the host process env passes through. */
@@ -334,6 +335,16 @@ const autoAllow: CanUseTool = async (_toolName, input) => ({ behavior: 'allow', 
  * no permission UI. Usable for background tasks (title/summary generation)
  * and composed into `ClaudeBackend` for session-tied runs.
  */
+/** The email Claude Code is signed in with. Null when it has none (an API key) or the
+ *  SDK cannot say; the usage read never fails for it. */
+async function accountEmailOf(usageQuery: Query): Promise<string | null> {
+  try {
+    return (await usageQuery.accountInfo()).email?.trim() || null
+  } catch {
+    return null
+  }
+}
+
 /** Quota is account-wide, so a usage read deliberately runs outside any
  *  project: no settings, no session file, nothing to leak into a transcript. */
 function usageQueryOptions(executable: string, seat: ClaudeSeat | undefined, abortController: AbortController): Options {
@@ -427,6 +438,7 @@ export class ClaudeAgent {
     }
 
     if (opts.seat?.autoCompactWindow) flagSettings = { ...flagSettings, autoCompactWindow: opts.seat.autoCompactWindow }
+    if (opts.seat?.autoMemoryOff) flagSettings = { ...flagSettings, autoMemoryEnabled: false }
     const cliSkip = claudeRunSkip(opts)
     if (cliSkip.denied.length) flagSettings = { ...flagSettings, deniedMcpServers: cliSkip.denied }
 
@@ -761,8 +773,13 @@ export class ClaudeAgent {
       }
       // Only the rate limits are read: skip the scan of local transcripts that
       // fills `behaviors`, which takes 5+ s on a large history.
-      const response = await usageQuery.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true })
-      return claudeUsageFromApi(response)
+      const [response, accountEmail] = await Promise.all([
+        usageQuery.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true }),
+        accountEmailOf(usageQuery),
+      ])
+      const report = claudeUsageFromApi(response)
+      // The email lets the usage page show one account for hosts signed in to the same one.
+      return report && { ...report, accountEmail }
     } finally {
       abortController.abort()
       await drain.catch(() => {})

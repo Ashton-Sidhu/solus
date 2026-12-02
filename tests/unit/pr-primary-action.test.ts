@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import type { PrChecksSummary } from '@solus/contracts/checks-types'
 import type { PrLifecycleAction, PrMergeMethod, PullRequest } from '@solus/contracts/providers'
 import { mergeReadiness } from '@solus/workspace-ui/components/pr-review/lib/merge-readiness'
-import { prPrimaryAction, prPrimaryMenu } from '@solus/workspace-ui/components/pr-review/lib/pr-primary-action'
+import { hasPrimaryMenuItems, prPrimaryAction, prPrimaryMenu } from '@solus/workspace-ui/components/pr-review/lib/pr-primary-action'
 
 // The number in the pull request's header is its one action. It must run the
 // move the status card names, with a method the base branch allows, and say
@@ -75,10 +75,10 @@ describe('pull request primary action', () => {
     expect(actionFor(detailOf({ mergeStateStatus: 'behind' })).move).toEqual({ kind: 'update-branch', label: 'Update branch' })
   })
 
-  test('every move has a short label and a glyph for the band', () => {
-    // WHY: in the chrome band the pill shares a row with the tabs and the
-    // other verbs, so it carries the verb alone and, under the band's rung,
-    // only its glyph. A move with no short form would truncate mid-word.
+  test('every move has a short label and a glyph for the capsule', () => {
+    // WHY: on a narrow pane the action capsule shares its row with Comment and
+    // the agent, so it carries the verb alone beside the move's glyph. A move
+    // with no short form would truncate mid-word.
     const ready = actionFor(detailOf())
     expect(ready.short).toBe('Merge')
     expect(ready.glyph).toBe('merge')
@@ -118,5 +118,28 @@ describe('pull request primary action', () => {
     const armedDetail = detailOf({ mergeStateStatus: 'blocked', autoMergeEnabled: true, autoMergeMethod: 'rebase' })
     const armed = actionFor(armedDetail, checksOf('pending'))
     expect(prPrimaryMenu(armedDetail, armed)).toMatchObject({ methods: [], disableAutoMerge: true, method: 'rebase' })
+  })
+
+  test('the caret shows only when its menu has a choice in it', () => {
+    // WHY: the action capsule draws its caret from this answer alone. A caret
+    // that opens an empty menu, or a menu of the one method the button already
+    // names, promises a choice the reader does not have.
+    const oneMethod = detailOf({ mergeMethods: ['squash'] })
+    expect(hasPrimaryMenuItems(prPrimaryMenu(oneMethod, actionFor(oneMethod)))).toBe(false)
+
+    const merged = detailOf({ state: 'merged' })
+    expect(hasPrimaryMenuItems(prPrimaryMenu(merged, actionFor(merged)))).toBe(false)
+
+    const twoMethods = detailOf()
+    expect(hasPrimaryMenuItems(prPrimaryMenu(twoMethods, actionFor(twoMethods)))).toBe(true)
+
+    // Updating the branch is the move, and auto-merge is the real choice beside it.
+    const behind = detailOf({ mergeStateStatus: 'behind' })
+    expect(prPrimaryMenu(behind, actionFor(behind))).toMatchObject({ methods: [], enableAutoMerge: true })
+    expect(hasPrimaryMenuItems(prPrimaryMenu(behind, actionFor(behind)))).toBe(true)
+
+    // A state with no move still has a menu when the host offers a way to land.
+    const waiting = detailOf({ mergeStateStatus: 'blocked' })
+    expect(hasPrimaryMenuItems(prPrimaryMenu(waiting, actionFor(waiting, checksOf('pending'))))).toBe(true)
   })
 })

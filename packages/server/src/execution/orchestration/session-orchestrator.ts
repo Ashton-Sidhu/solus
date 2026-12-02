@@ -1,68 +1,39 @@
-import { hostPolicies } from '../../host/policy/host-policy-store'
-import { organizationOfSession } from '../../data/sessions/session-records'
 import { randomUUID } from 'node:crypto'
 import { recoverExchanges } from './recover-exchanges'
-import { ExchangeLedger, type ExchangeIdentity } from './exchange-ledger'
+import { ExchangeLedger, NO_REPLY, type ExchangeIdentity } from './exchange-ledger'
 import type { RunLedger } from '../../data/sessions/run-ledger'
-import { promptedUpdate, settledUpdate, exchangeRequestFrom, finishOutputs, requestId, requestNotice, sessionLinkOf, type TurnEnding } from './exchange-reports'
-export { turnEnding } from './exchange-reports'
+import { CHILD_INTERRUPTED_BY_RESTART, promptedUpdate, settledUpdate, requestId, requestNotice, sessionLinkOf } from './exchange-reports'
+export { CHILD_INTERRUPTED_BY_RESTART, turnEnding } from './exchange-reports'
 import {
-  ORCHESTRATION_LIMITS,
-  clip,
   promptTitle,
   updateLineOf,
   type ExchangeOutcome,
+  type ExchangeUpdate,
   type OrchestrationItem,
   type SessionNotice,
-  type SessionOutput,
-  type SessionReport,
 } from '@solus/contracts/session-exchange'
 import type { DelegatedRequest } from '@solus/contracts/session-execution'
-import type {
-  AgentConversationUpdate,
-  AgentId,
-  ExchangeProgress,
-  HeadlessPromptRequest,
-  HeadlessSessionRequest,
-  NormalizedEvent,
-  SessionMeta,
-} from '@solus/contracts/types'
-import { planKey } from '@solus/contracts/types'
-import { attributionOf, type Actor } from '../../admission/actor'
+import type { AgentConversationUpdate, AgentId, ExchangeProgress, QuestionRequest, SessionMeta } from '@solus/contracts/types'
+import type { Actor } from '../../admission/actor'
 import { createLogger } from '../../logger'
-import { describePendingInput, type PendingInputDescription } from '../sessions/pending-input'
-import { applyExchangeEvent, isOpenExchange, senderSessionOf, type Exchange, type ExchangeEvent } from './exchange'
-import { recordPlanDecision } from './plan-decisions'
-import { addOutput, answerText, outputFromEvent, outputsFromAnswer, type ResolvedInput } from './session-outputs'
+import { isOpenExchange, isRemoteSender, senderSessionOf, type Exchange } from './exchange'
 import { ParentDelivery } from './parent-delivery'
 import type { RemoteHost } from './remote-hosts'
-import { followRemoteRun } from './remote-runs'
-import { attachToPrompt, uploadTo } from './prompt-attachments'
-import { storeAttachment } from '../../data/assets/attachment-store'
+import { RemoteSessionHost } from './remote-session-host'
+import { SessionExchanges } from './session-exchanges'
+import { childColumnsFor } from '../../data/sessions/session-delegations'
+import { MAX_WAIT_MS, type SpawnOrder, type SendOrder, type OrchestratedRuntime, type OrchestratorDeps, type SessionHost, type SpawnedSession, type Prompted, type SentMessage } from './session-orders'
+export * from './session-orders'
 
 const log = createLogger('orchestration', 'session-orchestrator.ts')
 
-type PendingPlan = Extract<PendingInputDescription, { kind: 'plan' }>
-
-const IMPLEMENT_PREFIX = 'Implement this plan:\n\n'
-// The same copy a person's Revise sends in the session's own tab, so a decision
-// taken in either place reads identically in the target's transcript.
-const REVISION_PREFIX = 'Please revise the plan with these comments:\n\n'
-export { CHILD_INTERRUPTED_BY_RESTART } from './exchange-reports'
-import { CHILD_INTERRUPTED_BY_RESTART } from './exchange-reports'
-import { copyRemoteSessionTree } from './remote-session-copies'
-import { getSessionRecord } from '../../data/sessions/session-records'
-import { ANY_ORGANIZATION } from '../../admission/principal'
-const NO_REPLY = '(no final assistant reply available)'
-
-import { MAX_WAIT_MS, type RunExchanges, type SettledRun, type SpawnOrder, type SendOrder, type PromptOrder, type OrchestratedRuntime, type OrchestratorDeps, type SpawnedSession, type RemoteTarget, type PromptDisposition, type SentMessage } from './session-orders'
-export * from './session-orders'
+const LOST_ON_HOST = 'The host that runs this session does not hold this message. Use read_session to see what the session did, and send_session to continue it.'
 
 /** What a send tells its sender: what the message became, and why it waits. */
-function sentMessage(exchangeId: string, result: PromptDisposition, rateLimitReleased: boolean | undefined, waited: OrchestrationItem | null | undefined): SentMessage {
+function sentMessage(exchangeId: string, result: Prompted, waited: OrchestrationItem | null | undefined): SentMessage {
   const sent: SentMessage = { exchangeId, disposition: result.disposition }
   if (result.rateLimitHold) sent.rateLimitHold = result.rateLimitHold
-  if (rateLimitReleased !== undefined) sent.rateLimitReleased = rateLimitReleased
+  if (result.rateLimitReleased !== undefined) sent.rateLimitReleased = result.rateLimitReleased
   if (waited !== undefined) sent.waited = waited
   return sent
 }
@@ -73,12 +44,48 @@ const REQUEST_RANK: Record<DelegatedRequest, number> = { permission: 0, question
 /** What the exchange's target turn waits on the person for, while it waits.
  *  An independent session nests under its sender's row too, so its request counts. */
 function waitingRequestOf(exchange: Exchange): DelegatedRequest | undefined {
-  return exchange.state === 'awaiting_input' ? exchange.request?.kind : undefined
+  // For a target on another host, that host says what the sessions below it wait on.
+  return exchange.state === 'awaiting_input' ? exchange.request?.kind : exchange.delegatedRequest
 }
 
+/** What the sender was last told about one exchange. `adopt` tells it the difference. */
+interface Shown {
+  state: Exchange['state']
+  /** The id of the request it waits on, while it waits. */
+  asked?: string
+  waiting?: DelegatedRequest
+  answers: number
+  stops: number
+  cwd?: string
+}
+
+function shownOf(exchange: Exchange): Shown {
+  return {
+    state: exchange.state,
+    asked: exchange.state === 'awaiting_input' && exchange.request ? requestId(exchange.request) : undefined,
+    waiting: waitingRequestOf(exchange),
+    answers: exchange.answers.length,
+    stops: exchange.stops,
+    cwd: exchange.cwd,
+  }
+}
+
+/**
+ * The sender role: every message a session or an outside app of this host
+ * sends to a session, and what the sender hears back
+ * (docs/plans/session-exchanges-on-session-host.md). It opens the exchange,
+ * shows it on the sender's card, holds the sender's waiting tool call, and
+ * delivers the report. It does not decide where the target's turn stands: the
+ * session role of the target's host writes that, and `adopt` reacts to it.
+ */
 export class SessionOrchestrator {
   private readonly ledger: ExchangeLedger
   private readonly exchanges: Map<string, Exchange>
+  /** The session role of this host: the exchanges to its own sessions. */
+  readonly received: SessionExchanges
+  private readonly shown = new Map<string, Shown>()
+  /** Open exchanges this process restored from disk, until their host is read again. */
+  private readonly restored = new Set<string>()
   /** Sender session → target sessions it has sent a message to. Authorizes a
    *  person's answer from the sender's conversation. */
   private readonly contacts = new Map<string, Set<string>>()
@@ -87,13 +94,8 @@ export class SessionOrchestrator {
   private readonly openNotices = new Set<string>()
   /** Exchanges whose sender stopped the target itself: its own action needs no report. */
   private readonly stoppedBySender = new Set<string>()
-  /** Exchange → the target host whose session it follows, until it settles. */
-  private readonly remoteFollows = new Map<string, { host: RemoteHost; stop: () => void }>()
-  /** Target session → its last run that ended with background work still
-   *  running. That run's exchanges stay open: the turn the finished work wakes
-   *  answers them, or they settle with this run when the work ends without one. */
-  private readonly backgroundRuns = new Map<string, SettledRun>()
-
+  /** Host id → that host as the place that runs sessions for senders of this host. */
+  private readonly remotes = new Map<string, RemoteSessionHost>()
   constructor(
     private readonly runtime: OrchestratedRuntime,
     private readonly deps: OrchestratorDeps,
@@ -102,14 +104,28 @@ export class SessionOrchestrator {
   ) {
     this.ledger = new ExchangeLedger(store)
     this.exchanges = this.ledger.exchanges
+    this.received = new SessionExchanges(this.ledger, runtime, deps, {
+      changed: (exchange) => this.adopt(exchange),
+      delegatedRequestOf: (sessionId) => this.delegatedRequestOf(sessionId),
+    })
+    for (const exchange of this.exchanges.values()) {
+      // A sender on another host is told by its own host, from the updates this host sends.
+      if (!isOpenExchange(exchange) || isRemoteSender(exchange.senderSessionId)) continue
+      this.shown.set(exchange.exchangeId, shownOf(exchange))
+      if (exchange.targetHostId) this.restored.add(exchange.exchangeId)
+    }
     this.delivery = new ParentDelivery(runtime, (exchangeIds, state, queueId) => this.ledger.markDelivery(exchangeIds, state, queueId),
       (senderSessionId) => this.openSessionsOf(senderSessionId), schedule)
   }
 
   recover(): void {
     recoverExchanges(this.runtime, this.ledger, this.delivery,
-      (exchange, outcome, reply) => this.settle(exchange, outcome, reply),
+      (exchange, outcome, reply) => this.received.settle(exchange, outcome, reply),
       (exchange, item, hasReport) => this.deliverReport(exchange, item, hasReport))
+    // A restored message that waits in a queue stands as queued now: the sender is told what follows from there.
+    for (const exchange of this.exchanges.values()) {
+      if (this.shown.has(exchange.exchangeId)) this.shown.set(exchange.exchangeId, shownOf(exchange))
+    }
   }
 
   /** Acceptance is separate from the result. Queued reports are accepted when
@@ -146,7 +162,7 @@ export class SessionOrchestrator {
    *  session hears the notices and the result of each child that is not
    *  independent; the host decides this, not the caller. An outside app's
    *  requester key is a sender with no session: the new session is nobody's
-   *  delegate, and the app reads the result itself. With `target`, the session
+   *  delegate, and the app reads the result itself. With `remoteHost`, the session
    *  runs on that host instead of this one. `batchId` names the call that
    *  starts it together with other sessions: their reports reach the sender
    *  together, when the last of them ends. */
@@ -155,42 +171,33 @@ export class SessionOrchestrator {
     order: SpawnOrder,
     waitMs = 0,
     requestId?: string,
-    target?: RemoteTarget,
+    remoteHost?: RemoteHost,
     batchId?: string,
   ): Promise<SpawnedSession> {
-    const identity = this.ledger.identify(sender, requestId, JSON.stringify({ kind: 'create', order, hostId: target?.host.hostId }))
+    const identity = this.ledger.identify(sender, requestId, JSON.stringify({ kind: 'create', order, hostId: remoteHost?.hostId }))
     if (identity.existing) return this.repeatedSpawn(identity.existing, waitMs)
     const senderSessionId = sender ? senderSessionOf(sender) : undefined
     const { exchangeId } = identity
     const dispatchedAt = Date.now()
     // The new session's id is chosen now, so the sender's card names it from the start.
     const targetSessionId = order.sessionId ?? randomUUID()
-    const exchange = this.openSpawn(sender, targetSessionId, order, identity, dispatchedAt, target?.host, batchId)
+    const exchange = this.openSpawn(sender, targetSessionId, order, identity, dispatchedAt, remoteHost, batchId)
     const waited = exchange && waitMs > 0 ? this.waitOn(exchange, waitMs) : undefined
+    const host = this.hostOn(remoteHost)
 
-    const starting = target ? this.startRemote(target, order, exchangeId, targetSessionId, exchange, senderSessionId) : (async (): Promise<SpawnedSession> => {
+    const starting = (async (): Promise<SpawnedSession> => {
       try {
-        const { attachments, independent, ...rest } = order
-        // Without files the start is not deferred: the session starts in this tick.
-        const attached = attachments?.length ? await attachToPrompt(order.prompt, attachments, storeAttachment, exchangeId) : {}
-        const started = await this.runtime.createSession({
-          ...rest,
-          ...attached,
-          sessionId: targetSessionId,
-          exchangeIds: exchange ? [exchangeId] : undefined,
-          sourceSessionId: senderSessionId,
-          delegation: senderSessionId && !independent
-            ? { parentSessionId: senderSessionId, messageId: exchangeId, createdAt: dispatchedAt }
-            : undefined,
-        })
-        if (exchange) this.attach(exchange, this.runtime.sessionMeta(started.sessionId)?.cwd)
-        if (exchange) this.ledger.update(exchange, (draft) => { draft.disposition = 'started' })
-        if (senderSessionId) this.recordStartedSession(senderSessionId, order.title || order.prompt, started)
-        return { exchangeId, sessionId: started.sessionId }
+        // This host has the sender's row, so it says where the new session sits, on any host.
+        const place = senderSessionId ? childColumnsFor(senderSessionId) : undefined
+        await host.start(exchange, order, { exchangeId, sessionId: targetSessionId, senderSessionId, dispatchedAt, place })
       } catch (error) {
-        if (exchange) this.settle(exchange, 'failed', `Session startup failed: ${error instanceof Error ? error.message : String(error)}`)
+        if (exchange) this.close(exchange, 'failed', `Session startup failed: ${error instanceof Error ? error.message : String(error)}`)
         throw error
       }
+      if (exchange && isOpenExchange(exchange)) this.ledger.update(exchange, (draft) => { draft.disposition = 'started' })
+      // A session that a session of this host started is something its open turns produced.
+      if (senderSessionId) this.received.startedSession(senderSessionId, order.title || order.prompt, targetSessionId)
+      return { exchangeId, sessionId: targetSessionId }
     })()
     if (!exchange) return starting
     // Startup failures settle the durable exchange before this catch. The
@@ -199,58 +206,6 @@ export class SessionOrchestrator {
     const result = waited ? await waited : undefined
     return { exchangeId, sessionId: exchange.targetSessionId,
       starting: exchange.state === 'dispatched', waited: result }
-  }
-
-  /** Starts the session on another host, as its owner would from a client
-   *  there, and follows its run with the hooks a local run calls. The watch
-   *  comes first, so a turn that ends at once is not missed. */
-  private async startRemote(
-    target: RemoteTarget,
-    order: SpawnOrder,
-    exchangeId: string,
-    targetSessionId: string,
-    exchange: Exchange | null,
-    senderSessionId: string | undefined,
-  ): Promise<SpawnedSession> {
-    const { host } = target
-    const follow = exchange
-      ? followRemoteRun(host, { runId: `remote:${exchangeId}`, sessionId: targetSessionId, exchangeIds: [exchangeId] }, order.provider, this)
-      : null
-    // Every session a session started is in its sender's tree, an independent one
-    // too, so this host keeps a copy of it under the sender.
-    const stopCopy = follow && senderSessionId ? copyRemoteSessionTree(host, targetSessionId, senderSessionId) : null
-    if (follow) this.remoteFollows.set(exchangeId, { host, stop: () => { follow.stop(); stopCopy?.() } })
-    const request: HeadlessSessionRequest = {
-      sessionId: targetSessionId,
-      prompt: order.prompt,
-      provider: order.provider,
-      modelId: order.modelId,
-      reasoningEffort: order.reasoningEffort,
-      contextWindow: order.contextWindow,
-      cwd: order.cwd,
-      permissionMode: order.permissionMode,
-    }
-    // An outside app's work names no session: that host records the person who started it.
-    if (target.origin) request.startedBy = target.origin
-    if (order.worktreeBaseBranch) request.worktreeBaseBranch = order.worktreeBaseBranch
-    if (order.title) request.title = order.title
-    try {
-      // A child works for its parent's organization; host B admits it as a prompt in that organization.
-      const organizationId = senderSessionId ? await this.runtime.turnOrganization(senderSessionId) : undefined
-      if (organizationId) request.organizationId = organizationId
-      // The target host gets the full record of the codebase: it has no other way to read it (docs/plans/codebases.md §6).
-      const codebase = order.codebaseId ? await this.runtime.codebase(order.codebaseId, senderSessionId) : null
-      if (codebase) request.codebase = codebase
-      await follow?.watching
-      Object.assign(request, await attachToPrompt(order.prompt, order.attachments, uploadTo(host), exchangeId))
-      await host.call('the session start', () => host.api.createHeadlessSession(request))
-    } catch (error) {
-      if (exchange) this.settle(exchange, 'failed', `Session startup on ${host.label} failed: ${error instanceof Error ? error.message : String(error)}`)
-      throw error
-    }
-    log.info('remote_session_started', { exchangeId, sessionId: targetSessionId, hostId: host.hostId })
-    if (exchange && isOpenExchange(exchange)) this.ledger.update(exchange, (draft) => { draft.disposition = 'started' })
-    return { exchangeId, sessionId: targetSessionId }
   }
 
   private openSpawn(
@@ -298,20 +253,20 @@ export class SessionOrchestrator {
 
   /** Sends one message to an existing session. The sender's card shows it before
    *  the target can answer, and the result comes back under the same id. With
-   *  `target`, the session runs on that host: one the sender started there. */
+   *  `remoteHost`, the session runs on that host: one the sender started there. */
   async send(
     senderSessionId: string,
     targetSessionId: string,
     message: SendOrder,
-    target?: RemoteTarget,
+    remoteHost?: RemoteHost,
   ): Promise<SentMessage> {
     if (targetSessionId === senderSessionId) throw new Error('Cannot message your own session.')
-    const meta = target ? null : await this.localSessionMeta(targetSessionId)
+    const meta = remoteHost ? null : await this.localSessionMeta(targetSessionId)
     // Refused before the card shows it: there is nothing to send it to.
-    if (!target && !meta) throw new Error(`Session ${targetSessionId} not found.`)
-    const provider = meta?.provider ?? this.remoteProviderOf(senderSessionId, targetSessionId, target!.host)
+    if (!remoteHost && !meta) throw new Error(`Session ${targetSessionId} not found.`)
+    const provider = meta?.provider ?? this.remoteProviderOf(senderSessionId, targetSessionId, remoteHost!)
     const { waitMs: _waitMs, requestId: retryId, ...request } = message
-    const identity = this.ledger.identify(senderSessionId, retryId, JSON.stringify({ kind: 'prompt', targetSessionId, hostId: target?.host.hostId, request }))
+    const identity = this.ledger.identify(senderSessionId, retryId, JSON.stringify({ kind: 'prompt', targetSessionId, hostId: remoteHost?.hostId, request }))
     if (identity.existing) return this.repeatedSend(identity.existing, message.waitMs ?? 0)
     const { exchangeId, fingerprint } = identity
     // A message up the tree is not part of the request it answers: that request
@@ -320,28 +275,27 @@ export class SessionOrchestrator {
     const parentExchangeIds = this.ledger.isAncestor(requestIds, targetSessionId) ? [] : requestIds
     // Stopped before this message opens: the stop settles the sender's earlier
     // messages to the target, never this one, which runs when the turn exits.
-    if (message.restart) this.stop(senderSessionId, targetSessionId)
+    if (message.restart) void this.stop(senderSessionId, targetSessionId)
     const dispatchedAt = Date.now()
     const exchange = this.open({
       exchangeId,
       kind: 'prompt',
       senderSessionId,
       targetSessionId,
-      targetHostId: target?.host.hostId,
+      targetHostId: remoteHost?.hostId,
       provider,
       notify: message.notify,
       dispatchedAt, fingerprint, parentExchangeIds,
     })
     const waited = message.waitMs && message.waitMs > 0 ? this.waitOn(exchange, message.waitMs) : undefined
-    this.publish(exchange, promptedUpdate(exchange, meta, message, target?.host.installationId))
+    this.publish(exchange, promptedUpdate(exchange, meta, message, remoteHost?.installationId))
     try {
-      // Released first: the held prompt runs, and this message waits behind it as for any busy session.
-      const rateLimitReleased = message.releaseRateLimit ? this.releaseRateLimit(senderSessionId, targetSessionId) : undefined
-      const result = target ? await this.promptThere(exchange, message, target.host) : await this.promptHere(exchange, message)
+      const result = await this.hostOn(remoteHost).prompt(exchange, message)
       this.ledger.update(exchange, (draft) => { draft.disposition = result.disposition })
-      return sentMessage(exchangeId, result, rateLimitReleased, await waited)
+      return sentMessage(exchangeId, result, await waited)
     } catch (error) {
-      this.settleUnaccepted(exchange)
+      // Never accepted, so no turn will ever settle it.
+      this.close(exchange, 'failed', '')
       throw error
     }
   }
@@ -359,51 +313,35 @@ export class SessionOrchestrator {
     return started.provider
   }
 
-  private async promptHere(exchange: Exchange, message: SendOrder): Promise<PromptDisposition> {
-    const order: PromptOrder = { exchangeIds: [exchange.exchangeId], senderSessionId: senderSessionOf(exchange.senderSessionId) }
-    if (message.permissionMode) order.permissionMode = message.permissionMode
-    if (message.model) order.model = message.model
-    if (!message.attachments?.length) return this.runtime.promptSession(exchange.targetSessionId, message.prompt, message.delivery, order)
-    const { prompt, imageAttachmentRefs } = await attachToPrompt(message.prompt, message.attachments, storeAttachment, exchange.exchangeId)
-    if (imageAttachmentRefs) order.imageAttachmentRefs = imageAttachmentRefs
-    return this.runtime.promptSession(exchange.targetSessionId, prompt, message.delivery, order)
-  }
-
-  /** Host B's events drive the hooks a local run calls, from the turn that
-   *  answers this message: the follow waits for host B to echo it under the
-   *  exchange id. */
-  private async promptThere(exchange: Exchange, message: SendOrder, host: RemoteHost): Promise<PromptDisposition> {
-    const { exchangeId, targetSessionId } = exchange
-    const follow = followRemoteRun(host, { runId: `remote:${exchangeId}`, sessionId: targetSessionId, exchangeIds: [exchangeId] }, exchange.provider, this, exchangeId)
-    // A delegate this host keeps a copy of stays current while the message runs.
-    const parentSessionId = (await getSessionRecord(ANY_ORGANIZATION, targetSessionId))?.parentSessionId
-    const stopCopy = parentSessionId ? copyRemoteSessionTree(host, targetSessionId, parentSessionId) : null
-    this.remoteFollows.set(exchangeId, { host, stop: () => { follow.stop(); stopCopy?.() } })
-    await follow.watching
-    const request: HeadlessPromptRequest = {
-      sessionId: targetSessionId,
-      delivery: message.delivery,
-      promptId: exchangeId,
-      ...await attachToPrompt(message.prompt, message.attachments, uploadTo(host), exchangeId),
-    }
-    const result = await host.call('the prompt', () => host.api.promptHeadlessSession(request))
-    if (result.queueId) follow.queuedAs(result.queueId)
-    log.info('remote_session_prompted', { exchangeId, sessionId: targetSessionId, hostId: host.hostId, disposition: result.disposition })
-    return result
-  }
-
-  /** Releases the rate-limit hold of a session on this host for the sender, as
-   *  the person's Send now does: its held prompts run now. False when no limit holds it. */
-  releaseRateLimit(senderSessionId: string, targetSessionId: string): boolean {
+  /** Releases the rate-limit hold of a session for the sender, as the person's
+   *  Send now does: its held prompts run now. False when no limit holds it. */
+  releaseRateLimit(senderSessionId: string, targetSessionId: string): boolean | Promise<boolean> {
     if (targetSessionId === senderSessionId) return false
-    const released = this.runtime.releaseRateLimit(targetSessionId, senderSessionOf(senderSessionId))
-    log.info('session_rate_limit_released', { sessionId: targetSessionId, senderSessionId, released })
-    return released
+    return this.hostOf(this.targetHostOf(senderSessionId, targetSessionId)).releaseRateLimit(targetSessionId, senderSessionOf(senderSessionId))
+  }
+
+  /** The questions a session on another host waits on a person for, as the
+   *  sender that sent it work knows them, and that host: it holds the requests and takes the answers. */
+  remoteQuestionsOf(senderSessionId: string, targetSessionId: string): { host: RemoteHost; questions: QuestionRequest[] } | undefined {
+    const host = this.remoteHostFor(senderSessionId, targetSessionId)
+    if (!host) return undefined
+    const questions = new Map<string, QuestionRequest>()
+    for (const exchange of this.exchanges.values()) {
+      if (exchange.senderSessionId !== senderSessionId || exchange.targetSessionId !== targetSessionId) continue
+      if (exchange.state === 'awaiting_input' && exchange.request?.kind === 'question') questions.set(exchange.request.question.questionId, exchange.request.question)
+    }
+    return { host, questions: [...questions.values()] }
+  }
+
+  /** The other host that runs the session the sender sent work to, while this host is connected to it. */
+  remoteHostFor(senderSessionId: string, targetSessionId: string): RemoteHost | undefined {
+    const hostId = this.targetHostOf(senderSessionId, targetSessionId)
+    return hostId ? this.remotes.get(hostId)?.host : undefined
   }
 
   /** Stops the target for the sender. The sender's own messages to it settle
    *  without a report — it asked for the stop — and its card closes. */
-  stop(senderSessionId: string | undefined, targetSessionId: string): boolean {
+  async stop(senderSessionId: string | undefined, targetSessionId: string): Promise<boolean> {
     const marked: string[] = []
     if (senderSessionId) {
       for (const exchange of this.exchanges.values()) {
@@ -411,16 +349,11 @@ export class SessionOrchestrator {
       }
     }
     for (const exchangeId of marked) this.stoppedBySender.add(exchangeId)
-    const remote = marked.map((exchangeId) => this.remoteFollows.get(exchangeId)?.host).find((host) => host !== undefined)
-    if (remote) {
-      // The stopped turn settles through the follow, as interrupted.
-      void remote.call('the stop', () => remote.api.stopSession(targetSessionId)).catch((error) => {
-        for (const exchangeId of marked) this.stoppedBySender.delete(exchangeId)
-        log.warn('remote_stop_failed', { sessionId: targetSessionId, hostId: remote.hostId, error: String(error) })
-      })
-      return true
-    }
-    const stopped = this.runtime.stopSession(targetSessionId, senderSessionId ? senderSessionOf(senderSessionId) : undefined)
+    const hostId = marked.map((exchangeId) => this.exchanges.get(exchangeId)?.targetHostId).find((id) => id !== undefined)
+    const host = hostId ? this.remotes.get(hostId) : this.received
+    if (!host) log.warn('remote_stop_unreachable', { sessionId: targetSessionId, hostId })
+    // This host stops the session in this call; another host answers later, and its stopped turn settles as interrupted.
+    const stopped = !!host && await host.stop(targetSessionId, senderSessionId ? senderSessionOf(senderSessionId) : undefined)
     // Nothing stopped: a later result is not the sender's own doing.
     if (!stopped) for (const exchangeId of marked) this.stoppedBySender.delete(exchangeId)
     return stopped
@@ -452,7 +385,7 @@ export class SessionOrchestrator {
       seen.add(childSessionId)
       const grandchildren = this.childrenAtWork(childSessionId)
       log.info('session_child_stopped_with_parent', { sessionId: childSessionId, parentSessionId })
-      this.stop(parentSessionId, childSessionId)
+      void this.stop(parentSessionId, childSessionId)
       this.stopChildren(childSessionId, grandchildren, seen)
     }
   }
@@ -461,7 +394,7 @@ export class SessionOrchestrator {
   remoteHostOf(senderSessionId: string, targetSessionId: string): string | undefined {
     for (const exchange of this.exchanges.values()) {
       if (exchange.senderSessionId !== senderSessionId || exchange.targetSessionId !== targetSessionId || !exchange.targetHostId) continue
-      return this.remoteFollows.get(exchange.exchangeId)?.host.label ?? exchange.targetHostId
+      return this.remotes.get(exchange.targetHostId)?.host.label ?? exchange.targetHostId
     }
     return undefined
   }
@@ -478,94 +411,10 @@ export class SessionOrchestrator {
     comment?: string,
   ): Promise<boolean> {
     if (!senderSessionOf(senderSessionId) || !this.contacts.get(senderSessionId)?.has(targetSessionId)) return false
-    const pending = this.pendingPlan(targetSessionId)
-    if (!pending) return false
-    const note = comment?.trim() ?? ''
-    if (decision === 'request_changes' && !note) return false
-    const decided = decision === 'approve'
-      ? await this.approvePlan(pending, senderSessionId, targetSessionId)
-      : await this.requestPlanChanges(pending, note, senderSessionId, targetSessionId)
-    if (!decided) return false
-    const status = decision === 'approve' ? 'accepted' : 'rejected'
-    const meta = this.runtime.sessionMeta(targetSessionId)
-    if (meta && await recordPlanDecision(targetSessionId, meta, pending, status, note || undefined, attributionOf(actor))) {
-      this.runtime.invalidatePlanCaches(targetSessionId)
-    }
-    if (pending.planToolUseId) {
-      await this.runtime.recordActivity({ kind: 'session', id: targetSessionId }, actor, { kind: 'plan_decided', planId: planKey(targetSessionId, pending.planToolUseId), decision: status })
-    }
-    return true
-  }
-
-  /** The plan the target's turn is waiting on. */
-  private pendingPlan(targetSessionId: string): PendingPlan | null {
-    const held = describePendingInput(this.runtime.pendingInputEvents(targetSessionId))
-    return held?.kind === 'plan' ? held : null
-  }
-
-  private async approvePlan(pending: PendingPlan, senderSessionId: string, targetSessionId: string): Promise<boolean> {
-    if (pending.blocking) {
-      return !!pending.allowOptionId && this.runtime.respondToPermission(targetSessionId, pending.questionId, pending.allowOptionId)
-    }
-    await this.send(senderSessionId, targetSessionId, {
-      prompt: `${IMPLEMENT_PREFIX}${pending.planContent}`,
-      delivery: 'queue',
-      notify: true,
-      // Implementation runs with full access, lowered to the target's policy ceiling (plans/030 §6.3).
-      permissionMode: hostPolicies().forWork(await organizationOfSession(targetSessionId)).clampMode('full-access'),
-    })
-    return true
-  }
-
-  private async requestPlanChanges(
-    pending: PendingPlan,
-    note: string,
-    senderSessionId: string,
-    targetSessionId: string,
-  ): Promise<boolean> {
-    const waiting = [...this.exchanges.values()].filter((exchange) =>
-      exchange.targetSessionId === targetSessionId && exchange.state === 'awaiting_input' && exchange.request?.kind === 'plan')
-    if (pending.blocking && waiting.length) return this.reviseInPlace(pending, note, waiting, targetSessionId)
-    if (pending.blocking && pending.denyOptionId) this.runtime.respondToPermission(targetSessionId, pending.questionId, pending.denyOptionId)
-    await this.send(senderSessionId, targetSessionId, {
-      prompt: `${REVISION_PREFIX}${note}`,
-      delivery: 'queue',
-      notify: true,
-      permissionMode: 'plan',
-    })
-    return true
-  }
-
-  /** The deny ends the run holding the plan. The revision continues the same
-   *  exchanges on the run that follows, so the sender hears the revised plan as
-   *  the answer to what it asked — not an interruption and a new message. */
-  private async reviseInPlace(pending: PendingPlan, note: string, waiting: Exchange[], targetSessionId: string): Promise<boolean> {
-    if (!pending.denyOptionId) return false
-    const answer = `Asked for changes to the plan: ${note}`
-    for (const exchange of waiting) {
-      this.apply(exchange, { type: 'revision_requested' })
-      if (this.apply(exchange, { type: 'input_resolved', outputs: [] })) {
-        this.publish(exchange, { phase: 'answered', sessionId: exchange.targetSessionId, messageId: exchange.exchangeId, answerText: answer })
-      }
-    }
-    if (!this.runtime.respondToPermission(targetSessionId, pending.questionId, pending.denyOptionId)) {
-      for (const exchange of waiting) exchange.revising = false
-      return false
-    }
-    try {
-      await this.runtime.promptSession(targetSessionId, `${REVISION_PREFIX}${note}`, 'queue', {
-        senderSessionId: waiting[0] && senderSessionOf(waiting[0].senderSessionId),
-        exchangeIds: waiting.map((exchange) => exchange.exchangeId),
-        permissionMode: 'plan',
-      })
-    } catch (error) {
-      for (const exchange of waiting) {
-        exchange.revising = false
-        this.settle(exchange, 'failed', '')
-      }
-      throw error
-    }
-    return true
+    const hostId = this.targetHostOf(senderSessionId, targetSessionId)
+    const { decided, followUp } = await this.hostOf(hostId).decidePlan(targetSessionId, decision, actor, comment)
+    if (followUp) await this.send(senderSessionId, targetSessionId, { ...followUp, delivery: 'queue', notify: true }, hostId ? this.remotes.get(hostId)?.host : undefined)
+    return decided
   }
 
   /** Whether the conversation `callerSessionId` may answer what `askingSessionId`
@@ -634,155 +483,6 @@ export class SessionOrchestrator {
     }
   }
 
-  // ─── Hooks from the control plane ───
-
-  /** The run waits behind the target's current turn. */
-  runQueued(run: RunExchanges): void {
-    for (const exchange of this.exchangesOf(run)) {
-      if (this.apply(exchange, { type: 'queued', runId: run.runId })) {
-        this.publish(exchange, { phase: 'accepted', sessionId: exchange.targetSessionId, messageId: exchange.exchangeId, state: 'queued' })
-      }
-    }
-  }
-
-  /** The run started, its message joined the live turn as a steer, or a run
-   *  parked on a rate limit resumed. */
-  runStarted(run: RunExchanges): void {
-    for (const exchange of this.exchangesOf(run)) {
-      const wasLimited = exchange.state === 'rate_limited'
-      if (this.apply(exchange, { type: 'started', runId: run.runId })) {
-        this.publish(exchange, { phase: 'accepted', sessionId: exchange.targetSessionId, messageId: exchange.exchangeId, state: 'running' })
-        if (wasLimited) exchange.rateLimitResetsAt = undefined
-      }
-    }
-  }
-
-  /** The target's provider refused the turn on a limit. The control plane parks
-   *  the run and resumes it at the reset; until then the sender's card says so.
-   *  The sender's model is not woken: the turn resumes on its own, and the
-   *  sender reads the limit in its next turn (`standingOf`). A sender that
-   *  waits in its tool call hears it there, so it does not wait out the limit. */
-  runRateLimited(run: RunExchanges, limit: { resetsAt?: number; limitType?: string }): void {
-    for (const exchange of this.exchangesOf(run)) {
-      if (!this.apply(exchange, { type: 'rate_limited' })) continue
-      exchange.rateLimitResetsAt = limit.resetsAt
-      const update: AgentConversationUpdate = { phase: 'rate_limited', sessionId: exchange.targetSessionId, messageId: exchange.exchangeId }
-      // The notice below ends a waiting call; the client marks where the sender read it.
-      if (exchange.wait) update.endedWait = true
-      if (limit.resetsAt) update.resetsAt = limit.resetsAt
-      if (limit.limitType) update.limitType = limit.limitType
-      this.publish(exchange, update)
-      const notice: SessionNotice = { messageId: exchange.exchangeId, sessionId: exchange.targetSessionId, provider: exchange.provider, kind: 'rate_limited' }
-      if (limit.resetsAt) notice.resetsAt = limit.resetsAt
-      if (limit.limitType) notice.limitType = limit.limitType
-      this.endWait(exchange, { type: 'notice', notice })
-    }
-  }
-
-  /** A created session started its thread: its cards show where it runs. */
-  sessionStarted(run: RunExchanges, cwd: string | undefined): void {
-    for (const exchange of this.exchangesOf(run)) this.attach(exchange, cwd)
-  }
-
-  /** The target's turn stopped for a person. Every sender waiting on that turn
-   *  shows the request with its own question, plan or permission card, and a
-   *  sender that asked to hear back is told at once with a short notice. A
-   *  person answers; the sender's model does not. */
-  inputRequested(run: RunExchanges, event: NormalizedEvent): void {
-    const request = exchangeRequestFrom(event)
-    if (!request) return
-    for (const exchange of this.exchangesOf(run)) {
-      if (this.apply(exchange, { type: 'input_requested', request })) {
-        this.publish(exchange, { phase: 'awaiting_input', sessionId: exchange.targetSessionId, messageId: exchange.exchangeId, request, ...(exchange.wait && { endedWait: true }) })
-        this.notify(exchange, requestNotice(exchange, request), `ask:${requestId(request)}`)
-      }
-    }
-  }
-
-  /** A person answered what the turn waited on, from whichever surface. */
-  inputResolved(run: RunExchanges, resolved: ResolvedInput): void {
-    const answer = answerText(resolved)
-    const outputs = outputsFromAnswer(resolved)
-    for (const exchange of this.exchangesOf(run)) {
-      const request = exchange.request
-      if (this.apply(exchange, { type: 'input_resolved', outputs })) {
-        this.publish(exchange, { phase: 'answered', sessionId: exchange.targetSessionId, messageId: exchange.exchangeId, answerText: answer })
-        if (request) this.withdrawNotice(exchange, `ask:${requestId(request)}`)
-      }
-    }
-  }
-
-  /** Plans, works and changed files the target produced while its turn answered these exchanges. */
-  runEvent(run: RunExchanges, event: NormalizedEvent): void {
-    const output = outputFromEvent(event, run.sessionId)
-    if (!output) return
-    for (const exchange of this.exchangesOf(run)) addOutput(exchange.outputs, output)
-  }
-
-  /** The single settlement point: the run's turn ended. */
-  runSettled(run: SettledRun): void {
-    const exchanges = this.exchangesOf(run).filter((exchange) =>
-      isOpenExchange(exchange) && !exchange.revising && (!exchange.runId || exchange.runId === run.runId))
-    if (!exchanges.length) return
-    const waitsOnBackground = run.outcome === 'completed' && !!run.hasBackgroundWork
-    if (waitsOnBackground) this.backgroundRuns.set(run.sessionId, run)
-    const ready = exchanges.filter((exchange) => {
-      if (run.outcome !== 'completed' || (!waitsOnBackground && !this.ledger.hasChildren(exchange.exchangeId))) return true
-      if (this.apply(exchange, { type: 'children_pending', runId: run.runId })) {
-        this.publish(exchange, { phase: 'accepted', sessionId: exchange.targetSessionId, messageId: exchange.exchangeId, state: 'waiting_for_children' })
-      }
-      return false
-    })
-    if (!ready.length) return
-    void this.runtime.trackWork(this.settleRun(run, ready)).catch((error) => {
-      log.warn('exchange_settle_failed', { sessionId: run.sessionId, error: String(error) })
-    })
-  }
-
-  /** The exchanges a target's background work holds open, for the turn its
-   *  finished work wakes: that turn's reply answers them. */
-  backgroundExchangeIds(targetSessionId: string): string[] {
-    const run = this.backgroundRuns.get(targetSessionId)
-    return run ? this.heldForBackground(run).map((exchange) => exchange.exchangeId) : []
-  }
-
-  /** A target's background work ended and no wake turn took its exchanges:
-   *  the run that left the work running answers them. */
-  backgroundEnded(targetSessionId: string): void {
-    const run = this.backgroundRuns.get(targetSessionId)
-    if (!run) return
-    this.backgroundRuns.delete(targetSessionId)
-    const ready = this.heldForBackground(run).filter((exchange) => !this.ledger.hasChildren(exchange.exchangeId))
-    if (!ready.length) return
-    void this.runtime.trackWork(this.settleRun(run, ready)).catch((error) => {
-      log.warn('exchange_settle_failed', { sessionId: run.sessionId, error: String(error) })
-    })
-  }
-
-  /** The run never reached a turn: its queue entry was cancelled or drained, or it failed to launch. */
-  runCancelled(run: RunExchanges, outcome: 'interrupted' | 'failed' = 'interrupted', reason = ''): void {
-    for (const exchange of this.exchangesOf(run)) {
-      if (!isOpenExchange(exchange) || exchange.revising) continue
-      this.settle(exchange, outcome, reason)
-    }
-  }
-
-  /** A target was stopped, from any surface: every card talking to its running turn
-   *  closes. Stop keeps the queue, so a message whose run still waits in
-   *  `queuedRunIds` stays open and runs next (plan 004 D12). */
-  targetStopped(targetSessionId: string, queuedRunIds: ReadonlySet<string> = new Set()): void {
-    const senders = new Set<string>()
-    for (const exchange of this.exchanges.values()) {
-      if (exchange.targetSessionId !== targetSessionId || !isOpenExchange(exchange)) continue
-      if (exchange.runId && queuedRunIds.has(exchange.runId)) continue
-      if (!senders.has(exchange.senderSessionId)) {
-        senders.add(exchange.senderSessionId)
-        this.publish(exchange, { phase: 'stopped', sessionId: exchange.targetSessionId })
-      }
-      if (exchange.state === 'waiting_for_children') this.settle(exchange, 'interrupted', 'Stopped while waiting for child work.')
-    }
-  }
-
   /** A sender still waits on a session that reports to it: a child at work or
    *  a message not yet answered. After its turn ends, this holds it in
    *  'background' (docs/background-work.md). An independent child reports to
@@ -834,11 +534,93 @@ export class SessionOrchestrator {
     let cancelled = false
     for (const exchange of this.exchanges.values()) {
       if (exchange.kind === 'independent' || exchange.senderSessionId !== senderSessionId || !isOpenExchange(exchange)) continue
-      this.settle(exchange, 'interrupted', '', { silenced: true })
+      this.close(exchange, 'interrupted', '', true)
       cancelled = true
     }
     this.delivery.discardHeld(senderSessionId)
     return cancelled
+  }
+
+  // ─── The host that runs the session ───
+
+  /** The place that runs the session: this host, or `remoteHost`. A host named
+   *  for the first time is read for the exchanges this host still has open there. */
+  private hostOn(remoteHost: RemoteHost | undefined): SessionHost {
+    if (!remoteHost) return this.received
+    const known = this.remotes.get(remoteHost.hostId)
+    if (known?.host === remoteHost) return known
+    known?.close()
+    const { hostId } = remoteHost
+    const remote = new RemoteSessionHost(remoteHost, this.runtime, {
+      open: () => [...this.exchanges.values()].filter((exchange) => exchange.targetHostId === hostId && isOpenExchange(exchange)),
+      updated: (update) => this.mirror(hostId, update),
+      lost: (exchange) => this.close(exchange, 'interrupted', LOST_ON_HOST),
+    })
+    this.remotes.set(hostId, remote)
+    void remote.resync()
+    return remote
+  }
+
+  /** The place that runs the sessions of an exchange this host already has. */
+  private hostOf(targetHostId: string | undefined): SessionHost {
+    if (!targetHostId) return this.received
+    const remote = this.remotes.get(targetHostId)
+    if (!remote) throw new Error(`The host ${targetHostId} that runs this session is not connected. Try again when it is reachable.`)
+    return remote
+  }
+
+  /** The other host that runs the session the sender sent work to, if it is not this host. */
+  private targetHostOf(senderSessionId: string, targetSessionId: string): string | undefined {
+    for (const exchange of this.exchanges.values()) {
+      if (exchange.senderSessionId === senderSessionId && exchange.targetSessionId === targetSessionId && exchange.targetHostId) return exchange.targetHostId
+    }
+    return undefined
+  }
+
+  /** Connects again to each host that runs a session for an exchange this host
+   *  restored, so that each of them says where its exchanges stand now. */
+  async resumeRemote(connect: (senderSessionId: string | undefined, hostId: string) => Promise<RemoteHost | null>): Promise<void> {
+    const senders = new Map<string, string | undefined>()
+    for (const exchange of this.exchanges.values()) {
+      if (exchange.targetHostId && isOpenExchange(exchange) && !senders.has(exchange.targetHostId)) senders.set(exchange.targetHostId, senderSessionOf(exchange.senderSessionId))
+    }
+    for (const [hostId, senderSessionId] of senders) {
+      if (this.remotes.has(hostId)) continue
+      const host = await connect(senderSessionId, hostId).catch(() => null)
+      if (host) this.hostOn(host)
+      else log.warn('remote_exchange_host_unreachable', { hostId })
+    }
+  }
+
+  /** Another host says where an exchange stands: this host's copy takes it, and the sender is told. */
+  private mirror(hostId: string, update: ExchangeUpdate): void {
+    const exchange = this.exchanges.get(update.exchangeId)
+    if (!exchange || exchange.targetHostId !== hostId || !isOpenExchange(exchange)) return
+    exchange.cwd = update.cwd
+    exchange.stops = update.stops
+    exchange.delegatedRequest = update.delegatedRequest
+    // A copy this host restored knows of no answers: those it missed were shown before the restart.
+    const shown = this.shown.get(exchange.exchangeId)
+    if (shown && this.restored.delete(exchange.exchangeId)) shown.answers = update.answers.length
+    exchange.answers = update.answers
+    const { report } = update
+    if (update.state === 'settled' && report) {
+      this.ledger.settle(exchange, {
+        outcome: report.status, reply: report.reply === NO_REPLY ? '' : report.reply,
+        link: report.link, taskId: report.issueId, model: report.model, executedModel: report.executedModel,
+        durationMs: report.durationMs, toolCallCount: update.toolCallCount, outputs: update.outputs,
+        settledAt: update.settledAt, alsoMessageIds: report.alsoMessageIds, reportedBy: update.reportedBy,
+      })
+    } else {
+      this.ledger.update(exchange, (draft) => {
+        draft.state = update.state
+        draft.request = update.request
+        draft.outputs = update.outputs
+        draft.rateLimitResetsAt = update.rateLimit?.resetsAt
+        draft.rateLimitType = update.rateLimit?.limitType
+      })
+    }
+    this.adopt(exchange)
   }
 
   // ─── Internals ───
@@ -850,59 +632,18 @@ export class SessionOrchestrator {
     return notify && senderSessionId ? this.runtime.activeExchangeIdsFor(senderSessionId).slice() : []
   }
 
-  private open(fields: Omit<Exchange, 'state' | 'outputs' | 'notices' | 'revising'>): Exchange {
-    const exchange: Exchange = { ...fields, state: 'dispatched', outputs: [], notices: [], revising: false }
+  private open(fields: Omit<Exchange, 'state' | 'outputs' | 'notices' | 'revising' | 'answers' | 'stops'>): Exchange {
+    const exchange: Exchange = { ...fields, state: 'dispatched', outputs: [], notices: [], revising: false, answers: [], stops: 0 }
     this.ledger.open(exchange)
-    if (exchange.targetSessionId) this.remember(exchange.senderSessionId, exchange.targetSessionId)
+    this.shown.set(exchange.exchangeId, shownOf(exchange))
+    this.remember(exchange.senderSessionId, exchange.targetSessionId)
     return exchange
-  }
-
-  /** Tells a created session's card where it runs, once its checkout is known. */
-  private attach(exchange: Exchange, cwd: string | undefined): void {
-    if (exchange.kind === 'prompt' || !cwd) return
-    this.publish(exchange, { phase: 'attached', messageId: exchange.exchangeId, sessionId: exchange.targetSessionId, cwd })
-  }
-
-  /** A session a child started is something the child's open turns produced. */
-  private recordStartedSession(childSessionId: string, title: string, started: { sessionId: string }): void {
-    const output: SessionOutput = { kind: 'session', sessionId: started.sessionId, title }
-    for (const exchange of this.exchanges.values()) {
-      if (exchange.targetSessionId === childSessionId && isOpenExchange(exchange)) addOutput(exchange.outputs, output)
-    }
   }
 
   private remember(senderSessionId: string, targetSessionId: string): void {
     let targets = this.contacts.get(senderSessionId)
     if (!targets) this.contacts.set(senderSessionId, targets = new Set())
     targets.add(targetSessionId)
-  }
-
-  private exchangesOf(run: RunExchanges): Exchange[] {
-    const found: Exchange[] = []
-    for (const exchangeId of run.exchangeIds) {
-      const exchange = this.exchanges.get(exchangeId)
-      if (!exchange) continue
-      if (!exchange.targetSessionId) {
-        exchange.targetSessionId = run.sessionId
-        this.remember(exchange.senderSessionId, run.sessionId)
-      }
-      found.push(exchange)
-    }
-    return found
-  }
-
-  /** The run's exchanges no later turn has taken over. */
-  private heldForBackground(run: SettledRun): Exchange[] {
-    return this.exchangesOf(run).filter((exchange) =>
-      exchange.state === 'waiting_for_children' && !exchange.revising && (!exchange.runId || exchange.runId === run.runId))
-  }
-
-  private apply(exchange: Exchange, event: ExchangeEvent): boolean {
-    const waitedFor = waitingRequestOf(exchange)
-    const changed = this.ledger.apply(exchange, event)
-    if (changed) log.debug('exchange_changed', { exchangeId: exchange.exchangeId, event: event.type, state: exchange.state })
-    if (changed && waitingRequestOf(exchange) !== waitedFor) this.delegatedRequestChanged(exchange.senderSessionId)
-    return changed
   }
 
   /** A request of a session that `sessionId` started began or stopped waiting:
@@ -913,9 +654,9 @@ export class SessionOrchestrator {
     seen.add(sessionId)
     this.runtime.delegatedRequestChanged(sessionId)
     for (const exchange of this.exchanges.values()) {
-      if (exchange.targetSessionId === sessionId && isOpenExchange(exchange)) {
-        this.delegatedRequestChanged(exchange.senderSessionId, seen)
-      }
+      if (exchange.targetSessionId !== sessionId || !isOpenExchange(exchange)) continue
+      this.delegatedRequestChanged(exchange.senderSessionId, seen)
+      this.received.delegatedRequestChanged(exchange)
     }
   }
 
@@ -925,101 +666,109 @@ export class SessionOrchestrator {
     if (senderSessionId) this.runtime.emit(senderSessionId, { type: 'agent_conversation_update', update })
   }
 
-  /** Never accepted, so no turn will ever settle it. */
-  private settleUnaccepted(exchange: Exchange): void {
-    this.settle(exchange, 'failed', '')
-  }
-
-  private async settleRun(run: SettledRun, exchanges: Exchange[]): Promise<void> {
-    let reply = run.resultText?.trim()
-    // A run that failed before it wrote its prompt leaves the previous turn last
-    // in the transcript; its own error is the only reply that is about this turn.
-    if (!reply && run.outcome === 'failed' && run.error) reply = `The turn ended with an error: ${clip(run.error, ORCHESTRATION_LIMITS.questionText)}`
-    if (!reply) {
-      const ending = await this.runtime.turnEnding(run.provider, run.sessionId, run.projectScope).catch((): TurnEnding => ({}))
-      // A turn that failed with nothing to say reports why, so the parent can act on it.
-      reply = ending.reply?.trim() || (run.outcome !== 'completed' && ending.error ? `The turn ended with an error: ${clip(ending.error, ORCHESTRATION_LIMITS.questionText)}` : undefined)
+  /**
+   * Tells the sender what changed on one of its exchanges since it was last
+   * told: its card, the notices to its model, its waiting tool call, and, when
+   * the exchange settled, its report. This is the one place where a change of
+   * an exchange reaches its sender, for a session on this host and for one on
+   * another host alike. It reads the record, never the event that changed it,
+   * so a change that it was not told about one at a time is not lost.
+   */
+  adopt(exchange: Exchange): void {
+    const shown = this.shown.get(exchange.exchangeId)
+    if (!shown) return
+    const target = { sessionId: exchange.targetSessionId, messageId: exchange.exchangeId }
+    const from = shown.state
+    const wasAsked = shown.asked
+    const waited = shown.waiting
+    const next = shownOf(exchange)
+    const moved = next.state !== from || next.asked !== wasAsked
+    shown.state = next.state
+    shown.asked = next.asked
+    shown.waiting = next.waiting
+    if (next.state !== 'settled' && next.waiting !== waited) this.delegatedRequestChanged(exchange.senderSessionId)
+    if (exchange.cwd && exchange.cwd !== shown.cwd) {
+      shown.cwd = exchange.cwd
+      this.publish(exchange, { phase: 'attached', ...target, cwd: exchange.cwd })
     }
-    const pullRequest = await this.pullRequestFor(run)
-    const taskId = await this.runtime.taskIdFor(run.sessionId).catch(() => undefined)
-    const open = exchanges.filter((exchange) => isOpenExchange(exchange) && !exchange.revising)
-    for (const exchange of open) finishOutputs(exchange, run.gitContext?.branch ?? undefined, pullRequest)
-    // One run that answers several messages from one sender is one report: the
-    // first message carries it and names the others, which settle under it.
-    for (const sender of new Set(open.map((exchange) => exchange.senderSessionId))) {
-      const [first, ...others] = open.filter((exchange) => exchange.senderSessionId === sender)
-      for (const other of others) this.settle(other, run.outcome, reply ?? '', { run, taskId, reportedBy: first!.exchangeId })
-      this.settle(first!, run.outcome, reply ?? '', { run, taskId, alsoMessageIds: others.map((other) => other.exchangeId) })
+    for (; shown.answers < exchange.answers.length; shown.answers += 1) {
+      this.publish(exchange, { phase: 'answered', ...target, answerText: exchange.answers[shown.answers]! })
+      if (wasAsked) this.withdrawNotice(exchange, `ask:${wasAsked}`)
     }
+    if (exchange.stops > shown.stops) {
+      shown.stops = exchange.stops
+      this.publish(exchange, { phase: 'stopped', sessionId: exchange.targetSessionId })
+    }
+    if (moved) this.showState(exchange, from, waited)
   }
 
-  /** The pull request opened from the run's branch, when it works on one. */
-  private async pullRequestFor(run: SettledRun): Promise<SessionOutput | null> {
-    const checkout = run.gitContext
-    if (!checkout?.branch || !checkout.targetBranch || checkout.branch === checkout.targetBranch || !run.projectScope) return null
-    const pullRequest = await this.deps.findPullRequest(checkout, run.projectScope).catch((error) => {
-      log.warn('exchange_pull_request_lookup_failed', { sessionId: run.sessionId, error: String(error) })
-      return null
-    })
-    return pullRequest ? { kind: 'pull_request', number: pullRequest.number, url: pullRequest.url } : null
-  }
-
-  private settle(
-    exchange: Exchange,
-    outcome: ExchangeOutcome,
-    reply: string,
-    settledBy: {
-      run?: SettledRun
-      taskId?: string
-      /** Other messages from the same sender this run answered; this report names them. */
-      alsoMessageIds?: string[]
-      /** The message whose report covers this one: none is sent for it. */
-      reportedBy?: string
-      /** The sender stopped waiting: nothing is delivered to it. */
-      silenced?: boolean
-    } = {},
-  ): void {
-    const { run, taskId, alsoMessageIds, reportedBy, silenced } = settledBy
-    const settled: ExchangeEvent = { type: 'settled', outcome }
-    if (run) settled.runId = run.runId
-    const stoppedBySender = this.stoppedBySender.has(exchange.exchangeId)
-    const settledAt = Date.now()
-    // A settle ends the wait of the target, and of every session below it.
-    const waitedFor = waitingRequestOf(exchange) ?? (exchange.targetSessionId ? this.delegatedRequestOf(exchange.targetSessionId) : undefined)
-    // The result, its full reply, and its delivery state are one write.
-    const changed = this.ledger.update(exchange, (draft) => {
-      if (silenced) { draft.notify = false; draft.revising = false }
-      if (!applyExchangeEvent(draft, settled)) return false
-      const report: SessionReport = {
-        messageId: draft.exchangeId,
-        sessionId: draft.targetSessionId,
-        link: sessionLinkOf(this.runtime.sessionMeta(draft.targetSessionId)),
-        issueId: taskId,
-        provider: draft.provider,
-        model: run?.model,
-        executedModel: run?.executedModel,
-        status: outcome,
-        durationMs: run?.durationMs,
-        outputs: draft.outputs,
-        reply: reply || NO_REPLY,
+  /** The exchange stands somewhere else than the sender was last told. */
+  private showState(exchange: Exchange, from: Exchange['state'], waited: DelegatedRequest | undefined): void {
+    const target = { sessionId: exchange.targetSessionId, messageId: exchange.exchangeId }
+    switch (exchange.state) {
+      case 'dispatched':
+        return
+      case 'queued':
+      case 'waiting_for_children':
+        this.publish(exchange, { phase: 'accepted', ...target, state: exchange.state })
+        return
+      case 'running':
+        // An answer already said that the turn continues.
+        if (from !== 'awaiting_input') this.publish(exchange, { phase: 'accepted', ...target, state: 'running' })
+        return
+      case 'awaiting_input': {
+        // A person answers; the sender's model does not. A sender that asked to
+        // hear back is told at once with a short notice.
+        const request = exchange.request!
+        this.publish(exchange, { phase: 'awaiting_input', ...target, request, ...(exchange.wait && { endedWait: true }) })
+        this.notify(exchange, requestNotice(exchange, request), `ask:${requestId(request)}`)
+        return
       }
-      if (alsoMessageIds?.length) report.alsoMessageIds = alsoMessageIds
-      draft.report = report
-      draft.settledAt = settledAt
-      draft.deliveryState = draft.notify && !stoppedBySender && !reportedBy ? 'pending' : 'disposed'
+      case 'rate_limited': {
+        // The sender's model is not woken: the turn resumes on its own, and the
+        // sender reads the limit in its next turn (`standingOf`). A sender that
+        // waits in its tool call hears it there, so it does not wait out the limit.
+        const update: AgentConversationUpdate = { phase: 'rate_limited', ...target }
+        // The notice below ends a waiting call; the client marks where the sender read it.
+        if (exchange.wait) update.endedWait = true
+        const notice: SessionNotice = { messageId: exchange.exchangeId, sessionId: exchange.targetSessionId, provider: exchange.provider, kind: 'rate_limited' }
+        if (exchange.rateLimitResetsAt) update.resetsAt = notice.resetsAt = exchange.rateLimitResetsAt
+        if (exchange.rateLimitType) update.limitType = notice.limitType = exchange.rateLimitType
+        this.publish(exchange, update)
+        this.endWait(exchange, { type: 'notice', notice })
+        return
+      }
+      case 'settled':
+        this.shown.delete(exchange.exchangeId)
+        this.reportResult(exchange, waited)
+    }
+  }
+
+  /** Ends an exchange from the sender's side: its session never took the
+   *  message, or the sender stopped waiting for it. */
+  private close(exchange: Exchange, outcome: ExchangeOutcome, reply: string, silenced = false): void {
+    const closed = this.ledger.settle(exchange, { outcome, reply, silenced, link: sessionLinkOf(this.runtime.sessionMeta(exchange.targetSessionId)) })
+    if (closed) this.adopt(exchange)
+  }
+
+  /** The exchange has its result: the sender's card shows it, and its report
+   *  goes to the sender's waiting tool call or to its queue. */
+  private reportResult(exchange: Exchange, waited: DelegatedRequest | undefined): void {
+    const report = exchange.report!
+    const outcome = exchange.outcome!
+    const stoppedBySender = this.stoppedBySender.delete(exchange.exchangeId)
+    this.ledger.update(exchange, (draft) => {
+      draft.deliveryState = draft.notify && !stoppedBySender && !draft.reportedBy ? 'pending' : 'disposed'
       // The person hears from the session itself when its report wakes nobody now:
       // it waits for its batch, or the session is independent and sends none.
       const waits = draft.deliveryState === 'pending' && !exchange.wait && this.waitsForBatch(exchange, outcome)
-      if ((waits || draft.kind === 'independent') && updateLineOf(report.reply)) report.updateShown = true
+      if ((waits || draft.kind === 'independent') && updateLineOf(report.reply)) draft.report = { ...report, updateShown: true }
     })
-    if (!changed) return
-    log.debug('exchange_changed', { exchangeId: exchange.exchangeId, event: 'settled', state: exchange.state })
-    if (waitedFor) this.delegatedRequestChanged(exchange.senderSessionId)
-    this.stoppedBySender.delete(exchange.exchangeId)
-    this.remoteFollows.get(exchange.exchangeId)?.stop()
-    this.remoteFollows.delete(exchange.exchangeId)
-    const update = settledUpdate(exchange, outcome, reply, run, taskId)
-    update.settledAt = settledAt
+    // A settle ends the wait of the target, and of every session below it.
+    if (waited ?? this.delegatedRequestOf(exchange.targetSessionId)) this.delegatedRequestChanged(exchange.senderSessionId)
+    if (exchange.targetHostId) this.remotes.get(exchange.targetHostId)?.settled(exchange.exchangeId)
+    const update = settledUpdate(exchange, outcome, report.reply === NO_REPLY ? '' : report.reply, { durationMs: report.durationMs, toolCallCount: exchange.toolCallCount }, report.issueId)
+    if (exchange.settledAt) update.settledAt = exchange.settledAt
     const updateLine = exchange.report?.updateShown ? updateLineOf(exchange.report.reply) : null
     if (updateLine) update.updateLine = updateLine
     // The report below ends a waiting call; the client marks where the sender read it.
@@ -1030,7 +779,7 @@ export class SessionOrchestrator {
     const item: OrchestrationItem = { type: 'report', report: exchange.report! }
     // A sender waiting in its tool call gets the report there, and only there.
     if (this.endWait(exchange, item)) { this.ledger.markDelivery([exchange.exchangeId], 'accepted'); return }
-    if (reportedBy) return
+    if (exchange.reportedBy) return
     this.deliverReport(exchange, item, exchange.notify && !stoppedBySender)
   }
 
@@ -1158,5 +907,3 @@ export class SessionOrchestrator {
     this.delivery.withdraw(exchange.senderSessionId, openKey)
   }
 }
-
-/** The card's first sight of a message to an existing session. */

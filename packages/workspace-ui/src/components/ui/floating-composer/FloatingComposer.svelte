@@ -18,6 +18,7 @@
     icon,
     testId = "page-composer",
     panelClass,
+    glyph = true,
     children,
     class: glyphClass,
   }: {
@@ -36,6 +37,9 @@
     /** Placement of the open panel, when it is not the corner's: a second
      *  orb's panel stops short of the first orb. */
     panelClass?: string;
+    /** False when the page draws its own control that opens the panel (the
+     *  pull request's action capsule), so no glyph docks in the corner. */
+    glyph?: boolean;
     children: Snippet;
     class?: string;
   } = $props();
@@ -49,6 +53,11 @@
     if (!prefersReducedMotion.current) return;
     await tick();
     onOpened?.();
+  }
+
+  /** Open the panel from a control the page draws in place of the glyph. */
+  export function open() {
+    if (!expanded) void expand();
   }
 
   export async function fold(restoreFocus = true) {
@@ -94,7 +103,7 @@
   >
     {@render children()}
   </div>
-{:else}
+{:else if glyph}
   <div
     class={cn("absolute right-3 bottom-[max(0.75rem,env(safe-area-inset-bottom,0px))] z-30", glyphClass)}
     in:scale={{ start: 0.6, opacity: 0, duration: prefersReducedMotion.current ? 0 : 140, delay: prefersReducedMotion.current ? 0 : 100, easing: cubicOut }}

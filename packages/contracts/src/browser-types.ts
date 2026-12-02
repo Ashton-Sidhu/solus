@@ -424,6 +424,10 @@ export interface BrowserPage {
    *  headless has no picker of its own, so a client answers with files it
    *  uploaded first (`browserFileUploadToken`). */
   fileChooser?: BrowserFileChooser | null
+  /** The page that opened this page as a popup window (`window.open` with
+   *  window features). A popup page keeps the guest Chromium made for it, so
+   *  every client streams it, and it closes with its opener. */
+  openerPageId?: string
   /** Identifies an open streamed select menu. Its choices go only to the requesting viewer. */
   selectMenuId?: string
   /** The last files the page downloaded, newest last, at most

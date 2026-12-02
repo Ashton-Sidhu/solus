@@ -3,18 +3,25 @@
    * Settings → Appearance → Session rows → Customize: the row layout editor
    * in a dialog of two floating cards on a soft surface, a copy of the
    * sidebar beside the lanes. Every change saves at once; Done only closes.
-   * Reset returns to the default row.
+   * Reset returns to the default row, hover actions, and tooltip.
    */
   import { Dialog } from "bits-ui";
   import { RotateCcw as ResetIcon, X } from "@lucide/svelte";
   import { getSettingsContext } from "../../contexts";
   import { Button } from "../ui/button";
   import SidebarRowLayoutEditor from "./SidebarRowLayoutEditor.svelte";
+  import { isSidebarRowCustomized } from "./lib/sidebar-row-hover";
 
   let { isOpen = $bindable() }: { isOpen: boolean } = $props();
 
   const settings = getSettingsContext();
-  const isChanged = $derived(Object.keys(settings.sidebarRowLayout).length > 0);
+  const isChanged = $derived(isSidebarRowCustomized(settings));
+
+  function reset() {
+    settings.setPersonal("sidebarRowLayout", {});
+    settings.setPersonal("sidebarRowActions", {});
+    settings.setPersonal("sidebarTooltipItems", {});
+  }
 </script>
 
 <Dialog.Root bind:open={isOpen}>
@@ -31,7 +38,7 @@
           <div class="flex items-start justify-between gap-4">
             <div class="flex min-w-0 flex-col gap-1.5">
               <Dialog.Title class="text-xl leading-[1.625rem] font-semibold tracking-[-0.01em] text-foreground">Session rows</Dialog.Title>
-              <Dialog.Description class="text-pretty text-(--solus-text-secondary)">Choose what each session row in the sidebar shows, and where.</Dialog.Description>
+              <Dialog.Description class="text-pretty text-(--solus-text-secondary)">Choose what each session row in the sidebar shows, and where, with its hover actions and tooltip.</Dialog.Description>
             </div>
             <Dialog.Close>
               {#snippet child({ props })}
@@ -42,7 +49,7 @@
         {/snippet}
         {#snippet footer()}
           <div class="flex shrink-0 items-center justify-between gap-3 border-t border-border px-6 py-3.5">
-            <Button variant="ghost" size="sm" class="-ml-3 gap-1.5 text-(--solus-text-secondary) pointer-coarse:min-h-11" disabled={!isChanged} onclick={() => settings.setPersonal("sidebarRowLayout", {})}>
+            <Button variant="ghost" size="sm" class="-ml-3 gap-1.5 text-(--solus-text-secondary) pointer-coarse:min-h-11" disabled={!isChanged} onclick={reset}>
               <ResetIcon size={14} aria-hidden="true" />
               Reset to default
             </Button>

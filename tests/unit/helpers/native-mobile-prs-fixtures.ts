@@ -13,8 +13,8 @@ export const pullRequest = (number: number, overrides: Partial<PullRequest> = {}
   author: 'someone', authorAvatarUrl: '', state: 'open', createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z',
   draft: false, labels: [], additions: 1, deletions: 1, body: '', baseRef: 'main', headRef: 'feature', changedFiles: 1,
   mergeable: null, mergeStateStatus: null,
-  capabilities: { diff: true, diffFileContents: true, inlineComments: true, threadReplies: true, threadResolution: true, reviewVerdicts: ['comment', 'approve', 'request-changes'], actions: [], mergeMethods: [], reviewerRequests: false, reviewerCandidates: false, labelManagement: false },
-  viewerPermissions: { actions: [], reviewVerdicts: ['comment', 'approve', 'request-changes'], comment: true, resolveThreads: false, requestReviewers: false, manageLabels: false },
+  capabilities: { diff: true, diffFileContents: true, inlineComments: true, threadReplies: true, threadResolution: true, reviewVerdicts: ['comment', 'approve', 'request-changes'], actions: [], mergeMethods: [], reviewerRequests: false, reviewerCandidates: false, labelManagement: false, viewedFiles: false },
+  viewerPermissions: { actions: [], reviewVerdicts: ['comment', 'approve', 'request-changes'], comment: true, resolveThreads: false, requestReviewers: false, manageLabels: false, editPullRequest: true },
   ...overrides,
 })
 

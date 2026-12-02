@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { trimTrailingSeparators } from '@solus/contracts/host-path'
 import type { AgentHistoryProject } from '@solus/contracts/agent-history'
 import { isTaskFolderPath } from '@solus/contracts/codebases'
+import { isChat } from '@solus/contracts/chat'
 
 /**
  * The folders the person used with Claude Code and Codex on this host
@@ -18,7 +19,8 @@ import { isTaskFolderPath } from '@solus/contracts/codebases'
  *
  * A git worktree is not a project: its threads count for the checkout it was
  * made from, so a repository used only through worktrees is still offered. A
- * Solus task folder that no longer holds a worktree is left out.
+ * Solus task folder that no longer holds a worktree is left out, and so is a
+ * Solus chat's folder: a chat is not a project.
  */
 
 type AgentHistorySource = AgentHistoryProject['sources'][number]
@@ -127,10 +129,12 @@ const WORKTREE_GITDIR = /^gitdir:\s*(.+?)[\\/]\.git[\\/]worktrees[\\/][^\\/]+\s*
 
 /**
  * The project a thread's folder belongs to: the checkout a worktree was made
- * from, the folder itself otherwise. Null for a task folder with no worktree
- * left in it. Reads the `.git` file only, never runs git: there may be hundreds.
+ * from, the folder itself otherwise. Null for a Solus chat's folder and for a
+ * task folder with no worktree left in it. Reads the `.git` file only, never
+ * runs git: there may be hundreds.
  */
 async function projectFolderOf(folder: string): Promise<string | null> {
+  if (isChat(folder)) return null
   const dotGit = await readFile(join(folder, '.git'), 'utf8').catch(() => null)
   const checkout = dotGit ? WORKTREE_GITDIR.exec(dotGit)?.[1] : undefined
   if (checkout) return trimTrailingSeparators(resolve(folder, checkout))

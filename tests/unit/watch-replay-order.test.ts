@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { HostEvent } from '@solus/contracts/host-events'
 import { DatabaseSync } from './helpers/bun-sqlite'
+import { NO_EXCHANGES } from './helpers/session-handler-orchestration'
 
 mock.module('node:sqlite', () => ({ DatabaseSync }))
 
@@ -61,7 +62,7 @@ describe('watchSession', () => {
     const handlers = new Map<string, Handler>()
     const server = { register: (name: string, handler: Handler) => handlers.set(name, (args, ctx) => handler(args, withActor(ctx as never))) } as never
     registerSessionHandlers(server, {
-      sessionRuntime, clientEvents: registry, orchestrator: { mayAnswer: () => true }, agentIdFromContext: () => 'claude-code',
+      sessionRuntime, clientEvents: registry, ...NO_EXCHANGES, agentIdFromContext: () => 'claude-code',
     } as never)
 
     await handlers.get('watchSession')!([{ sessionId: 's1', attachRuntime: true }], { clientId: 'ws:phone', principal: { kind: 'owner' } })

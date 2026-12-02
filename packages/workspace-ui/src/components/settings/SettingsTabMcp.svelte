@@ -47,6 +47,7 @@
   import { McpCatalog } from "./lib/mcp-catalog.svelte";
   import type { ConnectRequest } from "./lib/mcp-connect.svelte";
   import { catalogCountText, customUrlProblem, IntegrationLabels, urlHost } from "./lib/integration-labels";
+  import { isAtlassianRovoAddress, isCliIntegration } from "./atlassian-cli/lib/cli-setup-steps";
   import { wordsMatch } from "./lib/settings-search";
   import { toasts } from "../../lib/toasts";
   import solusIcon from "../../../../../resources/icon.iconset/icon_32x32@2x.png";
@@ -99,6 +100,8 @@
   /** The servers of the scope: every one for all projects, else the ones that can join the runs of its project or codebase. */
   const installed = $derived(mcpServersInScope(allInstalled, scope));
   const installedByUrl = $derived(new Map(installed.map((integration) => [integration.url, integration])));
+  /** The Atlassian CLI server of the scope, when the person added it: the second method of the Atlassian entry. */
+  const cliServer = $derived(installed.find(isCliIntegration));
   const visibleInstalled = $derived(
     installed.filter((integration) => !catalog.query.trim() || wordsMatch(catalog.query, [integration.name, integration.slug, urlHost(integration.url), integration.launch?.command ?? ""])),
   );
@@ -286,12 +289,14 @@
 
 {#snippet entryAction(name: string, url: string, icon: string | undefined, authHelp: string | undefined)}
   {@const integration = installedByUrl.get(url)}
-  {#if integration && isReady(integration)}
+  <!-- Atlassian is one entry with two connection methods (docs/plans/atlassian-cli-server.md decision 1): it is connected through either. -->
+  {@const hasConnectionMethods = isAtlassianRovoAddress(url)}
+  {#if (integration && isReady(integration)) || (hasConnectionMethods && cliServer && isReady(cliServer))}
     <!-- The same box as the small Connect button beside it, so the column's edge stays even. -->
     <span class="flex h-7 shrink-0 items-center px-2.5 pointer-coarse:min-h-11" title="Connected"><Check size={16} strokeWidth={2.5} class="text-(--solus-status-complete)" aria-hidden="true" /><span class="sr-only">Connected</span></span>
   {:else}
     <Button variant="outline" size="sm" class="shrink-0 border-border/70 text-workspace-chrome shadow-xs pointer-coarse:min-h-11" disabled={isOffline}
-      onclick={() => { connectRequest = withScope({ name: integration?.name ?? name, url, icon, integrationId: integration?.id, authHelp }); }} aria-label="Connect {name}">Connect</Button>
+      onclick={() => { connectRequest = withScope({ name: integration?.name ?? name, url, icon, integrationId: integration?.id, authHelp, asksConnectionMethod: hasConnectionMethods || undefined }); }} aria-label="Connect {name}">Connect</Button>
   {/if}
 {/snippet}
 

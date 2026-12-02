@@ -6,6 +6,7 @@ import { shutdownAnalytics } from '@solus/server/analytics'
 import { shutdownOtel } from '@solus/server/otel'
 import { coerceGitCredentialAction, runGitCredentialHelper, useServerEntry, type GitCredentialAction, type GitCredentialSource } from '@solus/server/providers/github/git-credential'
 import { bestEndpoint, extractGitCredentialAction, formatPairBlock, hostForUrl, parseFlags, parsePort } from '@solus/contracts/entrypoint'
+import { LINK_CODE_ENV, type HostRegistration } from '@solus/contracts/uplink'
 import type { BootCore } from '@solus/server/boot-core'
 
 const log = createLogger('main', 'standalone')
@@ -96,6 +97,59 @@ function credentialSourceOf(args: StandaloneArgs): GitCredentialSource {
   return { kind: 'host' }
 }
 
+/**
+ * On a fresh host with a boot link code, begin enrollment before importing bootCore so
+ * ES256 key generation and POST /v1/hosts/enroll overlap with loading bootCore and plugins.
+ */
+async function startEarlyBootEnrollment(): Promise<{ pending: Promise<HostRegistration | null> | undefined }> {
+  if (!process.env[LINK_CODE_ENV]?.trim()) return { pending: undefined }
+  const [
+    { existsSync },
+    { solusDir },
+    { otherServerOnDataFolder },
+    { readBootLinkCode },
+    { enrollAtBoot, readStoredCloudMachine },
+    { adoptRegistration },
+    { getInstallationId },
+    { hostDisplayName },
+    { hostOperatingSystem },
+  ] = await Promise.all([
+    import('fs'),
+    import('@solus/server/platform/paths'),
+    import('@solus/server/host/server-lock'),
+    import('@solus/server/host/boot-link-code'),
+    import('@solus/server/host/host-registration'),
+    import('@solus/server/host/machine-kind'),
+    import('@solus/server/admission/auth'),
+    import('@solus/server/platform/host-display-name'),
+    import('@solus/server/platform/host-operating-system'),
+  ])
+  // Only enroll ahead of bootCore when no other server holds the folder and no SQLite DB exists yet;
+  // an existing DB defers to bootServer so `hasSessionRecords()` checks it after opening.
+  if (await otherServerOnDataFolder() || existsSync(join(solusDir(), 'solus.db'))) return { pending: undefined }
+  const code = readBootLinkCode()
+  if (!code) return { pending: undefined }
+  adoptRegistration(readStoredCloudMachine())
+  let dispatchStarted!: () => void
+  const requestDispatched = new Promise<void>((resolve) => { dispatchStarted = resolve })
+  const fetchAndSignal = (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    dispatchStarted()
+    return fetch(input, init)
+  }
+  const enrollment = enrollAtBoot({
+    code,
+    machine: { installationId: getInstallationId(), label: hostDisplayName(), os: hostOperatingSystem() },
+    holdsWork: async () => false,
+    fetchImpl: fetchAndSignal,
+  })
+  // Suppress unhandled rejection if bootCore throws before bootServer awaits startupEnrollment.
+  const settled = enrollment.catch(() => {})
+  await Promise.race([requestDispatched, settled])
+  await new Promise<void>((resolve) => setImmediate(resolve))
+  // Return inside an object so the async function does not unwrap and await `enrollment`.
+  return { pending: enrollment }
+}
+
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2))
   if (args.dataDir) process.env.SOLUS_DATA_DIR = args.dataDir
@@ -127,6 +181,8 @@ async function main(): Promise<void> {
     }
     return
   }
+
+  const { pending: startupEnrollment } = await startEarlyBootEnrollment()
 
   const [{ bootCore }, auth, { listReachableEndpoints }, { machineKind }, { isApiMode }] = await Promise.all([
     import('@solus/server/boot-core'),
@@ -164,6 +220,7 @@ async function main(): Promise<void> {
     host: args.host,
     port: args.port,
     staticDir: join(__dirname, '../client'),
+    startupEnrollment,
   })
 
   // This process is not Electron, so it has no Chromium of its own to host a

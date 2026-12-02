@@ -67,7 +67,7 @@ beforeAll(async () => {
     readExchange: (sender, exchangeId) => sender === 'solus-parent' && exchangeId === 'saved-result' ? {
       exchangeId, kind: 'prompt', senderSessionId: sender,
       targetSessionId: 'solus-peer', provider: 'codex', notify: true,
-      state: 'settled', outcome: 'completed', outputs: [], notices: [], revising: false,
+      state: 'settled', outcome: 'completed', outputs: [], notices: [], revising: false, answers: [], stops: 0,
       dispatchedAt: 1, deliveryState: 'queued',
       report: { messageId: exchangeId, sessionId: 'solus-peer', status: 'completed', outputs: [], reply: savedReply },
     } : undefined,

@@ -20,9 +20,6 @@ import { createLogger } from '../../logger'
 const log = createLogger('main', 'folio-handlers')
 
 export function registerFolioHandlers(server: SolusServer, deps: { shares?: ShareManager } = {}): void {
-  server.register('readWorkGoogleComments', (args, ctx) => readWorkExternalComments(recordScopeOf(ctx.principal), args[0]))
-  server.register('refreshWorkGoogleComments', (args, ctx) => refreshWorkExternalComments(recordScopeOf(ctx.principal), args[0]))
-  server.register('sendWorkGoogleComment', (args, ctx) => sendWorkExternalComment(recordScopeOf(ctx.principal), args[0], args[1]))
   server.register('readWorkExternalComments', (args, ctx) => readWorkExternalComments(recordScopeOf(ctx.principal), args[0]))
   server.register('refreshWorkExternalComments', (args, ctx) => refreshWorkExternalComments(recordScopeOf(ctx.principal), args[0]))
   server.register('sendWorkExternalComment', (args, ctx) => sendWorkExternalComment(recordScopeOf(ctx.principal), args[0], args[1]))

@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { Plus, Power } from "@lucide/svelte";
+  import { CircleArrowUp, Plus, Power } from "@lucide/svelte";
+  import { serverUpdateStepLine } from "@solus/client-core/server-update-steps";
   import HostOperatingSystemIcon from "../servers/HostOperatingSystemIcon.svelte";
   import FleetLoadRing from "./FleetLoadRing.svelte";
   import HostStateIcon from "./HostStateIcon.svelte";
@@ -12,7 +13,10 @@
    *  selected card opens it, and Shift-click adds it to the hosts picked for an
    *  introduction. The
    *  outline repeats its state without color: dashed when it does not answer,
-   *  dotted while it reconnects. The handle beside a host of yours drags onto
+   *  dotted while it reconnects. A host with a release to install shows the
+   *  update icon beside its name. While Solus updates it, the ring fills with
+   *  the update and the line under the name says the step, and the outline
+   *  stays calm: the restart takes the host away on purpose. The handle beside a host of yours drags onto
    *  another host to introduce the two. */
   interface Props {
     machine: FleetMachine;
@@ -40,7 +44,9 @@
 
   let { machine, at, width, isDimmed, isFaded, isSelected, isPicked, isCurrent, canIntroduce, dropState, isDragSource, onPoint, onSelect, onStart, onHandleDown }: Props = $props();
 
-  const tone = $derived(toneOf(machine.state));
+  // An update restarts the host; that is not a problem to show.
+  const tone = $derived(machine.update ? "ok" : toneOf(machine.state));
+  const stateLabel = $derived(machine.update ? serverUpdateStepLine(machine.update) : machine.problem?.label ?? machine.state);
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -60,28 +66,32 @@
   style:height="{CARD_HEIGHT}rem"
   style:opacity={isDimmed ? 0.35 : isFaded ? 0.45 : tone === "off" ? 0.75 : 1}
 >
-  {#if machine.hasUpdate}
-    <span class="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-(--solus-status-running)" title="Update available"></span>
-  {/if}
-  <FleetLoadRing cpu={machine.cpu} {tone}>
+  <FleetLoadRing cpu={machine.cpu} {tone} updateProgress={machine.update?.fraction}>
     <HostOperatingSystemIcon os={machine.os} cloud={machine.isCloud} size={13} />
   </FleetLoadRing>
   <div class="flex min-w-0 flex-1 flex-col gap-0.5">
-    <button
-      type="button"
-      data-fleet-stop
-      tabindex={isCurrent ? 0 : -1}
-      aria-pressed={isSelected}
-      aria-label="{machine.label}, {machine.problem?.label ?? machine.state}{isPicked ? ', picked' : ''}"
-      onclick={(event) => onSelect(machine.serverId, event.shiftKey)}
-      onfocus={() => onPoint(machine.serverId)}
-      onblur={() => onPoint(null)}
-      class="truncate text-left text-[0.8125rem] font-medium outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-ring"
-    >
-      {machine.label}
-    </button>
     <div class="flex min-w-0 items-center gap-1.5">
-      {#if machine.state === "stopped" && machine.hasManagedCompute}
+      <button
+        type="button"
+        data-fleet-stop
+        tabindex={isCurrent ? 0 : -1}
+        aria-pressed={isSelected}
+        aria-label="{machine.label}, {stateLabel}{machine.hasUpdate ? ', update available' : ''}{isPicked ? ', picked' : ''}"
+        onclick={(event) => onSelect(machine.serverId, event.shiftKey)}
+        onfocus={() => onPoint(machine.serverId)}
+        onblur={() => onPoint(null)}
+        class="min-w-0 truncate text-left text-[0.8125rem] font-medium outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-ring"
+      >
+        {machine.label}
+      </button>
+      {#if machine.hasUpdate}<span class="ml-auto"><HostStateIcon state="update" size={12} /></span>{/if}
+    </div>
+    <div class="flex min-w-0 items-center gap-1.5">
+      {#if machine.update}
+        <span title={stateLabel} class="inline-flex min-w-0 items-center gap-1 text-chrome-dense font-medium tabular-nums text-(--solus-status-running)">
+          <CircleArrowUp size={13} class="shrink-0" /><span class="truncate">{machine.update.current}</span>
+        </span>
+      {:else if machine.state === "stopped" && machine.hasManagedCompute}
         <button
           type="button"
           tabindex="-1"

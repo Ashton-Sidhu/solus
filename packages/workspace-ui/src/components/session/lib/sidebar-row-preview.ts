@@ -144,7 +144,9 @@ function sampleTask(state: SampleState, work: SampleWork, now: number): SidebarS
     branchName: work.branch,
     serverId: null,
     unread: state.unread === true,
-    createdAt: 0,
+    // For the tooltip's Started and Folder lines.
+    createdAt: now - 3 * 60 * MINUTE,
+    worktreePath: `~/code/${work.project}`,
     runStartedAt: running ? now - 4 * MINUTE : 0,
     lifecycle: 'active',
     completedAt: 0,

@@ -9,7 +9,7 @@ import type { ManagedHostLifecycle } from '@solus/contracts/uplink'
  * host added elsewhere. Both run only while the window is active.
  */
 export const DIRECTORY_REFRESH_MS = 60_000
-export const DIRECTORY_SETTLING_REFRESH_MS = 10_000
+export const DIRECTORY_SETTLING_REFRESH_MS = 1_500
 /** A window that gets focus reads the directory, unless a read was this recent. */
 export const DIRECTORY_FOCUS_GAP_MS = 15_000
 

@@ -2,16 +2,17 @@
   import { ChevronDown as CaretDownIcon, GripVertical as GripIcon, MoveHorizontal as SpaceIcon } from "@lucide/svelte";
   import type { Component } from "svelte";
   import * as DropdownMenu from "../ui/dropdown-menu";
-  import type { SidebarRowItemForm, SidebarRowToken } from "./lib/sidebar-row-layout";
+  import type { SidebarRowItemForm } from "./lib/sidebar-row-layout";
 
   /**
    * One item of the row layout editor's lanes. The chip is the drag handle and
    * takes the arrow keys; an item with more than one look carries its form
    * menu on its right edge, past a hairline. A spacer is drawn as the space it
    * makes: a dashed chip that stretches to fill its line, as it does in the row.
+   * The hover action and tooltip lanes use the same chip, without forms.
    */
   interface Props {
-    token: SidebarRowToken;
+    token: { readonly id: string; readonly key: string; readonly form: SidebarRowItemForm | null };
     label: string;
     /** The handle's accessible name: the item, its lane, and its place. */
     ariaLabel: string;

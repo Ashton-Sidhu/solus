@@ -96,10 +96,20 @@ export const remoteIntegrationAuthSchema = z.discriminatedUnion('kind', [noAuthS
 export type RemoteIntegrationAuth = z.infer<typeof remoteIntegrationAuthSchema>
 
 /**
+ * A Solus MCP server that runs a vendor's CLI on the host
+ * (docs/plans/atlassian-cli-server.md): the CLI holds the person's sign-in in
+ * its own folder on that host. The connection is set up in steps of its own
+ * (install, sign in, choose a site), not through the connect flow of the
+ * other kinds, and it stays on the host it was made on.
+ */
+const cliAuthSchema = z.object({ kind: z.literal('cli') }).strict()
+
+/**
  * How an integration authenticates: a remote kind, `headers` for a server at a
  * URL that takes the person's headers, or `env` for a `stdio` integration
- * (mcp-first-class.md §7.1). `headers` and `env` hold names only. The values
- * are each person's connection, in the vault on the host.
+ * (mcp-first-class.md §7.1), or `cli` for a server that runs a vendor's CLI.
+ * `headers` and `env` hold names only. The values are each person's
+ * connection, in the vault on the host.
  */
 export const integrationAuthSchema = z.discriminatedUnion('kind', [
   noAuthSchema,
@@ -107,6 +117,7 @@ export const integrationAuthSchema = z.discriminatedUnion('kind', [
   bearerAuthSchema,
   headersAuthSchema,
   z.object({ kind: z.literal('env'), names: integrationEnvNamesSchema.refine((names) => names.length > 0, 'Name at least one environment variable') }),
+  cliAuthSchema,
 ])
 export type IntegrationAuth = z.infer<typeof integrationAuthSchema>
 
@@ -951,6 +962,11 @@ export const integrationConnectStartResultSchema = z.discriminatedUnion('kind', 
    * and `values`. A saved value is never read back.
    */
   z.object({ kind: z.literal('env'), integrationId: z.string().min(1), accountId: z.string().min(1).optional(), names: z.array(z.string().min(1)) }),
+  /**
+   * A `cli` integration (docs/plans/atlassian-cli-server.md §13): its setup has
+   * steps of its own, which the client reads and drives with `integrationCliSetup`.
+   */
+  z.object({ kind: z.literal('cli'), integrationId: z.string().min(1) }),
   z.object({ kind: z.literal('connected'), connection: integrationConnectionSchema }),
 ])
 export type IntegrationConnectStartResult = z.infer<typeof integrationConnectStartResultSchema>

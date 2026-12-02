@@ -328,6 +328,7 @@ export class TranscriptModel {
       row = { ...row, toolInput: JSON.stringify(body.input) }
     }
     if (row.activity?.kind === 'mcp_app') return this.addMcpApp(row.activity, false)
+    if (row.activity?.kind === 'browser_captured' || row.activity?.kind === 'browser_recorded') return this.addBrowserCapture(row.activity, false)
     if (row.activity?.kind === 'worktree_offered') return this.addWorktreeOffer(row.activity, false)
     if (row.activity?.kind === 'agent_switched' || row.activity?.kind === 'forked') return this.addDivider(row.activity, false)
     if (row.activity?.kind === 'stopped' || row.activity?.kind === 'claude_auto_fallback') return this.addSessionEvent(row.activity, false)
@@ -1214,6 +1215,7 @@ export class TranscriptModel {
   /** A live activity of a kind the feed shows. */
   private applyActivity(activity: Activity): void {
     if (activity.kind === 'mcp_app') this.addMcpApp(activity, true)
+    else if (activity.kind === 'browser_captured' || activity.kind === 'browser_recorded') this.addBrowserCapture(activity, true)
     else if (activity.kind === 'worktree_offered') this.addWorktreeOffer(activity, true)
     else if (activity.kind === 'worktree_offer_decided') this.setWorktreeOfferResolution(activity.offerId, activity.resolution)
     else if (activity.kind === 'agent_switched' || activity.kind === 'forked') this.addDivider(activity, true)
@@ -1229,6 +1231,22 @@ export class TranscriptModel {
       ? `Stopped by ${activity.by.title ?? 'an agent'}`
       : activity.by.kind === 'user' ? `Stopped by ${activity.by.user.displayName}` : 'Stopped'
     const item: TranscriptItem = { kind: 'notice', id, text, tone: 'info' }
+    if (append) {
+      this.finishStream()
+      this.append(item)
+    } else {
+      this.items.set(id, item)
+    }
+    return id
+  }
+
+  /** A browser capture the host kept: the same card live and in history. */
+  private addBrowserCapture(activity: Extract<Activity, { kind: 'browser_captured' | 'browser_recorded' }>, append: boolean): string | null {
+    const id = `activity:${activity.id}`
+    if (this.items.has(id)) return null
+    const item: TranscriptItem = activity.kind === 'browser_captured'
+      ? { kind: 'browser_snapshot', id, snapshot: activity.snapshot }
+      : { kind: 'browser_recording', id, recording: activity.recording }
     if (append) {
       this.finishStream()
       this.append(item)

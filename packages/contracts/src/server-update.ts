@@ -13,6 +13,9 @@ export const serverUpdateOperationSchema = z.object({
   version: z.string().regex(/^\d+\.\d+\.\d+$/),
   phase: z.enum(['waiting', 'downloading', 'restarting', 'succeeded', 'failed', 'cancelled']),
   message: z.string().optional(),
+  /** How much of the release archive is downloaded, 0 to 1, while `phase` is `downloading`.
+   *  Absent before the size is known, and from a host whose supervisor does not report it. */
+  progress: z.number().min(0).max(1).optional(),
 })
 export type ServerUpdateOperation = z.infer<typeof serverUpdateOperationSchema>
 export interface ServerUpdateSupport {

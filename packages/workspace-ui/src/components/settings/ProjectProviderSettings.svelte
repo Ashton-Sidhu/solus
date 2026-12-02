@@ -35,7 +35,10 @@
         {#snippet control()}<SettingsSelect disabled={view.saving} options={[{ value: "inherit", label: "Inherit host setting" }, { value: "enabled", label: "Enabled for this project" }, { value: "disabled", label: "Disabled for this project" }]} value={override?.enabled[instance.id] === undefined ? "inherit" : override.enabled[instance.id] ? "enabled" : "disabled"} onSelect={(value) => save({ kind: "enabled", instanceId: instance.id, enabled: value === "inherit" ? null : value === "enabled" })} ariaLabel="Project availability for {instance.displayName}" />{/snippet}
       </SettingsRow>
     {/each}
-    <SettingsRow label="Reset provider overrides" description="Use your host's instance choices and enablement for this project.">
+    <SettingsRow label="Claude auto memory" description="Claude's notes across sessions in this project. CLAUDE.md files still load.">
+      {#snippet control()}<SettingsSelect disabled={view.saving} options={[{ value: "inherit", label: "Inherit host setting" }, { value: "default", label: "Use Claude's setting" }, { value: "off", label: "Off for this project" }]} value={override?.claudeAutoMemory ?? "inherit"} onSelect={(value) => save({ kind: "claudeAutoMemory", autoMemory: value === "inherit" ? null : value })} ariaLabel="Project Claude auto memory" />{/snippet}
+    </SettingsRow>
+    <SettingsRow label="Reset provider overrides" description="Use your host's instance choices, enablement, and auto memory for this project.">
       {#snippet control()}<Button variant="outline" size="sm" class="pointer-coarse:min-h-11" disabled={!override || view.saving} onclick={() => save({ kind: "reset" })}>Reset to host settings</Button>{/snippet}
     </SettingsRow>
   {/if}

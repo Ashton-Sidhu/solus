@@ -117,8 +117,6 @@ export interface ConversationDeps {
   runSettings(): Promise<RunSettings>
   /** Keeps a model's chosen options as the person's own for next time. */
   saveModelOptions?(provider: AgentId, model: string, options: ModelOptions): void
-  /** The person's "name new sessions" setting; absent never names one. */
-  autoRenameSessions?(): boolean
   organizationId(): string | null
   uuid(): string
   /** Reads and sends picked files; absent where attaching is not offered. */
@@ -132,7 +130,7 @@ export interface ConversationDeps {
 }
 
 /** The events that change what the run or the queue of a conversation shows: its listeners are told at once. */
-const RUN_CHANGING_EVENTS: ReadonlySet<WireNormalizedEvent['type']> = new Set(['session_queue', 'provider_switch_applied', 'activity', 'session_codebase', 'session_continuation'])
+const RUN_CHANGING_EVENTS: ReadonlySet<WireNormalizedEvent['type']> = new Set(['session_queue', 'activity', 'session_codebase', 'session_continuation'])
 
 /** The outbox queue of one conversation. Forgetting a host removes every
  *  queue under `conversationOutboxPrefix(hostId)`. */
@@ -279,8 +277,6 @@ export class ConversationController {
   private held: WireNormalizedEvent[] | null = null
   private bufferedCursor?: string
   private appliedCursor?: string
-  /** The prompt that started a new session, until the host names the session from it. */
-  private openingPrompt: string | null = null
   private watching = false
   /** A watch sent beside a prompt, until its reply comes. */
   private watchBesidePrompt: Promise<void> | null = null
@@ -361,7 +357,6 @@ export class ConversationController {
     this.cleanups.push(connection.events.subscribe('session.titleChanged', (payload) => {
       if (payload.sessionId !== this.run.sessionId) return
       this.run.title = payload.title
-      this.openingPrompt = null
       this.flush(true)
     }))
     // The event carries no person's key, so the person's own status is read again.
@@ -1153,7 +1148,6 @@ export class ConversationController {
     if (options.permissionMode) this.run.permissionMode = options.permissionMode
     this.attachments = []
     this.uploads = []
-    if (!this.started && !this.run.agentSessionId && prompt && this.openingPrompt === null) this.openingPrompt = prompt
     this.presentPendingText()
     const waitsForTurn = busy || this.queue.entries.length > 0 || this.queue.held
     if (options.pendingMessage && !waitsForTurn && !attachments.length && !waiting.length) {
@@ -1214,7 +1208,6 @@ export class ConversationController {
           if (this.pendingText?.messageId === clientPromptId) this.pendingText = null
           this.model.dropOptimisticUser(clientPromptId)
           this.attachments = [...ready, ...this.attachments]
-          if (this.openingPrompt === prompt) this.openingPrompt = null
           if (this.model.status === 'connecting') this.model.setStatus(statusBefore)
           this.flush(true)
           throw error
@@ -1250,7 +1243,6 @@ export class ConversationController {
     if (this.closed) return null
     if (uploaded.length < landed.length) {
       this.model.dropOptimisticUser(clientPromptId)
-      if (this.openingPrompt === prompt) this.openingPrompt = null
       if (this.model.status === 'connecting') this.model.setStatus(statusBefore)
       this.attachments = [...all, ...this.attachments]
       this.model.addNotice('The message was not sent because an attachment did not upload.', 'error')
@@ -1270,7 +1262,7 @@ export class ConversationController {
     delivery: 'queue' | 'steer' | undefined,
   ): Promise<void> {
     const hostReadsImageRefs = attachments.some((attachment) => attachment.kind === 'image')
-      && hasHostCapability(await this.deps.connection.facts.when('capabilities'), 'promptImageRefs')
+      && hasHostCapability(await this.deps.connection.facts.when('capabilities'), 'attachUpload')
     const composed = composePrompt(prompt, attachments, hostReadsImageRefs)
     const saved = this.deps.outbox.enqueue(this.outboxKey, {
       clientPromptId,
@@ -1391,7 +1383,7 @@ export class ConversationController {
         signal: upload.abort?.signal,
         checkAccess,
         stage: true,
-        streamImages: hasHostCapability(capabilities, 'attachStreamUpload') && hasHostCapability(capabilities, 'promptImageRefs'),
+        streamImages: hasHostCapability(capabilities, 'attachStreamUpload') && hasHostCapability(capabilities, 'attachUpload'),
         uuid: () => upload.id!,
       })
       await before
@@ -1426,7 +1418,7 @@ export class ConversationController {
     if (!refsOnHost(refs, this.hostId)) return false
     // An image without its bytes reaches the agent only as a ref the host reads.
     if (refs.some((ref) => ref.type === 'image')
-      && !hasHostCapability(await this.deps.connection.facts.when('capabilities'), 'promptImageRefs')) return false
+      && !hasHostCapability(await this.deps.connection.facts.when('capabilities'), 'attachUpload')) return false
     if (this.closed) return false
     this.attachments = [...this.attachments, ...referencedAttachments(refs, this.deps.uuid)]
     this.flush(true)
@@ -1590,7 +1582,7 @@ export class ConversationController {
     const snapshot = await this.deps.connection.api.sessionQueueChange(this.context(), mutation)
     if (this.closed || this.queue !== previous) return
     this.queue = snapshot
-    this.model.setQueued(snapshot.entries.filter(entry => entry.kind !== 'provider_switch'))
+    this.model.setQueued(snapshot.entries)
     this.flush(true)
   }
 
@@ -1635,7 +1627,7 @@ export class ConversationController {
     if (problem) throw new Error(problem)
     const checkAccess = this.attachmentAccessCheck()
     const capabilities = this.deps.connection.facts.value('capabilities')
-    const streamImages = hasHostCapability(capabilities, 'attachStreamUpload') && hasHostCapability(capabilities, 'promptImageRefs')
+    const streamImages = hasHostCapability(capabilities, 'attachStreamUpload') && hasHostCapability(capabilities, 'attachUpload')
     const result: (QueueAttachment & { hostPath: string })[] = []
     for (const file of files) {
       const attachment = await uploadAttachment(file, { api: this.deps.connection.api, ctx: this.uploadContext(),
@@ -1799,10 +1791,7 @@ export class ConversationController {
       this.held.push(event)
       return
     }
-    if (event.type === 'session_init') {
-      this.run.agentSessionId = event.sessionId
-      void this.nameSession(event.sessionId)
-    }
+    if (event.type === 'session_init') this.run.agentSessionId = event.sessionId
     if (event.type === 'error' && event.kind === 'auth') this.offerSignInAgain()
     this.followSessionCodebase(event)
     if (event.type === 'session_continuation') this.continuation = event.continuation
@@ -1810,19 +1799,10 @@ export class ConversationController {
     if (event.type === 'permission_mode_changed') this.run.permissionMode = event.permissionMode
     if (event.type === 'session_queue') {
       this.queue = { held: event.held, entries: event.entries }
-      this.model.setQueued(event.entries.filter((entry) => entry.kind !== 'provider_switch'))
+      this.model.setQueued(event.entries)
     }
     // The host handed the thread to another provider when a prompt asked for it.
     if (event.type === 'activity' && event.activity.kind === 'agent_switched') this.followThread(event.activity.provider, event.activity.model)
-    // An older host's queued switch ran (a client that still queues one).
-    if (event.type === 'provider_switch_applied') {
-      this.threadProvider = event.provider
-      this.run.provider = event.provider
-      this.run.preferredModel = event.modelConfig.modelId
-      this.run.reasoningEffort = event.modelConfig.reasoningEffort
-      this.run.contextWindow = event.modelConfig.contextWindow
-      if (event.result) this.run.agentSessionId = event.result.restoredSessionId ?? null
-    }
     if (event.type === 'turn_settled' && !this.settledTurnIds.has(event.turnId)) {
       this.settledTurnIds.add(event.turnId)
       this.deps.runHosts?.noteTurnSettled(this.hostId, this.run.sessionId)
@@ -2159,27 +2139,6 @@ export class ConversationController {
   private setPhase(phase: ConversationPhase): void {
     this.phase = phase
     this.deps.onChange({ items: [], order: false, meta: true })
-  }
-
-  /**
-   * Names a session this device started from its opening prompt, as desktop
-   * does (`session-metadata.svelte.ts`), on an older host only: a current host
-   * names each new session itself. The session's provider id must exist to
-   * hang the name on. Once only, and never over a name the session already
-   * has. Silent on failure: the prompt-derived title stays.
-   */
-  private async nameSession(agentSessionId: string): Promise<void> {
-    const prompt = this.openingPrompt
-    this.openingPrompt = null
-    if (!prompt || this.run.title || !this.deps.autoRenameSessions?.()) return
-    if (hasHostCapability(await this.deps.connection.facts.when('capabilities'), 'namesNewSessions')) return
-    const { api } = this.deps.connection
-    const metadata = await api.generateSessionMetadata(prompt, this.run.workingDirectory, { sessionId: agentSessionId }).catch(() => null)
-    // Renamed by hand, or resumed into another provider thread, meanwhile.
-    if (!metadata || this.run.title || this.run.agentSessionId !== agentSessionId) return
-    this.run.title = metadata.title
-    this.flush(true)
-    await api.setSessionTitle(this.run.sessionId, metadata.title, 'generated', metadata.description).catch(() => undefined)
   }
 
   private flush(meta = false): void {

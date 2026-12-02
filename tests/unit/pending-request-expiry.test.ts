@@ -8,6 +8,7 @@ import type { AgentBackend, PermissionResponder, RunHandle } from '@solus/server
 import type { AgentRunRequest, AgentRunSessionState } from '@solus/server/execution/agents/agent-runner'
 import type { AgentId, AgentMetadata, NormalizedEvent, PermissionRequest, QuestionRequest, Session, SessionRunInput, Tab } from '@solus/contracts/types'
 import type { Principal } from '@solus/server/admission/principal'
+import { NO_EXCHANGES } from './helpers/session-handler-orchestration'
 
 mock.module('node:sqlite', () => ({ DatabaseSync }))
 
@@ -176,7 +177,7 @@ for (const provider of ['claude-code', 'codex'] as const) {
         type Handler = (args: unknown[], ctx: { clientId: string; principal: Principal }) => Promise<unknown>
         const handlers = new Map<string, Handler>()
         const server = { register: (name: string, handler: Handler) => handlers.set(name, (args, ctx) => handler(args, withActor(ctx))) } as never
-        registerSessionHandlers(server, { sessionRuntime: plane, orchestrator: { mayAnswer: () => true }, agentIdFromContext: () => provider } as never)
+        registerSessionHandlers(server, { sessionRuntime: plane, ...NO_EXCHANGES, agentIdFromContext: () => provider } as never)
         const caller = { clientId: 'ws:owner', principal: OWNER }
         const ctx = { session: { sessionId: sessionId } }
 

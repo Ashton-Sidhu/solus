@@ -35,8 +35,11 @@ export function readyToolsText(count: number): string {
  * A server without sign-in goes straight to its tools. A command starts on its
  * own form (`command`), then goes to its tools (mcp-first-class.md §7.7). A
  * server the person adds by its address starts on the address form (`address`).
+ * The Atlassian entry starts on its connection method (`method`), and a server
+ * that runs a vendor's CLI has the steps of its setup in place of a sign-in
+ * (`cli`, docs/plans/atlassian-cli-server.md §13).
  */
-export type ConnectStep = 'source' | 'address' | 'adding' | 'command' | 'oauth-client' | 'sign-in' | 'tools'
+export type ConnectStep = 'source' | 'address' | 'method' | 'adding' | 'command' | 'oauth-client' | 'cli' | 'sign-in' | 'tools'
 
 export interface IntegrationStatusText {
   text: string
@@ -113,8 +116,9 @@ export type OAuthClientText =
  */
 export class IntegrationLabels extends IntegrationSignIn {
   /** Where the connect dialog stands once the host has the record. */
-  connectStep(connection: IntegrationConnection | null): Exclude<ConnectStep, 'source' | 'adding' | 'command'> {
+  connectStep(connection: IntegrationConnection | null): Extract<ConnectStep, 'oauth-client' | 'cli' | 'sign-in' | 'tools'> {
     if (this.canListTools(connection)) return 'tools'
+    if (this.integration.auth.kind === 'cli') return 'cli'
     return this.needsOwnerClient ? 'oauth-client' : 'sign-in'
   }
 

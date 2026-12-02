@@ -7,10 +7,12 @@
     request: HostMediaRequest | null;
     label: string;
     poster?: string;
+    /** Width over height of the slot, when the video's shape is known. */
+    aspectRatio?: number;
     class?: string;
   }
 
-  let { request, label, poster, class: className }: Props = $props();
+  let { request, label, poster, aspectRatio, class: className }: Props = $props();
   const media = new HostMediaUrl(() => request);
 </script>
 
@@ -18,6 +20,7 @@
   src={media.url}
   {label}
   {poster}
+  {aspectRatio}
   sourceFailed={media.hasFailed}
   onRetry={() => media.retry()}
   class={className}

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { CompletionContext } from "@codemirror/autocomplete";
 import { EditorState } from "@codemirror/state";
 import { THEME_COLOR_TOKENS, THEME_CSS_HOOKS } from "@solus/contracts/theme-css";
+import type { SwatchCompletion } from "@solus/workspace-ui/components/code-editor/lib/completion-swatch";
 import { themeCssCompletion } from "@solus/workspace-ui/components/settings/lib/theme-css-completion";
 
 /**
@@ -28,6 +29,13 @@ describe("tokens", () => {
     expect(offered?.labels).toEqual(THEME_COLOR_TOKENS.map((entry) => entry.token));
     const result = themeCssCompletion(new CompletionContext(EditorState.create({ doc: "--" }), 2, false));
     expect(result?.options.find((option) => option.label === "--solus-accent")?.detail).toBe("accent: links, primary buttons, focus");
+  });
+
+  test("each token previews its own live color, and a selector previews none", () => {
+    const at = (doc: string) => themeCssCompletion(new CompletionContext(EditorState.create({ doc }), doc.length, false));
+    const tokens = at("--")?.options as SwatchCompletion[];
+    expect(tokens.map((option) => option.swatch)).toEqual(THEME_COLOR_TOKENS.map((entry) => `var(${entry.token})`));
+    expect((at("[")?.options as SwatchCompletion[]).every((option) => option.swatch === undefined)).toBe(true);
   });
 
   test("inside var(), the same tokens", () => {

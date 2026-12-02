@@ -12,9 +12,6 @@ import { findSession, getSessionController, refusalOf } from './session-tools'
  * resumes it. Sessions on this host only.
  */
 
-/** The queue changes an agent sends. The deprecated provider switch needs a client's run input. */
-export type AgentQueueMutation = Exclude<SessionQueueMutation, { kind: 'switch' }>
-
 const ACTIONS = ['list', 'read', 'edit', 'cancel', 'move', 'steer', 'resume'] as const
 const LIST_TEXT_CHARS = 200
 const READ_TEXT_CHARS = 16_000
@@ -69,7 +66,7 @@ async function queueTarget(input: QueueInput, callerSessionId: string): Promise<
   return { sessionId, label: sessionId === callerSessionId ? 'this session' : `session ${sessionId}` }
 }
 
-function mutationFor(input: QueueInput): AgentQueueMutation | { error: string } {
+function mutationFor(input: QueueInput): SessionQueueMutation | { error: string } {
   if (input.action === 'resume') return { kind: 'resume' }
   if (!input.queue_id || input.revision === undefined) return { error: `${input.action} needs queue_id and revision from list.` }
   const target = { queueId: input.queue_id, revision: input.revision }
@@ -105,7 +102,6 @@ function formatQueue(queue: SessionQueueSnapshot, label: string): string {
 /** What a queued message is and why it waits, in one line. */
 function entryLine(entry: QueuedPromptSnapshot): string {
   const parts = [`queue_id=${entry.queueId}`, `revision=${entry.revision ?? 0}`]
-  if (entry.kind === 'provider_switch') parts.push('provider switch')
   if (entry.reason === 'rate_limit') {
     parts.push(entry.releaseAt ? `held by a rate limit until ${new Date(entry.releaseAt * 1000).toISOString()}` : 'held by a rate limit with no known reset')
   }

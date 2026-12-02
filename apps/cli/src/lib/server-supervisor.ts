@@ -22,6 +22,9 @@ interface SupervisorOptions {
   restartOnCrash?: boolean
 }
 
+/** The download progress that the server is told about moves in steps of 1/PROGRESS_STEPS. */
+const PROGRESS_STEPS = 50
+
 /** The wait before the first restart after a crash; it doubles up to the cap. */
 const RESTART_FIRST_MS = 2_000
 const RESTART_MAX_MS = 60_000
@@ -123,13 +126,21 @@ export async function superviseServer(options: SupervisorOptions): Promise<numbe
         operation = { ...message.operation, phase: 'downloading' }
         persist()
         publish()
-        void (options.stage ?? stageServerRelease)(options.runtimeDir, paths.installDir, operation.version).then((next) => {
+        // Each whole step is sent to the server; the receipt does not keep it.
+        const reportProgress = (fraction: number) => {
+          if (stopping || child !== launched || operation?.phase !== 'downloading') return
+          const progress = Math.floor(fraction * PROGRESS_STEPS) / PROGRESS_STEPS
+          if (progress <= (operation.progress ?? -1)) return
+          operation = { ...operation, progress }
+          publish()
+        }
+        void (options.stage ?? stageServerRelease)(options.runtimeDir, paths.installDir, operation.version, reportProgress).then((next) => {
           if (stopping || child !== launched) {
             rmSync(dirname(next), { recursive: true, force: true })
             return
           }
           staged = next
-          operation = { ...operation!, phase: 'waiting' }
+          operation = { ...operation!, phase: 'waiting', progress: undefined }
           persist()
           publish()
         }).catch((error) => {
@@ -151,7 +162,7 @@ export async function superviseServer(options: SupervisorOptions): Promise<numbe
           removeVersion(options.runtimeDir, operation.version)
         }
         paths = runtimePaths(paths.dataDir, currentVersionDir(options.runtimeDir) ?? paths.installDir)
-        fail('The new server did not start. The previous version was restored.')
+        fail('The new version did not start, so the old one is still running.')
         discardUpdateData(options.runtimeDir)
         launch()
       } else if (staged && operation && code === 0) {

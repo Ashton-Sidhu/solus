@@ -48,6 +48,17 @@ A zone with more hosts than its cards (5 for your machines, 3 for Solus Cloud,
 the zone header to show a card for each host in place, up to 40. The zone page
 (the arrow) lists all of them.
 
+## Updates
+
+A host with a Solus or agent release to install shows the update icon beside
+its name. The attention list above the map and the host's menu offer
+**Update**.
+
+While Solus updates a host, the line under its name shows the current step
+(for example, **Downloading 78%** or **Reconnecting**). The ring around the
+host fills with the whole update in place of its CPU. The card does not show
+the host as a problem while it restarts. See [Solus updates on a host](host-updates.md).
+
 ## Hosts that reach each other
 
 A person's hosts reach each other with no step: a device that is the owner of

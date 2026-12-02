@@ -18,7 +18,39 @@ branch must be checked out in the session's Git repository. Without `head`,
 the tool uses the session's current branch. The result gives the local branch
 as `headBranch` and links the pull request to the calling session.
 
+## Merge, comment, and start an agent
+
+On desktop and web, the pull request page and the docked pull request panel
+show one action capsule at the bottom of each view. The capsule has three
+parts:
+
+- **Comment** opens the comment composer. From a view other than Activity,
+  Solus first opens Activity.
+- The middle part shows the next move for the pull request, for example
+  **Squash and merge**, **Update branch**, or **Resolve conflicts with
+  agent**. A tinted part is a move that you can do. A part with colored text
+  and no tint shows a state only, for example **Checks in progress** or
+  **Merged**. The caret shows only when its menu has a choice, for example
+  another merge method or auto-merge. On a narrow pane, the move shows a short
+  label, for example **Merge**.
+- The sparkle starts an agent on the pull request. It shows when the pull
+  request has a checkout.
+
+A composer opens in the place of the capsule. When you close the composer, the
+capsule shows again. A dot on **Comment** or on the sparkle shows a draft that
+you did not send.
+
+The header shows the view tabs and one pill with the pull request number,
+**Review**, and **⋯**. The **⋯** menu has **Copy link**, **Open on GitHub**,
+and **Check out**, which opens an agent session in the checkout of the pull
+request.
+
+Review Mode does not show the capsule. It shows the move in its status card
+and keeps the comment button in the corner.
+
 ## Remove a pull request from a session
+
+The icon next to each pull request in the session menu shows its status.
 
 Use **Unlink from session** in the session's pull request menu on desktop or
 web, or **Unlink from thread** in the mobile Git sheet. Solus remembers the

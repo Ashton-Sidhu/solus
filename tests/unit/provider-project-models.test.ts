@@ -63,6 +63,10 @@ describe('project provider model choices', () => {
     const enabled = changeProjectProviderOverride(snapshot, '/repo', { kind: 'enabled', instanceId: 'work', enabled: null })
     expect(enabled).toEqual({ projectRoot: '/repo', selected: { codex: 'work' }, enabled: { codex: false } })
     expect(changeProjectProviderOverride(snapshot, '/repo', { kind: 'reset' })).toEqual({ projectRoot: '/repo', selected: {}, enabled: {} })
+    snapshot.projects[0]!.claudeAutoMemory = 'off'
+    expect(changeProjectProviderOverride(snapshot, '/repo', { kind: 'selected', provider: 'codex', instanceId: null })).toEqual({ projectRoot: '/repo', selected: {}, enabled: { codex: false, work: true }, claudeAutoMemory: 'off' })
+    expect(changeProjectProviderOverride(snapshot, '/repo', { kind: 'claudeAutoMemory', autoMemory: null })).toEqual({ projectRoot: '/repo', selected: { codex: 'work' }, enabled: { codex: false, work: true } })
+    expect(changeProjectProviderOverride(snapshot, '/repo', { kind: 'reset' })).toEqual({ projectRoot: '/repo', selected: {}, enabled: {} })
     expect(providerProjectOverride(snapshot.projects, '/repo-other')).toBeUndefined()
     expect(providerProjectOverride([{ projectRoot: 'C:\\code\\repo', selected: {}, enabled: {} }], 'c:/CODE/repo/')?.projectRoot).toBe('C:\\code\\repo')
   })

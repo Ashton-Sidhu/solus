@@ -89,6 +89,7 @@ const UNDESCRIBED_CAPABILITIES: Contracts.PullRequest['capabilities'] = {
   reviewerRequests: false,
   reviewerCandidates: false,
   labelManagement: false,
+  viewedFiles: false,
 }
 const UNDESCRIBED_PERMISSIONS: Contracts.PullRequest['viewerPermissions'] = {
   actions: [],
@@ -97,6 +98,7 @@ const UNDESCRIBED_PERMISSIONS: Contracts.PullRequest['viewerPermissions'] = {
   resolveThreads: false,
   requestReviewers: false,
   manageLabels: false,
+  editPullRequest: false,
 }
 
 export class PullRequest implements Contracts.PullRequest {

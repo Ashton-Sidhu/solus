@@ -809,7 +809,7 @@
     if (!fileInstance) return;
     void setDiffWorkerPoolTheme(isDark);
     untrack(() => fileInstance?.setOptions(buildOptions()));
-    untrack(() => fileInstance?.onThemeChange());
+    untrack(() => fileInstance?.setThemeType(isDark ? "dark" : "light"));
     untrack(() => syncContainerBackground());
   });
 

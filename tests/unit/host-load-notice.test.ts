@@ -14,7 +14,7 @@ import type { HostLoad } from '@solus/contracts/host-resources'
 
 const HOUR = 60 * 60 * 1000
 const now = new Date(2026, 10, 29, 15, 30).getTime()
-const overloaded = (since: number): HostLoad => ({ severeSince: { cpu: since }, diskAvailableBytes: null })
+const overloaded = (since: number): HostLoad => ({ severeSince: { cpu: since }, diskAvailableBytes: null, readings: {} })
 const shown = (hostId: string, load: HostLoad) => ({ hostId, load, kinds: shownHostLoadKinds([], hostId, load, now) })
 
 describe('machine load dismissals', () => {
@@ -26,10 +26,10 @@ describe('machine load dismissals', () => {
   })
 
   test('a hide covers one host and one cause', () => {
-    const load: HostLoad = { severeSince: { cpu: 1_000 }, diskAvailableBytes: null }
+    const load: HostLoad = { severeSince: { cpu: 1_000 }, diskAvailableBytes: null, readings: {} }
     const dismissals = hideHostLoad([], [shown('host-a', load)], 'untilClear', now)
     expect(shownHostLoadKinds(dismissals, 'host-b', load, now)).toEqual(['cpu'])
-    const worse: HostLoad = { severeSince: { cpu: 1_000, memory: 2_000 }, diskAvailableBytes: null }
+    const worse: HostLoad = { severeSince: { cpu: 1_000, memory: 2_000 }, diskAvailableBytes: null, readings: {} }
     expect(shownHostLoadKinds(dismissals, 'host-a', worse, now)).toEqual(['memory'])
   })
 
@@ -73,7 +73,7 @@ describe('machine load dismissals', () => {
   })
 
   test('the notice names the affected host and leads with the most actionable cause', () => {
-    const load: HostLoad = { severeSince: { cpu: 1, disk: 2 }, diskAvailableBytes: 3 * 1024 ** 3 }
+    const load: HostLoad = { severeSince: { cpu: 1, disk: 2 }, diskAvailableBytes: 3 * 1024 ** 3, readings: {} }
     expect(hostLoadNotice(load, ['disk', 'cpu'], 'Studio')?.title).toBe('Studio is almost out of disk space')
     expect(hostLoadNotice(load, ['cpu'], 'Workshop')?.title).toBe('Workshop is overloaded')
     expect(hostLoadNotice(load, ['disk'], 'Studio')?.description).toContain('3.0 GB left')
@@ -116,8 +116,8 @@ describe('machine load dismissals', () => {
     ])
   })
 
-  test('an older host without readings still names the free disk space', () => {
-    const load: HostLoad = { severeSince: { disk: 1 }, diskAvailableBytes: 3 * 1024 ** 3 }
+  test('a disk with no full reading still names its free space', () => {
+    const load: HostLoad = { severeSince: { disk: 1 }, diskAvailableBytes: 3 * 1024 ** 3, readings: {} }
     const notice = hostLoadNotice(load, ['disk'], 'Studio')!
     expect(notice.metrics).toEqual([])
     expect(notice.headline).toBe('3.0 GB')

@@ -1,6 +1,6 @@
 import { resourceAllows } from "@solus/contracts/permissions";
 import { Note, useSettingsAction } from "./SettingsFeedback";
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { Alert } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import type { HostApi } from "@solus/client-core/host-api";
@@ -11,6 +11,7 @@ import {
   providerOperationText,
   providerUpdateManagementText,
 } from "@solus/client-core/provider-update-text";
+import { serverUpdateProgress, serverUpdateStepLine } from "@solus/client-core/server-update-steps";
 import { isProviderUpdateActive, type ProviderUpdateStatus } from "@solus/contracts/host-update-types";
 import type { ProjectConfig } from "@solus/contracts/types";
 import { CODEBASE_NAMING_MODES } from "@solus/contracts/codebases";
@@ -23,6 +24,7 @@ import {
   serverUpdateText,
 } from "@solus-mobile/features/settings/lib/update-status";
 import { SettingsRow } from "../features/settings/components/SettingsRow";
+import { ServerUpdateSteps } from "./ServerUpdateSteps";
 import { SettingsSwitchRow } from "../features/settings/components/SettingsSwitchRow";
 import { SettingsSection } from "../features/settings/components/SettingsSection";
 import { ListChoiceRow } from "../components/ui/ListChoiceRow";
@@ -44,6 +46,14 @@ function HostMaintenance({ id, label }: { id: string; label: string }) {
     state.data ?? null,
     !isCloud && !updateLock && solus.connections.may(id, "host.admin"),
   );
+  const operation = state.data?.serverUpdate?.operation ?? null;
+  const updateProgress = serverUpdateProgress(operation, true);
+  // A result is news only for an update this page saw run; an old one stays in the note.
+  const seenRunning = useRef(new Set<string>());
+  if (operation && updateProgress) seenRunning.current.add(operation.operationId);
+  const [dismissed, setDismissed] = useState<string | null>(null);
+  const toastKey = operation ? `${operation.operationId}:${operation.phase}` : null;
+  const showToast = operation && seenRunning.current.has(operation.operationId) && toastKey !== dismissed;
   return (
     <SettingsSection title={label}>
       <Note>
@@ -51,13 +61,25 @@ function HostMaintenance({ id, label }: { id: string; label: string }) {
           ? [
               state.data.currentVersion,
               updateStatusText(state.data),
-              state.data.serverUpdate?.operation &&
-                serverUpdateText(state.data.serverUpdate.operation),
+              operation && !updateProgress && serverUpdateText(operation),
             ]
               .filter(Boolean)
               .join(" · ")
           : (state.error ?? "Reading version…")}
       </Note>
+      {updateProgress && <ServerUpdateSteps progress={updateProgress} />}
+      {showToast && (
+        <Toast
+          message={updateProgress ? `Updating Solus on ${label}…`
+            : operation.phase === "succeeded" ? `Solus on ${label} updated to ${operation.version}`
+            : operation.phase === "cancelled" ? `Solus update cancelled on ${label}`
+            : `Could not update Solus on ${label}`}
+          description={updateProgress ? serverUpdateStepLine(updateProgress) : operation.message}
+          tone={updateProgress || operation.phase === "cancelled" ? "default" : operation.phase === "succeeded" ? "success" : "danger"}
+          busy={updateProgress !== null}
+          onDismiss={() => setDismissed(toastKey)}
+        />
+      )}
       {canCheck && (
         <SettingsRow
           icon="arrow.clockwise"

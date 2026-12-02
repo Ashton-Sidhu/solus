@@ -1,6 +1,6 @@
 import { DocCommentRequestError } from '../docs/types'
 import { z } from 'zod'
-import type { GoogleCommentThread } from '@solus/contracts/work-comments'
+import type { DocCommentThread } from '@solus/contracts/work-comments'
 import { Parser } from 'htmlparser2'
 import { driveApi, googleAnswer } from './google-api'
 
@@ -46,8 +46,8 @@ async function request<T>(isWrite: boolean, call: Promise<{ data: T }>): Promise
 }
 
 /** All pages must succeed before the caller replaces its cached snapshot. */
-export async function listGoogleComments(token: string, documentId: string): Promise<GoogleCommentThread[]> {
-  const comments: GoogleCommentThread[] = []
+export async function listGoogleComments(token: string, documentId: string): Promise<DocCommentThread[]> {
+  const comments: DocCommentThread[] = []
   const seen = new Set<string>()
   let pageToken: string | undefined
   const drive = driveApi(token, REQUEST_TIMEOUT_MS)
@@ -79,7 +79,7 @@ function acknowledgedId(answer: { id?: string | null }): string | undefined {
   return answer.id ?? undefined
 }
 
-function normalizeComment(comment: z.infer<typeof commentSchema>): GoogleCommentThread {
+function normalizeComment(comment: z.infer<typeof commentSchema>): DocCommentThread {
   const quote = comment.quotedFileContent
   return {
     id: comment.id, text: comment.content ?? '',

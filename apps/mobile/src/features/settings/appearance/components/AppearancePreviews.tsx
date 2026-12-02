@@ -1,4 +1,3 @@
-import { useSyntaxTheme } from "../../../../solus/use-syntax-theme";
 import { T } from "gt-react-native";
 import { ScrollView, type StyleProp, type TextStyle, View } from "react-native";
 
@@ -129,8 +128,7 @@ export function CodeAppearancePreview(props: {
   readonly wordBreak: boolean;
 }) {
   const surface = resolveMobileCodeSurface(props.fontSize);
-  const { monoFontFamily, themeAppearance } = useAppearancePreferences();
-  const syntax = useSyntaxTheme(themeAppearance);
+  const { monoFontFamily } = useAppearancePreferences();
 
   const lineNumber = (line: CodePreviewLine, index: number) => (
     <Text
@@ -153,7 +151,6 @@ export function CodeAppearancePreview(props: {
       key={line.id}
       numberOfLines={wrap ? undefined : 1}
       style={{
-        color: syntax?.foreground,
         fontFamily: monoFontFamily,
         fontSize: surface.fontSize,
         lineHeight: surface.rowHeight,
@@ -164,7 +161,6 @@ export function CodeAppearancePreview(props: {
           key={token.text}
           className={token.keyword ? "text-md-link" : undefined}
           style={{
-            color: token.keyword ? syntax?.colors.keyword : syntax?.foreground,
             fontFamily: monoFontFamily,
             fontSize: surface.fontSize,
             lineHeight: surface.rowHeight,

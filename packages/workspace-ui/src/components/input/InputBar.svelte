@@ -941,6 +941,7 @@
         onValueChange={handlePromptChange}
         onEmptyChange={(empty) => (editorHasText = !empty)}
         {pluginCommands}
+        onCommandsOpen={suppliedPluginCommands ? undefined : () => void session.lifecycle.refreshOldPluginCommands(targetTabId)}
         provider={activeProvider}
         tabId={targetTabId}
         serverId={workingPlace(run)?.serverId}

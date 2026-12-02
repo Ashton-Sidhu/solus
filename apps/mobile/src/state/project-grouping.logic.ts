@@ -12,19 +12,13 @@ export function resolveMobileProjectGroupingSettings(
   preferences: Preferences,
 ): ProjectGroupingSettings {
   return {
-    sidebarProjectGroupingMode:
-      preferences.projectGroupingMode ??
-      (preferences.projectGroupingEnabled === false ? "separate" : "repository"),
+    sidebarProjectGroupingMode: preferences.projectGroupingMode ?? "repository",
     sidebarProjectGroupingOverrides: {},
   };
 }
 
-/** Dual-write the legacy boolean for one release so OTA rollback preserves grouping choice. */
 export function mobileProjectGroupingModePatch(
   mode: SidebarProjectGroupingMode,
 ): Partial<Preferences> {
-  return {
-    projectGroupingMode: mode,
-    projectGroupingEnabled: mode !== "separate",
-  };
+  return { projectGroupingMode: mode };
 }

@@ -5,6 +5,8 @@ import {
   type AgentProfileKey,
 } from "@solus/contracts/agent-profile";
 import type { RemoteSkill } from "@solus/contracts/types";
+import type { SkillProgressEvent } from "@solus/contracts/skill-types";
+import { skillProgressLabel } from "@solus/client-core/skill-progress";
 import {
   entryKeyLabel,
   entryValueText,
@@ -15,6 +17,7 @@ import { SettingsPage, TextSetting } from "./SettingsPages";
 import { AppText, AppTextInput } from "../components/ui/AppText";
 import { SettingsRow } from "../features/settings/components/SettingsRow";
 import { SettingsSection } from "../features/settings/components/SettingsSection";
+import { AtlassianConnection } from "./AtlassianConnection";
 import { useAgentProfile } from "./use-agent-profile";
 
 export function AgentProfileSettings() {
@@ -24,11 +27,13 @@ export function AgentProfileSettings() {
   const [modelId, setModelId] = useState("");
   const [results, setResults] = useState<RemoteSkill[] | null>(null);
   const [searching, setSearching] = useState(false);
+  const [progress, setProgress] = useState<SkillProgressEvent | null>(null);
   const [checking, setChecking] = useState(false);
   const request = useRef(0);
   useEffect(() => {
     setResults(null);
     setSearching(false);
+    setProgress(null);
     return () => {
       request.current++;
     };
@@ -36,14 +41,23 @@ export function AgentProfileSettings() {
   async function findSkills() {
     const id = ++request.current;
     setSearching(true);
+    setProgress(null);
     try {
-      const found = await profile.searchSkills(query.trim());
+      const found = await profile.searchSkills(query.trim(), (event) => {
+        if (request.current === id) setProgress(event);
+      });
       if (request.current === id) setResults(found);
     } catch (error) {
       if (request.current === id)
-        Alert.alert("Could not find skills", String(error));
+        Alert.alert(
+          "Could not find skills",
+          error instanceof Error ? error.message : String(error),
+        );
     } finally {
-      if (request.current === id) setSearching(false);
+      if (request.current === id) {
+        setSearching(false);
+        setProgress(null);
+      }
     }
   }
   const remove = (label: string, keys: AgentProfileKey[]) =>
@@ -134,15 +148,23 @@ export function AgentProfileSettings() {
       </SettingsSection>
       <SettingsSection title="Add a skill">
         <AppTextInput
-          accessibilityLabel="Skill search"
-          placeholder="Search skills"
+          accessibilityLabel="Skill search or source"
+          placeholder="Search, owner/repo, or a skills URL"
+          autoCapitalize="none"
+          autoCorrect={false}
           className="mx-4 my-3 min-h-10 rounded-xl px-3 py-2"
           value={query}
           onChangeText={setQuery}
         />
         <SettingsRow
           icon="magnifyingglass"
-          label={searching ? "Searching…" : "Search skills"}
+          label={
+            searching
+              ? progress
+                ? skillProgressLabel(progress)
+                : "Searching…"
+              : "Find skills"
+          }
           disabled={!profile.toolHost || !query.trim() || searching}
           onPress={() => void findSkills()}
         />
@@ -156,7 +178,8 @@ export function AgentProfileSettings() {
             key={skill.id}
             icon="plus"
             label={skill.name}
-            value={skill.repo}
+            value={skill.description ?? skill.repo}
+            valuePosition={skill.description ? "below" : undefined}
             disabled={profile.parts.registrySkills.some(
               (s) => s.name === skill.name,
             )}
@@ -194,6 +217,7 @@ export function AgentProfileSettings() {
           }}
         />
       </SettingsSection>
+      <AtlassianConnection host={profile.toolHost} addServer={profile.addServer} />
       <SettingsSection title="Instructions by model">
         {modelInstructionChoices(profile.modelInstructions).map((m) => (
           <SettingsRow

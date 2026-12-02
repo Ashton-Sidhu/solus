@@ -40,6 +40,8 @@ The header of a project thread has a Solus **MCP servers** menu (product decisio
 When the thread header has more than one menu (Git controls, Terminal, MCP servers), they go into one ellipsis **More actions** menu, with each menu as a submenu and its status line as the first row (maintainer request, 2026-11-30). Upstream shows each menu as its own header button. With one menu, the header shows that menu as upstream does. `overflowMenu` in `src/features/threads/ThreadHeader.tsx` builds it. The MCP servers menu uses the `point.3.connected.trianglepath.dotted` symbol (a network on Android) in place of the cable connector.
 Codebase scope (2026-11-29): the menu reads its scope from the host's `integrationPlace`, not from `listProjects`, so a codebase session follows the codebase switches only.
 
+Atlassian through the Atlassian CLI (maintainer request, 2026-12-01; `docs/plans/atlassian-cli-server.md` §15). The upstream mobile client has no MCP server setup, so no upstream screen can show it. The Agent profile page has one **Atlassian** row below "Add an MCP server" (`src/solus/AtlassianConnection.tsx`). It opens T3's `Sheet` for the host that the page checks servers on. The sheet first asks for the connection method. **Rovo MCP server** reads the address from the host's catalog (`integrationCatalogList`) and adds it with the page's own add (`addServer`), unchanged. **Atlassian CLI** calls `integrationCreate` with the address `solus:atlassian-cli`, then `integrationCliSetup` with `install`. The sheet then shows the steps Install, Sign in, and Choose site (`src/solus/AtlassianCliSteps.tsx`), and for a complete setup the account, the site, the CLI version, the "Rovo commands" switch, and "Sign out" (`integrationDisconnect`). A setup that is not complete has "Remove the Atlassian CLI server" (`integrationRemove`). The host owns the setup: `src/solus/use-atlassian-cli.ts` reads it with `hostQuery` (again on `integration.changed`, when the app returns, and after a reconnect), follows `integration.cliSetupChanged`, and keeps the copy with the highest revision of one connection. The step list, the progress text, and the time left are in `src/solus/atlassian-cli-setup.ts`. The phone opens the sign-in page; it opens it by itself only when the code is the direct result of a tap. These are not on the phone: a tools step (the phone has no page for the tools of an MCP server), a change of the site of a complete setup (the setup record gives the list of sites only before the first choice), and a connect card in a conversation (the phone shows none for an MCP server).
+
 For an upstream update, compare the new T3 revision with the previous import over the paths in `SOURCE_PATHS`. Apply the relevant changes in an isolated Solus checkout. Keep the production app identity, the local `solus-core` import, the LAN module, and these workspace instructions. Review changes to the native package manifest, native inputs, patches and workspace dependencies. Install with the frozen lockfile, run the mobile checks and export both native bundles. Record the tested revision with the update.
 
 The native checkout tree adds **Copy path** to the row's long-press menu. It uses the existing native menu and clipboard controls. Upstream [#43360](https://github.com/pingdotgg/t3code/pull/43360) adds the same action to the web file tree.
@@ -781,6 +783,10 @@ in the existing Solus browser request card. The selected host sends the challeng
 page feed and receives the reply through a typed host RPC. The browser screen and loopback
 preview can answer. The floating preview stays view-only.
 
+Browser popups (`docs/plans/browser-popups.md`). Approved difference (2026-12-01): the
+browser screen follows a popup page that the shown page opens, and returns to its opener
+when the popup closes (`followBrowserPopup` in `src/solus/browser/browserPages.ts`).
+
 The session header opens the Solus Running servers sheet. Its 55% sheet height,
 native header action, and scroll insets follow the T3 linked pull requests sheet in the saved fork
 revision `c64d1f0ab74698d6d03006cf255e995cb0159176`. The sheet uses the shared
@@ -1122,15 +1128,6 @@ sheet to run the link and unlink operations used by Linked items. The T3 thread 
 its own branch fallback (upstream PR #46662). Solus also reads live Git status
 for shared checkouts, so the Git header, sheet, and repository rows apply the
 same dismissal to that display. Git actions still use the full checkout status.
-
-## VS Code syntax themes
-
-T3 Code PR #46111 applies imported VS Code syntax colors on the web. The
-native app has no matching import. Solus adds two file picker rows to the
-existing Code & Diffs section for its light and dark personal settings.
-The app uses the parsed colors with its existing Markdown, source and diff
-renderers. The native tokenizer, navigation and appearance controls stay in
-place. This uses the Solus personal settings document and adds no host operation.
 
 ## Attach Browser captures to chat
 

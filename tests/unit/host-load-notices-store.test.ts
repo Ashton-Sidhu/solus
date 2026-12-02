@@ -9,7 +9,7 @@ test('the sidebar names one or several overloaded hosts and hides only the selec
       export const serversStore = $state({ servers: [] })
     `)
     const hosts = runes.module('hosts', `
-      const load = { state: 'ready', value: { severeSince: { cpu: 1000 }, diskAvailableBytes: null } }
+      const load = { state: 'ready', value: { severeSince: { cpu: 1000 }, diskAvailableBytes: null, readings: {} } }
       export const hosts = { get: () => ({ load }) }
     `)
     const notices = runes.source('notices', 'packages/workspace-ui/src/contexts/hosts/host-load-notices.store.svelte.ts', {

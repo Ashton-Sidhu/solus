@@ -1,5 +1,3 @@
-import { resolveHighlightTheme } from "../../lib/highlights";
-import { useSyntaxTheme } from "../../solus/use-syntax-theme";
 import { MOBILE_FULL_FILE_MAX_BYTES, useFullFileText } from "./useFullFileText";
 import { useWorkspaceFileAssetUrlState } from "./workspaceFileAssetUrl";
 import { readEntry, readTextPage } from "../../solus/checkout-files";
@@ -410,8 +408,7 @@ export function ThreadFilesTreeScreen(props: ThreadFilesRouteScreenProps) {
   const gt = useGT();
   const { fileInspector } = useWorkspacePaneState();
   const [searchQuery, setSearchQuery] = useState("");
-  const { themeAppearance } = useAppearancePreferences();
-  const highlightTheme = resolveHighlightTheme(themeAppearance, useSyntaxTheme(themeAppearance));
+  const { themeAppearance: highlightTheme } = useAppearancePreferences();
   const { cwd, environmentId, projectName, waitingForCheckout, threadId } = useThreadFilesWorkspace(
     props.route.params,
   );

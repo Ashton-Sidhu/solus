@@ -118,7 +118,7 @@ export class ProviderInstances {
       if (selected && !state.instances.some((instance) => instance.id === selected && instance.provider === provider)) throw new Error('Choose an instance for the matching provider.')
     }
     const at = state.projects.findIndex((project) => sameHostPath(project.projectRoot, next.projectRoot))
-    const hasOverride = Object.keys(next.enabled).length > 0 || Object.values(next.selected).some(Boolean)
+    const hasOverride = Object.keys(next.enabled).length > 0 || Object.values(next.selected).some(Boolean) || next.claudeAutoMemory !== undefined
     if (at >= 0) state.projects.splice(at, 1)
     if (hasOverride && state.projects.length >= 1000) throw new Error('Remove a project override before adding another.')
     if (hasOverride) state.projects.push(next)
@@ -174,7 +174,9 @@ export class ProviderInstances {
     if (!instance) throw new Error('The provider instance for this session is unavailable.')
     if (!(project?.enabled[instance.id] ?? instance.enabled)) throw new Error(`${instance.displayName} is disabled. Check its availability in Settings → Projects or Providers.`)
     if (bind && bindingKey) this.rememberBinding(personKey, state, bindingKey, instance)
-    return { instance, idleCompaction: instance.idleCompaction === 'default' ? state.idleCompaction : instance.idleCompaction, revision: state.revision, authEpoch: state.authEpochs[instance.id] ?? 0 }
+    // A project choice wins over the instance; `default` keeps Claude's own setting.
+    const autoMemory = provider === 'claude-code' ? project?.claudeAutoMemory ?? instance.autoMemory ?? 'default' : 'default'
+    return { instance, idleCompaction: instance.idleCompaction === 'default' ? state.idleCompaction : instance.idleCompaction, autoMemory, revision: state.revision, authEpoch: state.authEpochs[instance.id] ?? 0 }
   }
 
   private rememberBinding(personKey: string, state: StoredInstances, bindingKey: string, instance: ProviderInstance): void {

@@ -51,7 +51,10 @@
   function dismiss() {
     // A sign-in this card started ends with it, here and on the host.
     for (const { request, status } of rows) {
-      if (request.kind === "integration" && status === "pending") void mcpStore.integrations.cancel(request.serverId, request.integrationId);
+      if (request.kind !== "integration" || status !== "pending") continue;
+      void mcpStore.integrations.cancel(request.serverId, request.integrationId);
+      // The sign-in of a server that runs a CLI is a step of its setup, not a flow.
+      void mcpStore.cliSetups.cancelSignIn(request.serverId, request.integrationId);
     }
     close();
   }

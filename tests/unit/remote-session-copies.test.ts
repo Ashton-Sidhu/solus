@@ -34,7 +34,8 @@ function hostB(initial: string) {
   const record = (sessionId: string): SessionRecord => ({
     sessionId, organizationId: 'local', publication: 'local', ownerKey: 'b-owner', provider: 'codex', projectPath: '/b/project',
     projectRemote: null, runnerHostId: null, title: 'Remote child', customTitle: null, status: 'idle', model: null, reasoningEffort: null,
-    parentSessionId: null, rootSessionId: null, createdAt: 5, lastActivityAt: 6, size: 0, cwd: '/b/project', slug: null,
+    // Host B records the parent that the host of the parent gave it (docs/plans/session-exchanges-on-session-host.md).
+    parentSessionId: 'lead', rootSessionId: 'lead', createdAt: 5, lastActivityAt: 6, size: 0, cwd: '/b/project', slug: null,
     isWorktree: false, branch: null, projectRoot: null, delegation: null, place: null, startedBy: null,
   })
   const host = {

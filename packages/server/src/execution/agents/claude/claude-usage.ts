@@ -5,8 +5,9 @@ import type { AgentUsageLimits, UsageWindow } from '@solus/contracts/types'
  *  provider envelope. */
 export type ClaudeUsageWindows = Pick<AgentUsageLimits, 'fiveHour' | 'weekly' | 'fableWeekly'>
 
-/** The windows plus the plan tier and spend cap, which only the structured usage API names. */
-export type ClaudeUsageReport = Pick<AgentUsageLimits, 'fiveHour' | 'weekly' | 'fableWeekly' | 'monthly' | 'planType'>
+/** The windows plus the plan tier and spend cap, which only the structured usage API names,
+ *  and the account email, which the same process reports. */
+export type ClaudeUsageReport = Pick<AgentUsageLimits, 'fiveHour' | 'weekly' | 'fableWeekly' | 'monthly' | 'planType' | 'accountEmail'>
 
 type ApiUsageWindow = { utilization: number | null; resets_at: string | null } | null | undefined
 type ApiRateLimits = NonNullable<SDKControlGetUsageResponse['rate_limits']>

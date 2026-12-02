@@ -129,7 +129,7 @@ async function finishRunSetup(
   // The provider can refuse the turn on a limit before its launch finishes
   // reporting; a parked run has not started, and its release starts it again.
   const parkedBeforeStart = rt.activeSessions.get(request.sessionId)?.status === 'rate_limited'
-  if (startedExchanges && !parkedBeforeStart) rt.orchestration?.runStarted(startedExchanges)
+  if (startedExchanges && !parkedBeforeStart) rt.orchestration?.received.runStarted(startedExchanges)
   // Its own scope: this runs after `launch_run` resolved, so there is no
   // ambient step left to nest under — but it is still inside the setup
   // window, being awaited before setup is closed below.

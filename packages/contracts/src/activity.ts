@@ -6,6 +6,7 @@
  */
 
 import { z } from 'zod'
+import type { BrowserCaptureChatRef, BrowserRecordingRef, BrowserSnapshotRef } from './browser-types'
 import { claudeAutoRestrictionSchema, type ClaudeAutoRestriction } from './claude-auto-mode'
 import { mcpAppReferenceSchema, type McpAppReference } from './mcp-apps'
 import type { IssueEventKind, IssueLinkKind } from './task-types'
@@ -28,6 +29,11 @@ export interface TaskEventTarget {
 
 export type ActivityKind =
   | { kind: 'mcp_app'; app: McpAppReference }
+  /** The agent captured or recorded a browser page. The host keeps the card's
+   *  reference here, so a reload and a client that opens the session later
+   *  show the capture at the same place as a live client. */
+  | { kind: 'browser_captured'; snapshot: BrowserSnapshotRef }
+  | { kind: 'browser_recorded'; recording: BrowserRecordingRef }
   // sessions
   | { kind: 'stopped' }
   /** The agent promoted its own session to coordinate work. */
@@ -98,9 +104,40 @@ const worktreeOfferResolutionSchema: z.ZodType<WorktreeOfferResolution> = z.disc
   z.object({ decision: z.literal('failed'), error: z.string() }),
 ])
 
+const browserCaptureChatRefSchema: z.ZodType<BrowserCaptureChatRef> = z.object({ sessionId: z.string(), token: z.string() })
+
+const browserSnapshotRefSchema: z.ZodType<BrowserSnapshotRef> = z.object({
+  chat: browserCaptureChatRefSchema.optional(),
+  browserPageId: z.string(),
+  assetId: z.string(),
+  url: z.string(),
+  title: z.string(),
+  viewport: z.string(),
+  appearance: z.enum(['system', 'light', 'dark']),
+  elementCount: z.number(),
+  consoleErrors: z.number(),
+  capturedAt: z.number(),
+})
+
+const browserRecordingRefSchema: z.ZodType<BrowserRecordingRef> = z.object({
+  chat: browserCaptureChatRefSchema.optional(),
+  browserPageId: z.string(),
+  assetId: z.string(),
+  hostPath: z.string(),
+  url: z.string(),
+  title: z.string(),
+  viewport: z.string(),
+  durationMs: z.number(),
+  sizeBytes: z.number(),
+  stoppedBy: z.enum(['duration-limit', 'size-limit', 'page-closed']).optional(),
+  capturedAt: z.number(),
+})
+
 /** An activity's kind and its fields, as a row stores them (`kind` plus `data`). */
 export const activityKindSchema: z.ZodType<ActivityKind> = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('mcp_app'), app: mcpAppReferenceSchema }),
+  z.object({ kind: z.literal('browser_captured'), snapshot: browserSnapshotRefSchema }),
+  z.object({ kind: z.literal('browser_recorded'), recording: browserRecordingRefSchema }),
   z.object({ kind: z.literal('stopped') }),
   z.object({ kind: z.literal('forked'), sourceSessionId: z.string(), sourceTitle: z.string().optional(), midRun: z.boolean().optional() }),
   z.object({ kind: z.literal('moved_to_worktree'), path: z.string(), branch: z.string().optional(), projectFolder: z.literal(true).optional() }),

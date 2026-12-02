@@ -140,27 +140,6 @@ export class SessionCheckouts {
         },
       }
     }
-    // An older client or saved tab can still send forked=true for a session's
-    // own active thread after a worktree move. A backend that resumes in
-    // another directory cannot fork, so continue its thread in place.
-    if (input.forked && active?.providerSessionId && active.providerSessionId === input.agentSessionId && backend?.resumesInAnotherDirectory) {
-      const directory = this.sessionCheckoutPaths.get(sessionId) ?? input.workingDirectory
-      const checkout = this.getGitContext(sessionId) ?? input.gitContext
-      log.info('moved_checkout_resume', { sessionId, directory })
-      moveSessionLineageThread({ sessionId, providerSessionId: active.providerSessionId, cwd: directory })
-      return {
-        ...request,
-        target: { kind: 'session', sessionId },
-        input: {
-          ...input,
-          provider: active.provider,
-          agentSessionId: active.providerSessionId,
-          forked: false,
-          gitContext: checkout,
-          workingDirectory: directory,
-        },
-      }
-    }
     return request
   }
 

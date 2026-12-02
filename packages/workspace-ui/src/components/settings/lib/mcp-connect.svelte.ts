@@ -1,10 +1,12 @@
-import type { Integration, IntegrationAuthChoice, IntegrationEnvValue, IntegrationPlace } from '@solus/contracts/integration-types'
+import { ATLASSIAN_CLI_SERVER_ADDRESS } from '@solus/contracts/atlassian-cli'
+import type { Integration, IntegrationAuthChoice, IntegrationEnvValue, IntegrationPlace, IntegrationUrlCreateRequest } from '@solus/contracts/integration-types'
 import { IntegrationSignIn } from '@solus/contracts/integrations/integration-sign-in'
 import { SetupHandoff, type IntegrationSetupNeed } from '@solus/contracts/integrations/setup-handoff'
 import { readServerSource, type ServerSource } from '@solus/contracts/integrations/server-source'
 import { SvelteSet } from 'svelte/reactivity'
 import { mcpStore } from '../../../contexts/mcp'
 import { INTEGRATION_OAUTH_LOOPBACK_URL } from '@solus/contracts/integrations/oauth-callback'
+import { ATLASSIAN_CLI_NAME, ATLASSIAN_CLI_SLUG, type AtlassianConnectionMethod } from '../atlassian-cli/lib/cli-setup-steps'
 import { IntegrationLabels, type ConnectStep } from './integration-labels'
 import { McpAddressForm } from './mcp-address-form.svelte'
 import type { McpCatalog } from './mcp-catalog.svelte'
@@ -28,6 +30,13 @@ export interface ConnectRequest {
   source?: string
   /** A new server is available in this project or codebase only (docs/plans/project-mcp-servers.md); absent: in all projects. */
   place?: { place: IntegrationPlace; name: string }
+  /**
+   * The catalog's one Atlassian entry (docs/plans/atlassian-cli-server.md
+   * decision 1): the first step asks how to connect, through the Rovo MCP
+   * server (`url`, and `integrationId` when the host has its record) or
+   * through the Atlassian CLI.
+   */
+  asksConnectionMethod?: boolean
 }
 
 /**
@@ -71,6 +80,12 @@ export class McpConnect {
   private pendingValues: IntegrationEnvValue[] = []
   /** The command started and listed its tools: the dialog goes on to them. */
   isCommandStarted = $state(false)
+  /** How the Atlassian entry connects, once the person chose. Null while the first step asks, and for each other server. */
+  method = $state<AtlassianConnectionMethod | null>(null)
+  /** The add of the Atlassian CLI server runs. */
+  isAddingCliServer = $state(false)
+  /** Why the add of the Atlassian CLI server stopped. */
+  private cliAddError = $state('')
   private addedHere = false
 
   constructor(
@@ -79,7 +94,8 @@ export class McpConnect {
     private readonly catalog: McpCatalog,
     mayRunCommands: () => boolean = () => true,
   ) {
-    this.integrationId = request.integrationId ?? null
+    // The record of the Rovo MCP server is this run's only after the person chose that method.
+    this.integrationId = request.asksConnectionMethod ? null : request.integrationId ?? null
     this.target = { name: request.name, url: request.url }
     this.command = request.addsServer ? new McpCommandForm(serverId, mayRunCommands, null, request.place?.place) : null
     if (request.addsServer) this.addForm = 'source'
@@ -102,6 +118,7 @@ export class McpConnect {
   }
 
   get step(): ConnectStep {
+    if (this.request.asksConnectionMethod && !this.method) return 'method'
     if (this.addForm === 'source' && !this.isCommandStarted) return this.sourceKind === 'command' ? 'command' : 'source'
     if (this.addForm === 'url') return 'address'
     const integration = this.integration
@@ -110,6 +127,7 @@ export class McpConnect {
 
   /** The reason the last Add stopped, while no record exists. */
   get addError(): string {
+    if (this.method === 'cli') return this.integrationId ? '' : this.cliAddError
     const state = this.catalog.installs.get(this.target.url)
     return !this.integrationId && state?.kind === 'failed' ? state.message : ''
   }
@@ -313,9 +331,69 @@ export class McpConnect {
     this.addForm = 'url'
   }
 
+  /**
+   * The person chose how the Atlassian entry connects. The Rovo MCP server
+   * goes on as each catalog entry does. The Atlassian CLI adds its own record
+   * and starts the install at once: the person installs nothing by hand.
+   */
+  async chooseMethod(method: AtlassianConnectionMethod): Promise<void> {
+    if (this.step !== 'method') return
+    this.method = method
+    if (method === 'rovo' && this.request.integrationId) {
+      this.integrationId = this.request.integrationId
+      if (this.integration) this.seedDraft(this.integration)
+    }
+    await this.start()
+  }
+
+  /** "Change" on the done method step, before the end: back to the question, and what this run added is taken back. */
+  get canChangeMethod(): boolean {
+    return !!this.request.asksConnectionMethod && !!this.method && !this.isDone && !this.isAddingCliServer
+  }
+
+  async changeMethod(): Promise<void> {
+    if (!this.canChangeMethod) return
+    await this.dismiss()
+    this.catalog.dismiss(this.target.url)
+    this.addedHere = false
+    this.integrationId = null
+    this.cliAddError = ''
+    this.disabledDraft.clear()
+    this.method = null
+  }
+
+  /** The record of the Atlassian CLI server: the one the host has, else a new one. Then its setup starts. */
+  private async startCliServer(): Promise<void> {
+    if (this.isAddingCliServer) return
+    let integration = mcpStore.integrations.states.get(this.serverId)?.integrations?.find((item) => item.url === ATLASSIAN_CLI_SERVER_ADDRESS) ?? null
+    if (!integration) {
+      this.isAddingCliServer = true
+      this.cliAddError = ''
+      const request: IntegrationUrlCreateRequest = { name: ATLASSIAN_CLI_NAME, url: ATLASSIAN_CLI_SERVER_ADDRESS, slug: ATLASSIAN_CLI_SLUG }
+      if (this.request.place) Object.assign(request, this.request.place.place)
+      integration = await mcpStore.integrations.create(this.serverId, request)
+      this.isAddingCliServer = false
+      if (!integration) {
+        this.cliAddError = mcpStore.integrations.states.get(this.serverId)?.writeError || 'Another change is saving. Try again.'
+        mcpStore.integrations.clearWriteError(this.serverId)
+        return
+      }
+      this.addedHere = true
+    }
+    this.integrationId = integration.id
+    this.seedDraft(integration)
+    await mcpStore.cliSetups.start(this.serverId, integration.id)
+  }
+
   /** Adds the server when the dialog opened for a catalog entry, or the person gave its address. */
   async start(): Promise<void> {
-    if (this.integrationId || this.addForm) return
+    if (this.addForm || this.step === 'method') return
+    if (this.integrationId) {
+      // The dialog opened for a server that runs a CLI: its setup starts with the person's click on Connect.
+      if (this.step === 'cli') await mcpStore.cliSetups.start(this.serverId, this.integrationId)
+      return
+    }
+    if (this.method === 'cli') return this.startCliServer()
     const integration = await this.catalog.install(this.target.name, this.target.url, this.pendingAuth, this.request.place?.place)
     if (!integration) return
     this.addedHere = true
@@ -362,6 +440,8 @@ export class McpConnect {
     if (this.command && !this.addedHere && this.processes?.isStarting(id)) await this.processes.stop(id)
     const flow = mcpStore.integrations.connectFlow(this.serverId, id)
     if (flow && flow.kind !== 'failed') await mcpStore.integrations.cancel(this.serverId, id)
+    // A sign-in of the CLI ends with the dialog. A download continues: it is the host's.
+    await mcpStore.cliSetups.cancelSignIn(this.serverId, id)
     if (this.addedHere) await mcpStore.integrations.remove(this.serverId, id)
   }
 

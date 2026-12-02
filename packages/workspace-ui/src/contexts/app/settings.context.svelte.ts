@@ -55,7 +55,6 @@ import {
   type PaintedSizeKey,
 } from './settings-display'
 import { applyThemeCss } from './theme-css'
-import { paintSyntaxTheme, setSyntaxTheme } from '../../lib/syntax-themes.svelte'
 
 // Personal vocabulary lives in the contract, because the account validates the
 // same values. Re-exported so renderer call sites keep one import.
@@ -103,9 +102,6 @@ export class SettingsContext {
     for (const key of FONT_PREFERENCE_KEYS) this.paintFont(key)
     for (const key of PERSONAL_SETTING_KEYS) if (isPaintedSizeKey(key)) this.paintSize(key)
     applyConversationWidth(this.personal.values.conversationWidth)
-    setSyntaxTheme('light', this.personal.values.lightSyntaxTheme)
-    setSyntaxTheme('dark', this.personal.values.darkSyntaxTheme)
-    paintSyntaxTheme(this.isDark ? 'dark' : 'light')
     applyThemeCss(this.personal.values.themeCss)
     applyFontSmoothing(this.device.values.fontSmoothing)
     applyZoomFactor(this.device.layout.zoomFactor)
@@ -228,10 +224,7 @@ export class SettingsContext {
   // OS-supplied system theme; not persisted.
   setSystemTheme(isDark: boolean): void {
     this._systemIsDark = isDark
-    if (this.personal.values.themeMode === 'system') {
-      applyTheme(isDark)
-      paintSyntaxTheme(isDark ? 'dark' : 'light')
-    }
+    if (this.personal.values.themeMode === 'system') applyTheme(isDark)
   }
 
   // ── Painting ──
@@ -254,11 +247,6 @@ export class SettingsContext {
     const keys = [...Object.keys(change.set), ...change.reset]
     for (const key of keys) {
       if (key === 'themeMode') applyTheme(this.isDark)
-      if (key === 'lightSyntaxTheme') setSyntaxTheme('light', this.personal.values.lightSyntaxTheme)
-      if (key === 'darkSyntaxTheme') setSyntaxTheme('dark', this.personal.values.darkSyntaxTheme)
-      if (key === 'themeMode' || key === (this.isDark ? 'darkSyntaxTheme' : 'lightSyntaxTheme')) {
-        paintSyntaxTheme(this.isDark ? 'dark' : 'light')
-      }
       if (key === 'conversationWidth') applyConversationWidth(this.personal.values.conversationWidth)
       if (key === 'themeCss') applyThemeCss(this.personal.values.themeCss)
       const fontKey = FONT_PREFERENCE_KEYS.find((candidate) => candidate === key)

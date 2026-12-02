@@ -34,9 +34,8 @@ it("reads preview bytes from the selected worktree and organization in one call"
     size: 8,
     isReadOnly: false,
   });
-  const listDirectory = vi.fn<HostApi["listDirectory"]>();
   const entry = await readCheckoutEntry(
-    { readProjectFile, listDirectory },
+    { readProjectFile },
     { cwd: "/worktree", relativePath: "file" },
     "org",
   );
@@ -47,45 +46,16 @@ it("reads preview bytes from the selected worktree and organization in one call"
     }),
     { cwd: "/worktree", path: "file" },
   );
-  expect(listDirectory).not.toHaveBeenCalled();
 });
 
 it("opens a directory identified by the host without listing its contents", async () => {
   const readProjectFile = vi.fn<HostApi["readProjectFile"]>().mockResolvedValue({
     ok: false, path: "/worktree/docs", error: "Only files can be previewed.", isDirectory: true,
   });
-  const listDirectory = vi.fn<HostApi["listDirectory"]>();
   const target = { cwd: "/worktree", relativePath: "docs" };
-  await expect(readCheckoutEntry({ readProjectFile, listDirectory }, target, null)).resolves.toEqual({ kind: "directory" });
+  await expect(readCheckoutEntry({ readProjectFile }, target, null)).resolves.toEqual({ kind: "directory" });
   readProjectFile.mockResolvedValue({ ok: false, path: "docs", error: "Permission denied", isDirectory: false });
-  await expect(readCheckoutEntry({ readProjectFile, listDirectory }, target, null)).rejects.toThrow("Permission denied");
-  expect(listDirectory).not.toHaveBeenCalled();
-});
-
-it("opens a directory link and preserves the host error for a missing file", async () => {
-  const readProjectFile = vi
-    .fn<HostApi["readProjectFile"]>()
-    .mockResolvedValue({ ok: false, path: "/worktree/sub", error: "File unavailable" });
-  const listDirectory = vi.fn<HostApi["listDirectory"]>().mockResolvedValue({
-    entries: [],
-    error: null,
-    parentPath: "/worktree",
-    currentPath: "/worktree/sub",
-  });
-  const target = { cwd: "/worktree", relativePath: "sub" };
-  await expect(
-    readCheckoutEntry({ readProjectFile, listDirectory }, target, null),
-  ).resolves.toEqual({ kind: "directory" });
-  expect(listDirectory).toHaveBeenCalledWith("/worktree/sub", true);
-  listDirectory.mockResolvedValue({
-    entries: [],
-    error: "Missing",
-    parentPath: "/worktree",
-    currentPath: "/worktree/sub",
-  });
-  await expect(readCheckoutEntry({ readProjectFile, listDirectory }, target, null)).rejects.toThrow(
-    "File unavailable",
-  );
+  await expect(readCheckoutEntry({ readProjectFile }, target, null)).rejects.toThrow("Permission denied");
 });
 
 it("searches the same host index as text changes, including empty folders", async () => {

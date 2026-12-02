@@ -77,6 +77,8 @@ function dividerPredicate(activity: Activity): string | null {
 function sessionPredicate(activity: Activity, self: UserId | null): string | null {
   switch (activity.kind) {
     case 'mcp_app': return `opened ${activity.app.title}`
+    case 'browser_captured': return 'captured a browser page'
+    case 'browser_recorded': return 'recorded a browser page'
     case 'stopped': return 'stopped the agent'
     case 'plan_decided': return `${activity.decision} the plan`
     case 'permission_decided': return permissionDecisionNotice(activity.decision, permissionSubject(activity.tool))
@@ -149,7 +151,8 @@ function taskLine(
  * reader never reads as "you".
  */
 export function showsActivity(activity: Activity, self: UserId | null): boolean {
-  if (activity.kind === 'mcp_app') return true
+  // A card the conversation shows to each reader, like a capture before the host kept it.
+  if (activity.kind === 'mcp_app' || activity.kind === 'browser_captured' || activity.kind === 'browser_recorded') return true
   // No longer recorded: the refused client shows the connect card instead.
   if (activity.kind === 'seat_needed') return false
   if (activity.kind === 'stopped' || dividesThread(activity)) return true

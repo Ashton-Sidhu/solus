@@ -114,9 +114,9 @@ export function nextHostLoadDismissalExpiry(dismissals: readonly HostLoadDismiss
 export interface HostLoadNotice {
   title: string
   description: string
-  /** The main number of the first cause, short enough to sit beside the title. Null for an older host. */
+  /** The main number of the first cause, short enough to sit beside the title. Null when the host has no reading for it. */
   headline: string | null
-  /** The readings behind the causes, in the order of the causes. Empty for an older host. */
+  /** The readings behind the causes, in the order of the causes. */
   metrics: HostLoadMetric[]
 }
 
@@ -161,7 +161,7 @@ function causeExplanation(kind: HostLoadKind, load: HostLoad): string {
       return 'Agents keep waiting while the system frees memory, so they may stop responding. Stopping an agent helps the rest.'
     case 'disk':
       // The disk reading shows the free space, so the text does not repeat it.
-      return load.diskAvailableBytes === null || load.readings?.disk
+      return load.diskAvailableBytes === null || load.readings.disk
         ? 'Agents fail once the disk is full. Remove worktrees you no longer need.'
         : `${formatBytes(load.diskAvailableBytes)} left where Solus keeps its data and worktrees. Agents fail once it is full. Remove worktrees you no longer need.`
     case 'cpu':
@@ -178,7 +178,7 @@ function causeMetrics(kind: HostLoadKind, load: HostLoad): HostLoadMetric[] {
   const add = (metric: Omit<HostLoadMetric, 'kind'>) => metrics.push({ kind, ...metric })
   switch (kind) {
     case 'memory': {
-      const memory = load.readings?.memory
+      const memory = load.readings.memory
       if (!memory) break
       if (memory.availableBytes !== null && memory.totalBytes > 0) {
         const used = clamp((memory.totalBytes - memory.availableBytes) / memory.totalBytes)
@@ -211,7 +211,7 @@ function causeMetrics(kind: HostLoadKind, load: HostLoad): HostLoadMetric[] {
       break
     }
     case 'disk': {
-      const disk = load.readings?.disk
+      const disk = load.readings.disk
       if (!disk || disk.totalBytes <= 0) break
       add({
         label: 'Disk free',
@@ -223,7 +223,7 @@ function causeMetrics(kind: HostLoadKind, load: HostLoad): HostLoadMetric[] {
       break
     }
     case 'cpu': {
-      const cpu = load.readings?.cpu
+      const cpu = load.readings.cpu
       if (!cpu) break
       if (cpu.waitingPercent !== null) {
         add({
@@ -262,7 +262,7 @@ function causeMetrics(kind: HostLoadKind, load: HostLoad): HostLoadMetric[] {
 function causeHeadline(kind: HostLoadKind, load: HostLoad): string | null {
   switch (kind) {
     case 'memory': {
-      const memory = load.readings?.memory
+      const memory = load.readings.memory
       if (!memory) return null
       if (memory.availableBytes !== null && memory.totalBytes > 0) {
         return percent(clamp((memory.totalBytes - memory.availableBytes) / memory.totalBytes))
@@ -271,11 +271,11 @@ function causeHeadline(kind: HostLoadKind, load: HostLoad): string | null {
       return memory.pressureLevel === null ? null : (MEMORY_PRESSURE.get(memory.pressureLevel) ?? null)
     }
     case 'disk': {
-      const available = load.readings?.disk?.availableBytes ?? load.diskAvailableBytes
+      const available = load.readings.disk?.availableBytes ?? load.diskAvailableBytes
       return available === null ? null : formatBytes(available)
     }
     case 'cpu': {
-      const cpu = load.readings?.cpu
+      const cpu = load.readings.cpu
       if (!cpu) return null
       if (cpu.utilization !== null) return percent(cpu.utilization)
       if (cpu.waitingPercent !== null) return `${cpu.waitingPercent}%`

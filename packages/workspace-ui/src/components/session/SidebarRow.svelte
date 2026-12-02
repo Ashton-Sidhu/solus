@@ -1,16 +1,10 @@
 <script lang="ts">
   import {
-    Undo2 as ArrowUUpLeftIcon,
     AlarmClock as AlarmIcon,
-    Check as CheckIcon,
     ChevronRight as ChevronRightIcon,
     GitBranch as GitBranchIcon,
     Workflow as AutomationIcon,
-    Moon as MoonIcon,
-    Pin as PinIcon,
-    Sun as SunIcon,
     User as UserIcon,
-    X as XIcon,
   } from "@lucide/svelte";
   import { attentionLabel } from "../../lib/sessionUtils";
   import { shouldActivateRenameableRow } from "../../lib/rename-input";
@@ -46,11 +40,23 @@
   import {
     isSidebarRowItemShown,
     resolveSidebarRowLines,
+    sidebarRowTightness,
     sidebarRowTokenOf,
     type SidebarRowCell,
     type SidebarRowItemId,
     type SidebarRowLayout,
   } from "./lib/sidebar-row-layout";
+  import {
+    DEFAULT_SIDEBAR_ROW_ACTIONS,
+    isSidebarRowActionAvailable,
+    isSidebarRowChoiceShown,
+    type SidebarRowActionId,
+    type SidebarRowChoices,
+  } from "./lib/sidebar-row-hover";
+  import type { SidebarRowCommandId } from "./lib/sidebar-row-commands";
+  import { canDriveSession } from "../../contexts/sharing/resource-roles";
+  import SidebarRowActions from "./SidebarRowActions.svelte";
+  import { isAbsoluteHostPath } from "@solus/contracts/host-path";
   import UserAvatar from "../users/UserAvatar.svelte";
   import type { User } from "@solus/contracts/user";
   import { shareRoleText } from "../../contexts/workspace/shared-sessions";
@@ -66,6 +72,13 @@
     /** Which items the row draws on which line (`sidebarRowLayout`). A slim
      *  row keeps its one line and leaves out the hidden items. */
     layout: SidebarRowLayout;
+    /** The hover actions the person chose, in order (`sidebarRowActions`). */
+    actions?: SidebarRowChoices<SidebarRowActionId>;
+    /** Runs a hover action that has no handler of its own here. */
+    onCommand?: (id: SidebarRowCommandId) => void;
+    /** A sample row of the Session rows preview: it offers every action its
+     *  state allows, and each does nothing. */
+    isSample?: boolean;
     /** True while the session you are reading is this row's session or one it
      *  delegated. That row leads with full ink and weight; the rest rest at a
      *  legible tone. */
@@ -136,6 +149,9 @@
     prChip,
     prChoices,
     layout,
+    actions = DEFAULT_SIDEBAR_ROW_ACTIONS,
+    onCommand,
+    isSample = false,
     onPath,
     bulkSelected = false,
     sessions,
@@ -171,9 +187,23 @@
     onDragSession,
   }: Props = $props();
 
-  const completeLabel = $derived(
-    task.status === "done" ? "Reopen session" : "Mark session done",
-  );
+  const isSnoozed = $derived(task.lifecycle === "snoozed");
+  // The shown actions this row can offer now, in the person's order.
+  const offeredActions = $derived.by(() => {
+    const facts = {
+      hasTab: isSample || !!task.tabIds[0],
+      canPin: isSample || !!onTogglePin,
+      isPinned,
+      canSnooze: isSample || canSnooze,
+      isSnoozed,
+      isDone: task.status === "done",
+      isRunning: task.attention === "running",
+      isUnread: task.unread,
+      canDrive: isSample || canDriveSession(task.serverId, task.sessionId),
+    };
+    return actions.shown.filter((id) => isSidebarRowActionAvailable(id, facts));
+  });
+  const showsArchiveAction = $derived(isSidebarRowChoiceShown(actions, "archive"));
 
   // A row on a quiet shelf collapses to a single line. Snoozed and completed
   // work is deliberately out of the way, and a full-height card spends the same
@@ -274,6 +304,7 @@
   // Hidden, the status keeps its mark and loses its time.
   const showsTime = $derived(isSidebarRowItemShown(layout, "status"));
   const rowLines = $derived(isSlim ? [] : resolveSidebarRowLines(layout, hasContent));
+  const tightness = $derived(sidebarRowTightness(layout, rowLines.length));
   const titleToken = $derived(sidebarRowTokenOf(layout, "title"));
   const wrapsTitle = $derived(titleToken?.form === "wrap");
   const hostServerId = $derived(lastRunServerId ?? tooltipSession?.serverId ?? task.serverId);
@@ -454,7 +485,7 @@
 -->
 {#snippet trailingSlot(pushesToEnd: boolean)}
   {@const hasMark = !!mark || nestedMarks.length > 0}
-  {@const hasActions = !!(task.tabIds[0] || task.sessionId)}
+  {@const hasActions = (isSample || !!(task.tabIds[0] || task.sessionId)) && offeredActions.length > 0}
   {@const isEmptySlimSlot = isSlim && !hasMark}
   <!-- The slot reserves its column only while it holds a mark. Reserved-when-
        empty, it would take 28px and a gap out of the project line on every
@@ -480,80 +511,17 @@
       <span
         class="pointer-events-none absolute inset-y-0 right-0 -mr-1 flex items-center gap-px opacity-0 pointer-coarse:pointer-events-auto pointer-coarse:static pointer-coarse:opacity-100 pointer-fine:group-hover/row:pointer-events-auto pointer-fine:group-hover/row:static pointer-fine:group-hover/row:opacity-100 pointer-fine:group-has-[:focus-visible]/row:pointer-events-auto pointer-fine:group-has-[:focus-visible]/row:static pointer-fine:group-has-[:focus-visible]/row:opacity-100"
       >
-        <!-- Reversible first, destructive last, so the pointer never lands on
-             remove while aiming for the lifecycle action. Snooze is the one of
-             the three a narrow column can drop: it is a move you make on a row
-             you are leaving alone, and it stays on the context menu with the
-             rest of the session's lifecycle. Wake is not — it is a snoozed
-             row's only way back, so it holds at every width. -->
-        {#if onTogglePin && !isPinned}
-          <button
-            class="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted-foreground transition-[color,background] duration-[120ms] hover:bg-[color-mix(in_oklch,var(--foreground)_7%,transparent)] hover:text-foreground"
-            title="Pin session"
-            aria-label="Pin session"
-            onclick={(event) => {
-              event.stopPropagation();
-              onTogglePin();
-            }}
-          >
-            <PinIcon size={14} class="-rotate-35" />
-          </button>
-        {/if}
-        {#if canSnooze && task.status !== "done"}
-          {#if task.lifecycle === "snoozed"}
-            <button
-              class="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted-foreground transition-[color,background] duration-[120ms] hover:bg-[color-mix(in_oklch,var(--foreground)_7%,transparent)] hover:text-foreground"
-              title="Wake now"
-              aria-label="Wake session now"
-              onclick={(event) => {
-                event.stopPropagation();
-                onWake();
-              }}
-            >
-              <SunIcon size={14} />
-            </button>
-          {:else}
-            <button
-              class="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted-foreground transition-[color,background] duration-[120ms] hover:bg-[color-mix(in_oklch,var(--foreground)_7%,transparent)] hover:text-foreground @max-[15rem]:hidden"
-              title="Snooze"
-              aria-label="Snooze session"
-              onclick={(event) => {
-                event.stopPropagation();
-                onSnooze(event.currentTarget);
-              }}
-            >
-              <MoonIcon size={14} />
-            </button>
-          {/if}
-        {/if}
-        <button
-          class="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted-foreground transition-[color,background] duration-[120ms] hover:bg-[color-mix(in_oklch,var(--foreground)_7%,transparent)] hover:text-foreground"
-          title={completeLabel}
-          aria-label={completeLabel}
-          onclick={(event) => {
-            event.stopPropagation();
-            onComplete();
-          }}
-        >
-          {#if task.status === "done"}
-            <ArrowUUpLeftIcon size={14} weight="bold" />
-          {:else}
-            <CheckIcon size={14} weight="bold" />
-          {/if}
-        </button>
-        <!-- Close takes a row out of the column: it archives the session, on
-             every device (docs/plans/session-archive.md). -->
-        <button
-          class="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted-foreground transition-[color,background] duration-[120ms] hover:bg-[color-mix(in_oklch,var(--foreground)_7%,transparent)] hover:text-foreground"
-          title="Archive"
-          aria-label="Archive session"
-          onclick={(event) => {
-            event.stopPropagation();
-            onClose();
-          }}
-        >
-          <XIcon size={14} weight="bold" />
-        </button>
+        <SidebarRowActions
+          actions={offeredActions}
+          onPin={() => onTogglePin?.()}
+          {onSnooze}
+          {onWake}
+          {onComplete}
+          onArchive={onClose}
+          onRename={() => onStartRename(null)}
+          onMore={(event) => onMore(event)}
+          onCommand={(id) => onCommand?.(id)}
+        />
       </span>
     {/if}
   </span>
@@ -748,7 +716,7 @@
  ? 'supports-[overflow-clip-margin:0.5rem]:bg-card supports-[overflow-clip-margin:0.5rem]:shadow-[0_0_0_0.5px_color-mix(in_oklch,var(--foreground)_10%,transparent),0_2px_6px_color-mix(in_oklch,var(--foreground)_8%,transparent)] dark:supports-[overflow-clip-margin:0.5rem]:bg-[color-mix(in_oklch,var(--card)_94%,white)]'
  : ''} {bulkSelected
  ? 'bg-[color-mix(in_oklch,var(--primary)_9%,transparent)]'
- : ''} {isSlim ? 'h-[2.25rem]' : 'py-2'} {recedes
+ : ''} {isSlim ? 'h-[2.25rem]' : tightness === 0 ? 'py-2' : tightness === 1 ? 'py-1.5' : 'py-1'} {recedes
  ? 'text-[color-mix(in_oklch,var(--solus-text-secondary)_75%,transparent)] hover:text-foreground'
  : 'text-foreground'}"
     role="treeitem"
@@ -822,8 +790,8 @@
            arrive.
 
            Each line is pinned to the title's 19px line box, so the rename
-           wash cannot push a line around, and lines sit 8px apart against
-           the 21px that separates one row from the next. That ratio binds a
+           wash cannot push a line around, and in a row of two lines they sit
+           8px apart against the 19px that separates one row from the next. That ratio binds a
            row's lines to each other rather than to the row above, because
            the row carries no plate to group them.
 
@@ -831,7 +799,8 @@
            19px line, so they hang 2.5px below it, and the pull request chip
            carries a hit target taller than its own text. At 4px the two
            overlapped, and a click aimed at close or complete opened the pull
-           request instead. -->
+           request instead. A row of three or more lines, and a compact row,
+           sit tighter (`sidebarRowTightness`), never below the 5px floor. -->
       <span class="flex min-w-0 flex-1 flex-col">
         {#each rowLines as row, index (row.line)}
           {@const holdsTitle = titleToken !== null && row.cells.some((cell) => cell.token.id === "title")}
@@ -840,7 +809,7 @@
           <span
             class="flex min-w-0 items-center gap-(--row-gap) {holdsTitle
               ? '[--row-gap:0.5625rem]'
-              : '[--row-gap:0.375rem]'} {index > 0 ? 'mt-2' : ''} {holdsTitle && wrapsTitle
+              : '[--row-gap:0.375rem]'} {index === 0 ? '' : tightness === 0 ? 'mt-2' : tightness === 1 ? 'mt-1.5' : 'mt-[0.3125rem]'} {holdsTitle && wrapsTitle
               ? layout.sameHeight
                 ? 'h-[2.375rem]'
                 : 'min-h-[1.1875rem]'
@@ -871,6 +840,12 @@
       attention={task.attention}
       limitResetsAt={task.limitResetsAt}
       {live}
+      lifecycle={task}
+      pullRequest={prChoices[0] ? `#${prChoices[0].number} ${prChoices[0].title}` : undefined}
+      ownerName={shareOwner?.displayName}
+      path={task.worktreePath ?? (isAbsoluteHostPath(task.projectKey) ? task.projectKey : undefined)}
+      createdAt={task.createdAt}
+      {sampleHost}
     />
   </TooltipUI.Root>
 
@@ -906,6 +881,7 @@
           onSelect={() => onSelectSession(listed)}
           onMore={(event) => onMoreSession(event, listed)}
           onClose={() => onCloseSession(listed)}
+          showsArchive={showsArchiveAction}
           onDragStart={onDragSession ? (event) => onDragSession(event, listed) : undefined}
         />
       {/each}

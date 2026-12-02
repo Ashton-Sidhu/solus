@@ -2095,35 +2095,34 @@ button.solus-token {
    Tokens run at 70% intensity (mixed toward secondary text) so code blocks
    inside prose read as quiet exhibits, not the loudest thing on the page —
    still enough saturation to tell a string from a keyword at 13px. */
-.solus-doc-editor pre { color: var(--solus-imported-syntax-foreground, inherit); }
 .solus-doc-editor .hljs-comment,
-.solus-doc-editor .hljs-quote { color: var(--solus-imported-syntax-comment, var(--solus-syntax-comment)); font-style: italic; }
+.solus-doc-editor .hljs-quote { color: var(--solus-syntax-comment); font-style: italic; }
 .solus-doc-editor .hljs-keyword,
 .solus-doc-editor .hljs-selector-tag,
-.solus-doc-editor .hljs-subst { color: var(--solus-imported-syntax-keyword, color-mix(in srgb, var(--solus-syntax-keyword) 70%, var(--solus-text-secondary))); }
+.solus-doc-editor .hljs-subst { color: color-mix(in srgb, var(--solus-syntax-keyword) 70%, var(--solus-text-secondary)); }
 .solus-doc-editor .hljs-number,
 .solus-doc-editor .hljs-literal,
 .solus-doc-editor .hljs-variable,
 .solus-doc-editor .hljs-template-variable,
-.solus-doc-editor .hljs-tag .hljs-attr { color: var(--solus-imported-syntax-number, color-mix(in srgb, var(--solus-syntax-number) 70%, var(--solus-text-secondary))); }
+.solus-doc-editor .hljs-tag .hljs-attr { color: color-mix(in srgb, var(--solus-syntax-number) 70%, var(--solus-text-secondary)); }
 .solus-doc-editor .hljs-string,
-.solus-doc-editor .hljs-doctag { color: var(--solus-imported-syntax-string, color-mix(in srgb, var(--solus-syntax-string) 70%, var(--solus-text-secondary))); }
+.solus-doc-editor .hljs-doctag { color: color-mix(in srgb, var(--solus-syntax-string) 70%, var(--solus-text-secondary)); }
 .solus-doc-editor .hljs-title,
 .solus-doc-editor .hljs-section,
-.solus-doc-editor .hljs-selector-id { color: var(--solus-imported-syntax-function, color-mix(in srgb, var(--solus-syntax-function) 70%, var(--solus-text-secondary))); font-weight: 500; }
+.solus-doc-editor .hljs-selector-id { color: color-mix(in srgb, var(--solus-syntax-function) 70%, var(--solus-text-secondary)); font-weight: 500; }
 .solus-doc-editor .hljs-type,
-.solus-doc-editor .hljs-class .hljs-title { color: var(--solus-imported-syntax-type, color-mix(in srgb, var(--solus-syntax-type) 70%, var(--solus-text-secondary))); }
+.solus-doc-editor .hljs-class .hljs-title { color: color-mix(in srgb, var(--solus-syntax-type) 70%, var(--solus-text-secondary)); }
 .solus-doc-editor .hljs-attribute,
-.solus-doc-editor .hljs-name { color: var(--solus-imported-syntax-attribute, color-mix(in srgb, var(--solus-syntax-attr) 70%, var(--solus-text-secondary))); }
+.solus-doc-editor .hljs-name { color: color-mix(in srgb, var(--solus-syntax-attr) 70%, var(--solus-text-secondary)); }
 .solus-doc-editor .hljs-regexp,
-.solus-doc-editor .hljs-link { color: var(--solus-imported-syntax-string, color-mix(in srgb, var(--solus-syntax-string) 70%, var(--solus-text-secondary))); }
+.solus-doc-editor .hljs-link { color: color-mix(in srgb, var(--solus-syntax-string) 70%, var(--solus-text-secondary)); }
 .solus-doc-editor .hljs-symbol,
-.solus-doc-editor .hljs-bullet { color: var(--solus-imported-syntax-number, color-mix(in srgb, var(--solus-syntax-number) 70%, var(--solus-text-secondary))); }
+.solus-doc-editor .hljs-bullet { color: color-mix(in srgb, var(--solus-syntax-number) 70%, var(--solus-text-secondary)); }
 .solus-doc-editor .hljs-built_in,
-.solus-doc-editor .hljs-builtin-name { color: var(--solus-imported-syntax-type, color-mix(in srgb, var(--solus-syntax-type) 70%, var(--solus-text-secondary))); }
-.solus-doc-editor .hljs-meta { color: var(--solus-imported-syntax-comment, var(--solus-syntax-comment)); }
-.solus-doc-editor .hljs-deletion { color: var(--solus-imported-syntax-diff-minus, color-mix(in srgb, var(--solus-syntax-deletion) 70%, var(--solus-text-secondary))); }
-.solus-doc-editor .hljs-addition { color: var(--solus-imported-syntax-diff-plus, color-mix(in srgb, var(--solus-syntax-addition) 70%, var(--solus-text-secondary))); }
+.solus-doc-editor .hljs-builtin-name { color: color-mix(in srgb, var(--solus-syntax-type) 70%, var(--solus-text-secondary)); }
+.solus-doc-editor .hljs-meta { color: var(--solus-syntax-comment); }
+.solus-doc-editor .hljs-deletion { color: color-mix(in srgb, var(--solus-syntax-deletion) 70%, var(--solus-text-secondary)); }
+.solus-doc-editor .hljs-addition { color: color-mix(in srgb, var(--solus-syntax-addition) 70%, var(--solus-text-secondary)); }
 .solus-doc-editor .hljs-emphasis { font-style: italic; }
 .solus-doc-editor .hljs-strong { font-weight: 500; }
 
@@ -2552,7 +2551,7 @@ button.solus-token {
   font-feature-settings: 'calt' 1, 'liga' 0;
   font-size: calc(0.8125rem * var(--solus-font-scale, 1));
   line-height: 1.55;
-  color: var(--solus-imported-syntax-foreground, var(--solus-text-primary));
+  color: var(--solus-text-primary);
   overflow-x: auto;
 }
 /* A fenced block carries its own chrome; its inner `code` is plain text. A
@@ -2838,6 +2837,8 @@ html.is-mac-workspace
      Kept as a token, unlike the rest of chrome, while the value settles: one
      edit here moves every menu in the app. Fold it into `text-sm` once it has. */
   --text-menu: 0.875rem;
+  /* The meta a step below a menu row: shortcut hints and a completion's detail. */
+  --text-menu-meta: 0.75rem;
 }
 
 /* Settings controls share one surface even when their trigger comes from a

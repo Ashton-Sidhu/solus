@@ -10,7 +10,7 @@ function exchange(overrides: Partial<Exchange> = {}): Exchange {
   return {
     exchangeId: 'm1', kind: 'prompt', senderSessionId: 'sender',
     targetSessionId: 'target', provider: 'codex', notify: true,
-    state: 'dispatched', outputs: [], notices: [], revising: false, dispatchedAt: 0,
+    state: 'dispatched', outputs: [], notices: [], revising: false, answers: [], stops: 0, dispatchedAt: 0,
     ...overrides,
   }
 }

@@ -44,6 +44,19 @@ export function recordingTitle(recording: BrowserRecordingRef): string {
   return recording.title || recording.url || 'Browser'
 }
 
+/**
+ * Width over height of the recorded video. The recorder draws the page's
+ * viewport into a canvas of the same shape, and the card's viewport label
+ * ends in that size (`Desktop — 1280×800`). Null when the label has no size.
+ */
+export function recordingAspectRatio(recording: Pick<BrowserRecordingRef, 'viewport'>): number | null {
+  const match = /(\d+)\s*×\s*(\d+)\s*$/.exec(recording.viewport)
+  if (!match) return null
+  const width = Number(match[1])
+  const height = Number(match[2])
+  return width > 0 && height > 0 ? width / height : null
+}
+
 /** The line beside the card's title: the device, the length, the size. */
 export function recordingCaption(recording: BrowserRecordingRef): string {
   return [

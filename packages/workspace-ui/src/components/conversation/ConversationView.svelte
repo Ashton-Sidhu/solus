@@ -49,6 +49,7 @@
   import QueuedPromptGroup from "./queued/QueuedPromptGroup.svelte";
   import SuggestionGroup from "./suggestions/SuggestionGroup.svelte";
   import SessionStatusCard from "./SessionStatusCard.svelte";
+  import SessionLifecycleLine from "./SessionLifecycleLine.svelte";
   import ContinuationNotice from "./ContinuationNotice.svelte";
   import ContinueHostCard from "./ContinueHostCard.svelte";
   import SessionCloudRead from "./SessionCloudRead.svelte";
@@ -67,7 +68,7 @@
   } from "./lib/find";
   import { createEndFollow, newTurnMinHeight, scrollConversationTo } from "./lib/response-scroll";
   import { TurnAnnouncer, turnPhaseFor } from "@solus/client-core/turn-announcement";
-  import { questionAnchorScrollTop } from "./lib/question-scroll";
+  import { answeredQuestionRoom, questionAnchorScrollTop } from "./lib/question-scroll";
   import { ConversationFind } from "./lib/conversation-find.svelte";
   import {
     hasVisibleTurnBody,
@@ -502,6 +503,41 @@
     }
   });
 
+  // The transcript keeps the height it had with a question card when the card
+  // leaves (answered from the card or from the composer), so the view does not
+  // drop by the card's height and climb back as the reply streams in. The
+  // reply, and a steer sent with the answer, fill that room. It lasts while
+  // the run goes on.
+  let questionSlotEl: HTMLDivElement | null = $state(null);
+  let answeredRoom = $state<{ sessionId: string; runStartedAt: number; px: number } | null>(null);
+  let questionShown = false;
+  $effect.pre(() => {
+    const isShown = (sess?.questionQueue?.length ?? 0) > 0;
+    const wasShown = questionShown;
+    questionShown = isShown;
+    if (!wasShown || isShown) return;
+    untrack(() => {
+      const el = scrollEl;
+      const column = readingColumnEl;
+      const slot = questionSlotEl;
+      const runStartedAt = sess?.currentTurnStartedAt;
+      if (!el || !column || !slot || !sess || !runStartedAt || !isVisible || !isTurnLive) return;
+      const px = answeredQuestionRoom({
+        scrollTop: el.scrollTop,
+        scrollHeight: el.scrollHeight,
+        clientHeight: el.clientHeight,
+        contentHeight: column.getBoundingClientRect().height,
+        cardHeight: slot.getBoundingClientRect().height,
+      });
+      if (px !== null) answeredRoom = { sessionId: sess.id, runStartedAt, px };
+    });
+  });
+  const answeredRoomHeight = $derived(
+    answeredRoom && isTurnLive && answeredRoom.sessionId === sess?.id && answeredRoom.runStartedAt === sess.currentTurnStartedAt
+      ? `${answeredRoom.px}px`
+      : undefined,
+  );
+
   const hasOlderTurnsToLoad = $derived(!detachedHistory && (sess?.historyTruncated ?? false));
 
   function loadHistoryGap(direction: "older" | "newer") {
@@ -871,6 +907,7 @@
         <div
           bind:this={readingColumnEl}
           bind:clientWidth={readingColumnWidth}
+          style:min-height={answeredRoomHeight}
           class="w-full"
           class:opacity-0={hidesTranscript}
           inert={hidesTranscript}
@@ -981,6 +1018,8 @@
           {/if}
 
           {#if sess.questionQueue.length > 0}
+            <!-- Measured as the card leaves, so its room stays in the transcript. -->
+            <div bind:this={questionSlotEl}>
             {#if sess.questionQueue[0].kind === "secret"}
               <!-- A request_secret card: answered with secretRequestAnswer, never respondQuestion.
                    Keyed so the next card starts with empty fields. -->
@@ -1016,6 +1055,7 @@
                 provider={sess.run.provider}
               />
             {/if}
+            </div>
           {/if}
 
           <!-- The card is the *decision* surface, so it only stands while the
@@ -1049,6 +1089,8 @@
           {/if}
           {/if}
           </div>
+          <!-- A snoozed or done session's way back, from its own conversation. -->
+          <SessionLifecycleLine tabId={tab.id} />
           <QueuedPromptGroup tabId={tab.id} />
           <SuggestionGroup tabId={tab.id} />
           <!-- Someone else's prompt is on its way: it lands here, so the notice does too. -->

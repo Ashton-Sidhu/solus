@@ -6,6 +6,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { AGENT_PROFILE_MAX_FILE_BYTES } from '@solus/contracts/agent-profile'
+import { skillAddArgs } from '@solus/contracts/skill-types'
 import { hostCliEnv, launchedProcess } from '../cli-env'
 import { createLogger } from '../logger'
 
@@ -81,8 +82,10 @@ export class RegistrySkillCache {
  * links, and agent folders stay in this temporary home.
  */
 async function downloadSkill(id: string, home: string): Promise<void> {
+  const addArgs = skillAddArgs(id)
+  if (!addArgs) throw new Error(`"${id}" is not one source and one skill.`)
   const env = hostCliEnv({ DISABLE_TELEMETRY: '1', HOME: home, CLAUDE_CONFIG_DIR: join(home, '.claude'), npm_config_cache: process.env.npm_config_cache ?? join(homedir(), '.npm') })
-  const run = launchedProcess({ env }, 'npx', ['-y', 'skills', 'add', id, '-g', '-y', '--copy', '-a', 'claude-code'])
+  const run = launchedProcess({ env }, 'npx', ['-y', 'skills', 'add', ...addArgs, '-g', '-y', '--copy', '-a', 'claude-code'])
   await execFileAsync(run.file, run.args, { cwd: home, env: run.env, timeout: DOWNLOAD_TIMEOUT_MS, maxBuffer: 4 * 1024 * 1024 })
 }
 

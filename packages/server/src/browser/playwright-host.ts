@@ -98,7 +98,9 @@ interface PlaywrightPage {
   on(event: 'dialog', handler: (dialog: PlaywrightDialog) => void): void
   on(event: 'filechooser', handler: (chooser: PlaywrightFileChooser) => void): void
   on(event: 'download', handler: (download: PlaywrightDownload) => void): void
+  on(event: 'popup', handler: (popup: PlaywrightPage) => void): void
   on(event: string, handler: () => void): void
+  off(event: 'popup', handler: (popup: PlaywrightPage) => void): void
   off(event: string, handler: () => void): void
 }
 
@@ -420,18 +422,9 @@ async function openPlaywrightGuest(
 ): Promise<BrowserSurfaceDriver> {
   const context = await contextFor(chromium, contexts, request.partition)
   const page = await context.newPage()
-  const cdp = await context.newCDPSession(page).catch(async (error) => {
-    await page.close().catch(() => {})
-    throw error
-  })
-  const driver = new PlaywrightBrowserDriver(page, cdp)
+  const driver = await preparePlaywrightDriver(context, page)
 
   try {
-    await driver.enableDomains()
-    await driver.readChromeIdentity()
-    // Set before the navigation below, so the first real page — and every one
-    // after it — carries Solus's scrollbar rather than Chromium's default bar.
-    await driver.installGuestStyle()
     // Emulation before the navigation, for the same reason the desktop headless
     // host does it: the page lays out once, at the size that was asked for, and
     // the console and network rings cover its own load rather than starting
@@ -462,6 +455,27 @@ async function openPlaywrightGuest(
   return driver
 }
 
+/** A driver over one Playwright page, before its first navigation. A failed
+ *  setup closes the page, because the caller gets no driver to close. */
+async function preparePlaywrightDriver(context: PlaywrightContext, page: PlaywrightPage): Promise<PlaywrightBrowserDriver> {
+  const cdp = await context.newCDPSession(page).catch(async (error) => {
+    await page.close().catch(() => {})
+    throw error
+  })
+  const driver = new PlaywrightBrowserDriver(context, page, cdp)
+  try {
+    await driver.enableDomains()
+    await driver.readChromeIdentity()
+    // Set before the navigation, so the first real page — and every one after
+    // it — carries Solus's scrollbar rather than Chromium's default bar.
+    await driver.installGuestStyle()
+  } catch (error) {
+    await driver.dispose().catch(() => {})
+    throw error
+  }
+  return driver
+}
+
 /**
  * The same driver as the desktop one, over a Playwright page.
  *
@@ -487,6 +501,7 @@ class PlaywrightBrowserDriver implements BrowserSurfaceDriver {
   private mouseButtons = 0
 
   constructor(
+    private readonly context: PlaywrightContext,
     private readonly page: PlaywrightPage,
     private readonly cdp: PlaywrightCdpSession,
   ) {}
@@ -506,6 +521,9 @@ class PlaywrightBrowserDriver implements BrowserSurfaceDriver {
     // A headless guest has no picker to show: the person watching gives the files.
     this.page.on('filechooser', this.onFileChooser)
     this.page.on('download', this.onDownload)
+    // Playwright does not say how a page was opened, so every new page with
+    // this one as its opener becomes a popup page.
+    this.page.on('popup', this.onPopup)
     this.page.on('domcontentloaded', this.onDocument)
     this.page.on('framenavigated', this.onSelectMenuInvalidated)
     this.page.on('framedetached', this.onSelectMenuInvalidated)
@@ -791,6 +809,7 @@ class PlaywrightBrowserDriver implements BrowserSurfaceDriver {
     await this.basicAuth.cancel()
     this.page.off('crash', this.onCrash)
     this.page.off('close', this.onCrash)
+    this.page.off('popup', this.onPopup)
     this.cdp.off('Fetch.requestPaused', this.basicAuth.requestPaused)
     this.cdp.off('Fetch.authRequired', this.basicAuth.authRequired)
     this.cdp.off('Page.frameStartedNavigating', this.basicAuth.navigationStarted)
@@ -836,6 +855,38 @@ class PlaywrightBrowserDriver implements BrowserSurfaceDriver {
   /** A new document has no chooser open. */
   private onDocument = (): void => {
     this.fileChooser.forget()
+  }
+
+  private onPopup = (popup: PlaywrightPage): void => {
+    void this.adoptPopup(popup)
+  }
+
+  /** Make a driver for the popup page, on the guest Chromium made with the
+   *  opener relationship. */
+  private async adoptPopup(popup: PlaywrightPage): Promise<void> {
+    const events = this.guestEvents
+    if (!events || this.disposed) {
+      await popup.close().catch(() => {})
+      return
+    }
+    try {
+      const driver = await preparePlaywrightDriver(this.context, popup)
+      events.popup({
+        driver,
+        follow: (listener) => {
+          const report = (): void => {
+            if (popup.isClosed()) return
+            void driver.report().then(listener.report).catch(() => {})
+          }
+          popup.on('load', report)
+          popup.on('framenavigated', report)
+          popup.on('close', listener.closed)
+          report()
+        },
+      })
+    } catch (error) {
+      log.warn('browser_popup_attach_failed', { message: error instanceof Error ? error.message : String(error) })
+    }
   }
 
   private onCrash = (): void => {

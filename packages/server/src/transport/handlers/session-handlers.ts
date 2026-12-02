@@ -22,7 +22,11 @@ import type { SessionRuntime } from '../../execution/session-runtime'
 import { compactSession } from '../../execution/sessions/session-compaction'
 import type { SessionOrchestrator } from '../../execution/orchestration/session-orchestrator'
 import { activityLeases } from '../../execution/activity-leases'
-import { PERMISSION_MODES, type AgentId, type AgentMetadata, type IpcContext } from '@solus/contracts/types'
+import { AGENT_IDS, PERMISSION_MODES, reasoningEffortSchema, type AgentId, type AgentMetadata, type HeadlessPromptRequest, type HeadlessPromptResult, type IpcContext } from '@solus/contracts/types'
+import type { ExchangeUpdate } from '@solus/contracts/session-exchange'
+import type { SessionExchanges } from '../../execution/orchestration/session-exchanges'
+import { planIsolatedWorkspace } from '../../execution/sessions/isolated-workspace'
+import type { SessionChildColumns } from '../../data/sessions/session-delegations'
 import { enforce, hostPolicies } from '../../host/policy/host-policy-store'
 import { getSessionRecord, organizationOfSession } from '../../data/sessions/session-records'
 import { forkSessionFromResponse, mayFork, responseForkStart } from '../../execution/sessions/session-forks'
@@ -70,12 +74,32 @@ const headlessPromptSchema = z.object({
   delivery: z.enum(['queue', 'steer']),
   promptId: z.string().min(1).max(200),
   imageAttachmentRefs: imageRefsSchema,
+  sender: z.string().min(1).max(300).optional(),
+  permissionMode: z.enum(PERMISSION_MODES).optional(),
+  model: z.object({ provider: z.enum(AGENT_IDS), modelId: z.string().min(1).max(200), reasoningEffort: reasoningEffortSchema }).strict().optional(),
+  releaseRateLimit: z.boolean().optional(),
 }).strict()
+
+const sessionRequestAnswerSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('permission'), optionId: z.string().min(1), updatedPlan: z.string().optional(), feedback: permissionFeedbackSchema }).strict(),
+  z.object({ kind: z.literal('question'), answers: z.record(z.string(), z.string()) }).strict(),
+])
+
+const headlessExchangeSchema = z.object({
+  exchangeId: z.string().min(1).max(200),
+  sender: z.string().min(1).max(300),
+  place: z.object({ rootSessionId: z.string().min(1).max(200), depth: z.number().int().min(1).max(100) }).strict().optional(),
+}).strict().optional()
 
 export interface SessionDeps {
   sessionRuntime: SessionRuntime
   /** Decides whether a conversation may answer a question another session asked. */
-  orchestrator: Pick<SessionOrchestrator, 'mayAnswer'>
+  orchestrator: Pick<SessionOrchestrator, 'mayAnswer' | 'remoteHostFor'>
+  /** The session role of this host, and the way an update reaches the client that the host of a sender connects with. */
+  exchanges: {
+    received: Pick<SessionExchanges, 'accept' | 'launch' | 'settle' | 'watch' | 'decidePlan'>
+    send(clientId: string, update: ExchangeUpdate): void
+  }
   agentIdFromContext(ctx?: IpcContext): AgentId
   /** Records who started a session; the first caller to name a new session owns it. */
   shares?: ShareManager
@@ -437,6 +461,11 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
     // Another host's session that starts this one; only shown, never trusted. A caller cannot claim another kind of starter.
     request.startedBy = request.startedBy === undefined ? undefined : sessionStarterFromHostSchema.parse(request.startedBy)
     request.cwd = request.cwd === NEW_CHAT_DIRECTORY ? chatFolderFor(randomUUID(), handlerCtx.principal) : resolveHomePath(request.cwd)
+    // The caller asks for a checkout of its own: this host reads the checkout at `cwd` and plans it.
+    const isolated = z.literal('worktree').optional().parse(request.isolation)
+      ? await planIsolatedWorkspace(request.cwd, request.worktreeBaseBranch ?? undefined)
+      : null
+    if (isolated && 'error' in isolated) throw new Error(isolated.error)
     request.imageAttachmentRefs = imageRefsSchema.parse(request.imageAttachmentRefs)
     // A new root, admitted as a prompt is, inside `createSession`: the admission names the session before its provider starts.
     request.sessionId ??= randomUUID()
@@ -445,11 +474,66 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
     // Its owner is claimed before the record is written, so the record is born theirs.
     await claimSession(request.sessionId, handlerCtx, request.cwd)
     // The codebase of the session that starts this one is saved here first, so the new session finds its folders.
-    const { codebase, ...order } = request
+    const { codebase, exchange: sent, isolation: _planned, ...order } = { ...request, ...isolated }
     const codebaseId = await receiveSessionCodebase(codebase, handlerCtx)
     // The caller's own preferences, from this host's copy of them.
     const executionPreferences = actingPreferences(request.organizationId)
-    return sessionRuntime.dispatch.createSession({ ...order, codebaseId, executionPreferences, sourceSessionId: undefined, delegation: undefined }, handlerCtx.actor)
+    const message = headlessExchangeSchema.parse(sent)
+    const create = (exchangeIds?: string[]) => sessionRuntime.dispatch.createSession({
+      ...order, codebaseId, executionPreferences, sourceSessionId: undefined, delegation: undefined, exchangeIds, place: placeUnderSender(message),
+    }, handlerCtx.actor)
+    // A start from a sender on another host: this host keeps the exchange, and its run carries it.
+    if (!message) return create()
+    const { received } = deps.exchanges
+    const exchange = received.accept({ ...message, kind: 'create', sessionId: request.sessionId, provider: request.provider }, exchangeWatcher(handlerCtx))
+    return received.launch(exchange, () => create([exchange.exchangeId]))
+  })
+
+  /**
+   * Where a session started by a sender on another host sits: under that sender,
+   * at the root and depth its host gave. A parent link names a session on
+   * another host only, so a caller cannot put its session in the tree of a
+   * session of this host.
+   */
+  function placeUnderSender(message: z.infer<typeof headlessExchangeSchema>): SessionChildColumns | undefined {
+    if (!message?.place || getIndexedSession(message.sender)) return undefined
+    return { parentSessionId: message.sender, ...message.place }
+  }
+
+  /** Sends each update of an exchange to the client that the host of its sender connects with. */
+  function exchangeWatcher(handlerCtx: HandlerCtx): (update: ExchangeUpdate) => void {
+    const clientId = requireClientId(handlerCtx)
+    return (update) => deps.exchanges.send(clientId, update)
+  }
+
+  server.register('readSessionExchanges', (args, handlerCtx) => {
+    const [sessionId, exchangeIds] = args
+    return deps.exchanges.received.watch(sessionId, z.array(z.string().min(1).max(200)).max(500).parse(exchangeIds), exchangeWatcher(handlerCtx))
+  })
+
+  // The card of a conversation on another host answers for a session of this host. The host of that
+  // conversation checked that the conversation sent the session work; this host checks the person.
+  server.register('answerSessionRequest', async (args, handlerCtx) => {
+    const [sessionId, questionId, sent] = args
+    const answer = sessionRequestAnswerSchema.parse(sent)
+    log.info('rpc_answer_session_request', { sessionId, questionId, kind: answer.kind })
+    if (!await mayAnswer(sessionId, handlerCtx.principal)) return false
+    const answered = answer.kind === 'permission'
+      ? sessionRuntime.inputRequests.respondToPermission(sessionId, questionId, answer.optionId, answer.updatedPlan, handlerCtx.actor, answer.feedback)
+      : await sessionRuntime.inputRequests.respondToQuestion(sessionId, questionId, answer.answers, handlerCtx.actor)
+    if (!answered) throw new RequestNotAnswerableError()
+    return true
+  })
+
+  server.register('releaseSessionRateLimit', (args, handlerCtx) => {
+    const [sessionId] = args
+    log.info('rpc_release_session_rate_limit', { sessionId })
+    return sessionRuntime.rateLimitPark.releaseHeld(sessionId, handlerCtx.actor)
+  })
+
+  server.register('decidePendingPlan', (args, handlerCtx) => {
+    const [sessionId, decision, comment] = args
+    return deps.exchanges.received.decidePlan(sessionId, decision === 'approve' ? 'approve' : 'request_changes', handlerCtx.actor, comment ?? undefined)
   })
 
   server.register('promptHeadlessSession', async (args, handlerCtx) => {
@@ -461,16 +545,47 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
     // A prompt from another host continues its session under the same admission as a prompt.
     const workingDirectory = sessionRuntime.activeSessions.get(request.sessionId)?.runInput?.workingDirectory ?? getIndexedSession(request.sessionId)?.cwd ?? ''
     await sessionRuntime.dispatch.admitTurn({ session: { sessionId: request.sessionId, agentSessionId: null, workingDirectory } }, handlerCtx.actor)
-    const origin: Parameters<SessionRuntime['dispatch']['promptSession']>[3] = { actor: handlerCtx.actor, clientPromptId: request.promptId }
-    if (request.imageAttachmentRefs?.length) origin.imageAttachmentRefs = request.imageAttachmentRefs
-    // A link visitor's turn keeps tool approvals with the people on the session (host-sharing.md §4.1).
-    if (handlerCtx.principal.kind === 'guest') origin.permissionMode = 'supervised'
+    const origin = headlessPromptOrigin(request, handlerCtx)
     const organizationId = await organizationOfSession(request.sessionId)
     const mode = origin.permissionMode ?? sessionRuntime.sessionPermissionModes.get(request.sessionId)
     const provider = sessionRuntime.activeSessions.get(request.sessionId)?.runInput?.provider
     if (mode && provider) enforce(hostPolicies().forWork(organizationId).runDenial({ mode, provider }))
-    return sessionRuntime.dispatch.promptSession(request.sessionId, request.prompt, request.delivery, origin)
+    const prompt = (exchangeIds?: string[]) => sessionRuntime.dispatch.promptSession(request.sessionId, request.prompt, request.delivery, { ...origin, exchangeIds })
+    if (!request.sender) return prompt()
+    return promptAsExchange({ ...request, sender: request.sender }, provider ?? getIndexedSession(request.sessionId)?.provider ?? deps.agentIdFromContext(), handlerCtx, prompt)
   })
+
+  /** Who a headless prompt runs for, and what it carries. */
+  function headlessPromptOrigin(request: HeadlessPromptRequest, handlerCtx: HandlerCtx): NonNullable<Parameters<SessionRuntime['dispatch']['promptSession']>[3]> {
+    const origin: NonNullable<Parameters<SessionRuntime['dispatch']['promptSession']>[3]> = { actor: handlerCtx.actor, clientPromptId: request.promptId }
+    if (request.imageAttachmentRefs?.length) origin.imageAttachmentRefs = request.imageAttachmentRefs
+    if (request.permissionMode) origin.permissionMode = request.permissionMode
+    if (request.model) origin.model = request.model
+    // A link visitor's turn keeps tool approvals with the people on the session (host-sharing.md §4.1).
+    if (handlerCtx.principal.kind === 'guest') origin.permissionMode = 'supervised'
+    return origin
+  }
+
+  /** A prompt from a sender on another host: this host keeps the exchange, and its run carries it. */
+  async function promptAsExchange(
+    request: HeadlessPromptRequest & { sender: string },
+    provider: AgentId,
+    handlerCtx: HandlerCtx,
+    prompt: (exchangeIds: string[]) => Promise<HeadlessPromptResult>,
+  ): Promise<HeadlessPromptResult> {
+    const { received } = deps.exchanges
+    const exchange = received.accept({ exchangeId: request.promptId, kind: 'prompt', sender: request.sender, sessionId: request.sessionId, provider }, exchangeWatcher(handlerCtx))
+    try {
+      // Released first: the held prompt runs, and this message waits behind it as for any busy session.
+      const rateLimitReleased = request.releaseRateLimit ? sessionRuntime.rateLimitPark.releaseHeld(request.sessionId, handlerCtx.actor) : undefined
+      const result = await prompt([exchange.exchangeId])
+      return rateLimitReleased === undefined ? result : { ...result, rateLimitReleased }
+    } catch (error) {
+      // Never accepted, so no turn will ever settle it.
+      received.settle(exchange, 'failed', '')
+      throw error
+    }
+  }
 
   server.register('bindRuntimeSession', async (args, handlerCtx) => {
     const [ctx] = args
@@ -494,12 +609,6 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
       sessionRuntime.sessionCheckouts.getGitContext(ctx.session.sessionId)?.worktreePath ?? ctx.session.workingDirectory
     if (warmPath && warmPath !== '~') warmFinder(warmPath)
     return sessionRuntime.resetSession(ctx)
-  })
-
-  server.register('switchSessionAgent', (args, handlerCtx) => {
-    const [sessionId, provider, agentSessionId] = args
-    log.info('rpc_switch_session_agent', { sessionId, provider, agentSessionId: agentSessionId ?? null })
-    return sessionRuntime.handoffs.switchSessionProvider(sessionId, provider, agentSessionId, handlerCtx.actor)
   })
 
   server.register('acceptPlan', (args, handlerCtx) => {
@@ -614,6 +723,9 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
     const feedback = feedbackInput.data
     log.info('rpc_respond_permission', { sessionId: ctx.session.sessionId, askingSessionId, questionId, optionId, hasUpdatedPlan: !!updatedPlan, hasFeedback: feedback !== undefined })
     if (!deps.orchestrator.mayAnswer(ctx.session.sessionId, askingSessionId)) return false
+    // The session that asks runs on another host: that host holds the request, and answers it as the session's own conversation would.
+    const elsewhere = deps.orchestrator.remoteHostFor(ctx.session.sessionId, askingSessionId)
+    if (elsewhere) return elsewhere.call('the answer', () => elsewhere.api.answerSessionRequest(askingSessionId, questionId, { kind: 'permission', optionId, updatedPlan, feedback }))
     if (!await mayAnswer(askingSessionId, handlerCtx.principal)) return false
     // A caller may not answer: false. The host does not hold the request now: a typed refusal.
     if (!sessionRuntime.inputRequests.respondToPermission(askingSessionId, questionId, optionId, updatedPlan, handlerCtx.actor, feedback)) throw new RequestNotAnswerableError()
@@ -624,6 +736,8 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
     const [ctx, askingSessionId, questionId, answers] = args
     log.info('rpc_respond_question', { sessionId: ctx.session.sessionId, askingSessionId, questionId })
     if (!deps.orchestrator.mayAnswer(ctx.session.sessionId, askingSessionId)) return false
+    const elsewhere = deps.orchestrator.remoteHostFor(ctx.session.sessionId, askingSessionId)
+    if (elsewhere) return elsewhere.call('the answer', () => elsewhere.api.answerSessionRequest(askingSessionId, questionId, { kind: 'question', answers }))
     if (!await mayAnswer(askingSessionId, handlerCtx.principal)) return false
     if (!await sessionRuntime.inputRequests.respondToQuestion(askingSessionId, questionId, answers, handlerCtx.actor)) throw new RequestNotAnswerableError()
     return true

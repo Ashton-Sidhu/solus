@@ -405,7 +405,8 @@ function readHosts() {
     return {
       environmentId: EnvironmentId.make(host.id),
       environmentLabel: host.label,
-      supportsListControls: solus.connections.connection(host.id)?.facts.value("capabilities")?.sessionListControls === true,
+      // The host answers list changes once it is reachable and has said what it offers.
+      supportsListControls: solus.connections.connection(host.id)?.facts.value("capabilities") !== undefined,
       displayUrl: host.routes[0]?.url ?? "",
       isRelayManaged: false,
       isEnabled: true,

@@ -1,5 +1,5 @@
 import type { CommandProcesses } from '@solus/client-core/command-processes'
-import { DEFAULT_INTEGRATION_ACCOUNT, isFirstIntegrationAccount, type Integration, type IntegrationAuthFinishedEvent, type IntegrationConnection, type IntegrationConnectionChangedEvent, type IntegrationEnvValue, type IntegrationFacts, type IntegrationToolSummary } from '@solus/contracts/integration-types'
+import { DEFAULT_INTEGRATION_ACCOUNT, isFirstIntegrationAccount, type Integration, type IntegrationAuthFinishedEvent, type IntegrationConnection, type IntegrationConnectionChangedEvent, type IntegrationConnectStartResult, type IntegrationEnvValue, type IntegrationFacts, type IntegrationToolSummary } from '@solus/contracts/integration-types'
 import { IntegrationSignIn } from '@solus/contracts/integrations/integration-sign-in'
 import { SvelteMap } from 'svelte/reactivity'
 import { serverConnections } from '@solus/client-core/server-connections'
@@ -259,6 +259,16 @@ export abstract class IntegrationSignIns {
   /** Per host and integration: stops the read-back of a cloud sign-in. */
   private cloudPolls = new Map<string, () => void>()
   private cloud: CloudSignInPort | null = null
+  private startCliSetup: ((serverId: string, integrationId: string) => void) | null = null
+
+  /**
+   * Installs what starts the setup of a `cli` server
+   * (docs/plans/atlassian-cli-server.md §13). Its connect is that setup, with
+   * steps of its own, not a sign-in flow of this store.
+   */
+  useCliSetup(start: ((serverId: string, integrationId: string) => void) | null): void {
+    this.startCliSetup = start
+  }
 
   /** Installs where a synced person's own sign-ins run. Until then every sign-in runs on the host. */
   useCloudSignIn(port: CloudSignInPort | null): void {
@@ -273,6 +283,8 @@ export abstract class IntegrationSignIns {
   private cloudFor(integration: Integration | undefined): CloudSignInPort | null {
     const cloud = this.cloud
     if (!cloud || !integration || cloud.accountUserId() === null) return null
+    // The CLI keeps the sign-in in its folder on the host: the account cannot carry it.
+    if (integration.auth.kind === 'cli') return null
     return new IntegrationSignIn(integration).signsInOnHost ? null : cloud
   }
 
@@ -299,6 +311,8 @@ export abstract class IntegrationSignIns {
     const running = state?.connectFlows.get(integrationId)
     if (!state || (running && running.kind !== 'failed')) return
     const integration = state.integrations?.find((item) => item.id === integrationId)
+    // A `cli` server has no sign-in flow to start: the host would answer `cli` too.
+    if (integration?.auth.kind === 'cli') return this.startCliSetup?.(serverId, integrationId)
     const cloud = this.cloudFor(integration)
     if (integration && cloud) return this.connectThroughCloud(serverId, integration, cloud)
     const attempt = this.nextAttempt(serverId, integrationId)
@@ -313,21 +327,29 @@ export abstract class IntegrationSignIns {
         if (result.kind === 'waiting') void this.cancelOnHost(serverId, result.flowId)
         return
       }
-      if (result.kind === 'connected') {
-        this.states.get(serverId)?.connections.set(integrationId, result.connection)
-        this.clearFlow(serverId, integrationId)
-      } else if (result.kind === 'token') {
-        this.setFlow(serverId, integrationId, { kind: 'token' })
-      } else if (result.kind === 'env') {
-        this.setFlow(serverId, integrationId, { kind: 'values', names: result.names })
-      } else {
-        this.setFlow(serverId, integrationId, { kind: 'waiting', flowId: result.flowId, url: result.url, input: result.input, expiresAt: result.expiresAt })
-        this.scheduleExpiry(serverId, integrationId, result.flowId, result.expiresAt)
-        void this.openInBrowser(result.url)
-      }
+      this.applyConnectStart(serverId, integrationId, result)
     } catch (cause) {
       if (!this.isCurrent(serverId, integrationId, attempt)) return
       this.setFlow(serverId, integrationId, { kind: 'failed', message: errorText(cause, 'Could not start the sign-in.') })
+    }
+  }
+
+  /** What the host answered to a connect: a connection, a key or values to ask for, a setup with steps of its own, or a page to wait for. */
+  private applyConnectStart(serverId: string, integrationId: string, result: IntegrationConnectStartResult): void {
+    if (result.kind === 'connected') {
+      this.states.get(serverId)?.connections.set(integrationId, result.connection)
+      this.clearFlow(serverId, integrationId)
+    } else if (result.kind === 'token') {
+      this.setFlow(serverId, integrationId, { kind: 'token' })
+    } else if (result.kind === 'env') {
+      this.setFlow(serverId, integrationId, { kind: 'values', names: result.names })
+    } else if (result.kind === 'cli') {
+      this.clearFlow(serverId, integrationId)
+      this.startCliSetup?.(serverId, result.integrationId)
+    } else {
+      this.setFlow(serverId, integrationId, { kind: 'waiting', flowId: result.flowId, url: result.url, input: result.input, expiresAt: result.expiresAt })
+      this.scheduleExpiry(serverId, integrationId, result.flowId, result.expiresAt)
+      void this.openInBrowser(result.url)
     }
   }
 

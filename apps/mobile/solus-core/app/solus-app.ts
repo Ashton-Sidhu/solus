@@ -739,7 +739,6 @@ export class SolusApp {
       accountScope: this.sessionCache.scope(),
       runSettings: () => this.settingsFor(hostId),
       saveModelOptions: (provider, model, options) => { this.personal.saveModelOptions(provider, model, options) },
-      autoRenameSessions: () => this.personal.current().autoRenameSessions,
       organizationId: () => this.account.organizationId,
       uuid: this.platform.uuid,
       attachmentIo: this.platform.attachmentIo,

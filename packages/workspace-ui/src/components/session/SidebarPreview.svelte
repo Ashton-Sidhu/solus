@@ -8,6 +8,8 @@
   import { SKY_HEADER_DROP_REM } from "./lib/sidebar-sky";
   import { SIDEBAR_MIN_WIDTH } from "../layout/lib/workspace-body";
   import type { SidebarRowLayout } from "./lib/sidebar-row-layout";
+  import { getSettingsContext } from "../../contexts";
+  import { sidebarRowActionsOf } from "./lib/sidebar-row-hover";
   import { clampPreviewWidth, sidebarRowPinnedPreviews, type SidebarRowPreview } from "./lib/sidebar-row-preview";
   import type { SidebarSession } from "./lib/sidebar-rows";
 
@@ -16,7 +18,9 @@
    * and on its own ground, so a layout is judged where it will live. The sky
    * and the Solus mark, the pins, the session rows, and the shelf headers are
    * the sidebar's real components on sample sessions; the search row is a
-   * drawn copy. All of it is inert: nothing here opens, reads a host, or saves.
+   * drawn copy. A pointer on a row shows its hover actions and its tooltip,
+   * as the person set them, but nothing here opens, reads a host, or saves:
+   * every handler does nothing.
    */
   interface Props {
     layout: SidebarRowLayout;
@@ -52,6 +56,8 @@
     event.preventDefault();
   }
 
+  const settings = getSettingsContext();
+  const actions = $derived(sidebarRowActionsOf(settings.sidebarRowActions));
   const pins = sidebarRowPinnedPreviews();
   const listed = $derived(previews.filter((preview) => !preview.isWorking));
   const working = $derived(previews.filter((preview) => preview.isWorking));
@@ -63,6 +69,8 @@
     <SidebarRow
       {task}
       {layout}
+      {actions}
+      isSample
       prChip={preview?.prChip ?? null}
       prChoices={preview?.prChoices ?? []}
       onPath={preview?.isCurrent ?? false}
@@ -75,7 +83,7 @@
       onToggleNested={noop}
       onScreenTabId={null}
       renamingTabId={null}
-      isTooltipQuiet
+      isTooltipQuiet={false}
       sampleHost={preview?.host ?? null}
       onSelect={noop}
       onStartRename={noop}
@@ -101,7 +109,6 @@
 <div
   class="relative isolate flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[1.125rem] bg-(--solus-sidebar-bg) shadow-[0_0_0_1px_color-mix(in_oklch,var(--foreground)_8%,transparent),0_12px_32px_color-mix(in_oklch,var(--foreground)_12%,transparent)] [--side-panel-window-inset:0px] [--solus-sidebar-brand-left:1rem] {width === null ? '' : 'flex-none'}"
   style:width={width === null ? undefined : `${width}px`}
-  inert
 >
   {#if scene}
     <SidebarSky {scene} />
@@ -115,7 +122,7 @@
     class="@container flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pb-2.5"
     bind:contentRect={listBox}
     style:margin-top={scene ? `${SKY_HEADER_DROP_REM}rem` : undefined}
-    role="img"
+    role="group"
     aria-label="Preview of session rows"
   >
     <div class="flex h-9 shrink-0 items-center gap-2 pr-1.5 pl-2.5 text-(--solus-text-tertiary)" aria-hidden="true">
@@ -145,7 +152,7 @@
     </div>
   </div>
 </div>
-<!-- The resize handle sits outside the inert card, on its right edge.
+<!-- The resize handle sits outside the card, on its right edge.
      Double-click, or End, fills the card again. A focusable separator is the
      ARIA splitter pattern; Svelte counts every separator as static. -->
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->

@@ -6,7 +6,7 @@ import type { ReplyHtmlLayout, WireSessionLoadMessage } from './session-history'
 import type { SecretOutcomeRecord } from './secret-request'
 import type { AddMachineAsk, HostProvidersAsk } from './add-machine'
 import type { CloudMachineAsk } from './cloud-machine-card'
-import type { WorkExternalComments, WorkGoogleComments } from './work-comments'
+import type { WorkExternalComments } from './work-comments'
 import rawModelProfiles from './model-profiles.json'
 import type { GitIdentity, GitState } from './git-types'
 import type { IssueSnapshot } from './task-types'
@@ -94,26 +94,20 @@ export interface HostCapabilities {
    *  client learns the friendly name — and the only one that stays current when
    *  the machine is renamed. */
   name?: string
-  /** The sessions API accepts personal list order and shared auto-settle changes. */
-  sessionListControls?: boolean
   sessionDirectoryOpen?: boolean
   /** The host answers `sessionShellOpen` and sends `sessionShell.changed` (docs/plans/mobile-session-shell.md). */
   sessionShell?: boolean
   /** Session commands this host can admit through its prompt and provider APIs. */
-  sessionComposer?: { providerSwitch: boolean; sideChatCommands: boolean }
+  sessionComposer?: { sideChatCommands: boolean }
   attachUpload?: boolean
-  /** The host reads `PromptOptions.imageAttachmentRefs` from its own attachment
-   *  store. Without it a client sends image bytes inline on every turn. */
-  promptImageRefs?: boolean
-  /** The host names each new session at its first init, whether or not a
-   *  client watches it. Without it a client that shows the session names it. */
-  namesNewSessions?: boolean
   assetUrls?: boolean
   /** `prMediaUrl` signs GitHub media: the host fetches it with its own
    *  credential, so images in a private pull request show. */
   githubMediaUrls?: boolean
   skillsInstall?: boolean
   skillsSearch?: boolean
+  /** The host answers `skillsFromSource`: it lists the skills of a GitHub repository or a website. */
+  skillsFromSource?: boolean
   skillsManage?: boolean
   voiceModel?: boolean
   /** The host answers `hostLoadWatch` and sends `host.loadChanged`. */
@@ -143,8 +137,7 @@ export interface HostCapabilities {
   /** The desktop main process registered its handlers (screenshots, native dialogs). */
   desktopHandlers?: boolean
   /** Which agent CLIs the host found on its PATH. */
-  /** `agy` is absent from older hosts. */
-  agents?: { claude: boolean; codex: boolean; agy?: boolean }
+  agents?: { claude: boolean; codex: boolean; agy: boolean }
   /** The local transcription model is installed. */
   dictation?: boolean
   platform?: string
@@ -367,7 +360,7 @@ export interface HostReadiness {
     /** A GitHub OAuth token is stored in this host's keyring. */
     solusToken: boolean
     solusLogin: string | null
-    /** Omitted by older hosts; callers must treat omission as unknown. */
+    /** The scopes of the stored token; absent when no token is stored. */
     solusScopes?: string[]
     ghCli: boolean
     ghAuthenticated: boolean
@@ -518,6 +511,10 @@ export interface HeadlessSessionRequest {
   cwd: string
   /** Start the session in a new worktree from this branch. */
   worktreeBaseBranch?: string | null
+  /** Start the session in its own checkout, as this host plans it: a worktree of the repository at
+   *  `cwd`, from `worktreeBaseBranch` or from the commit that is checked out; or a task folder, when
+   *  `cwd` holds repositories. The caller cannot read this host's checkout, so it cannot name the commit. */
+  isolation?: 'worktree'
   /** The agent session on another host that started this one (docs/plans/cross-host-sessions.md). */
   startedBy?: SessionStarterFromHost
   /** Images already uploaded to this host's attachment store, sent with the prompt. */
@@ -534,6 +531,19 @@ export interface HeadlessSessionRequest {
    * and the new session starts with it.
    */
   codebase?: Codebase
+  /** The start is a message from a sender on another host: this host keeps the
+   *  exchange, and tells that host where it stands with `exchange.updated`. */
+  exchange?: HeadlessExchange
+}
+
+/** An exchange whose sender is on another host (docs/plans/session-exchanges-on-session-host.md). */
+export interface HeadlessExchange {
+  exchangeId: string
+  /** Who sent it, as its host names it: a session id there, or an outside app's key. */
+  sender: string
+  /** For a session sender: the new session sits under it, at this root and depth. The sender's host
+   *  works this out, because the parent's row is there; this host records it as given. */
+  place?: { rootSessionId: string; depth: number }
 }
 
 /** A prompt to an existing session from an agent on another host. The session
@@ -543,10 +553,28 @@ export interface HeadlessPromptRequest {
   prompt: string
   delivery: PromptDelivery
   /** Echoed as the `clientPromptId` of the session's `user_message`, so the
-   *  sender can tell the turn that answers this prompt from any other. */
+   *  sender can tell the turn that answers this prompt from any other. With
+   *  `sender`, it is also the id of the exchange. */
   promptId: string
   /** Images already uploaded to this host's attachment store. */
   imageAttachmentRefs?: PromptImageRef[]
+  /** The prompt is a message from this sender on another host (`HeadlessExchange.sender`). */
+  sender?: string
+  permissionMode?: PermissionMode
+  /** The provider and model the message runs on, from this host's catalog. */
+  model?: { provider: AgentId; modelId: string; reasoningEffort: ReasoningEffort }
+  /** Release the session's rate-limit hold first, as the person's Send now does. */
+  releaseRateLimit?: boolean
+}
+
+/** What a prompt to a session became. */
+export interface HeadlessPromptResult {
+  disposition: 'started' | 'steered' | 'queued'
+  queueId?: string
+  /** The prompt waits in the queue behind the session's rate limit. */
+  rateLimitHold?: { resetsAt?: number; limitType?: string }
+  /** With `releaseRateLimit`: whether a limit held the session and was released. */
+  rateLimitReleased?: boolean
 }
 
 /** Where a session runs (docs/plans/session-starter.md §3.1): a chat folder
@@ -861,6 +889,8 @@ export interface QuestionAnswer {
 export interface QuestionRequest {
   questionId: string
   questions: QuestionItem[]
+  /** `mcp_form` only: an agent may answer the form for the person, and these fields need an answer. */
+  agentAnswerableForm?: { requiredFields: string[] }
   /** An answer to this question is sent as a new message, not a provider callback. */
   responseMode?: 'message'
   /** `secret`: a private card from `request_secret`, one question per secret; it is answered with `secretRequestAnswer`, never `respondQuestion` (docs/plans/webhooks.md §3.6).
@@ -1892,8 +1922,6 @@ export interface AnnotationsChanged {
 export interface WorkAnnotations {
   /** Host-owned shared discussion snapshot. Private comment saves cannot change it. */
   externalComments?: WorkExternalComments
-  /** Legacy Google snapshot; migrated by the host on next refresh. */
-  googleComments?: WorkGoogleComments
   version: 1
   workId: string
   comments: PlanComment[]
@@ -2191,7 +2219,7 @@ export type NormalizedEvent =
   /** `awaitable`: the task holds its session only while the agent marks it as
    *  awaited (`background_wait`). Shells, Monitors, and Codex commands;
    *  absent for sub-agents, which always hold. `kind` and `description` name
-   *  the task in the clients' background row; absent from older hosts. */
+   *  the task in the clients' background row, when the provider says what it is. */
   | { type: 'background_task_started'; taskId: string; toolUseId?: string; awaitable?: boolean; kind?: BackgroundTaskKind; description?: string; lineageTask?: { kind: 'subagent' | 'workflow'; title: string } }
   | { type: 'background_task_progress'; taskId: string; toolUseId?: string; description?: string; toolUses?: number; totalTokens?: number; durationMs?: number; lastToolName?: string; workflow?: import('./session-digest').DigestWorkflow }
   | { type: 'background_task_settled'; taskId: string; status: 'completed' | 'failed' | 'stopped' | 'killed'; toolUseId?: string }
@@ -2254,7 +2282,6 @@ export type NormalizedEvent =
   | { type: 'prompt_queued'; text: string; queueId: string; clientPromptId?: string; enqueuedAt: number; reason?: QueuedPromptReason; releaseAt?: number; rateLimitType?: string; images?: Array<{ mimeType: string; dataUrl: string }>; imageRefs?: PromptImageRef[]; via?: PromptVia; author?: User }
   | { type: 'prompt_dequeued'; queueId: string }
   | { type: 'session_queue'; held: boolean; entries: QueuedPromptSnapshot[] }
-  | { type: 'provider_switch_applied'; provider: AgentId; modelConfig: ModelConfig; result: SessionProviderSwitchResult | null }
   | { type: 'prompt_queue_updated'; queueId: string; text: string }
   | { type: 'rate_limit_resolved'; sessionId: string; action: RateLimitDecisionAction }
   /** One thing a person (or the host) did to the session that people read: a
@@ -3645,8 +3672,7 @@ export type FilePreviewResult =
       ok: false
       path: string
       error: string
-      /** Older hosts omit the path kind on a failed preview. */
-      isDirectory?: boolean
+      isDirectory: boolean
     }
 
 // ─── Plugin Commands ───
@@ -3690,16 +3716,18 @@ export interface SkillStatus {
 
 /** A skill returned by the skills.sh registry search API. */
 export interface RemoteSkill {
-  /** The `owner/repo@skill` install target passed verbatim to `skills add`. */
+  /** `<source>@<skill>`; `skillAddArgs` turns it into the arguments of `skills add`. */
   id: string
   /** Display name — the skill segment after `@`, or the repo's last path part. */
   name: string
-  /** `owner/repo` the skill lives in. */
+  /** The source the skill lives in, as `skills list` names it: `owner/repo`, or a website's host. */
   repo: string
   /** Raw install-count label from the registry (e.g. "444.8K"); undefined if unknown. */
   installs?: string
-  /** Canonical skills.sh page for the skill. */
+  /** Canonical skills.sh page for the skill, or where a skill read from a source lives. */
   url: string
+  /** The `description` of its SKILL.md; only a skill read from a source has one. */
+  description?: string
 }
 
 /** Result of installing a skill across the active providers. */

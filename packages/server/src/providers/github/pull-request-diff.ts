@@ -1,3 +1,4 @@
+import { parsePatchFiles } from '@pierre/diffs'
 import type { RepoRef } from '@solus/contracts/providers'
 import { z } from 'zod'
 import type { GitHubClient } from './octokit'
@@ -58,7 +59,6 @@ export async function readGithubPullRequestDiff(
 
 /** Find the same file by its displayed path, then bound the lines sent to the client. */
 export async function withheldGithubDiffPatch(patch: string, path: string): Promise<string | null> {
-  const { parsePatchFiles } = await import('@pierre/diffs')
   const entry = 'diff --git '
   let start = patch.startsWith(entry) ? 0 : patch.indexOf(`\n${entry}`) + 1
   while (patch.startsWith(entry, start)) {

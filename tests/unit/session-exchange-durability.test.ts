@@ -38,7 +38,7 @@ afterAll(() => {
 function exchange(fields: Partial<Exchange> = {}): Exchange {
   return { exchangeId: 'request', kind: 'prompt', senderSessionId: 'A',
     targetSessionId: 'B', provider: 'codex', notify: true,
-    state: 'running', runId: 'run-B', dispatchedAt: Date.now(), outputs: [], notices: [], revising: false, parentExchangeIds: [], ...fields }
+    state: 'running', runId: 'run-B', dispatchedAt: Date.now(), outputs: [], notices: [], revising: false, answers: [], stops: 0, parentExchangeIds: [], ...fields }
 }
 function savedResult(fields: Partial<Exchange> = {}): Exchange {
   return exchange({ state: 'settled', outcome: 'completed', settledAt: Date.now(), deliveryState: 'pending',

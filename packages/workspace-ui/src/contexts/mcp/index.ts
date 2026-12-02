@@ -2,9 +2,11 @@ import { IntegrationPromptsStore, IntegrationResourceListsStore } from './host-p
 import { IntegrationsStore } from './integrations.store.svelte'
 import { McpTasksStore, ResourceWatchesStore } from './session-host-records.svelte'
 import { McpPlacesStore } from './mcp-places.svelte'
+import { CliSetupsStore } from './cli-setups.svelte'
 
 export { McpFound, McpDiscovery, type FoundTest } from './mcp-found.svelte'
 export type { CloudSignInPort, ConnectionsStatus, IntegrationConnectFlow } from './integration-sign-ins.svelte'
+export type { CliApiTokenInput, CliSetupState } from './cli-setups.svelte'
 
 /**
  * The MCP state of this client on desktop and web (docs/plans/mcp-first-class.md):
@@ -31,6 +33,13 @@ class McpStore {
   readonly tasks = new McpTasksStore()
   /** The resource watches of each session. */
   readonly watches = new ResourceWatchesStore()
+  /** The person's setup of the Atlassian CLI server on each host (docs/plans/atlassian-cli-server.md §13). */
+  readonly cliSetups = new CliSetupsStore((url) => this.integrations.openInBrowser(url))
+
+  constructor() {
+    // Connect on a `cli` server is its setup, not a sign-in.
+    this.integrations.useCliSetup((serverId, integrationId) => void this.cliSetups.start(serverId, integrationId))
+  }
 }
 
 export const mcpStore = new McpStore()

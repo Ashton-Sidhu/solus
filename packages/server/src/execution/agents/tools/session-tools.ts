@@ -9,7 +9,7 @@ import { formatPendingInputReport } from '../../sessions/pending-input'
 import { plainSnippet } from '@solus/contracts/search-snippet'
 import { MODEL_PROFILES, isLegacyModel } from '@solus/contracts/types'
 import { formatExchangeTag, formatOrchestrationItem, ORCHESTRATION_LIMITS, type OrchestrationItem } from '@solus/contracts/session-exchange'
-import type { AgentId, AgentTarget, NormalizedEvent, PlanDescriptor, PermissionMode, SessionMeta, SessionStatus } from '@solus/contracts/types'
+import type { AgentId, AgentTarget, NormalizedEvent, PlanDescriptor, PermissionMode, QuestionRequest, SessionMeta, SessionStatus } from '@solus/contracts/types'
 import type { SessionLoadMessage } from '@solus/contracts/session-history'
 import { taskIdForSession } from '../../../data/tasks/task-sessions'
 import { loadTask } from '../../../data/tasks/task-store'
@@ -17,16 +17,14 @@ import { ANY_ORGANIZATION, type Principal } from '../../../admission/principal'
 import { assertToolMay, toolMayRead, workspaceToolAuthority, type ToolCommand } from '../../../admission/workspace-tool-authority'
 import type { AgentVia } from '../../../admission/actor'
 import type { Exchange } from '../../orchestration/exchange'
-import { MAX_WAIT_MS, type ModelChoice, type RateLimitHold, type RemoteTarget, type SendOrder, type SentMessage, type SpawnOrder } from '../../orchestration/session-orchestrator'
+import { MAX_WAIT_MS, type ModelChoice, type RateLimitHold, type SendOrder, type SentMessage, type SpawnOrder } from '../../orchestration/session-orchestrator'
 import { resolveSessionLineageById } from '../../../data/sessions/session-lineage'
 import { chooseRunner } from './agent-runner'
-import type { SessionQueueSnapshot } from '@solus/contracts/session-queue'
-import type { AgentQueueMutation } from './session-queue-tool'
+import type { SessionQueueMutation, SessionQueueSnapshot } from '@solus/contracts/session-queue'
 import type { SessionForkHost } from './session-fork-tool'
 import type { ProviderUsageReaders } from '../../sessions/provider-usage'
 import type { ListedRemoteHost, ReachRequest, RemoteHost, RemoteHosts } from '../../orchestration/remote-hosts'
 import { agentTargetFromMetadata } from '../agent-targets'
-import { hostDisplayName } from '../../../platform/host-display-name'
 import { checkAttachments } from '../../orchestration/prompt-attachments'
 import { findRemoteSession, type OrganizationApi, type RemoteSession } from '../../orchestration/remote-session-read'
 import type { AwaitedTasksResult } from '../../sessions/background-work'
@@ -57,20 +55,22 @@ export interface SessionOrchestration {
     order: SpawnOrder,
     waitMs?: number,
     requestId?: string,
-    target?: RemoteTarget,
+    remoteHost?: RemoteHost,
     batchId?: string,
   ): Promise<{ exchangeId: string; sessionId: string; starting?: boolean; waited?: OrchestrationItem | null }>
   send(
     sender: string,
     targetSessionId: string,
     message: SendOrder,
-    target?: RemoteTarget,
+    remoteHost?: RemoteHost,
   ): Promise<SentMessage>
   readExchange?(sender: string, exchangeId: string): Exchange | undefined
-  releaseRateLimit(sender: string, targetSessionId: string): boolean
-  stop(sender: string | undefined, targetSessionId: string): boolean
+  releaseRateLimit(sender: string, targetSessionId: string): boolean | Promise<boolean>
+  stop(sender: string | undefined, targetSessionId: string): boolean | Promise<boolean>
   /** The host a session the sender started runs on, when it is not this host. */
   remoteHostOf?(senderSessionId: string, targetSessionId: string): string | undefined
+  /** The questions a session on another host waits on, for the sender that sent it work, and that host. */
+  remoteQuestionsOf?(senderSessionId: string, targetSessionId: string): { host: RemoteHost; questions: QuestionRequest[] } | undefined
 }
 
 let sessionOrchestration: SessionOrchestration | null = null
@@ -118,7 +118,7 @@ export interface SessionController {
   /** The queued messages of a session on this host. */
   sessionQueue?(sessionId: string): SessionQueueSnapshot
   /** A change to that queue, for the person the calling session works for. */
-  changeSessionQueue?(callerSessionId: string, sessionId: string, mutation: AgentQueueMutation): Promise<SessionQueueSnapshot>
+  changeSessionQueue?(callerSessionId: string, sessionId: string, mutation: SessionQueueMutation): Promise<SessionQueueSnapshot>
 }
 
 let sessionController: SessionController | null = null
@@ -670,18 +670,17 @@ async function sendSessionTool(args: z.infer<z.ZodObject<typeof sendSessionField
   if (!message.trim()) return releaseOnly(sessionOrchestration, sender, recipient, deps)
   const attachError = await attachTo(order, args.attachments, deps)
   if (attachError) return { ok: false, text: attachError }
-  const sent = await sessionOrchestration.send(sender, recipient.sessionId, order, recipient.target)
+  const sent = await sessionOrchestration.send(sender, recipient.sessionId, order, recipient.host)
   const dispatch = DISPATCH_VERBS[sent.disposition]
   const provider = recipient.meta?.provider ?? sessionOrchestration.readExchange?.(sender, sent.exchangeId)?.provider ?? deps.ctx!.agentProvider
   return {
     ok: true,
-    text: `${dispatch} ${recipientLink(recipient, provider)}.${modelNote(model.choice, recipient)}${releaseNote(sent.rateLimitReleased)}${holdNote(sent.rateLimitHold)}${outcomeNote(reportsBack, waitMs, sent.waited)}${clientReadNote(!callerSessionId, sent.exchangeId, sent.waited)}\n${formatExchangeTag({ messageId: sent.exchangeId, sessionId: recipient.sessionId, provider, serverId: recipient.target?.host.installationId })}${waitedBlock(sent.waited)}`,
+    text: `${dispatch} ${recipientLink(recipient, provider)}.${modelNote(model.choice, recipient)}${releaseNote(sent.rateLimitReleased)}${holdNote(sent.rateLimitHold)}${outcomeNote(reportsBack, waitMs, sent.waited)}${clientReadNote(!callerSessionId, sent.exchangeId, sent.waited)}\n${formatExchangeTag({ messageId: sent.exchangeId, sessionId: recipient.sessionId, provider, serverId: recipient.host?.installationId })}${waitedBlock(sent.waited)}`,
   }
 }
 
 /** Refuses a send this host cannot carry or its person may not make; else the model it chose. */
 async function checkedSend(args: z.infer<z.ZodObject<typeof sendSessionFields>>, recipient: SendRecipient): Promise<{ choice?: ModelChoice } | { error: string }> {
-  if (args.release_rate_limit && recipient.target) return { error: 'release_rate_limit works only for a session on this host.' }
   // Another host checks its own sessions; here the turn's person must be allowed what a client sends.
   const refused = recipient.meta ? await refusalOf(sendCommands(args), recipient.sessionId) : null
   return refused ? { error: refused } : modelChoiceFor(args, recipient)
@@ -722,33 +721,46 @@ function sendOrderFor(args: z.infer<z.ZodObject<typeof sendSessionFields>>, noti
 }
 
 /** An empty message with release_rate_limit: release the hold, and send nothing. */
-function releaseOnly(orchestration: SessionOrchestration, sender: string, recipient: SendRecipient, deps: SessionToolDeps): SessionToolResult {
-  const released = orchestration.releaseRateLimit(sender, recipient.sessionId)
+async function releaseOnly(orchestration: SessionOrchestration, sender: string, recipient: SendRecipient, deps: SessionToolDeps): Promise<SessionToolResult> {
+  const released = await orchestration.releaseRateLimit(sender, recipient.sessionId)
   const link = recipientLink(recipient, recipient.meta?.provider ?? deps.ctx!.agentProvider)
   return released
     ? { ok: true, text: `Released the rate-limit hold of ${link}. The messages it held run now, and their reports come back as before.` }
     : { ok: false, text: `No rate limit holds ${link}. Nothing was sent.` }
 }
 
-/** The provider and model the sender chose for the message, checked against this host's
- *  catalog as start_sessions checks them; undefined when it chose none. A field it leaves
- *  out keeps the session's own value, unless the provider changes. */
+/** The provider and model the sender chose for the message, checked against the catalog of
+ *  the host that runs the session, as start_sessions checks them; undefined when it chose
+ *  none. A field it leaves out keeps the session's own value, unless the provider changes. */
 async function modelChoiceFor(
   args: Pick<z.infer<z.ZodObject<typeof sendSessionFields>>, 'agent_provider' | 'model_id' | 'reasoning_effort'>,
   recipient: SendRecipient,
 ): Promise<{ choice?: ModelChoice } | { error: string }> {
   if (!args.agent_provider && !args.model_id && !args.reasoning_effort) return {}
-  if (!recipient.meta) return { error: 'agent_provider, model_id, and reasoning_effort work only for a session on this host.' }
-  const targets = await sessionController?.listAgentTargets?.()
-  if (!targets) return { error: 'The provider catalog of this host is unavailable.' }
-  const current = threadProviderOf(recipient.meta)
+  const place = await runsOn(recipient)
+  if ('error' in place) return place
+  const { meta, targets, current } = place
   const provider = args.agent_provider ?? current
   const keepsModel = provider === current
   const runner = chooseRunner(targets, provider,
-    args.model_id ?? (keepsModel ? recipient.meta.model ?? undefined : undefined),
-    args.reasoning_effort ?? (keepsModel && !args.model_id ? recipient.meta.reasoningEffort ?? undefined : undefined))
+    args.model_id ?? (keepsModel ? meta.model ?? undefined : undefined),
+    args.reasoning_effort ?? (keepsModel && !args.model_id ? meta.reasoningEffort ?? undefined : undefined))
   if ('error' in runner) return runner
   return { choice: { provider: runner.provider, modelId: runner.modelId, reasoningEffort: runner.reasoningEffort } }
+}
+
+/** The session as its own host has it, the catalog of that host, and the provider that holds its thread now. */
+async function runsOn(recipient: SendRecipient): Promise<{ meta: SessionMeta; targets: readonly AgentTarget[]; current: AgentId } | { error: string }> {
+  const { host } = recipient
+  if (!host) {
+    const targets = await sessionController?.listAgentTargets?.()
+    return targets ? { meta: recipient.meta, targets, current: threadProviderOf(recipient.meta) } : { error: 'The provider catalog of this host is unavailable.' }
+  }
+  const meta = await host.call('the session read', () => host.api.getSessionInfo(recipient.sessionId)).catch(() => null)
+  if (!meta) return { error: `Session ${recipient.sessionId} was not found on ${host.label}.` }
+  const targets = await remoteAgentTargets(host)
+  // Another host hands a session off by its own lineage; from here its last provider is the one known.
+  return 'error' in targets ? targets : { meta, targets, current: meta.provider }
 }
 
 /** The provider that holds the session's thread now: after a handoff, the lineage's. */
@@ -757,8 +769,9 @@ function threadProviderOf(meta: SessionMeta): AgentId {
 }
 
 function modelNote(model: ModelChoice | undefined, recipient: SendRecipient): string {
-  if (!model || !recipient.meta) return ''
-  const handoff = model.provider !== threadProviderOf(recipient.meta)
+  if (!model) return ''
+  // Another host tells a handoff by its own lineage; this host does not know it.
+  const handoff = !!recipient.meta && model.provider !== threadProviderOf(recipient.meta)
   return ` It runs on ${model.provider} · ${model.modelId} (${model.reasoningEffort})${handoff ? ', and the session hands off to that provider with its context when it starts' : ''}.`
 }
 
@@ -777,15 +790,15 @@ function holdNote(hold: RateLimitHold | undefined): string {
 
 /** Who a message goes to: a session on this host, or one this session started on another. */
 type SendRecipient =
-  | { sessionId: string; meta: SessionMeta; target?: undefined }
-  | { sessionId: string; meta?: undefined; target: RemoteTarget }
+  | { sessionId: string; meta: SessionMeta; host?: undefined }
+  | { sessionId: string; meta?: undefined; host: RemoteHost }
 
 async function sendRecipient(sessionId: string, deps: SessionToolDeps): Promise<SendRecipient | { error: string }> {
   const remoteHost = remoteHostOf(deps, sessionId)
   if (remoteHost) {
     // The other host is reached for the caller's person, as for start_sessions.
-    const target = await remoteTarget(remoteHost, reachCallerOf(deps.ctx))
-    return 'error' in target ? target : { sessionId, target }
+    const host = await connectRemoteHost(remoteHost, reachCallerOf(deps.ctx))
+    return 'error' in host ? host : { sessionId, host }
   }
   const meta = await findSession(sessionId)
   if (!meta) return { error: `Session ${sessionId} not found.` }
@@ -796,7 +809,7 @@ async function sendRecipient(sessionId: string, deps: SessionToolDeps): Promise<
 /** A client opens a session on another host by that host's id. */
 function recipientLink(recipient: SendRecipient, provider: AgentId): string {
   if (recipient.meta) return sessionLink(recipient.meta)
-  const { host } = recipient.target
+  const { host } = recipient
   return `${sessionLink({ provider, sessionId: recipient.sessionId, slug: null, cwd: '', serverId: host.installationId })} on ${host.label}`
 }
 
@@ -807,20 +820,6 @@ export async function attachTo(order: { attachments?: string[] }, paths: string[
   if ('error' in checked) return checked.error
   order.attachments = checked
   return null
-}
-
-/**
- * Another host, reached as `start_sessions` with `host` reaches it. A session
- * there names the calling session as its origin. An outside app's work names
- * none: the other host records the person who started it, as this host does
- * for an app's work here (plans/035 §0.6).
- */
-export async function remoteTarget(hostRef: string, caller: ReachCaller | null): Promise<RemoteTarget | { error: string }> {
-  const remote = await connectRemoteHost(hostRef, caller)
-  if ('error' in remote) return remote
-  return caller && 'sessionId' in caller
-    ? { host: remote, origin: { kind: 'session', hostLabel: hostDisplayName(), sessionId: caller.sessionId } }
-    : { host: remote }
 }
 
 const readExchangeFields = {
@@ -856,7 +855,7 @@ async function stopSessionTool(args: z.infer<z.ZodObject<typeof stopSessionField
   const sender = senderOf(deps)
   const remoteHost = remoteHostOf(deps, sessionId)
   if (remoteHost) {
-    return sessionOrchestration.stop(sender, sessionId)
+    return await sessionOrchestration.stop(sender, sessionId)
       ? { ok: true, text: `Asked ${remoteHost} to stop session ${sessionId}. Its report says when it stopped.` }
       : { ok: true, text: `Session ${sessionId} on ${remoteHost} is not running a turn you sent.` }
   }
@@ -864,7 +863,7 @@ async function stopSessionTool(args: z.infer<z.ZodObject<typeof stopSessionField
   if (!meta) return { ok: false, text: `Session ${sessionId} not found.` }
   const refused = await refusalOf(['stopSession'], meta.sessionId)
   if (refused) return { ok: false, text: refused }
-  return sessionOrchestration.stop(sender, meta.sessionId)
+  return await sessionOrchestration.stop(sender, meta.sessionId)
     ? { ok: true, text: `Stopped session ${sessionId}.` }
     : { ok: true, text: `Session ${sessionId} is not currently running.` }
 }

@@ -6,6 +6,7 @@ import type { AgentId, AutomationTrigger, IpcContext, Message, NormalizedEvent, 
 import { z } from 'zod'
 import { encodePathAsFolder } from '@solus/contracts/types'
 import type { SessionHistoryPage, WireSessionLoadMessage } from '@solus/contracts/session-history'
+import type { Activity } from '@solus/contracts/activity'
 import { uuid } from '@solus/contracts/uuid'
 import { workUpdateFromHistory, loadArtifactFileBodies, worksArtifactHtmlSources } from './artifact-history'
 import { imageRefAttachments, isAgentNotice, splitSentAttachments, nextMsgId, progressFromMessages, toPermissionRequest, toQuestionRequest, recoverQuestionRemarks } from './session.utils'
@@ -184,6 +185,17 @@ export function readTranscriptDependencies(
   }
 }
 
+/**
+ * The message that an activity row becomes, live and from history. A browser
+ * capture is drawn as its card, so it is an assistant row with the reference;
+ * each other activity is a system row.
+ */
+export function activityMessage(activity: Activity, id: string, timestamp: number): Message {
+  if (activity.kind === 'browser_captured') return { id, role: 'assistant', content: '', timestamp, activity, browserSnapshot: activity.snapshot }
+  if (activity.kind === 'browser_recorded') return { id, role: 'assistant', content: '', timestamp, activity, browserRecording: activity.recording }
+  return { id, role: 'system', content: '', timestamp, activity }
+}
+
 /** Purely synchronous conversion of an already-read page. The first mounted
  * conversation uses it before secondary stores have loaded. Their cards are
  * reconciled by the normal asynchronous hydration path. */
@@ -235,7 +247,7 @@ export function materializeSessionTranscript(
     if (m.activity) {
       if (m.activity.kind === 'worktree_offer_decided') foldWorktreeOfferDecision(messages, m.activity)
       else if (showsActivity(m.activity, reader)) {
-        messages.push({ id: m.messageId ?? `activity:${m.activity.id}`, role: 'system', content: '', timestamp: m.timestamp, activity: m.activity })
+        messages.push(activityMessage(m.activity, m.messageId ?? `activity:${m.activity.id}`, m.timestamp))
       }
       continue
     }

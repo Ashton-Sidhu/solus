@@ -1,22 +1,48 @@
-import { afterAll, beforeEach, describe, expect, mock, test } from 'bun:test'
+import { afterAll, beforeEach, describe, expect, jest, mock, spyOn, test } from 'bun:test'
+import { EventEmitter, once } from 'events'
 import { existsSync, mkdtempSync, readdirSync, readlinkSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 import { isAbsolute, join } from 'path'
+import { PassThrough } from 'stream'
 
-const replies: Array<string | Error> = []
+/** A CLI that runs until its process group is stopped, like a clone of a very large repository. */
+const HANGS = Symbol('hangs')
+const CLI_PID = 4242
+const replies: Array<string | Error | typeof HANGS> = []
 const calls: string[][] = []
 const environments: NodeJS.ProcessEnv[] = []
 const directories: string[] = []
+const groups: boolean[] = []
+let running: ReturnType<typeof fakeCli> | null = null
+let cliStarted = () => {}
+
+function fakeCli() {
+  const child = Object.assign(new EventEmitter(), { pid: CLI_PID, stdout: new PassThrough(), stderr: new PassThrough(), kill: () => true })
+  return child
+}
+
+function finish(child: ReturnType<typeof fakeCli>, code: number, stdout = '', stderr = '') {
+  child.stdout.end(stdout)
+  child.stderr.end(stderr)
+  // Like a real process: `close` comes after the output, and needs no timer (the time-limit test fakes them).
+  void Promise.all([once(child.stdout, 'end'), once(child.stderr, 'end')]).then(() => child.emit('close', code))
+}
+
 mock.module('child_process', () => ({
-  execFile: (_file: string, args: string[], options: { cwd: string; env: NodeJS.ProcessEnv }, callback: (error: Error | null, result: { stdout: string }) => void) => {
+  spawn: (_file: string, args: string[], options: { cwd: string; env: NodeJS.ProcessEnv; detached?: boolean }) => {
     calls.push(args)
     environments.push(options.env)
+    groups.push(options.detached === true)
     expect(isAbsolute(options.cwd)).toBe(true)
     expect(options.cwd).not.toBe(process.cwd())
     expect(readdirSync(options.cwd)).toEqual([])
     directories.push(options.cwd)
+    const child = fakeCli()
     const reply = replies.shift()
-    callback(reply instanceof Error ? reply : null, { stdout: typeof reply === 'string' ? reply : '' })
+    if (reply === HANGS) { running = child; cliStarted() }
+    else if (reply instanceof Error) finish(child, 1, '', reply.message)
+    else finish(child, 0, reply ?? '')
+    return child
   },
 }))
 mock.module('@solus/server/cli-env', () => ({ launchProcess: (file: string, args: readonly string[], extra?: NodeJS.ProcessEnv) => ({ file, args: [...args], env: { ...extra } }) }))
@@ -24,7 +50,7 @@ mock.module('@solus/server/analytics', () => ({ captureServerEvent: () => {} }))
 mock.module('@solus/server/logger', () => ({ createLogger: () => ({ warn() {}, info() {}, error() {} }) }))
 const { listInstalledSkills, removeSkill, installSkill } = await import('@solus/server/skills/skills-cli')
 const installed = JSON.stringify([{ name: 'design', path: '/sandbox/skills/design', agents: ['Claude Code', 'Codex'], source: 'owner/skills' }])
-beforeEach(() => { replies.length = 0; calls.length = 0; directories.length = 0; environments.length = 0 })
+beforeEach(() => { replies.length = 0; calls.length = 0; directories.length = 0; environments.length = 0; groups.length = 0; running = null })
 afterAll(() => mock.restore())
 
 describe('a member\'s skills on a shared host', () => {
@@ -42,7 +68,7 @@ describe('a member\'s skills on a shared host', () => {
       expect(env).toMatchObject({ CLAUDE_CONFIG_DIR: member.claudeHome, CODEX_HOME: member.codexHome, HOME: member.claudeHome })
     }
     // Plain files in each seat: a link would point at a store outside it.
-    expect(calls[0]).toEqual(['-y', 'skills', 'add', 'owner/skills@design', '-g', '-y', '--copy', '-a', 'claude-code', '-a', 'codex'])
+    expect(calls[0]).toEqual(['-y', 'skills', 'add', 'owner/skills', '-s', 'design', '-g', '-y', '--copy', '-a', 'claude-code', '-a', 'codex'])
   })
 
   test('a skill reaches the member\'s Antigravity profile, where their agy reads it', async () => {
@@ -54,7 +80,7 @@ describe('a member\'s skills on a shared host', () => {
       const seat = { claudeHome: join(root, 'claude'), codexHome: join(root, 'codex'), antigravityHome: join(root, 'antigravity') }
       replies.push('')
       expect((await installSkill('owner/skills@design', ['claude-code', 'antigravity'], seat)).ok).toBe(true)
-      expect(calls[0]).toEqual(['-y', 'skills', 'add', 'owner/skills@design', '-g', '-y', '--copy', '-a', 'claude-code', '-a', 'antigravity-cli'])
+      expect(calls[0]).toEqual(['-y', 'skills', 'add', 'owner/skills', '-s', 'design', '-g', '-y', '--copy', '-a', 'claude-code', '-a', 'antigravity-cli'])
       expect(readlinkSync(join(seat.claudeHome, '.gemini'))).toBe(seat.antigravityHome)
     } finally {
       rmSync(root, { recursive: true, force: true })
@@ -74,17 +100,45 @@ describe('global skill management', () => {
     replies.push(installed, '', installed, '', '[]', new Error('offline'))
     expect((await listInstalledSkills()).ok).toBe(true)
     expect((await installSkill('owner/skills@design', ['claude-code', 'codex'])).ok).toBe(true)
-    expect(calls[1]).toEqual(['-y', 'skills', 'add', 'owner/skills@design', '-g', '-y', '-a', 'claude-code', '-a', 'codex'])
+    expect(calls[1]).toEqual(['-y', 'skills', 'add', 'owner/skills', '-s', 'design', '-g', '-y', '-a', 'claude-code', '-a', 'codex'])
     expect((await removeSkill('design')).ok).toBe(true)
     expect((await listInstalledSkills()).ok).toBe(false)
     expect(directories).toHaveLength(6)
     expect(new Set(directories).size).toBe(6)
     for (const directory of directories) expect(existsSync(directory)).toBe(false)
   })
+  test('an install that runs past the time limit stops the whole CLI process group and says why', async () => {
+    // WHY: the CLI clones the whole repository of a skill under `npm exec`. Stopping only
+    // `npm exec` left the clone downloading gigabytes with no owner, and the bare
+    // "Command failed" message did not tell the person that the time limit stopped it.
+    jest.useFakeTimers()
+    const signals: Array<[number, string]> = []
+    const kill = spyOn(process, 'kill').mockImplementation(((pid: number, signal: string) => {
+      signals.push([pid, signal])
+      if (pid === -CLI_PID && signal === 'SIGTERM' && running) finish(running, 143)
+      return true
+    }) as typeof process.kill)
+    try {
+      const started = new Promise<void>((resolve) => { cliStarted = resolve })
+      replies.push(HANGS)
+      const install = installSkill('owner/huge@video', ['claude-code'])
+      await started
+      jest.advanceTimersByTime(9 * 60_000)
+      expect(signals).toEqual([])
+      jest.advanceTimersByTime(60_000)
+      const result = await install
+      expect(groups).toEqual([true])
+      expect(signals).toEqual([[-CLI_PID, 'SIGTERM']])
+      expect(result).toEqual({ ok: false, agents: ['claude-code'], error: 'The skills CLI did not finish in 10 minutes, so Solus stopped it.' })
+    } finally {
+      kill.mockRestore()
+      jest.useRealTimers()
+    }
+  })
   test('a provider the CLI has no agent for is left out, and Antigravity installs as antigravity-cli', async () => {
     replies.push('')
     expect((await installSkill('owner/skills@design', ['codex', 'replay', 'antigravity'])).ok).toBe(true)
-    expect(calls[0]).toEqual(['-y', 'skills', 'add', 'owner/skills@design', '-g', '-y', '-a', 'codex', '-a', 'antigravity-cli'])
+    expect(calls[0]).toEqual(['-y', 'skills', 'add', 'owner/skills', '-s', 'design', '-g', '-y', '-a', 'codex', '-a', 'antigravity-cli'])
   })
   test('lists the global scope and preserves provider and source information', async () => {
     replies.push(installed)

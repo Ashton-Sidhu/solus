@@ -47,7 +47,11 @@ export function childColumnsFor(parentSessionId: string, db: DatabaseSync = getD
   }
 }
 
-/** A delegated child's columns: its place in the tree and the message that created it. */
-export function delegationColumnsFor(start: SessionDelegationStart, db: DatabaseSync = getDb()): SessionDelegationColumns {
-  return { ...childColumnsFor(start.parentSessionId, db), messageId: start.messageId, createdAt: start.createdAt }
-}
+/**
+ * What a child records with its first index row: its place in its parent's
+ * tree, and, for a delegated child, the message that created it. The host of
+ * the parent works out the place (`childColumnsFor`), because only that host
+ * has the parent's row; the host that runs the child writes it as given
+ * (docs/plans/session-exchanges-on-session-host.md).
+ */
+export type SessionChildStart = SessionChildColumns & Partial<Pick<SessionDelegationColumns, 'messageId' | 'createdAt'>>

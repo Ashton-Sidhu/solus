@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import type { SessionLoadMessage } from '@solus/contracts/session-history'
 import type { IpcContext } from '@solus/contracts/types'
 import { DatabaseSync } from './helpers/bun-sqlite'
+import { NO_EXCHANGES } from './helpers/session-handler-orchestration'
 
 mock.module('node:sqlite', () => ({ DatabaseSync }))
 
@@ -51,7 +52,7 @@ test('a response fork saves a new session and loads only history through its che
   }
   const server = new SolusServer()
   const announced = mock((_sessionId: string) => {})
-  registerSessionHandlers(server, { sessionRuntime: runtime as never, orchestrator: { mayAnswer: () => false }, agentIdFromContext: () => 'codex', onResponseForkCreated: announced })
+  registerSessionHandlers(server, { sessionRuntime: runtime as never, ...NO_EXCHANGES, agentIdFromContext: () => 'codex', onResponseForkCreated: announced })
   registerHistoryHandlers(server, { sessionRuntime: runtime as never, events: {} as never, agentIdFromContext: () => 'codex', exchangeProgress: () => undefined })
 
   const request = { sessionId: sourceId, sourceThreadId, targetSessionId, pointId: 'picked' }

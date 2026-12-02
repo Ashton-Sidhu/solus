@@ -69,6 +69,8 @@ export interface SidebarRowLayout {
   /** Keep every line that has items, so every row has the same height. Off,
    *  a line with nothing to show for a session folds away. */
   readonly sameHeight: boolean
+  /** Less space above, below, and between the lines of a row. */
+  readonly compact: boolean
   /** Stored tokens this client does not know, kept on their line so a save
    *  here never erases a newer client's choice. */
   readonly foreign: SidebarRowForeignTokens
@@ -85,6 +87,7 @@ interface SidebarRowDraft {
   lines: SidebarRowToken[][]
   hidden: SidebarRowToken[]
   sameHeight: boolean
+  compact: boolean
   foreign: SidebarRowForeignTokens
 }
 
@@ -169,7 +172,7 @@ export function resolveSidebarRowLayout(stored: StoredSidebarRowLayout): Sidebar
   }
   DEFAULT_LINES.lines.forEach((values, index) => placeDefault(Math.min(index, last), values))
   placeDefault('hidden', DEFAULT_LINES.hidden)
-  return { lines, hidden, sameHeight: stored.sameHeight === true, foreign }
+  return { lines, hidden, sameHeight: stored.sameHeight === true, compact: stored.compact === true, foreign }
 }
 
 export const DEFAULT_SIDEBAR_ROW_LAYOUT = resolveSidebarRowLayout({})
@@ -184,7 +187,7 @@ function linesOf(layout: SidebarRowLayout): SidebarRowStoredLines {
 }
 
 export function isDefaultSidebarRowLayout(layout: SidebarRowLayout): boolean {
-  if (layout.sameHeight) return false
+  if (layout.sameHeight || layout.compact) return false
   return JSON.stringify(linesOf(layout)) === JSON.stringify(linesOf(DEFAULT_SIDEBAR_ROW_LAYOUT))
 }
 
@@ -192,7 +195,9 @@ export function isDefaultSidebarRowLayout(layout: SidebarRowLayout): boolean {
 export function storedSidebarRowLayout(layout: SidebarRowLayout): StoredSidebarRowLayout {
   if (isDefaultSidebarRowLayout(layout)) return {}
   const stored: StoredSidebarRowLayout = linesOf(layout)
-  return layout.sameHeight ? { ...stored, sameHeight: true } : stored
+  if (layout.sameHeight) stored.sameHeight = true
+  if (layout.compact) stored.compact = true
+  return stored
 }
 
 let cachedKey: string | null = null
@@ -295,6 +300,10 @@ export function setSidebarRowSameHeight(layout: SidebarRowLayout, sameHeight: bo
   return { ...layout, sameHeight }
 }
 
+export function setSidebarRowCompact(layout: SidebarRowLayout, compact: boolean): SidebarRowLayout {
+  return { ...layout, compact }
+}
+
 export interface SidebarRowSpacerInsert {
   readonly layout: SidebarRowLayout
   /** The new spacer's key, to focus its chip. */
@@ -374,10 +383,26 @@ export function resolveSidebarRowLines(layout: SidebarRowLayout, hasContent: (id
   return lines
 }
 
-/** px. Matches the row: 8px above and below, 19px lines, 8px between them. */
-const ROW_PADDING = 16
+/** px. The height of one line of a row. */
 const LINE_HEIGHT = 19
-const LINE_GAP = 8
+
+/**
+ * How tight a row of `lineCount` drawn lines sits: 0 has 8px above, below,
+ * and between its lines; 1 has 6px; 2 has 4px above and below and 5px
+ * between. A row of one or two lines is 0, and a row of three or more is 1,
+ * because each line adds its gap and a tall row reads as loose. Compact
+ * (`layout.compact`) is one step tighter. 5px between lines is the floor: the
+ * hover actions hang 2.5px below their line and a pull request chip's hit
+ * target reaches 2.5px above its own.
+ */
+export function sidebarRowTightness(layout: SidebarRowLayout, lineCount: number): 0 | 1 | 2 {
+  const isTall = lineCount >= 3
+  if (isTall && layout.compact) return 2
+  return isTall || layout.compact ? 1 : 0
+}
+
+const PADDING = [8, 6, 4] as const
+const LINE_GAP = [8, 6, 5] as const
 
 /** Items every row has something to show for. */
 const ALWAYS_SHOWN = new Set<SidebarRowItemId>(['title', 'status', 'projectIcon', 'projectName'])
@@ -393,7 +418,8 @@ export function sidebarRowHeightHint(layout: SidebarRowLayout): number {
   ).length
   const title = sidebarRowTokenOf(layout, 'title')
   const wrapLine = layout.sameHeight && title?.form === 'wrap' ? LINE_HEIGHT : 0
-  return ROW_PADDING + lines * LINE_HEIGHT + Math.max(0, lines - 1) * LINE_GAP + wrapLine
+  const tightness = sidebarRowTightness(layout, lines)
+  return 2 * PADDING[tightness] + lines * LINE_HEIGHT + Math.max(0, lines - 1) * LINE_GAP[tightness] + wrapLine
 }
 
 // ─── The editor ───

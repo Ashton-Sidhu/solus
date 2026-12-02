@@ -9,11 +9,9 @@ export interface PullRequestMenuRow {
   title: string
   /** `#412`, or `site#52` when the session's pull requests span repositories. */
   reference: string
-  /** The state in words: the second line names it, the glyph only colours it. */
+  /** The state in words for the tooltip and accessible row label. */
   stateLabel: string
   badge: PrStatusBadge | null
-  /** The state line's colour: only a state that blocks the merge is tinted. */
-  stateTone: string | undefined
   /** Merged or closed: it sinks below the open ones and dims. */
   isSettled: boolean
 }
@@ -38,7 +36,6 @@ export function pullRequestMenuRows(choices: readonly PrChoice[]): PullRequestMe
       reference: `${repositories.size > 1 ? (choice.targetScope.split('/').pop() ?? '') : ''}#${choice.number}`,
       stateLabel: badge?.label ?? 'Status unavailable',
       badge,
-      stateTone: badge === REQUIRED_CHECKS_FAILING_BADGE || badge?.label === 'Merge conflicts' ? badge.tone : undefined,
       isSettled: pullRequest?.state === 'merged' || pullRequest?.state === 'closed',
     }
   })

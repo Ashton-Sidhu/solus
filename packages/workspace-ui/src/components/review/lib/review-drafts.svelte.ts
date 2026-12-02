@@ -52,8 +52,6 @@ export class ReviewDrafts {
     const { getApi, getCtx, key, pullRequest } = this.options;
     try {
       const state = await getApi().readReviewState(getCtx(), key, pullRequest);
-      // Older hosts ignore the PR scope and return branch state without a summary.
-      if (pullRequest && typeof state?.summary !== "string") throw new Error("Review drafts are unavailable");
       this.drafts = state?.drafts ?? [];
       this.#summary = state?.summary ?? "";
       this.ready = true;

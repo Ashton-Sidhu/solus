@@ -164,7 +164,7 @@ export const searchFiles = checkoutQuery(
 );
 
 export async function readCheckoutEntry(
-  api: Pick<HostApi, "readProjectFile" | "listDirectory">,
+  api: Pick<HostApi, "readProjectFile">,
   { cwd, relativePath }: { cwd: string; relativePath: string },
   organizationId: string | null,
   textPage?: FilePreviewRequest["textPage"],
@@ -177,10 +177,6 @@ export async function readCheckoutEntry(
   const result = await api.readProjectFile(projectContext(cwd, organizationId), request);
   if (result.ok) return result;
   if (result.isDirectory) return { kind: "directory" as const };
-  if (result.isDirectory === false) throw new Error(result.error);
-  // Older hosts reported a folder as a generic preview failure.
-  const directory = await api.listDirectory(resolveWorkspaceFilePath(cwd, relativePath), true);
-  if (!directory.error) return { kind: "directory" as const };
   throw new Error(result.error);
 }
 

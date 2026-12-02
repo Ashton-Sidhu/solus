@@ -121,7 +121,7 @@ export class SessionRunHosts {
   private requestPrepare(sessionId: string, runHostId: string, origin: SessionSyncOrigin): Promise<SessionPrepareResult | null> {
     const connection = this.deps.readyConnection(runHostId)
     if (!connection) return Promise.resolve(null)
-    // An older host has no prepare; the prompt still carries the head and syncs there.
+    // A failed prepare costs nothing: the prompt still carries the head and syncs there.
     return connection.api.sessionPrepare({ sessionId, ...this.syncFields(origin) }).catch(() => null)
   }
 

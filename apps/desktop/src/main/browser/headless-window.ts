@@ -1,6 +1,5 @@
 import { BrowserWindow } from 'electron'
 import { createLogger } from '@solus/server/logger'
-import type { BrowserLoadState, BrowserSurfaceReport } from '@solus/contracts/browser-types'
 import {
   setBrowserHeadlessHost,
   type BrowserHeadlessOpenRequest,
@@ -8,6 +7,7 @@ import {
 } from '@solus/server/browser/surface-driver'
 import { ChromiumBrowserDriver } from './chromium-driver'
 import { guardBrowserPartition } from './guard-browser-partition'
+import { GuestNavigation } from './guest-navigation'
 
 const log = createLogger('browser', 'headless-window.ts')
 
@@ -54,12 +54,6 @@ async function openHeadlessGuest(request: BrowserHeadlessOpenRequest): Promise<B
   })
 
   const contents = window.webContents
-  let loadState: BrowserLoadState = 'loading'
-  let failure: string | undefined
-  const report = (): void => {
-    if (contents.isDestroyed()) return
-    request.report(reportOf(contents, loadState, failure))
-  }
 
   // `about:blank` first, then CDP, then the page the caller actually wants.
   //
@@ -101,54 +95,17 @@ async function openHeadlessGuest(request: BrowserHeadlessOpenRequest): Promise<B
   // Only now are the page's own navigations worth reporting: the blank commit
   // above is scaffolding, and publishing it would put `about:blank` in the
   // toolbar of a page that is about to be somewhere else.
-  contents.on('did-finish-load', () => {
-    loadState = 'ready'
-    failure = undefined
-    report()
-  })
-  contents.on('did-fail-load', (_event, _code, description, _url, isMainFrame) => {
-    // A sub-frame that failed is noise; only the page itself is the page state.
-    if (!isMainFrame) return
-    loadState = 'failed'
-    failure = description
-    report()
-  })
-  contents.on('did-start-navigation', (_event, _url, isInPlace, isMainFrame) => {
-    // A hash or history change stays in the same document, so no
-    // `did-finish-load` follows it to end the loading state.
-    if (!isMainFrame || isInPlace) return
-    loadState = 'loading'
-    report()
-  })
-  contents.on('did-navigate-in-page', () => { report() })
-  contents.on('page-title-updated', () => { report() })
+  const navigation = new GuestNavigation(contents, request.report, 'loading')
 
   try {
     await contents.loadURL(request.url)
   } catch (error) {
     // A load that fails still commits an error page, and that failure is the
     // state the page should report — not a reason to refuse the guest.
-    loadState = 'failed'
-    failure = error instanceof Error ? error.message : 'The page did not load.'
+    navigation.failed(error instanceof Error ? error.message : 'The page did not load.')
   }
-  report()
+  navigation.publish()
 
   log.info('browser_headless_opened', { url: request.url, partition: request.partition })
   return driver
-}
-
-function reportOf(
-  contents: Electron.WebContents,
-  loadState: BrowserLoadState,
-  failure: string | undefined,
-): BrowserSurfaceReport {
-  const report: BrowserSurfaceReport = {
-    url: contents.getURL(),
-    title: contents.getTitle(),
-    loadState,
-    canGoBack: contents.navigationHistory.canGoBack(),
-    canGoForward: contents.navigationHistory.canGoForward(),
-  }
-  if (failure) report.failure = failure
-  return report
 }

@@ -419,8 +419,8 @@ export interface PrReviewCapabilities {
   reviewerCandidates: boolean
   labelManagement: boolean
   /** The host keeps which files the viewer marked viewed (`prViewedFiles`,
-   *  `prSetFilesViewed`). Absent from an older host, which reads as false. */
-  viewedFiles?: boolean
+   *  `prSetFilesViewed`). */
+  viewedFiles: boolean
 }
 
 /** Operations the connected viewer may perform on this pull request. */
@@ -432,9 +432,8 @@ export interface PrViewerPermissions {
   requestReviewers: boolean
   manageLabels: boolean
   /** May change the title and description: on GitHub, the author or someone
-   *  with write access. An older host leaves it out; a client then offers the
-   *  edit and the host refuses it if the viewer may not. */
-  editPullRequest?: boolean
+   *  with write access. */
+  editPullRequest: boolean
 }
 
 /** One repository label, in the form the host uses for PR metadata. */

@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ChildProcess } from 'node:child_process'
 import { isLegacyModel, type NormalizedEvent, type PermissionMode } from '@solus/contracts/types'
+import { formatAnswer } from '@solus/contracts/question-answer'
 import type { AgentRunRequest } from '@solus/server/execution/agents/agent-runner'
 import { AcpBackend } from '@solus/server/execution/agents/acp/acp-backend'
 import type { AcpTurnFailure } from '@solus/server/execution/agents/acp/acp-agent'
@@ -353,9 +354,49 @@ describe('AcpBackend forms', () => {
       expect(asked.questions[0]).toMatchObject({
         id: 'q0', multiSelect: true, options: [{ label: '1', description: 'Postgres' }, { label: '2', description: 'SQLite' }],
       })
+      expect(asked.questions).toHaveLength(1)
       expect(backend.permissions.respondToQuestion(asked.questionId, { q0: '1, 2' })).toBe(true)
       await handle.runPromise
       expect(answers).toEqual([{ action: 'accept', content: { q0: ['1', '2'] } }])
+    } finally { backend.shutdown() }
+  })
+
+  // agy pairs each choice question with a `<id>_other` text field. The card's own
+  // "Something else…" field answers it, so it is never a second question.
+  function otherForm(required: string[] = []) {
+    return formTurn({}, {
+      sessionId: 'thread-1',
+      mode: 'form',
+      message: 'The agent has one question.',
+      requestedSchema: {
+        type: 'object',
+        properties: {
+          q0: { type: 'string', title: 'Which database?', anyOf: [{ const: '1', title: 'Postgres' }, { const: '2', title: 'SQLite' }] },
+          q0_other: { type: 'string', title: 'Other' },
+        },
+        required,
+      },
+    })
+  }
+
+  test('Antigravity\'s Other field is the choice question\'s typed answer, not a question of its own', async () => {
+    const { backend, handle, answers, events } = otherForm()
+    try {
+      const asked = await askedForm(events)
+      expect(asked.questions.map((question) => question.id)).toEqual(['q0'])
+      expect(backend.permissions.respondToQuestion(asked.questionId, { q0: 'MySQL' })).toBe(true)
+      await handle.runPromise
+      expect(answers).toEqual([{ action: 'accept', content: { q0_other: 'MySQL' } }])
+    } finally { backend.shutdown() }
+  })
+
+  test('Antigravity gets a choice and a typed remark in their own fields', async () => {
+    const { backend, handle, answers, events } = otherForm(['q0'])
+    try {
+      const asked = await askedForm(events)
+      expect(backend.permissions.respondToQuestion(asked.questionId, { q0: formatAnswer('2', 'only for tests') })).toBe(true)
+      await handle.runPromise
+      expect(answers).toEqual([{ action: 'accept', content: { q0: '2', q0_other: 'only for tests' } }])
     } finally { backend.shutdown() }
   })
 

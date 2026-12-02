@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import {
   isSidebarDrawer,
-  primaryProjectPanelOpen,
   CONVERSATION_BESIDE_RAILS_MIN_WIDTH,
   SIDEBAR_DRAWER_BELOW_WIDTH,
   SIDEBAR_PANE_DEFAULT_SIZE,
@@ -9,7 +8,7 @@ import {
 } from '@solus/workspace-ui/components/layout/lib/workspace-body'
 import { hasSessionStarted } from '@solus/workspace-ui/lib/sessionUtils'
 
-describe('primary project rail visibility', () => {
+describe('session start detection', () => {
   test('treats a tab-backed empty session as an unstarted draft', () => {
     expect(hasSessionStarted({
       agentSessionId: null,
@@ -29,19 +28,6 @@ describe('primary project rail visibility', () => {
       messages: [{ role: 'user' } as any],
       status: 'connecting',
     })).toBe(true)
-  })
-
-  test('starts hidden on a new tab even when conversations prefer it open', () => {
-    expect(primaryProjectPanelOpen(false, true, false)).toBe(false)
-  })
-
-  test('can be explicitly popped out before a session starts', () => {
-    expect(primaryProjectPanelOpen(false, false, true)).toBe(true)
-  })
-
-  test('returns to the persisted preference once a session exists', () => {
-    expect(primaryProjectPanelOpen(true, true, false)).toBe(true)
-    expect(primaryProjectPanelOpen(true, false, true)).toBe(false)
   })
 })
 

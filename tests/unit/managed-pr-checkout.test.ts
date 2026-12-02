@@ -99,10 +99,6 @@ describe('managed pull-request checkout', () => {
     expect(git(checkout.worktreePath, ['diff', baseSha])).toBe(patchBeforeGuide)
     expect(git(checkout.worktreePath, ['status', '--short', '--untracked-files=all'])).toBe(statusBeforeGuide)
 
-    const legacyGuideDirectory = join(checkout.worktreePath, '.solus', 'review')
-    mkdirSync(legacyGuideDirectory, { recursive: true })
-    writeFileSync(join(legacyGuideDirectory, 'old-guide.json'), '{}')
-
     // What a guide reads was fetched with the checkout: it needs no remote or credential later.
     const remoteMoved = `${remote}-moved`
     renameSync(remote, remoteMoved)
@@ -117,6 +113,5 @@ describe('managed pull-request checkout', () => {
       cloneUrl: `file://${remote}`,
     })
     expect(reused).toEqual(checkout)
-    expect(existsSync(legacyGuideDirectory)).toBe(false)
   })
 })

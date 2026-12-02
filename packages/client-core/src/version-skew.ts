@@ -17,21 +17,18 @@ export interface VersionSkewNotice {
   remediation: string
 }
 
-/** What a missing capability costs, in the user's words. `null` means the skew
- *  degrades invisibly — an older host without `promptImageRefs` just takes the
- *  image bytes inline again — so naming it would report a working feature as
+/** What a missing capability costs, in the user's words. `null` means the
+ *  feature degrades invisibly, so naming it would report a working feature as
  *  broken. Every capability decides, which is what keeps the record exhaustive. */
 const FEATURE_WORDING = {
   attachUpload: 'file attachments',
   attachStreamUpload: 'video attachments',
   browserRecording: 'browser recordings',
-  promptImageRefs: null,
-  // An older host leaves naming to the client that shows the session.
-  namesNewSessions: null,
   assetUrls: 'artifact previews',
   githubMediaUrls: 'images in private pull requests',
   skillsInstall: 'skills',
   skillsSearch: 'skills',
+  skillsFromSource: 'skills from GitHub and websites',
   skillsManage: 'global skill management',
   voiceModel: 'voice',
   hostLoad: 'machine load warnings',

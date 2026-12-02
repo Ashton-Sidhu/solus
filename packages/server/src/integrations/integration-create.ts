@@ -15,7 +15,7 @@ import { googleWorkspaceAuth, retiredGoogleConnectorMessage } from './google-wor
 import type { IntegrationCreateInput, IntegrationPatch, IntegrationPlaceColumns, IntegrationStore } from './integration-store'
 import type { IntegrationOAuth } from './oauth'
 import { probeMcpServer } from './probe'
-import { probeSolusServer } from './solus-servers'
+import { isCliServerAddress, probeSolusServer } from './solus-servers'
 import { stdioServerAddress } from './stdio-process'
 import type { HostCredentialReference } from './host-credentials'
 
@@ -78,6 +78,8 @@ const NO_OAUTH_MESSAGE = 'The server does not offer an OAuth sign-in. Choose ano
  * server the probe reached.
  */
 export async function chosenAuth(url: string, choice: IntegrationAuthChoice, oauth: IntegrationWritesDeps['oauth']): Promise<IntegrationAuth> {
+  // The server that runs a vendor's CLI has a setup of its own (atlassian-cli-server.md §13): nothing is probed and no choice replaces it.
+  if (isCliServerAddress(url)) return { kind: 'cli' }
   // A Solus MCP server's code decides its sign-in (§13.6): no choice replaces it.
   if (solusServerIdOf(url) && choice.kind !== 'automatic' && choice.kind !== 'oauth') throw new Error('A Solus MCP server signs in as Solus sets it up. Choose Automatic.')
   const found = foundAuth(choice, await probeAddress(url))

@@ -137,16 +137,6 @@
       {@const model = queuedEntryModel(prompt)}
       {#if edit && edit.source.queueId === prompt.queueId}
         {#key edit}<QueueEntryEditor {tabId} {edit} onClose={() => edit = null} />{/key}
-      {:else if prompt.kind === 'provider_switch'}
-        <!-- A switch is not a message: one quiet line at its place in the queue. -->
-        <div class="flex items-center justify-end gap-2.5 py-1.5 text-(--solus-text-tertiary)">
-          <span class="flex min-w-0 items-center gap-1.5">
-            <ProviderMark mark={model?.mark ?? null} size={12} />
-            <span class="truncate">Switch to {model?.label ?? 'another model'}</span>
-            {#if prompt.held}<span class="opacity-45">·</span><span>Held</span>{/if}
-          </span>
-          <button type="button" onclick={() => handleRemove(prompt)} class="cursor-pointer opacity-60 transition-[color,opacity] duration-100 hover:text-(--destructive) hover:opacity-100 focus-visible:text-(--destructive) focus-visible:opacity-100 focus-visible:outline-none pointer-coarse:min-h-11">Remove</button>
-        </div>
       {:else}
         <UserMessageBubble
           {tabId}

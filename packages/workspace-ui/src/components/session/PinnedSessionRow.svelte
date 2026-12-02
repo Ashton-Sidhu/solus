@@ -79,6 +79,7 @@
     title={pin.title}
     {isGuest}
     projectKey={pin.cwd}
+    path={pin.cwd}
     {groupKey}
     {codebaseId}
     serverId={pin.serverId}

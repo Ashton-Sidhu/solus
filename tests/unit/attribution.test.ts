@@ -202,36 +202,4 @@ describe('rows written before stage 4', () => {
     const agent: Attribution = { kind: 'agent', sessionId: 'thread-9' }
     expect(Object.fromEntries(details.links.map((link) => [link.targetKey, link.createdBy]))).toEqual({ a1: { kind: 'system' }, a2: agent })
   })
-
-  test('old work and revision authors still read; nobody recorded is null, never a guess', async () => {
-    const work = await works.createWork('local', 'Old work', 'doc', 'body', '', undefined, 'claude-code')
-    const raw = database.getDatabase()
-    await raw.run(sql`UPDATE works SET content_author = ${JSON.stringify({ kind: 'person', userId: 'host-owner', displayName: 'Host owner' })} WHERE id = ${work.id}`)
-    await raw.run(sql`UPDATE work_revisions SET author = ${JSON.stringify({ kind: 'agent', sessionId: null })} WHERE work_id = ${work.id} AND rev = 1`)
-    const entity = await workModule.Work.byId('local', work.id)
-    expect(entity.contentAuthor).toEqual({ kind: 'user', user: hostUser.hostUser()! })
-    expect((await entity.revisions())[0]!.author).toEqual({ kind: 'agent', sessionId: '' })
-
-    await raw.run(sql`UPDATE works SET content_author = ${JSON.stringify({ kind: 'person', userId: 'bob', displayName: 'Bob' })} WHERE id = ${work.id}`)
-    await raw.run(sql`UPDATE work_revisions SET author = ${JSON.stringify({ kind: 'unknown' })} WHERE work_id = ${work.id} AND rev = 1`)
-    const again = await workModule.Work.byId('local', work.id)
-    expect(again.contentAuthor).toEqual({ kind: 'user', user: { id: { kind: 'account', accountId: 'bob' }, displayName: 'Bob' } })
-    expect((await again.revisions())[0]!.author).toBeNull()
-  })
-
-  test('an old automation creator still reads, and still pauses with its person', async () => {
-    const byOwner = await automations.createAutomation('Old owner', action, { kind: 'system' })
-    const byMember = await automations.createAutomation('Old member', action, { kind: 'system' })
-    const byAgent = await automations.createAutomation('Old agent', action, { kind: 'system' })
-    const legacy = (id: string, createdBy: object) => db.getDb().prepare('UPDATE automations SET last_run = ? WHERE id = ?').run(JSON.stringify({ createdBy }), id)
-    legacy(byOwner.id, { kind: 'user' })
-    legacy(byMember.id, { kind: 'user', userId: 'bob' })
-    legacy(byAgent.id, { kind: 'agent', agentProvider: 'codex', sessionId: 's-1', userId: 'bob' })
-
-    expect((await automations.loadAutomation(byOwner.id))!.createdBy).toEqual({ kind: 'user', user: hostUser.hostUser()! })
-    expect((await automations.loadAutomation(byMember.id))!.createdBy).toEqual({ kind: 'user', user: { id: { kind: 'account', accountId: 'bob' }, displayName: 'Organization member' } })
-    expect((await automations.loadAutomation(byAgent.id))!.createdBy).toMatchObject({ kind: 'agent', sessionId: 's-1', provider: 'codex', for: { id: { kind: 'account', accountId: 'bob' } } })
-    const paused = await automations.pauseAutomationsOf('bob', byMember.organizationId!)
-    expect(paused.map((automation) => automation.id).sort()).toEqual([byMember.id, byAgent.id].sort())
-  })
 })

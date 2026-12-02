@@ -1,7 +1,7 @@
 import { MODEL_PROFILES, type AgentId, type AgentMetadata, type ModelProfile } from './types'
 import { sameHostPath } from './host-path'
 import { worktreeProjectRoot } from './types'
-import { isInstanceProvider, type InstanceProvider, type ProviderProjectOverride, type ProviderInstance, type ProviderInstancesSnapshot } from './provider-instances'
+import { isInstanceProvider, type ClaudeAutoMemory, type InstanceProvider, type ProviderProjectOverride, type ProviderInstance, type ProviderInstancesSnapshot } from './provider-instances'
 
 /**
  * The same private catalog order, visibility, and picker groups on every client. Custom models remain visible.
@@ -125,13 +125,18 @@ export function agentForProject(metadata: AgentMetadata, cwd?: string): AgentMet
 
 export type ProjectProviderChange = { kind: 'enabled'; instanceId: string; enabled: boolean | null }
   | { kind: 'selected'; provider: InstanceProvider; instanceId: string | null }
+  | { kind: 'claudeAutoMemory'; autoMemory: ClaudeAutoMemory | null }
   | { kind: 'reset' }
 
 export function changeProjectProviderOverride(snapshot: ProviderInstancesSnapshot, projectRoot: string, change: ProjectProviderChange): ProviderProjectOverride {
   const current = providerProjectOverride(snapshot.projects, projectRoot)
   const next: ProviderProjectOverride = { projectRoot, enabled: { ...current?.enabled }, selected: { ...current?.selected } }
+  if (current?.claudeAutoMemory) next.claudeAutoMemory = current.claudeAutoMemory
   if (change.kind === 'reset') return { projectRoot, enabled: {}, selected: {} }
-  if (change.kind === 'enabled') {
+  if (change.kind === 'claudeAutoMemory') {
+    if (change.autoMemory === null) delete next.claudeAutoMemory
+    else next.claudeAutoMemory = change.autoMemory
+  } else if (change.kind === 'enabled') {
     if (change.enabled === null) delete next.enabled[change.instanceId]
     else next.enabled[change.instanceId] = change.enabled
   } else {

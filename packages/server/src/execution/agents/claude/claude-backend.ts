@@ -172,6 +172,7 @@ export function claudeSeatForRun(seat?: TurnSeat | null, runtime?: ProviderRunti
     envToken: runtime.homePath ? undefined : seat?.envToken,
     binaryPath: runtime.binaryPath,
     autoCompactWindow: runtime.autoCompactWindow,
+    autoMemoryOff: runtime.autoMemoryOff,
     idleCompaction: runtime.idleCompaction,
     launchArgs: runtime.launchArgs,
     environmentOverrides: runtime.launch.env,

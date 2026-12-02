@@ -22,7 +22,7 @@ export interface HostPairing {
   listing: HostListing
   pairedAt: number
   url?: string
-  /** Only in the owner's list (`hostsListPaired`). An older host sends none. */
+  /** Only in the owner's list (`hostsListPaired`). */
   health?: HostPairingHealth
 }
 
@@ -42,7 +42,7 @@ export interface HostPairingHealth {
 export interface HostPairingsSnapshot {
   hosts: HostPairing[]
   forgotten: string[]
-  /** Introductions through which this host can pair a new client. Older hosts omit them. */
+  /** Introductions through which this host can pair a new client; absent when there are none. */
   introductions?: Array<{ listing: HostListing; introducedAt: number }>
 }
 

@@ -37,10 +37,6 @@ export interface DocCommentThread {
   replies: DocCommentReply[]
 }
 
-/** Compatibility names for the Google RPC and persisted snapshot. */
-export type GoogleCommentAuthor = DocCommentAuthor
-export type GoogleCommentReply = DocCommentReply
-
 export interface CommentDocumentTarget {
   provider: DocProviderId
   documentId: string
@@ -74,8 +70,3 @@ export interface WorkExternalComments {
   error?: string
 }
 
-/** Older hosts and snapshots use these Google-only names. */
-export type GoogleCommentThread = DocCommentThread
-export type GoogleCommentCommand = ExternalCommentCommand
-export type GoogleCommentOperation = ExternalCommentOperation
-export type WorkGoogleComments = Omit<WorkExternalComments, 'provider' | 'externalKey'>

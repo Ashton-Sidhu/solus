@@ -7,26 +7,29 @@
  * Provider ids map to the CLI's `-a` agent values through `SKILLS_CLI_AGENTS`.
  */
 
-import { execFile } from 'child_process'
+import { spawn, type ChildProcess } from 'child_process'
 import { chmod, lstat, mkdir, mkdtemp, readlink, rm, symlink, unlink } from 'fs/promises'
 import { homedir, tmpdir } from 'os'
 import { join } from 'path'
-import { promisify } from 'util'
 import { launchProcess } from '../cli-env'
 import { memberUsers } from '../host/member-users'
 import { createLogger } from '../logger'
 import { captureServerEvent } from '../analytics'
+import { githubTokenEnv } from './github-token-env'
 import type { AgentId, RemoteSkill, SkillInstallResult } from '@solus/contracts/types'
 import { z } from 'zod'
-import type { SkillListResult, SkillRemoveResult } from '@solus/contracts/skill-types'
+import { skillAddArgs, type SkillListResult, type SkillRemoveResult } from '@solus/contracts/skill-types'
 
-const execFileAsync = promisify(execFile)
 const log = createLogger('skills', 'skills-cli.ts')
 
 // `npx -y skills <args>`. `-y` auto-confirms the one-time package fetch.
 const NPX = 'npx'
 const BASE_ARGS = ['-y', 'skills']
-const CLI_TIMEOUT_MS = 120_000
+// A skill comes from a clone of its whole repository, and some repositories are gigabytes.
+const CLI_TIMEOUT_MS = 10 * 60_000
+const STOP_GRACE_MS = 3_000
+const CLI_OUTPUT_LIMIT = 4 * 1024 * 1024
+const CLI_ERROR_LIMIT = 4 * 1024
 const SEARCH_API = 'https://skills.sh/api/search'
 const SEARCH_LIMIT = 20
 
@@ -59,22 +62,62 @@ function skillsEnv(member: MemberSkillHomes | undefined): NodeJS.ProcessEnv {
 }
 
 /** Keep npm's project discovery out of the server's working directory. */
-async function runGlobalSkills(args: string[], member?: MemberSkillHomes): Promise<string> {
+async function runGlobalSkills(args: string[], member?: MemberSkillHomes, env?: NodeJS.ProcessEnv): Promise<string> {
   const cwd = await mkdtemp(join(tmpdir(), 'solus-skills-'))
   // Empty, and only a working folder: a member who is their own user must be able to enter it.
   if (member && memberUsers()) await chmod(cwd, 0o755)
   try {
-    const run = launchProcess(NPX, [...BASE_ARGS, ...args], skillsEnv(member))
-    const { stdout } = await execFileAsync(run.file, run.args, {
-      cwd,
-      env: run.env,
-      timeout: CLI_TIMEOUT_MS,
-      maxBuffer: 4 * 1024 * 1024,
-    })
-    return stdout
+    return await runCli(launchProcess(NPX, [...BASE_ARGS, ...args], { ...skillsEnv(member), ...env }), cwd)
   } finally {
     await rm(cwd, { recursive: true, force: true })
   }
+}
+
+/**
+ * Runs the CLI in a process group of its own. At the time limit the whole group
+ * stops: `npm exec` starts the CLI, and the CLI starts `git clone`, so stopping
+ * only `npm exec` leaves the clone running with no owner.
+ */
+function runCli(run: { file: string; args: string[]; env: NodeJS.ProcessEnv }, cwd: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let stdout = ''
+    let stderr = ''
+    let failure: string | null = null
+    let grace: ReturnType<typeof setTimeout> | undefined
+    const child = spawn(run.file, run.args, { cwd, env: run.env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
+    const stop = (reason: string) => {
+      if (failure) return
+      failure = reason
+      stopGroup(child, 'SIGTERM')
+      // A process that ignores SIGTERM keeps the output open, so the call cannot end without this.
+      grace = setTimeout(() => stopGroup(child, 'SIGKILL'), STOP_GRACE_MS)
+    }
+    const timer = setTimeout(() => stop(`The skills CLI did not finish in ${CLI_TIMEOUT_MS / 60_000} minutes, so Solus stopped it.`), CLI_TIMEOUT_MS)
+    child.stdout?.setEncoding('utf8').on('data', (chunk: string) => {
+      stdout += chunk
+      if (stdout.length > CLI_OUTPUT_LIMIT) stop('The skills CLI wrote more output than Solus reads.')
+    })
+    child.stderr?.setEncoding('utf8').on('data', (chunk: string) => { stderr = (stderr + chunk).slice(-CLI_ERROR_LIMIT) })
+    child.once('error', (error) => {
+      // A CLI that never started has no group and may never close.
+      if (child.pid !== undefined) return stop(error.message)
+      clearTimeout(timer)
+      reject(error)
+    })
+    child.once('close', (code) => {
+      clearTimeout(timer)
+      clearTimeout(grace)
+      if (failure) reject(new Error(failure))
+      else if (code !== 0) reject(new Error(stderr.replace(ANSI, '').trim() || `The skills CLI stopped with exit code ${code}.`))
+      else resolve(stdout)
+    })
+  })
+}
+
+function stopGroup(child: ChildProcess, signal: NodeJS.Signals): void {
+  if (child.pid === undefined) return
+  // ESRCH: the group is gone. EPERM: a member's group runs as their user; stop the child at least.
+  try { process.kill(-child.pid, signal) } catch { child.kill(signal) }
 }
 
 // eslint-disable-next-line no-control-regex
@@ -212,9 +255,15 @@ async function linkMemberGemini(member: MemberSkillHomes): Promise<void> {
   await symlink(member.antigravityHome, link, 'dir')
 }
 
-export async function installSkill(id: string, agentIds: AgentId[], member?: MemberSkillHomes): Promise<SkillInstallResult> {
+/** `githubToken` installs from a private repository for this install only (`githubTokenEnv`). */
+export async function installSkill(id: string, agentIds: AgentId[], member?: MemberSkillHomes, githubToken?: string): Promise<SkillInstallResult> {
   if (!id.trim()) return { ok: false, agents: [], error: 'No skill specified' }
+  // One source and one skill, never a CLI option or a local path.
+  const addArgs = skillAddArgs(id)
+  if (!addArgs) return { ok: false, agents: [], error: 'Invalid skill.' }
   if (agentIds.length === 0) return { ok: false, agents: [], error: 'No active agent providers' }
+  const tokenEnv = githubTokenEnv(githubToken)
+  if (githubToken && !tokenEnv) return { ok: false, agents: [], error: 'That is not a GitHub token.' }
 
   const agents = agentIds.flatMap((agentId) => SKILLS_CLI_AGENTS.get(agentId) ?? [])
   if (agents.length === 0) return { ok: false, agents: [], error: 'No active agent providers' }
@@ -224,7 +273,7 @@ export async function installSkill(id: string, agentIds: AgentId[], member?: Mem
   try {
     // Where each member is their own user, their CLI's `~/.gemini` is already their own.
     if (member && !memberUsers() && agentIds.includes('antigravity')) await linkMemberGemini(member)
-    await runGlobalSkills(['add', id, '-g', '-y', ...(member ? ['--copy'] : []), ...agentArgs], member)
+    await runGlobalSkills(['add', ...addArgs, '-g', '-y', ...(member ? ['--copy'] : []), ...agentArgs], member, tokenEnv ?? undefined)
     log.info('skill_installed', { skillId: id })
     captureServerEvent('skill_installed', {})
     return { ok: true, agents: agentIds }

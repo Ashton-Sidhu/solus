@@ -32,7 +32,8 @@ export function providerStartupAfter(
   }
 }
 
-const PROVIDER_NAMES = {
+/** The name a person reads for each provider. */
+export const PROVIDER_NAMES = {
   'claude-code': 'Claude Code',
   codex: 'Codex',
   opencode: 'OpenCode',

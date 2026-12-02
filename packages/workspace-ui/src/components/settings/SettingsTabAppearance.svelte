@@ -29,7 +29,6 @@
   import SettingsSelect from "./SettingsSelect.svelte";
   import SettingsSection from "./SettingsSection.svelte";
   import ThemeModeTiles from "./ThemeModeTiles.svelte";
-  import SyntaxThemeField from "./SyntaxThemeField.svelte";
   import ThemeCssField from "./ThemeCssField.svelte";
   import SettingsRow from "./SettingsRow.svelte";
   // Each font pair (family, then size) closes with the surface it changes, so
@@ -43,6 +42,7 @@
   import ProjectPanelItemsMenu from "../project-panel/ProjectPanelItemsMenu.svelte";
   import SidebarPlacesMenu from "../session/SidebarPlacesMenu.svelte";
   import SidebarRowLayoutDialog from "../session/SidebarRowLayoutDialog.svelte";
+  import { isSidebarRowCustomized } from "../session/lib/sidebar-row-hover";
   import { isPlacesLayoutChanged } from "../../lib/sidebar-places";
   import FontSizeSelect from "./FontSizeSelect.svelte";
 
@@ -131,13 +131,7 @@
   />
 </SettingsSection>
 
-<SettingsSection {...settingsDefinitions["appearance.section-custom-theme"]} visible={isVisible("custom-css") || isVisible("syntax-theme")}>
-  <SettingsRow {...settingsDefinitions["appearance.syntax-theme"]} visible={isVisible("syntax-theme")}>
-    {#snippet body()}
-      <SyntaxThemeField appearance="light" />
-      <SyntaxThemeField appearance="dark" />
-    {/snippet}
-  </SettingsRow>
+<SettingsSection {...settingsDefinitions["appearance.section-custom-theme"]} visible={isVisible("custom-css")}>
   <SettingsRow {...settingsDefinitions["appearance.custom-css"]} visible={isVisible("custom-css")}>
     {#snippet body()}
       <ThemeCssField />
@@ -210,8 +204,17 @@
     visible={isVisible("sidebar-rows")}
   >
     {#snippet control()}
-      {#if Object.keys(theme.sidebarRowLayout).length > 0}
-        <Button variant="outline" size="sm" class="pointer-coarse:min-h-11" onclick={() => theme.setPersonal("sidebarRowLayout", {})}>
+      {#if isSidebarRowCustomized(theme)}
+        <Button
+          variant="outline"
+          size="sm"
+          class="pointer-coarse:min-h-11"
+          onclick={() => {
+            theme.setPersonal("sidebarRowLayout", {});
+            theme.setPersonal("sidebarRowActions", {});
+            theme.setPersonal("sidebarTooltipItems", {});
+          }}
+        >
           Reset
         </Button>
       {/if}

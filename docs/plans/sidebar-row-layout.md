@@ -21,6 +21,13 @@ sidebar thread rows").
   to Hidden is removed.
 - **Row height**: *Fit each session* folds a line that has nothing to show for
   a session. *Same height* keeps every line that has items, so all rows match.
+- **Row spacing**: *Comfortable* (the default) has 8px above, below, and
+  between the lines of a row of one or two lines, and 6px in a row of three
+  or more, which would otherwise read as loose. *Compact* is one step tighter:
+  6px for one or two lines, and 4px above and below with 5px between lines
+  for three or more. 5px is the floor between lines: the hover actions hang 2.5px
+  below the top line, and a pull request chip's hit target reaches 2.5px
+  above its line, so a smaller gap makes them overlap.
 
 ## Desktop and web
 
@@ -28,7 +35,7 @@ The layout is the synced personal setting `sidebarRowLayout`
 (`packages/contracts/src/settings.ts`), like `sidebarPlaces`. It follows the
 person to each host and, with sync on, to each client.
 
-- Stored sparsely as `{ lines, hidden, sameHeight }`: `lines` is one to four
+- Stored sparsely as `{ lines, hidden, sameHeight, compact }`: `lines` is one to four
   lists, one for each line from the top, and each list holds `id` or
   `id:form`. The default layout saves as `{}`, so a person who never edits it
   keeps the row as it was, and a later default reaches them.
@@ -94,14 +101,48 @@ the cards stack.
   title, the host, the branch) has its form menu on the chip. A spacer is a
   dashed chip that stretches across its lane, as the space does in the row.
 - **Row height**: two cards that draw *Fit each session* and *Same height*.
-- **Reset** returns to `{}`; **Done** closes. Every change saves at once.
+- **Row spacing**: two cards that draw *Comfortable* and *Compact*.
+- **Hover actions** and **Tooltip**: for each, a lane of the items that show,
+  in order, and a lane of the hidden ones, with the same chips as the layout.
+  Drag a chip, or use the arrow keys, to order it or move it between the
+  lanes; a click or Enter moves it to the other lane, and Delete hides it.
+- **Reset** returns the layout to `{}` and turns on every hover action and
+  tooltip line; **Done** closes. Every change saves at once.
 
-Drag a chip with a mouse, pen, or finger.
-While a chip is dragged, the preview shows the row as the drop would leave
-it; the lanes keep their places and mark the gap, so the drop target does not
-move under the pointer. With a chip focused, the arrow keys move it (left and
-right on its line, up and down to another lane) and Delete hides it. Escape
-cancels a drag and leaves the dialog open.
+## Hover actions and tooltip
+
+Two synced personal settings, separate from `sidebarRowLayout` so that an
+older client, which refuses an unknown field in the layout, keeps the layout.
+Each is `{ shown, hidden }`: the ids that show, in order, and the ids that do
+not. An id in neither list takes its default lane, so an item added later
+reaches a person who has already chosen, and an id this client does not know
+stays stored. `{}` is the default.
+
+- `sidebarRowActions`. Shown by default, in this order: Pin, Snooze, Wake,
+  Mark done, Reopen, Archive. Hidden by default: Rename, Mark unread, Stop,
+  Open beside, Fork, More (the row's menu). A row offers only the shown
+  actions that fit its state: Snooze or Wake, Mark done or Reopen; Stop only
+  while it runs; Rename, Stop, and Fork only to a reader who may drive the
+  session and only with its conversation open. The Archive choice applies to
+  the sessions listed under a row too. Every action stays on the row's context
+  menu.
+- `sidebarTooltipItems`, the lines under the title, which always shows. Shown
+  by default: Project, Task, Agent and model, Host, Branch, Status. Hidden by
+  default: Snoozed or done (with its time), Pull request, Owner, Folder,
+  Started. A line with nothing to state for a session is left out. Pins and
+  the sessions listed under a row use the same choice.
+
+The Wake and Reopen of a row can be hidden because the conversation has its
+own way back, after T3 Code's thread status line: under the last turn, an
+open snoozed or done session shows "Snoozed until Dec 4, 9:00 AM · Wake now"
+or "Done 3m ago · Reopen" (`SessionLifecycleLine`). The mobile app, imported
+from T3 Code, already shows the same line.
+
+The preview's rows show the hover actions and the tooltip on hover, as the
+person set them; every handler on them does nothing.
+
+The model is `components/session/lib/sidebar-row-hover.ts`. Mobile has no
+hover and no tooltip, so these two settings apply to desktop and web only.
 
 ## Mobile
 

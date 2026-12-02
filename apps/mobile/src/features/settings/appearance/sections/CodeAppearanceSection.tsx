@@ -11,7 +11,6 @@ import {
   AppearancePreviewSeparator,
   CodeAppearancePreview,
 } from "../components/AppearancePreviews";
-import { SyntaxThemeRows } from "./SyntaxThemeRows";
 import { FontSizeSliderRow } from "../components/FontSizeSliderRow";
 
 export function CodeAppearanceSection() {
@@ -30,8 +29,6 @@ export function CodeAppearanceSection() {
         wordBreak={appearance.codeWordBreak}
       />
       <AppearancePreviewSeparator />
-      <SyntaxThemeRows appearance="light" />
-      <SyntaxThemeRows appearance="dark" />
       <SettingsSwitchRow
         disabled={!isReady}
         icon="chevron.left.forwardslash.chevron.right"

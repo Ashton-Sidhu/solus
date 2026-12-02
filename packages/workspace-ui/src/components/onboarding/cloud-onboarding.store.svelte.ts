@@ -226,11 +226,10 @@ class CloudOnboardingStore {
     this.hostError = null
     try {
       const outcome = await account.createManagedHost(organizationId, options)
-      // Read both again whatever the answer: a create that did not answer may still have
+      // Read both side by side whatever the answer: a create that did not answer may still have
       // made the host, and `managed_host_limit` means one exists. Either way the row
       // must show that host, not Create again.
-      await serversStore.refreshDirectory()
-      await this.load()
+      await Promise.all([serversStore.refreshDirectory(), this.load()])
       const created = outcome.ok
         ? serversStore.servers.find((server) => server.uplink?.hostId === outcome.hostId)
         : this.choices.cloudHost

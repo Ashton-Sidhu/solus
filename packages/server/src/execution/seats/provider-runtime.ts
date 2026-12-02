@@ -23,6 +23,8 @@ export interface ProviderRuntime {
   sharedHomePath?: string
   idleCompaction?: 'onReturn' | 'off'
   autoCompactWindow?: number
+  /** Turn Claude Code auto memory off for this turn. */
+  autoMemoryOff?: boolean
   modelProfiles?: Record<string, ModelProfile>
   launch: LaunchOptions
 }
@@ -46,7 +48,7 @@ export function prepareProviderRun(request: AgentRunRequest, sessionState?: Agen
   if (!scope?.personKey) return request
   const projectPath = request.projectRoot ?? request.cwd
   const chosen = privateProviderInstances().forRun(scope.personKey, request.provider, sessionState?.sessionId, request.conversation?.kind === 'resume', projectPath ? resolveProjectRoot(resolveHomePath(projectPath)) : undefined)
-  const { authEpoch, idleCompaction } = chosen
+  const { authEpoch, idleCompaction, autoMemory } = chosen
   const instance = governedInstance(chosen.instance, hostPolicies().forWork(request.organizationId).launch(request.provider))
   // Google Antigravity's instance has only a binary path and models; its sign-in is its seat's.
   const configured = request.provider === 'antigravity'
@@ -58,6 +60,7 @@ export function prepareProviderRun(request: AgentRunRequest, sessionState?: Agen
   const scopedLaunch = launch && token && !instance.homePath ? { ...launch, env: { ...launch.env, CLAUDE_CODE_OAUTH_TOKEN: token } } : launch
   const runtime = instanceRuntime(instance, scopedLaunch, authEpoch, request.seat?.home)
   runtime.idleCompaction = idleCompaction
+  if (autoMemory === 'off') runtime.autoMemoryOff = true
   prepareProviderHome(runtime)
   return { ...request, ...instanceModelOptions(request, runtime), providerRuntime: runtime }
 }

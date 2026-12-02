@@ -57,8 +57,6 @@ export function registerSessionRepositoryRoutes<E extends Env>(app: Hono<E>, opt
   app.post(SESSION_REPOSITORY_TOKEN_PATH, async c => {
     const parsed = sessionRepositoryTokenRequestSchema.safeParse(await c.req.json().catch(() => null))
     if (!parsed.success) return c.json({ code: 'forbidden' }, 400)
-    // An older host writes manifest version 1. It reads 503 as unavailable and asks again in one hour (decision 7).
-    if (parsed.data.format !== 2) return c.json({ code: 'storage_unavailable' }, 503)
     const { hostId, sessionId, access } = parsed.data
     const admitted = await admit(c, hostId, sessionId)
     if (admitted === 'unauthorized' || admitted === 'forbidden') return c.json({ code: admitted }, admitted === 'unauthorized' ? 401 : 403)

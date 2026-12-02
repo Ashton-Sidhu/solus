@@ -9,7 +9,9 @@
    * An integration's form is the Settings row's own connect form, so a sign-in
    * started here shows the same state there. A server that needs an OAuth
    * client shows the row's client form first, so the owner never leaves the
-   * conversation (docs/plans/mcp-integrations.md §13.2).
+   * conversation (docs/plans/mcp-integrations.md §13.2). A server that runs
+   * the Atlassian CLI (docs/plans/atlassian-cli-server.md §13) has no sign-in
+   * of that kind: Connect starts its setup, and its steps open under the row.
    */
   import { localApi } from "@solus/client-core/local-api";
   import { untrack } from "svelte";
@@ -23,6 +25,8 @@
   import GitHubConnectForm from "./GitHubConnectForm.svelte";
   import IntegrationConnectForm from "../settings/IntegrationConnectForm.svelte";
   import IntegrationOAuthClientForm from "../settings/IntegrationOAuthClientForm.svelte";
+  import AtlassianCliSetupRail from "../settings/atlassian-cli/AtlassianCliSetupRail.svelte";
+  import { cliSetupIsIdle, isCliIntegration } from "../settings/atlassian-cli/lib/cli-setup-steps";
   import { mcpStore } from "../../contexts/mcp";
   import { IntegrationLabels } from "../settings/lib/integration-labels";
   import StepRail from "../steps/StepRail.svelte";
@@ -47,9 +51,14 @@
   const hostState = $derived(integrationId ? mcpStore.integrations.states.get(serverId) : undefined);
   const setupHandoff = $derived(integrationId ? mcpStore.integrations.setupHandoff(serverId, integrationId) : null);
   const integrationNeedingClient = $derived(integrationId ? mcpStore.integrations.integrationNeedingClient(serverId, integrationId) : null);
+  const integration = $derived(integrationId ? hostState?.integrations?.find((item) => item.id === integrationId) : undefined);
+  /** The server runs Atlassian's CLI: its connect is a setup in steps. */
+  const cliIntegrationId = $derived(isCliIntegration(integration) ? integrationId : null);
+  const cliSetupState = $derived(cliIntegrationId ? mcpStore.cliSetups.states.get(serverId) : undefined);
   const isOneLine = $derived.by(() => {
     if (!integrationId) return false;
-    const integration = hostState?.integrations?.find((item) => item.id === integrationId);
+    // A setup of the CLI that runs, or that waits for the person, shows its steps.
+    if (cliIntegrationId && (!cliSetupIsIdle(cliSetupState?.setup ?? null) || !!cliSetupState?.pending || !!cliSetupState?.error)) return false;
     return connectsInOneLine({
       connectionsStatus: hostState?.connectionsStatus,
       hasConnection: hostState?.connections.has(integrationId) ?? false,
@@ -69,6 +78,13 @@
     if (request.kind === "account") return;
     const hostId = serverId;
     return untrack(() => mcpStore.integrations.watch(hostId));
+  });
+  // The row reads the setup of the CLI before its steps show, to know whether one runs.
+  $effect(() => {
+    const id = cliIntegrationId;
+    if (!id) return;
+    const hostId = serverId;
+    return untrack(() => mcpStore.cliSetups.watch(hostId, id));
   });
 </script>
 
@@ -149,6 +165,8 @@
         </StepRail>
       {:else if integrationNeedingClient}
         <IntegrationOAuthClientForm {serverId} integration={integrationNeedingClient} compact />
+      {:else if cliIntegrationId && !isOneLine}
+        <AtlassianCliSetupRail {serverId} integrationId={cliIntegrationId} compact drives isOffline={!!hostState?.isDisconnected} />
       {:else if request.kind === "integration" && !isOneLine}
         <IntegrationConnectForm {serverId} integrationId={request.integrationId} integrationName={request.integrationName} compact />
       {:else if request.kind === "account" && request.provider === "atlassian"}

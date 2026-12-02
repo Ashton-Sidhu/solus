@@ -87,11 +87,11 @@ test('children hold the parent in background until the last one finishes', async
   await drain()
   expect(orchestrator.isWaitingForAgents('parent')).toBe(true)
 
-  orchestrator.runSettled({ runId: 'run-1', sessionId: first.sessionId, exchangeIds: [first.exchangeId], outcome: 'completed', provider: 'codex' })
+  orchestrator.received.runSettled({ runId: 'run-1', sessionId: first.sessionId, exchangeIds: [first.exchangeId], outcome: 'completed', provider: 'codex' })
   await drain()
   expect(orchestrator.isWaitingForAgents('parent')).toBe(true)
 
-  orchestrator.runSettled({ runId: 'run-2', sessionId: second.sessionId, exchangeIds: [second.exchangeId], outcome: 'completed', provider: 'codex' })
+  orchestrator.received.runSettled({ runId: 'run-2', sessionId: second.sessionId, exchangeIds: [second.exchangeId], outcome: 'completed', provider: 'codex' })
   await drain()
   expect(orchestrator.isWaitingForAgents('parent')).toBe(false)
   // The wait ends once, so the parent settles out of background.
@@ -114,7 +114,7 @@ test('a child sends its parent its whole report when it finishes', async () => {
   const { orchestrator, parentItems, drain } = harness()
   const child = await orchestrator.spawn('parent', order)
   await drain()
-  orchestrator.runSettled({ runId: 'run-1', sessionId: child.sessionId, exchangeIds: [child.exchangeId], outcome: 'completed', provider: 'codex' })
+  orchestrator.received.runSettled({ runId: 'run-1', sessionId: child.sessionId, exchangeIds: [child.exchangeId], outcome: 'completed', provider: 'codex' })
   await drain()
   await until(() => parentItems().length === 1)
   expect(parentItems()).toMatchObject([{ type: 'report', report: { sessionId: child.sessionId, status: 'completed', reply: 'Pinned workflow versions.\n\nThe long details follow here.' } }])
@@ -132,8 +132,8 @@ test('a child that asks the person sends its parent a notice, and an independent
   await drain()
   for (const spawned of [child, independent]) {
     const run = { sessionId: spawned.sessionId, runId: `run-${spawned.sessionId}`, exchangeIds: [spawned.exchangeId] }
-    orchestrator.runStarted(run)
-    orchestrator.inputRequested(run, QUESTION)
+    orchestrator.received.runStarted(run)
+    orchestrator.received.inputRequested(run, QUESTION)
   }
   await until(() => parentItems().length > 0)
   await new Promise(resolve => setTimeout(resolve, 20))
@@ -146,7 +146,7 @@ test('an independent child and a stopped child send no report', async () => {
   const child = await orchestrator.spawn('parent', order)
   await drain()
   orchestrator.cancelSentBy('parent')
-  orchestrator.runSettled({ runId: 'run-1', sessionId: independent.sessionId, exchangeIds: [independent.exchangeId], outcome: 'completed', provider: 'codex' })
+  orchestrator.received.runSettled({ runId: 'run-1', sessionId: independent.sessionId, exchangeIds: [independent.exchangeId], outcome: 'completed', provider: 'codex' })
   await drain()
   await new Promise(resolve => setTimeout(resolve, 20))
   expect(orchestrator.readExchange('parent', child.exchangeId)?.outcome).toBe('interrupted')
@@ -163,9 +163,9 @@ test('a report that ends a waiting call says so, and one delivered as a prompt d
   await until(() => updates.filter((update) => update.phase === 'dispatched').length === 2)
   await drain()
   const waited = updates.filter((update) => update.phase === 'dispatched').at(-1)!
-  orchestrator.runSettled({ runId: 'run-w', sessionId: waited.sessionId, exchangeIds: [waited.messageId], outcome: 'completed', provider: 'codex' })
+  orchestrator.received.runSettled({ runId: 'run-w', sessionId: waited.sessionId, exchangeIds: [waited.messageId], outcome: 'completed', provider: 'codex' })
   expect((await waiting).waited).toMatchObject({ type: 'report' })
-  orchestrator.runSettled({ runId: 'run-1', sessionId: waitedFor.sessionId, exchangeIds: [waitedFor.exchangeId], outcome: 'completed', provider: 'codex' })
+  orchestrator.received.runSettled({ runId: 'run-1', sessionId: waitedFor.sessionId, exchangeIds: [waitedFor.exchangeId], outcome: 'completed', provider: 'codex' })
   await drain()
   await until(() => updates.filter((update) => update.phase === 'settled').length === 2)
   const settled = updates.flatMap((update) => update.phase === 'settled' ? [[update.messageId, !!update.endedWait]] : [])

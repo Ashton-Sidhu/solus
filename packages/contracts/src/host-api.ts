@@ -20,7 +20,7 @@ import type { WorktreeOfferResolution } from './activity'
 import type { BrowserRuntimeStatus } from './browser-runtime'
 import type { ExternalCommentCommand, WorkExternalComments } from './work-comments'
 import type { WorkCommentCommand } from './comment-commands'
-import type { AgentId, AgentUsageLimits, UsageLimitsReadOptions, IpcContext, PromptOptions, PromptDispatchResult, Attachment, SessionMeta, SessionGeneratedMetadata, SessionMetadataGenerationContext, RecentProject, DetectedEditor, DetectedTerminal, ResolvedTerminal, TerminalAppId, OpenWorkspaceTargetRequest, FilePreviewRequest, FilePreviewResult, ProjectContentSearchRequest, ProjectContentSearchResult, ProjectFilesRequest, ProjectFilesResult, ProjectFileMutationRequest, ProjectFileMutationResult, WriteFileRequest, WriteFileResult, FileMatch, DirectoryListResult, CreateDirectoryResult, HostPathMutation, HostPathMutationResult, PluginCommandsResult, RemoteSkill, SkillInstallResult, GitCheckout, TurnSnapshot, DiffResult, DiffFileContentsRequest, DiffFileContentsResult, ChangedFileStat, WorktreeEntry, ManagedWorktree, ManagedWorktreeRemoveResult, ManagedWorktreeSize, BranchRef, GitActionRequest, GitActionResult, GitDiscardResult, GitSyncResult, GitCheckoutBranchResult, GitIdentity, GitState, GitStateOptions, GitRepositoryStatus, GitInitRepositoryResult, GithubPublishRepositoryRequest, GithubPublishRepositoryResult, ProjectConfig, ProjectEntry, ProjectIdentity, DispatchHistoryRoot, PlanDescriptor, PlanAnnotations, DiffRequest, RateLimitDecisionAction, RuntimeSessionInfo, SessionDescription, SessionProviderSwitchResult, AcceptPlanRequest, AcceptPlanResult, WatchSessionInput, WatchSessionResult, ThreadGoal, ThreadGoalSetRequest, Work, WorkListingMeta, WorkMeta, WorkType, WorkAnnotations, WorkRevision, WorkRevisionSummary, WorkExportRequest, WorkExportResult, SessionRecord, SessionRecordUpsert, SessionRecordListFilter, SessionRecordList, SessionRecordSearchQuery, SessionRecordSearch, PinnedSession, AppGlobalShortcuts, SetAppGlobalShortcutsResult, StartInfo, Automation, AutomationAction, AutomationRun, AutomationRunPoint, AutomationTrigger, AuthStatus, PrCheckoutContext, PrReviewContext, MergeMethod, PrMergeResult, PrConflictResolutionResult, HostCapabilities, DiscoveredServer, SetupAgent, SetupAdoptProjectResult, SetupAgentAuthCheckResult, SetupCloneProjectRequest, SetupCloneProjectResult, SetupSyncProjectRequest, SetupGithubReposResult, SetupSshAccessResult, SetupStepResult, HostReadiness, GitCommitIdentity, VoiceModelStatus, HeadlessSessionRequest, HeadlessPromptRequest, GithubDelegatedCredential, OtelSettings, OtelSettingsSnapshot, TextGenerationSettings, TextGenerationSettingsSnapshot, ProviderId, ModelProfilesStatus, IgnoredProjectFiles, WorktreeIncludeChange, CopiedProjectFile } from './types'
+import type { AgentId, AgentUsageLimits, UsageLimitsReadOptions, IpcContext, PromptOptions, PromptDispatchResult, Attachment, SessionMeta, SessionGeneratedMetadata, SessionMetadataGenerationContext, RecentProject, DetectedEditor, DetectedTerminal, ResolvedTerminal, TerminalAppId, OpenWorkspaceTargetRequest, FilePreviewRequest, FilePreviewResult, ProjectContentSearchRequest, ProjectContentSearchResult, ProjectFilesRequest, ProjectFilesResult, ProjectFileMutationRequest, ProjectFileMutationResult, WriteFileRequest, WriteFileResult, FileMatch, DirectoryListResult, CreateDirectoryResult, HostPathMutation, HostPathMutationResult, PluginCommandsResult, RemoteSkill, SkillInstallResult, GitCheckout, TurnSnapshot, DiffResult, DiffFileContentsRequest, DiffFileContentsResult, ChangedFileStat, WorktreeEntry, ManagedWorktree, ManagedWorktreeRemoveResult, ManagedWorktreeSize, BranchRef, GitActionRequest, GitActionResult, GitDiscardResult, GitSyncResult, GitCheckoutBranchResult, GitIdentity, GitState, GitStateOptions, GitRepositoryStatus, GitInitRepositoryResult, GithubPublishRepositoryRequest, GithubPublishRepositoryResult, ProjectConfig, ProjectEntry, ProjectIdentity, DispatchHistoryRoot, PlanDescriptor, PlanAnnotations, DiffRequest, RateLimitDecisionAction, RuntimeSessionInfo, SessionDescription, AcceptPlanRequest, AcceptPlanResult, WatchSessionInput, WatchSessionResult, ThreadGoal, ThreadGoalSetRequest, Work, WorkListingMeta, WorkMeta, WorkType, WorkAnnotations, WorkRevision, WorkRevisionSummary, WorkExportRequest, WorkExportResult, SessionRecord, SessionRecordUpsert, SessionRecordListFilter, SessionRecordList, SessionRecordSearchQuery, SessionRecordSearch, PinnedSession, AppGlobalShortcuts, SetAppGlobalShortcutsResult, StartInfo, Automation, AutomationAction, AutomationRun, AutomationRunPoint, AutomationTrigger, AuthStatus, PrCheckoutContext, PrReviewContext, MergeMethod, PrMergeResult, PrConflictResolutionResult, HostCapabilities, DiscoveredServer, SetupAgent, SetupAdoptProjectResult, SetupAgentAuthCheckResult, SetupCloneProjectRequest, SetupCloneProjectResult, SetupSyncProjectRequest, SetupGithubReposResult, SetupSshAccessResult, SetupStepResult, HostReadiness, GitCommitIdentity, VoiceModelStatus, HeadlessSessionRequest, HeadlessPromptRequest, GithubDelegatedCredential, OtelSettings, OtelSettingsSnapshot, TextGenerationSettings, TextGenerationSettingsSnapshot, ProviderId, ModelProfilesStatus, IgnoredProjectFiles, WorktreeIncludeChange, CopiedProjectFile } from './types'
 import type { PrDiffFileContents, PrDiffFileContentsRequest, PrDiffRequest, PrDiffSlice, PrFilter, PrFilterChoice, PrFilterField, PrInterest, PrLabel, PrListPage, PrProjectCursor, PrProjectListing, PrPendingWorkflowRuns, PrRevertResult, PrStackMergeRequest, PrStackMergeResult, PrStateAction, PrViewedFileChange, PrViewedFiles, PrWorkflowApprovalResult, PrSyncChange, PrReviewer, PrReviewerCandidate, PrReviewerKind, PrReviewTarget, PrStack, PullRequest, PullRequestOverview, PullRequestUpdate, ReviewThread, ReviewComment, PrCommit, PrConversationItem, DraftReview, ProviderRepository, ProviderViewer } from './providers'
 import type { IssueSource } from './task-sources'
 import type { PrepareSessionIssueRequest, PrepareSessionIssueResult, SessionExecutionHost, Issue, IssueAssigneeCandidate, IssueAttachments, IssueCommentInput, IssueCommentHit, IssueCommentSearchQuery, IssueCreateInput, IssueDetails, IssueForSessionResult, IssueLinkInput, IssueLinkKind, IssueLinkTarget, IssueLinkedIssue, IssueMoveTarget, IssueSessionLink, IssueSessionRole, IssueListRequest, IssueList, IssueSnapshot, IssueSourceOptions, IssueSourceState, IssueSummary, IssueUpdatePatch } from './task-types'
@@ -44,6 +44,7 @@ import type { NotificationCount, NotificationHubCapability, NotificationListRequ
 import type { BrowserAnnotateOp, BrowserAnnotationState, BrowserAnnotationTool, BrowserAppearance, BrowserBasicAuthAnswer, BrowserDialogAnswer, BrowserPageDialog, BrowserCaptureRequest, BrowserCaptureAttachment, BrowserCloseResult, BrowserCookieImportRequest, BrowserCookieImportResult, BrowserCookieSourceScan, BrowserDetachReason, BrowserDiscoveredTarget, BrowserEvidence, BrowserEvidenceOptions, BrowserFrameCaps, BrowserInteractOp, BrowserInteractResult, BrowserNavigateOp, BrowserOpenRequest, BrowserPage, BrowserProfileSet, BrowserRecordingResult, BrowserRecordingState, BrowserRecordingStopRequest, BrowserSnapshot, BrowserSnapshotOptions, BrowserSurfaceReport, BrowserViewportRequest } from './browser-types'
 import type { DeviceActionRequest, DeviceHostConfig, DeviceBuild, DeviceInstallRequest, DeviceProjectInfo, DeviceRun, DeviceSigningTeam, DeviceRunLog, DeviceRunStartRequest, DeviceCloseRequest, DeviceConfigureRequest, DeviceControlRequest, DeviceControlResult, DeviceDetail, DeviceHostTestResult, DeviceOpenRequest, DevicePreview, DeviceScreenshotRequest, DeviceScreenshotResult, DeviceShutdownRequest, DeviceState, DeviceStreamUrl, DeviceTarget, DeviceToolUpdateRequest, SshDeviceHostConfig } from './device-types'
 import type { AtlassianApiTokenConnectResult, AtlassianApiTokenInput, AtlassianJiraProject, AtlassianOAuthStartResult, AtlassianStatus } from './atlassian'
+import type { AtlassianCliSetup, AtlassianCliSetupRequest } from './atlassian-cli'
 import type { McpAppCallRequest, McpAppLiveDocument, McpAppLiveRequest, McpAppModelContextRequest, McpAppRequest, McpAppResourceRequest, McpAppSnapshot, McpAppToolInfo, McpAppToolRequest } from './mcp-apps'
 import type {
   AppAgentAccessRequest, AppOperationAgentSettingRequest, AppUpdateRequest, AppBuildLog, AppConfigSetRequest, AppCallDetail, AppCallReadRequest, AppCallStats, AppCallStatsRequest, AppCallRequest, AppCallsRequest, AppCallView, AppDeployReceipt, AppDeployRequest,
@@ -273,7 +274,7 @@ export interface ConnectionsServerInfo {
   permissions: Permission[]
   /** `preparing` while the host is still making this member's Linux user and folders (docs/plans/member-isolation.md §8.1): their turns are refused until `connection.memberWorkspaceReady`. Absent when ready, and for everyone who is not such a member. */
   memberWorkspace?: 'preparing'
-  /** The last stall of 5 s or more, when the host saw it in the last 5 minutes. Absent from an older host. */
+  /** The last stall of 5 s or more, when the host saw it in the last 5 minutes. */
   recentEventLoopStall?: HostEventLoopStall
 }
 
@@ -329,7 +330,6 @@ export interface SolusAPI {
   sessionSuggestionWithdraw(ctx: IpcContext, suggestionId: string): Promise<boolean>
   /** Send runs the suggestion as the caller's own turn, with this call's context; dismiss removes its files. */
   sessionSuggestionDecide(ctx: IpcContext, suggestionId: string, decision: SuggestionDecision): Promise<boolean>
-  switchSessionAgent(sessionId: string, provider: AgentId, agentSessionId?: string | null): Promise<SessionProviderSwitchResult>
   saveFileDialog(defaultName: string, content: string): Promise<string | null>
   openExternal(url: string, options?: { hideAppAfterOpen?: boolean }): Promise<boolean>
   openInFileManager(path: string): Promise<boolean>
@@ -876,6 +876,8 @@ export interface SolusAPI {
   integrationConnectCancel(request: IntegrationConnectCancelRequest): Promise<{ cancelled: boolean }>
   /** Removes the caller's token and connection. */
   integrationDisconnect(request: IntegrationAccountRequest): Promise<{ disconnected: boolean }>
+  /** One step of the caller's setup of a `cli` integration; answers with the setup after it. Later changes arrive as `integration.cliSetupChanged`. */
+  integrationCliSetup(request: AtlassianCliSetupRequest): Promise<AtlassianCliSetup>
   /** Host administrator: this host's own agent profile, to copy to a seat on another host (docs/agent-profile.md). */
   agentProfileRead(): Promise<AgentProfileCopy>
   /** Replaces the caller's profile on this host with this copy, as a push from their computer; an empty profile removes it. */
@@ -990,7 +992,18 @@ export interface SolusAPI {
   forkSessionFromResponse(request: { sessionId: string; sourceThreadId: string; targetSessionId: string; pointId: string }): Promise<SessionRecord>
   createHeadlessSession(request: HeadlessSessionRequest): Promise<{ sessionId: string; agentSessionId: string }>
   /** Prompt an existing session for an agent on another host. */
-  promptHeadlessSession(request: HeadlessPromptRequest): Promise<{ disposition: 'started' | 'steered' | 'queued'; queueId?: string }>
+  promptHeadlessSession(request: HeadlessPromptRequest): Promise<import('./types').HeadlessPromptResult>
+  /** Where the named exchanges to one session stand, for the host of their sender after it restarted or
+   *  lost its connection. The caller hears each later change as `exchange.updated`. An exchange this host
+   *  does not hold is left out. */
+  readSessionExchanges(sessionId: string, exchangeIds: string[]): Promise<import('./session-exchange').ExchangeUpdate[]>
+  /** A person's answer to a request of a session of this host, from the card of the conversation on another
+   *  host that sent it work. False when the caller may not answer; a typed refusal when the request is gone. */
+  answerSessionRequest(sessionId: string, questionId: string, answer: import('./session-exchange').SessionRequestAnswer): Promise<boolean>
+  /** Releases the rate-limit hold of a session, as the person's Send now does. False when no limit holds it. */
+  releaseSessionRateLimit(sessionId: string): Promise<boolean>
+  /** A person's decision on the plan a session holds, for the host of the conversation that sent it work. */
+  decidePendingPlan(sessionId: string, decision: 'approve' | 'request_changes', comment?: string): Promise<import('./session-exchange').PlanDecision>
   /** A person's decision on a plan another session wrote, taken from the card in
    *  the conversation that sent it the work. False when the plan is no longer
    *  waiting, or this conversation has no message open to that session. */
@@ -1249,9 +1262,6 @@ export interface SolusAPI {
   applyWorkComment(workId: string, command: WorkCommentCommand): Promise<WorkAnnotations>
   /** The caller's own read mark on a thread; a viewer may leave one. */
   markWorkCommentRead(workId: string, commentId: string): Promise<WorkAnnotations>
-  readWorkGoogleComments(workId: string): Promise<WorkExternalComments>
-  refreshWorkGoogleComments(workId: string): Promise<WorkExternalComments>
-  sendWorkGoogleComment(workId: string, command: ExternalCommentCommand): Promise<WorkExternalComments>
   readWorkExternalComments(workId: string): Promise<WorkExternalComments>
   refreshWorkExternalComments(workId: string): Promise<WorkExternalComments>
   sendWorkExternalComment(workId: string, command: ExternalCommentCommand): Promise<WorkExternalComments>
@@ -1423,7 +1433,10 @@ export interface SolusAPI {
   skillsList(): Promise<import('./skill-types').SkillListResult>
   skillsRemove(name: string): Promise<import('./skill-types').SkillRemoveResult>
   skillsSearch(query: string): Promise<RemoteSkill[]>
-  skillsInstall(id: string): Promise<SkillInstallResult>
+  /** The skills of a GitHub repository or a website (`parseSkillSource`). `operationId` names the `skills.progressed` events of this call. `githubToken` (`isGithubToken`) reads a private repository for this call only. */
+  skillsFromSource(source: string, operationId?: string, githubToken?: string): Promise<import('./skill-types').SourceSkillsResult>
+  /** `operationId` names the `skills.progressed` events of this call; `githubToken` installs from a private repository for this call only. */
+  skillsInstall(id: string, operationId?: string, githubToken?: string): Promise<SkillInstallResult>
 
   pinnedSessionsList(): Promise<PinnedSession[]>
   togglePinnedSession(session: PinnedSession): Promise<PinnedSession[]>

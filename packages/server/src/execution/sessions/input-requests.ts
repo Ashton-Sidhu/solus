@@ -154,7 +154,7 @@ export class InputRequests {
     this.rt.sessionEmitter.resolvePermission(sessionId, questionId, optionId)
     // Before a rejection cancels the run and its exchanges settle.
     const resolved = permissionAnswer(pendingEvent, pendingInfo?.toolName, optionId, updatedPlan)
-    this.rt.reportToActiveRun(sessionId, (run) => this.rt.orchestration?.inputResolved(run, resolved))
+    this.rt.reportToActiveRun(sessionId, (run) => this.rt.orchestration?.received.inputResolved(run, resolved))
     this.clearPendingInputEvent(questionId)
     this.questionIdToSession.delete(questionId)
     const analytics = { decision: optionId, tool_name: pendingInfo?.toolName }
@@ -186,7 +186,7 @@ export class InputRequests {
     if (!pending || pending.event.type !== 'question_request' || (agent && !isAgentAnswerableQuestion(pending.event))) return false
     const { sessionId: pendingSessionId, backend: b, event: question } = pending
     if (!answerToolQuestion(questionId, answers) && !b.permissions.respondToQuestion(questionId, answers)) return false
-    this.rt.reportToActiveRun(pendingSessionId, (run) => this.rt.orchestration?.inputResolved(run, { kind: 'question', questions: question.questions, answers }))
+    this.rt.reportToActiveRun(pendingSessionId, (run) => this.rt.orchestration?.received.inputResolved(run, { kind: 'question', questions: question.questions, answers }))
     this.rt.sessionEmitter.resolveQuestion(pendingSessionId, questionId)
     if (isStandardQuestion(question) || (agent && question.agentAnswerableForm)) {
       this.recordQuestionAnswer(pendingSessionId, { questionId, questions: question.questions, answers }, actor, agent)

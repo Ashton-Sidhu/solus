@@ -120,7 +120,6 @@ export function useThreadScreenData({
     : "queue";
   const queuedMessages = useMemo(() => {
     const hostMessages = meta.queue.entries
-      .filter((entry) => entry.kind !== "provider_switch")
       .map((entry) => hostQueueMessage(environmentId, threadId, entry, (path, refresh) =>
         resolveConversationImage(store, path, refresh).then((image) => image.uri),
       ));
@@ -713,7 +712,7 @@ export function useThreadScreenData({
     isSavingQueuedEdit,
     onCancelQueuedRunEdit: cancelQueuedRunEdit,
     onRemoveQueuedEditAttachment,
-    canSwitchThreadProvider: controller.mayDrive && hostCapabilities?.sessionComposer?.providerSwitch !== false && !!meta.runOptions.agents?.some(agent =>
+    canSwitchThreadProvider: controller.mayDrive && !!meta.runOptions.agents?.some(agent =>
       agent.available !== false && agent.id !== meta.run.provider && isModelPickerAgentVisible(agent.id, __DEV__) && !controller.policy.providerDenial(agent.id)),
     offersSideChat,
   } satisfies Omit<ThreadDetailScreenProps, "header">;

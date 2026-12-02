@@ -24,10 +24,23 @@ export function assertCompatibleRelease(currentDir: string, nextDir: string, ver
   if (!isManagedVersion(nextDir)) throw new Error('The release is missing server files.')
 }
 
-async function download(url: string, file: string): Promise<void> {
+/** `onProgress` gets the part downloaded, 0 to 1, when the server names the size. */
+async function download(url: string, file: string, onProgress?: (fraction: number) => void): Promise<void> {
   const response = await fetch(url, { signal: AbortSignal.timeout(120_000), headers: { 'user-agent': 'solus-updater' } })
   if (!response.ok) throw new Error(`Download failed: HTTP ${response.status}`)
-  writeFileSync(file, Buffer.from(await response.arrayBuffer()))
+  const total = Number(response.headers.get('content-length'))
+  if (!onProgress || !response.body || !(total > 0)) {
+    writeFileSync(file, Buffer.from(await response.arrayBuffer()))
+    return
+  }
+  const chunks: Uint8Array[] = []
+  let received = 0
+  for await (const chunk of response.body) {
+    chunks.push(chunk)
+    received += chunk.byteLength
+    onProgress(Math.min(1, received / total))
+  }
+  writeFileSync(file, Buffer.concat(chunks))
 }
 
 export async function runReleaseCommand(command: string, args: string[]): Promise<void> {
@@ -56,7 +69,7 @@ export function extractCommand(archive: string, destination: string, platform: N
 /** Stage beside `versions/`. Never touch `current` here — the caller
  *  finalizes into `versions/<version>` and activates it only once the
  *  running child confirms it started. */
-export async function stageServerRelease(runtimeDir: string, currentDir: string, version: string): Promise<string> {
+export async function stageServerRelease(runtimeDir: string, currentDir: string, version: string, onProgress?: (fraction: number) => void): Promise<string> {
   if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Invalid release version.')
   const repo = process.env.SOLUS_RELEASE_REPO || 'Ashton-Sidhu/solus'
   const apiBase = process.env.SOLUS_RELEASE_API_BASE || 'https://api.github.com'
@@ -76,7 +89,7 @@ export async function stageServerRelease(runtimeDir: string, currentDir: string,
   try {
     const archive = join(stage, artifact)
     const checksum = join(stage, 'SHA256SUMS')
-    await Promise.all([download(asset.browser_download_url, archive), download(sums.browser_download_url, checksum)])
+    await Promise.all([download(asset.browser_download_url, archive, onProgress), download(sums.browser_download_url, checksum)])
     verifyArchiveSha256(archive, readFileSync(checksum, 'utf8'), artifact)
     mkdirSync(next)
     await runReleaseCommand(...extractCommand(archive, next, process.platform))

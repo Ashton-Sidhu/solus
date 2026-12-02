@@ -93,6 +93,26 @@ add dialog on the same host, with the field already filled
   not grey cards inside the dialog or the card.
 - Monospace is only for the command line and the environment variable names.
 
+## A command's server card
+
+An installed command opens as a card in the Installed list.
+
+- **Header.** The name and the process state show one time. The process
+  actions (Start, Stop, Test again, Cancel) are icons beside the state. Each
+  icon gives its action as a tooltip and as its accessible name.
+- **Reading.** The command is in a quiet well. Each word that the host starts
+  has a tile, so the person sees how Solus split the line. The folder and the
+  number of variable names follow the words. The pencil opens the editor.
+- **Editing.** The command is one field of plain text. Plain text does not look
+  like a suggestion. The folder and the variable names are chips in the field,
+  and each chip opens a popover. Cancel (✕) and Save (✓) are icons. Save stops
+  the running command, and the next use starts the new command. The only text
+  below the field is an error, or a note when a save removes saved values.
+- **Tools.** Each row shows the name and a switch. The description is in the
+  tooltip of the name. The access label shows only when the tools have different
+  access. Search is an icon until the person opens it. Turn all off and Turn all
+  on are in the server menu.
+
 ## Mobile
 
 Mobile has no MCP add dialog and no card for an unlisted server. Its agent

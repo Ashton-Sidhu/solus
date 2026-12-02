@@ -34,6 +34,7 @@ function install(directory: string, version: string, fail = false) {
       if (message.type === 'solus:stop-for-update') process.exit(0);
       if (message.type !== 'solus:update-status') return;
       const operation = message.support.operation;
+      if (operation?.phase === 'downloading' && operation.progress !== undefined) require('node:fs').appendFileSync(require('node:path').join(__dirname, '..', '..', 'progress.log'), operation.progress + '\\n');
       if (operation?.phase === 'waiting') process.send({type: 'solus:drained', operationId: operation.operationId});
       if (operation?.phase === 'failed' || operation?.phase === 'succeeded') process.exit(0);
       if (!requested && !operation) {
@@ -85,6 +86,24 @@ test('the supervisor activates a confirmed version and retains the previous runt
   expect(existsSync(join(f.runtimeDir, 'versions', '1.0.0'))).toBe(true)
 })
 
+test('the server hears the download progress in whole steps, and the receipt does not keep it', async () => {
+  const f = fixture()
+  await superviseServer({
+    runtimeDir: f.runtimeDir, dataDir: f.dataDir, env: { ...process.env, SOLUS_DATA_DIR: f.dataDir },
+    stage: async (_runtimeDir, _currentDir, _version, onProgress) => {
+      for (const fraction of [0.001, 0.3, 0.301, 0.5, 1]) {
+        onProgress?.(fraction)
+        await new Promise((resolve) => setTimeout(resolve, 20))
+      }
+      return stageVersion(f.runtimeDir, '1.1.0')
+    },
+  })
+  const heard = readFileSync(join(versionsDir(f.runtimeDir), '1.0.0', 'progress.log'), 'utf8').trim().split('\n').map(Number)
+  expect(heard).toEqual([0, 0.3, 0.5, 1])
+  expect(f.receipt().phase).toBe('succeeded')
+  expect(f.receipt().progress).toBeUndefined()
+})
+
 test('failed startup restores and launches the previous version', async () => {
   const f = fixture()
   await superviseServer({
@@ -92,7 +111,7 @@ test('failed startup restores and launches the previous version', async () => {
     stage: async () => stageVersion(f.runtimeDir, '1.1.0', true),
   })
   expect(f.receipt().phase).toBe('failed')
-  expect(f.receipt().message).toContain('previous version was restored')
+  expect(f.receipt().message).toContain('the old one is still running')
   expect(f.activeVersion()).toBe('1.0.0')
   expect(existsSync(join(f.runtimeDir, 'versions', '1.1.0'))).toBe(false)
 })

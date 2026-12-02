@@ -11,6 +11,7 @@ let cliPath: Promise<string>
 let onPathLookup = () => {}
 const queries: Options[] = []
 const realCliEnv = await import('@solus/server/cli-env')
+const realSdk = await import('@anthropic-ai/claude-agent-sdk')
 mock.module('@solus/server/cli-env', () => ({
   ...realCliEnv,
   warmCliPath: () => {
@@ -19,6 +20,7 @@ mock.module('@solus/server/cli-env', () => ({
   },
 }))
 mock.module('@anthropic-ai/claude-agent-sdk', () => ({
+  ...realSdk,
   query: ({ options }: { options: Options }) => {
     queries.push(options)
     return Object.assign((async function* () {
@@ -66,6 +68,16 @@ describe('installed Claude executable', () => {
     expect(queries[0].settings).toEqual({ showThinkingSummaries: true })
     expect(queries[0].effort).toBe('low')
     expect(queries[0].thinking).toBeUndefined()
+  })
+
+  // WHY: a person who turns auto memory off expects it off even when their settings.json turns it on.
+  // Flag settings beat the user's and the project's settings files.
+  test('turns Claude auto memory off in flag settings when the seat asks for it', async () => {
+    installClaude()
+    const run = new ClaudeAgent().run({ prompt: 'hello', cwd: directory, seat: { home: configDir, autoMemoryOff: true } })
+    for await (const _ of run.events) { /* drain */ }
+    await run.result
+    expect(queries[0].settings).toEqual({ showThinkingSummaries: true, autoMemoryEnabled: false })
   })
 
   test('does not request summaries for runs that opt out of reasoning', async () => {

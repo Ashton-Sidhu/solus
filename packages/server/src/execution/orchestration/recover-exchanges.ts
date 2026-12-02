@@ -32,6 +32,8 @@ export function recoverExchanges(
   }
   for (const exchange of ledger.exchanges.values()) {
     if (!ledger.restoredExchangeIds.has(exchange.exchangeId) || !isOpenExchange(exchange)) continue
+    // A session on another host did not stop with this host: that host says where its exchange stands.
+    if (exchange.targetHostId) continue
     const queued = queues.find((queue) => queue.exchangeIds.includes(exchange.exchangeId) && !queue.started)
     if (queued) {
       ledger.update(exchange, (draft) => {

@@ -45,7 +45,7 @@
     secondaryActionLabel?: string;
     /** Tint for the glyph slot: `is-done`, `is-failed`, or `is-artifact`. */
     glyphClass?: string;
-    /** Body layout: indented prose, full-bleed media, a full-bleed player,
+    /** Body layout: indented prose, full-bleed media, an inset player,
      *  grouped rows, or a step timeline under the glyph. */
     bodyLayout?: "prose" | "media" | "player" | "rows" | "steps";
     skipMotion?: boolean;
@@ -434,10 +434,10 @@
     border-top: 0.03125rem solid var(--solus-tx-divider);
   }
 
-  /* A player bleeds edge to edge too, but is never clipped: its controls sit
-     at the bottom of the video. */
+  /* A player sits inset under the card line, at its own shape, and is never
+     clipped: its controls float over the bottom of the video. */
   .tx-card__body.is-player {
-    border-top: 0.03125rem solid var(--solus-tx-divider);
+    padding: 0 0.5rem 0.5rem;
   }
 
   .tx-card__body.is-rows {

@@ -304,7 +304,7 @@ async function commentTaskTool({ args, deps }: TaskToolCall): Promise<TaskToolRe
       return { ok: false, text: 'Choose Internal note or Reply to customer for this Jira request, or verify the project type on its host.' }
     }
     const payload: TaskCommentOpPayload = { body, author, originSessionId: deps.ctx.sessionId, audience: input.audience }
-    // Older hosts must refuse this verb instead of dropping the audience.
+    // The verb names the audience, so the host that reads the issue posts it to the right readers.
     const name = input.audience ? 'comment-with-audience' : 'comment'
     const op = recordOutboxOp({ domain: 'tasks', resourceId: id, name, payload, sessionId: deps.ctx.sessionId })
     applyOpToForeignTask(deps.ctx.sessionId, op)

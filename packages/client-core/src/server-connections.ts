@@ -701,8 +701,8 @@ export class ServerConnections {
   }
 
   /** One host's capability record for its current server session: loaded once
-   * per accepted session, cleared on disconnect. Older hosts reject the method;
-   * that is an empty record, never a feature error. */
+   * per accepted session, cleared on disconnect. A host that rejects the method
+   * has an empty record, never a feature error. */
   capabilitiesFor(serverId: string): Promise<HostCapabilities> {
     return this.factsFor(serverId).when('capabilities')
   }

@@ -47,7 +47,7 @@ function fixture() {
   const start = async (sender: string, options: { independent?: boolean } = {}) => {
     const spawned = await orchestrator.spawn(sender, { ...order, ...options })
     const run = { sessionId: spawned.sessionId, runId: `run-${spawned.sessionId}`, exchangeIds: [spawned.exchangeId] }
-    orchestrator.runStarted(run)
+    orchestrator.received.runStarted(run)
     return run
   }
   return { orchestrator, changed, start }
@@ -59,11 +59,11 @@ describe('what a started session waits on the person for', () => {
     const child = await start('parent')
     expect(orchestrator.delegatedRequestOf('parent')).toBeUndefined()
 
-    orchestrator.inputRequested(child, QUESTION)
+    orchestrator.received.inputRequested(child, QUESTION)
     expect(orchestrator.delegatedRequestOf('parent')).toBe('question')
     expect(changed).toEqual(['parent'])
 
-    orchestrator.inputResolved(child, { kind: 'question', questions: [{ question: 'Which store?' }], answers: { 'Which store?': 'Host' } })
+    orchestrator.received.inputResolved(child, { kind: 'question', questions: [{ question: 'Which store?' }], answers: { 'Which store?': 'Host' } })
     expect(orchestrator.delegatedRequestOf('parent')).toBeUndefined()
     expect(changed).toEqual(['parent', 'parent'])
   })
@@ -73,7 +73,7 @@ describe('what a started session waits on the person for', () => {
     const child = await start('parent')
     const grandchild = await start(child.sessionId)
 
-    orchestrator.inputRequested(grandchild, PERMISSION)
+    orchestrator.received.inputRequested(grandchild, PERMISSION)
     expect(orchestrator.delegatedRequestOf(child.sessionId)).toBe('permission')
     expect(orchestrator.delegatedRequestOf('parent')).toBe('permission')
     expect(changed).toEqual([child.sessionId, 'parent'])
@@ -83,18 +83,18 @@ describe('what a started session waits on the person for', () => {
     const { orchestrator, start } = fixture()
     const asking = await start('parent')
     const approving = await start('parent')
-    orchestrator.inputRequested(asking, QUESTION)
-    orchestrator.inputRequested(approving, PERMISSION)
+    orchestrator.received.inputRequested(asking, QUESTION)
+    orchestrator.received.inputRequested(approving, PERMISSION)
     expect(orchestrator.delegatedRequestOf('parent')).toBe('permission')
   })
 
   test('the wait ends when the child is stopped while it asks', async () => {
     const { orchestrator, changed, start } = fixture()
     const child = await start('parent')
-    orchestrator.inputRequested(child, QUESTION)
+    orchestrator.received.inputRequested(child, QUESTION)
     changed.length = 0
 
-    orchestrator.runCancelled(child)
+    orchestrator.received.runCancelled(child)
     expect(orchestrator.delegatedRequestOf('parent')).toBeUndefined()
     expect(changed).toEqual(['parent'])
   })
@@ -105,7 +105,7 @@ describe('what a started session waits on the person for', () => {
     // drawer hides a session that wants the person.
     const { orchestrator, changed, start } = fixture()
     const independent = await start('parent', { independent: true })
-    orchestrator.inputRequested(independent, QUESTION)
+    orchestrator.received.inputRequested(independent, QUESTION)
     expect(orchestrator.delegatedRequestOf('parent')).toBe('question')
     expect(changed).toEqual(['parent'])
   })

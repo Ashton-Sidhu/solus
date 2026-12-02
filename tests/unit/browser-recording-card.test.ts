@@ -3,6 +3,7 @@ import type { BrowserRecordingRef } from '@solus/contracts/browser-types'
 import type { Message } from '@solus/contracts/types'
 import {
   recordControl,
+  recordingAspectRatio,
   recordingCaption,
   recordingClock,
   recordingElapsed,
@@ -95,5 +96,21 @@ describe('record control', () => {
       isStopping: false,
     })
     expect(recordControl({ page, canRecord: true, request: 'stopping' })).toMatchObject({ isStopping: true })
+  })
+})
+
+describe('recording shape', () => {
+  test('the card takes the shape of the recorded viewport', () => {
+    // WHY: a phone recording in a 16:9 slot is a thin strip in a wide black
+    // box; the slot must have the video's own shape before the video loads,
+    // so nothing in the transcript moves when it does.
+    expect(recordingAspectRatio(recording())).toBeCloseTo(393 / 852)
+    expect(recordingAspectRatio(recording({ viewport: 'Desktop — 1280×800' }))).toBeCloseTo(1.6)
+  })
+
+  test('a label without a size gives no shape, so the player keeps its default', () => {
+    expect(recordingAspectRatio(recording({ viewport: 'Desktop' }))).toBeNull()
+    expect(recordingAspectRatio(recording({ viewport: '' }))).toBeNull()
+    expect(recordingAspectRatio(recording({ viewport: 'Broken — 0×800' }))).toBeNull()
   })
 })

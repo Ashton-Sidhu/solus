@@ -93,6 +93,7 @@ export function questionRequestFrom(event: Extract<NormalizedEvent, { type: 'que
   if (event.cloudMachine) request.cloudMachine = event.cloudMachine
   if (event.continueHost) request.continueHost = event.continueHost
   if (event.responseMode) request.responseMode = event.responseMode
+  if (event.agentAnswerableForm) request.agentAnswerableForm = event.agentAnswerableForm
   return request
 }
 
@@ -136,6 +137,50 @@ export type SessionOutput =
   | { kind: 'session'; sessionId: string; title: string }
 
 export type ExchangeOutcome = 'completed' | 'failed' | 'interrupted'
+
+/**
+ * Where one exchange stands, as the host that runs its session tells the
+ * sender's host (docs/plans/session-exchanges-on-session-host.md). It is the
+ * full state, never a change: a sender's host that missed an update, or
+ * restarted, reads it again and is current.
+ */
+export interface ExchangeUpdate {
+  exchangeId: string
+  /** The session that answers the exchange. */
+  sessionId: string
+  state: 'dispatched' | 'queued' | 'running' | 'awaiting_input' | 'rate_limited' | 'waiting_for_children' | 'settled'
+  /** The folder the session runs in on its host, once its thread started. */
+  cwd?: string
+  /** What the turn waits on a person for, kept after it is answered. */
+  request?: ExchangeRequest
+  /** What a person answered while the turn waited, one text each. */
+  answers: string[]
+  /** While `rate_limited`. */
+  rateLimit?: { resetsAt?: number; limitType?: string }
+  /** How many stops of the session closed the sender's card for this exchange. */
+  stops: number
+  outputs: SessionOutput[]
+  /** What a session below this one waits on a person for. */
+  delegatedRequest?: 'permission' | 'question' | 'plan'
+  /** Once `settled`. */
+  report?: SessionReport
+  /** The message from the same sender whose report covers this one. */
+  reportedBy?: string
+  toolCallCount?: number
+  settledAt?: number
+}
+
+/** A person's answer to what a session's turn waits on, for the host that runs the session. */
+export type SessionRequestAnswer =
+  | { kind: 'permission'; optionId: string; updatedPlan?: string; feedback?: string }
+  | { kind: 'question'; answers: Record<string, string> }
+
+/** A decision on a plan, as the host that runs its session took it. */
+export interface PlanDecision {
+  decided: boolean
+  /** The plan's turn had ended: this message carries the decision, and the sender sends it. */
+  followUp?: { prompt: string; permissionMode?: 'supervised' | 'accept-edits' | 'auto' | 'full-access' | 'plan' }
+}
 
 /** The key two outputs share when they are the same thing. */
 export function sessionOutputKey(output: SessionOutput): string {

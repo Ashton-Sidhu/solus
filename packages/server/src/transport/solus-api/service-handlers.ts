@@ -49,7 +49,7 @@ export function registerSolusApiHandlers(server: SolusServer, deps: {
   registerAuthHandlers(server)
   // A signed-in person's history is in their own scope, which each of their organization connections reaches (docs/plans/person-state.md §3).
   registerPersonHistoryHandlers(server, (principal) => principal.kind === 'org-member' ? personMirrorScope(principal.userId) : null)
-  registerCapabilityHandlers(server, async () => ({ headless: true, desktopHandlers: false, agents: { claude: false, codex: false }, dictation: false,
+  registerCapabilityHandlers(server, async () => ({ headless: true, desktopHandlers: false, agents: { claude: false, codex: false, agy: false }, dictation: false,
     platform: process.platform, version: appVersion(), projectCount: 0, agentAuth: { claude: false }, gitAuth: { github: false } }))
   server.register('start', async () => ({ projectPath: '', homePath: '', version: appVersion(), agents: [] }))
   server.register('connectionsGetServerInfo', async (_args, { principal }): Promise<ConnectionsServerInfo> => {

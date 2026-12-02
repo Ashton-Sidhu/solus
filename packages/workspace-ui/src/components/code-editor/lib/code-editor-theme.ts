@@ -38,10 +38,28 @@ const sharedTheme = EditorView.theme({
   '@media (prefers-reduced-motion: reduce)': {
     '.cm-tooltip': { animation: 'none' },
   },
-  '.cm-tooltip-autocomplete > ul': {
-    fontFamily: MONO,
-    fontSize: 'var(--text-menu)',
-    maxHeight: '16.5rem',
+  // The completion list (the design: Paper, "Settings · Code field",
+  // "Completion menu"). Every rule is written at the depth of CodeMirror's
+  // base theme (`.cm-tooltip.cm-tooltip-autocomplete > ul`): at less, its
+  // `padding: 0` and `padding: 1px 3px` win, and the rows run to the edge.
+  //
+  // The list is a grid and each row a subgrid of it, so the parts of a row
+  // sit in lanes that line up down the list: the lead (a swatch, or an owner's
+  // icon), the name, a qualifier (an owner's, such as the SQL table), and the
+  // detail, which takes the rest and ends in an ellipsis. A lane no row uses
+  // has no width. The space between lanes is each part's own, because a gap
+  // would also open beside an empty lane.
+  //
+  // It shows whole rows only: 8 rows of 30px and the list's 6px padding.
+  '.cm-tooltip.cm-tooltip-autocomplete > ul': {
+    alignContent: 'start',
+    // The height below counts the padding.
+    boxSizing: 'border-box',
+    display: 'grid',
+    fontFamily: SANS,
+    gridTemplateColumns: '[lead] auto [name] auto [qualifier] auto [meta] minmax(0, 1fr)',
+    maxHeight: 'calc(8 * 1.875rem + 0.75rem)',
+    maxWidth: 'min(32rem, 95vw)',
     minWidth: '17rem',
     padding: '0.375rem',
   },
@@ -51,50 +69,93 @@ const sharedTheme = EditorView.theme({
     background: 'var(--solus-scroll-thumb)',
     backgroundClip: 'padding-box',
   },
-  // One row is one line: icon, name, and the detail pushed to the right edge.
-  // CodeMirror's own rule sets only `overflow-x: hidden`, so without `nowrap`
-  // a long name wraps under its icon.
-  '.cm-tooltip-autocomplete > ul > li': {
+  '.cm-tooltip.cm-tooltip-autocomplete > ul > li': {
     alignItems: 'center',
     borderRadius: '0.5rem',
     color: 'var(--solus-text-secondary)',
-    display: 'flex',
-    gap: '0.5rem',
-    height: '2rem',
-    lineHeight: '1.25',
-    padding: '0 0.375rem',
-    transition: 'box-shadow var(--duration-quick) var(--ease-premium), color var(--duration-quick) var(--ease-premium)',
+    columnGap: '0',
+    cursor: 'default',
+    display: 'grid',
+    gridColumn: '1 / -1',
+    gridTemplateColumns: 'subgrid',
+    height: '1.875rem',
+    lineHeight: '1rem',
+    padding: '0 0.625rem',
+    // CodeMirror sets only `overflow-x: hidden`, so without `nowrap` a long
+    // name wraps.
     whiteSpace: 'nowrap',
   },
-  // The same ink a menu row uses, laid on as an inset shadow so it washes the
-  // row rather than replacing its background.
-  '.cm-tooltip-autocomplete > ul > li:hover': {
-    boxShadow: 'inset 0 0 0 62rem var(--solus-menu-hover-ink)',
+  // A finger needs 44px; the list still ends on a whole row.
+  '@media (pointer: coarse)': {
+    '.cm-tooltip.cm-tooltip-autocomplete > ul': { maxHeight: 'calc(6 * 2.75rem + 0.75rem)' },
+    '.cm-tooltip.cm-tooltip-autocomplete > ul > li': { height: '2.75rem' },
   },
-  // The keyboard row takes the accent wash, as the command palette's does.
-  '.cm-tooltip-autocomplete > ul > li[aria-selected]': {
-    background: 'none',
-    boxShadow: 'inset 0 0 0 62rem var(--solus-accent-light)',
-    color: 'var(--solus-text-primary)',
+  '.cm-tooltip.cm-tooltip-autocomplete > ul > completion-section, .cm-tooltip.cm-tooltip-autocomplete > ul::before, .cm-tooltip.cm-tooltip-autocomplete > ul::after': {
+    gridColumn: '1 / -1',
   },
-  '.cm-completionLabel': { flexShrink: '0', overflow: 'hidden', textOverflow: 'ellipsis' },
+  // The ink of the app's menu rows on hover; the keyboard row takes the wash
+  // of the prompt's completion menu, and its detail steps up a level. No
+  // accent fill: in a list of colors the accent belongs to the swatches.
+  '.cm-tooltip.cm-tooltip-autocomplete > ul > li:hover': {
+    background: 'var(--solus-menu-hover-ink)',
+  },
+  '.cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected]': {
+    background: 'color-mix(in srgb, var(--solus-text-primary) 7%, transparent)',
+    color: 'var(--solus-text-secondary)',
+  },
+  '.cm-tooltip-autocomplete li[aria-selected] .cm-completionDetail': {
+    color: 'var(--solus-text-secondary)',
+  },
+  // The list sits 4px from the line, as a dropdown sits from its trigger.
+  //
+  // CodeMirror sets the list's left edge at the start of the text it
+  // completes. The list moves left by its padding, the row inset, and the
+  // lead lane with its gap, so the names sit under the typed text: 6 + 10
+  // without a lead, and 6 + 10 + 14 + 10 with a swatch. An owner with its own
+  // lead sets its own shift (SqlEditor).
+  '.cm-tooltip-autocomplete': { marginLeft: '-1rem' },
+  '.cm-tooltip-autocomplete:has(.cm-completionSwatch)': { marginLeft: '-2.5rem' },
+  '.cm-tooltip-autocomplete:not(.cm-tooltip-above)': { marginTop: '0.25rem' },
+  '.cm-tooltip-autocomplete.cm-tooltip-above': { marginTop: '-0.25rem' },
+  // Mono at 12.5px, the size of the field's code: a larger name reads as a
+  // second voice.
+  '.cm-completionLabel': {
+    fontFamily: MONO,
+    fontSize: '0.78125rem',
+    gridColumn: 'name',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+  },
   // What the reader typed, carried through the name: weight and ink rather
   // than colour, so a long list stays quiet.
   '.cm-completionMatchedText': {
     color: 'var(--solus-text-primary)',
-    fontWeight: '600',
+    fontWeight: '500',
     textDecoration: 'none',
   },
   // Sans, because the detail is prose about the row rather than something to
-  // be typed — the same split the app's menus use between value and meta.
+  // be typed. A long detail ends in an ellipsis rather than widening the list.
   '.cm-completionDetail': {
     color: 'var(--solus-text-tertiary)',
-    flexShrink: '0',
     fontFamily: SANS,
     fontSize: 'var(--text-menu-meta)',
     fontStyle: 'normal',
-    marginLeft: 'auto',
-    paddingLeft: '1rem',
+    gridColumn: 'meta',
+    marginLeft: '0',
+    minWidth: '0',
+    overflow: 'hidden',
+    paddingLeft: '0.625rem',
+    textOverflow: 'ellipsis',
+  },
+  // The color a completion names (completion-swatch.ts): 12px in a 14px lane.
+  // The ring keeps a color that matches the menu, or a clear one, visible.
+  '.cm-completionSwatch': {
+    borderRadius: '0.21875rem',
+    boxShadow: 'inset 0 0 0 1px color-mix(in oklch, var(--solus-text-primary) 14%, transparent)',
+    gridColumn: 'lead',
+    height: '0.75rem',
+    margin: '0 0.6875rem 0 0.0625rem',
+    width: '0.75rem',
   },
   '.cm-completionInfo': {
     borderRadius: '0.875rem',
@@ -142,7 +203,7 @@ const sharedTheme = EditorView.theme({
 const documentTheme = EditorView.theme({
   '&': { fontSize: '13.5px' },
   '.cm-scroller': { fontFamily: MONO, lineHeight: '1.75rem', overflow: 'auto' },
-  '.cm-content': { padding: '0.875rem 0 1.125rem', caretColor: 'var(--foreground)', color: 'var(--solus-imported-syntax-foreground, inherit)' },
+  '.cm-content': { padding: '0.875rem 0 1.125rem', caretColor: 'var(--foreground)' },
   '.cm-line': { padding: '0 1rem 0 0' },
   '.cm-gutters': { backgroundColor: 'transparent', border: 'none', color: 'var(--solus-text-muted)' },
   '.cm-lineNumbers .cm-gutterElement': { minWidth: '3.5rem', padding: '0 1.25rem 0 0', fontSize: '12px', textAlign: 'right' },
@@ -150,7 +211,7 @@ const documentTheme = EditorView.theme({
 
 const consoleTheme = EditorView.theme({
   '&': { fontSize: '0.8125rem' },
-  '.cm-content': { padding: '0', fontFamily: MONO, color: 'var(--solus-imported-syntax-foreground, inherit)' },
+  '.cm-content': { padding: '0', fontFamily: MONO },
   '.cm-line': { padding: '0 0 0 0.5rem', lineHeight: '1.5rem' },
   '.cm-gutters': {
     backgroundColor: 'transparent',

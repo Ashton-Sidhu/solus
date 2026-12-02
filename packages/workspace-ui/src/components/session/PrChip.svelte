@@ -130,7 +130,11 @@
         <span class="tabular-nums">#{chip.number}</span>
         {#if hasMenu}
           <span class="tabular-nums text-muted-foreground">+{moreCount}</span>
-          <ChevronDownIcon size={11} aria-hidden="true" />
+          <!-- The chevron's glyph leaves about 2.3px empty at each side of its
+               11px box. Pull that space back on the right, so the chevron's ink
+               ends at the row's edge, as the number of a chip without a menu
+               does, and the chips of a list end on one line. -->
+          <ChevronDownIcon size={11} class="-mr-[0.14rem] shrink-0" aria-hidden="true" />
         {/if}
       </button>
     {/snippet}

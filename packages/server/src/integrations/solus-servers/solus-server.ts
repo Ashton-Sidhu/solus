@@ -160,7 +160,7 @@ function requestHeaders(authorization: string, init: SolusFetchInit): Headers {
 
 /** The part of a tool's JSON Schema `tools/list` carries: an object's properties and required names. */
 /** One tool as `tools/list` describes it, with the hints approval relies on. */
-function listedTool(tool: SolusServerTool): Tool {
+export function listedTool(tool: Omit<SolusServerTool, 'call'>): Tool {
   const schema = z.toJSONSchema(tool.inputSchema, { target: 'draft-7', io: 'input' })
   const listed = {
     name: tool.name,
@@ -171,7 +171,7 @@ function listedTool(tool: SolusServerTool): Tool {
   return ToolSchema.parse(tool.title ? { ...listed, title: tool.title } : listed)
 }
 
-function resultText(value: VendorAnswer): string {
+export function resultText(value: VendorAnswer): string {
   const text = JSON.stringify(value, null, 1)
   return text.length > RESULT_MAX_CHARS ? `${text.slice(0, RESULT_MAX_CHARS)}\n… (cut at ${RESULT_MAX_CHARS} characters; ask for less)` : text
 }

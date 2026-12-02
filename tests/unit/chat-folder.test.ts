@@ -6,6 +6,7 @@ import { DatabaseSync } from './helpers/bun-sqlite'
 import type { IpcContext } from '@solus/contracts/types'
 import type { Principal } from '@solus/server/admission/principal'
 import { isChat, NEW_CHAT_DIRECTORY } from '@solus/contracts/chat'
+import { NO_EXCHANGES } from './helpers/session-handler-orchestration'
 
 // bun has no node:sqlite; the handler modules' import chain reaches the db even
 // though these tests never open it.
@@ -160,7 +161,7 @@ describe('starting a chat', () => {
     }
     registerSessionHandlers(
       { register: (name: string, handler: Handler) => handlers.set(name, (args, ctx) => handler(args, withActor(ctx))) } as never,
-      { sessionRuntime: sessionRuntime as never, orchestrator: { mayAnswer: () => true }, agentIdFromContext: () => 'claude-code', shares: shares as never },
+      { sessionRuntime: sessionRuntime as never, ...NO_EXCHANGES, agentIdFromContext: () => 'claude-code', shares: shares as never },
     )
   })
 

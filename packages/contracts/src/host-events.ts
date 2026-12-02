@@ -11,6 +11,7 @@ import type { PairApprovalRequest } from './add-machine'
 import type { CheckoutChange } from './checkout'
 import type { HostLoad, HostTelemetryEvent } from './host-resources'
 import type { AtlassianOAuthCompleted } from './atlassian'
+import type { AtlassianCliSetupChangedEvent } from './atlassian-cli'
 import type { HostConfigSnapshot } from './host-config'
 import type { ConnectionConnectNeeded } from './connections'
 import type { AttentionEntry } from './attention-types'
@@ -33,6 +34,7 @@ import type {
   VoiceModelStatus,
 } from './types'
 import type { GitActionProgressEvent } from './git-types'
+import type { SkillProgressEvent } from './skill-types'
 import type { SessionState, SessionView } from './session-state'
 import type { BrowserPage, BrowserProfileSet } from './browser-types'
 import type { CodeIntelStatus } from './code-intel'
@@ -101,6 +103,7 @@ export interface HostEventMap {
    *  `delegatedRequest` is what a session this one started, at any depth, waits
    *  on the person for. Absent means none waits. */
   'session.executionChanged': { sessionId: string; toolId?: string; runnerHostId?: string; execution: import('./session-execution').SessionExecution }
+  'exchange.updated': import('./session-exchange').ExchangeUpdate
   'session.statusChanged': { sessionId: string; agentSessionId: string | null; status: SessionStatus; at: number; hasPendingQuestion?: true; awaitingApproval?: true; delegatedRequest?: import('./session-execution').DelegatedRequest }
   /** What the agent does now inside a running turn, from its top-level events
    *  only. At most one for each session in 250 ms; null when the turn settled.
@@ -124,6 +127,8 @@ export interface HostEventMap {
   'webhook.delivery': WebhookDeliverySummary
   'provider.deviceCodeReceived': DeviceCodePrompt
   'git.actionProgressed': GitActionProgressEvent
+  /** What one skills call does now: a clone of a repository, or the stages of an install. Only to the client that made the call. */
+  'skills.progressed': SkillProgressEvent
   'review.progressChanged': ReviewProgressEvent
   'review.guideStatusChanged': ReviewGuideStatusEvent
   'review.lensChanged': ReviewLensChangedEvent
@@ -241,6 +246,8 @@ export interface HostEventMap {
   'integration.changed': IntegrationChangedEvent
   /** One person's connection to an integration changed. Delivered to that person's clients only. */
   'integration.connectionChanged': IntegrationConnectionChangedEvent
+  /** One person's setup of a `cli` integration changed. Delivered to that person's clients only. */
+  'integration.cliSetupChanged': AtlassianCliSetupChangedEvent
   /** One host's answer to an MCP discovery. Delivered to the client that started the discovery only. */
   'integration.discovered': IntegrationDiscoveredEvent
   /** An integration sign-in ended. Delivered to the clients of the person who started it. */
@@ -308,6 +315,7 @@ export const HOST_EVENT_DEFINITIONS = {
   'session.viewChanged': { owner: 'sessions', category: 'delta', recovery: 'reload', description: "One person's view of a session changed: archived, returned, snoozed, or woken." },
   'session.transcriptChanged': { owner: 'sessions', category: 'delta', recovery: 'reload', description: 'The cloud transcript changed.' },
   'session.executionChanged': { owner: 'sessions', category: 'delta', recovery: 'reload', description: 'A saved session or provider sub-agent execution changed.' },
+  'exchange.updated': { owner: 'sessions', category: 'targeted', recovery: 'reload', description: 'Where an exchange to a session of this host stands, for the host of its sender; `readSessionExchanges` reads it again.' },
   'session.statusChanged': { owner: 'sessions', category: 'delta', recovery: 'reload', description: 'A provider session changed live status.' },
   'session.activityChanged': { owner: 'sessions', category: 'delta', recovery: 'reload', description: 'What the agent does now inside a running turn changed.' },
   'session.readStateChanged': { owner: 'sessions', category: 'delta', recovery: 'reload', description: 'A session was read or returned to unread on some client.' },
@@ -324,6 +332,7 @@ export const HOST_EVENT_DEFINITIONS = {
   'webhook.delivery': { owner: 'webhooks', category: 'delta', recovery: 'reload', description: 'A webhook delivery arrived or its actions finished.' },
   'provider.deviceCodeReceived': { owner: 'providers', category: 'targeted', recovery: 'reset', description: 'A provider sign-in produced a device code.' },
   'git.actionProgressed': { owner: 'git', category: 'targeted', recovery: 'reset', description: 'A stacked Git action changed phase.' },
+  'skills.progressed': { owner: 'skills', category: 'targeted', recovery: 'reset', description: 'A skills clone or install made progress.' },
   'review.progressChanged': { owner: 'review', category: 'delta', recovery: 'reload', description: 'Review generation progress changed.' },
   'review.guideStatusChanged': { owner: 'review', category: 'delta', recovery: 'reload', description: 'A review guide changed status.' },
   'review.lensChanged': { owner: 'review', category: 'delta', recovery: 'reload', description: 'A review lens, its comments, or its job changed.' },
@@ -374,6 +383,7 @@ export const HOST_EVENT_DEFINITIONS = {
   'host.agentAuthFinished': { owner: 'seats', category: 'targeted', recovery: 'reset', description: 'A Claude Design or MCP server sign-in in one seat ended.' },
   'integration.changed': { owner: 'integrations', category: 'invalidation', recovery: 'reload', description: 'An integration or its tool list changed; read it again by id.' },
   'integration.connectionChanged': { owner: 'integrations', category: 'delta', recovery: 'reload', description: "One person's connection to an integration changed; recover through integrationConnectionList." },
+  'integration.cliSetupChanged': { owner: 'integrations', category: 'delta', recovery: 'reload', description: "One person's setup of a cli integration changed; recover through integrationCliSetup with the action read." },
   'integration.discovered': { owner: 'integrations', category: 'targeted', recovery: 'reset', description: "One host's found MCP servers for one discovery; the discovery id names it." },
   'host.integrationAuthFinished': { owner: 'integrations', category: 'targeted', recovery: 'reset', description: "An integration sign-in in one person's scope ended." },
   'integration.connectNeeded': { owner: 'integrations', category: 'delta', recovery: 'reset', description: 'An integration tool needs the user to connect their account.' },

@@ -2,7 +2,6 @@
   import { untrack, type Snippet } from "svelte";
   import { Copy as CopyIcon, Check as CheckIcon } from "@lucide/svelte";
   import { highlightAfterPaint, loadCodeHighlighter, plainCodeLines, type CodeHighlighter } from "../../lib/code-highlight";
-  import { syntaxThemes } from "../../lib/syntax-themes.svelte";
   import FileIcon from "./file-icon/FileIcon.svelte";
   import { codeLanguageFileName } from "./lib/code-language-file";
 
@@ -31,7 +30,7 @@
     let active = true;
     highlight = null;
     if (language) {
-      void loadCodeHighlighter(language, syntaxThemes.light, syntaxThemes.dark).then((loaded) => {
+      void loadCodeHighlighter(language).then((loaded) => {
         if (active && loaded) highlight = loaded;
       }).catch(() => { /* Plain escaped code remains readable if loading fails. */ });
     }

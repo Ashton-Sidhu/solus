@@ -202,6 +202,11 @@ export class BrowserStore {
     const previous = this.pages.get(key)?.page
     const wasRecording = !!previous?.recording
     this.pages.set(key, { serverId, page })
+    // A popup opened from the page this client shows is what the person must
+    // look at next: a sign-in waits in it (docs/plans/browser-popups.md).
+    if (!previous && page.openerPageId && this.activeKey === hostKey(serverId, page.openerPageId)) {
+      this.activeKey = key
+    }
     if (wasRecording && !page.recording) this.collectEndedRecording(serverId, page.browserPageId)
     // Only a download that finished while this client watched is announced; a
     // page read after a reconnect keeps its old ones in the page menu.
@@ -319,6 +324,7 @@ export class BrowserStore {
   /** Drop a page and, when it was the one showing, fall back to another rather
    *  than leaving the pane pointing at nothing. */
   private forget(key: string): void {
+    const openerPageId = this.pages.get(key)?.page.openerPageId
     this.pages.delete(key)
     // A size the user asked for on the way out has nowhere to land.
     this.queuedViewports.delete(key)
@@ -327,6 +333,13 @@ export class BrowserStore {
     this.cachedFrames.delete(key)
     this.recordingErrors.delete(key)
     if (this.activeKey !== key) return
+    // A popup that closed returns the person to the page that opened it.
+    const { serverId } = splitHostKey(key)
+    const openerKey = openerPageId ? hostKey(serverId, openerPageId) : null
+    if (openerKey && this.pages.has(openerKey)) {
+      this.activeKey = openerKey
+      return
+    }
     const next = this.entries[0]
     this.activeKey = next ? hostKey(next.serverId, next.page.browserPageId) : null
   }

@@ -208,7 +208,7 @@ describe('viewed files on GitHub', () => {
     expect(api.callsOf('prSetFilesViewed')).toHaveLength(0)
   })
 
-  test('a host without the flag, or one commit, keeps the marks on the device', () => {
+  test('a pull request whose host keeps no marks, or one commit, keeps the marks on the device', () => {
     const supported = pullRequest(7, { capabilities: { ...pullRequest(7).capabilities, viewedFiles: true } })
     expect(viewedFilesOnHost(supported, null)).toBe(true)
     expect(viewedFilesOnHost(supported, 'abc')).toBe(false)

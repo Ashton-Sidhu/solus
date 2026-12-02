@@ -38,11 +38,50 @@ agent transcripts. Chromium may reuse an accepted login in the browser profile
 for its normal HTTP authentication scope. The prompt is disabled while raw
 Playwright protocol or channel logging is enabled on the host.
 
+## Captures in the conversation
+
+When an agent takes a screenshot or a recording of a browser page, the
+conversation shows it as a card. The host keeps a record of each card. After a
+reload, a reconnect, or a restart of the server, the card is in the same place.
+Another device that opens the session shows it too. The image or video stays
+in the host's asset store.
+
 ## Download a recording
 
-In Solus desktop and web browsers that offer video downloads, open the
-three-dot menu beside **Full Screen** and select **Download**. Solus downloads
-the video to the device you are using.
+On desktop and web, select **Download** on the recording's control bar. Solus
+downloads the video to the device you are using.
+
+## Watch a recording
+
+A recording shows in the conversation at the shape of the page it recorded. A
+phone recording is tall and narrow; a desktop recording is wide. The control bar
+floats over the bottom of the video. It stays while the video is paused and
+goes away during playback until you move the pointer.
+
+The control bar has Play, the time, a seek bar, speed, loop, mute, picture in
+picture, **Download**, and **Full Screen**. A narrow video shows fewer controls;
+**Full Screen** shows all of them. Hold the pointer over the seek bar to see the
+time at that point.
+
+Select the video, then use these keys:
+
+| Key | Action |
+| --- | --- |
+| Space or K | Play or pause |
+| ← and → | Go back or forward 5 seconds |
+| J and L | Go back or forward 10 seconds |
+| , and . | Go back or forward one frame (the video pauses) |
+| < and > | Slower or faster |
+| 0 to 9 | Go to that tenth of the video |
+| Home and End | Go to the start or the end |
+| M | Mute or unmute |
+| R | Loop on or off |
+| F | Full screen |
+| P | Picture in picture |
+| Esc | Go back to the message field |
+
+The same control bar and keys apply to other videos in a conversation, such as
+a video attachment.
 
 ## Attach a saved capture to chat
 
@@ -56,3 +95,15 @@ This action is available for captures made with a chat on the same host.
 A browser recording stops after five minutes or as it approaches 50 MiB. The
 saved video keeps the portion that fits. The agent gets the size limit when it
 starts recording.
+
+## Sign-in popups
+
+When a page opens a popup window, for example a "Sign in with Google" window,
+the Browser pane shows the popup as a new page, linked to the page that opened
+it. The popup can send its answer back to that page. When the popup closes
+itself, the pane shows the first page again. When the first page closes, its
+popups close too.
+
+A popup page always streams, on desktop as on web and mobile. A link that opens
+a new tab (`target="_blank"`) still opens in the same page on desktop. On a
+standalone host, every new window or tab that a page opens is a popup page.

@@ -14,6 +14,7 @@ import {
   attentionRows,
   type FleetMachineInput,
 } from '@solus/workspace-ui/components/fleet/lib/fleet-model'
+import { serverUpdateProgress } from '@solus/client-core/server-update-steps'
 
 // WHY: The map puts each host in the zone of the
 // route this device reaches it by, says its state as one icon, keeps healthy hosts
@@ -34,6 +35,16 @@ const base: FleetMachineInput = {
   load: { cpu: 20, memory: 40, latencyMs: 4 },
   hasUpdate: false,
 }
+
+describe('a Solus update on the map', () => {
+  test('a running update replaces the update icon: the card shows its step, not a release to install', () => {
+    const update = serverUpdateProgress({ operationId: '00000000-0000-4000-8000-000000000001', version: '0.43.0', phase: 'downloading', progress: 0.5 }, true)
+    const updating = fleetMachine({ ...base, hasUpdate: true, update })
+    expect(updating.hasUpdate).toBe(false)
+    expect(updating.update?.current).toBe('Downloading 50%')
+    expect(fleetMachine({ ...base, hasUpdate: true }).hasUpdate).toBe(true)
+  })
+})
 
 describe('the zone of a host', () => {
   test('a machine of yours is in Your machines whatever its route: an SSH or WSL host is not a zone of its own', () => {

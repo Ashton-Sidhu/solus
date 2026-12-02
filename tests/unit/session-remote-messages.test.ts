@@ -5,16 +5,17 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { HostEventSubscriber } from '@solus/client-core/host-event-subscriber'
 import type { HostApi } from '@solus/client-core/host-api'
-import type { HeadlessPromptRequest, HeadlessSessionRequest, IpcContext, NormalizedEvent, PromptImageRef, SessionMeta, WireNormalizedEvent } from '@solus/contracts/types'
+import type { HeadlessPromptRequest, HeadlessSessionRequest, IpcContext, NormalizedEvent, PromptImageRef, SessionMeta } from '@solus/contracts/types'
+import type { ExchangeUpdate } from '@solus/contracts/session-exchange'
 import type { AttachmentUploadRequest } from '@solus/contracts/rpc'
 import type { Codebase } from '@solus/contracts/codebases'
 import type { RemoteHost } from '@solus/server/execution/orchestration/remote-hosts'
-import type { OrchestratedRuntime, RemoteTarget } from '@solus/server/execution/orchestration/session-orchestrator'
+import type { OrchestratedRuntime } from '@solus/server/execution/orchestration/session-orchestrator'
 
 mock.module('node:sqlite', () => ({ DatabaseSync }))
 
 // WHY: an agent on one host works with a session it started on another the
-// way it works with a local one (docs/session-orchestration.md). Its files
+// way it works with a local one (docs/plans/session-exchanges-on-session-host.md). Its files
 // must reach that host's attachment store, where the session there can read
 // them, and the reply it hears must come from the turn that answers its own
 // message — not from whatever that session was doing when the message came.
@@ -41,20 +42,19 @@ afterAll(() => {
   else process.env.SOLUS_DATA_DIR = previousDataDir
 })
 
-/** Host B: it stores uploads with the real upload code, in its own store. */
+/** Host B: it stores uploads with the real upload code, in its own store, and
+ *  says where an exchange stands with `settle`, as its session role does. */
 function hostB() {
   const store = join(root, 'host-b-attachments')
   const events = new HostEventSubscriber()
   const started: HeadlessSessionRequest[] = []
   const prompted: HeadlessPromptRequest[] = []
   const treeReads: string[] = []
-  let answer: { disposition: 'started' | 'steered' | 'queued'; queueId?: string } = { disposition: 'started' }
   const api = {
-    watchSession: async () => ({}),
-    unwatchSession: async () => {},
     attachUpload: (ctx: IpcContext, request: AttachmentUploadRequest) => writeAttachmentUpload(ctx, request, { attachmentsDir: store }),
     createHeadlessSession: async (request: HeadlessSessionRequest) => { started.push(request); return { sessionId: request.sessionId!, agentSessionId: 'thread' } },
-    promptHeadlessSession: async (request: HeadlessPromptRequest) => { prompted.push(request); return answer },
+    promptHeadlessSession: async (request: HeadlessPromptRequest) => { prompted.push(request); return { disposition: 'started' as const } },
+    readSessionExchanges: async () => [],
     sessionTree: async (sessionId: string) => { treeReads.push(sessionId); return { nodes: [] } },
   }
   const host: RemoteHost = {
@@ -64,10 +64,14 @@ function hostB() {
     events,
     onReconnected: () => () => {},
     call: (_what, request) => request(),
+    httpUrl: () => 'https://host-b.test',
   }
-  const emit = (sessionId: string, event: WireNormalizedEvent) =>
-    events.receive({ type: 'session.eventReceived', payload: { sessionId, event }, occurredAt: Date.now() })
-  return { host, store, started, prompted, treeReads, emit, answer: (next: typeof answer) => { answer = next } }
+  /** Host B says that the exchange ended with `reply`. */
+  const settle = (exchangeId: string, sessionId: string, reply: string) => events.receive({
+    type: 'exchange.updated', occurredAt: Date.now(),
+    payload: { exchangeId, sessionId, state: 'settled', answers: [], stops: 0, outputs: [], report: { messageId: exchangeId, sessionId, status: 'completed', outputs: [], reply } } satisfies ExchangeUpdate,
+  })
+  return { host, store, started, prompted, treeReads, settle }
 }
 
 /** The orchestrator, and a wait for the work it runs in the background: a
@@ -101,7 +105,7 @@ function orchestrator() {
     await Promise.allSettled(work)
     await new Promise((resolve) => setTimeout(resolve, 0))
   }
-  return Object.assign(orchestration, { settled, prompted })
+  return Object.assign(orchestration, { settled, prompted, updates })
 }
 
 const ORDER = { provider: 'codex' as const, modelId: 'model-on-b', reasoningEffort: 'medium' as const, contextWindow: null, cwd: '~/app', taskId: null, codebaseId: null }
@@ -137,7 +141,7 @@ describe('files sent with a message', () => {
 describe('messages to a session on another host', () => {
   test('start_sessions uploads its files to that host and names them by their paths there', async () => {
     const b = hostB()
-    const target: RemoteTarget = { host: b.host, origin: { kind: 'session', hostLabel: 'Host A', sessionId: 'parent' } }
+    const target = b.host
     const source = join(root, 'source')
     rmSync(source, { recursive: true, force: true })
     mkdirSync(source)
@@ -158,12 +162,39 @@ describe('messages to a session on another host', () => {
     ])
   })
 
+  test('start_sessions names the exchange and its sender, and the session of this host that starts it', async () => {
+    // WHY: host B keeps the exchange from here, so it must know its id and its
+    // sender. It shows the session's starter to its own people, never trusts it.
+    const b = hostB()
+    const orchestration = orchestrator()
+    const child = await orchestration.spawn('parent', { ...ORDER, prompt: 'Work there.' }, 0, undefined, b.host)
+    await orchestration.settled()
+
+    expect(b.started[0]).toMatchObject({
+      sessionId: child.sessionId,
+      exchange: { exchangeId: child.exchangeId, sender: 'parent' },
+      startedBy: { kind: 'session', sessionId: 'parent' },
+    })
+  })
+
+  test('a session that a child starts on host B is one of the child\'s outputs, as a local one is', async () => {
+    // WHY: the parent's report lists the sessions its child started. A child
+    // that starts its helper on another host must not hide it from the parent.
+    const b = hostB()
+    const orchestration = orchestrator()
+    const asked = await orchestration.send('grandparent', 'local-peer', { prompt: 'Split the work.', delivery: 'queue', notify: true })
+    const helper = await orchestration.spawn('local-peer', { ...ORDER, prompt: 'Write the tests.' }, 0, undefined, b.host)
+    await orchestration.settled()
+
+    expect(orchestration.readExchange('grandparent', asked.exchangeId)?.outputs).toEqual([{ kind: 'session', sessionId: helper.sessionId, title: 'Write the tests.' }])
+  })
+
   test('start_sessions sends the record of the sender\'s codebase, so host B can find the folders of the child', async () => {
     // WHY: docs/plans/codebases.md §6. Host B has no copy of a codebase that a
     // person made on host A. Without the record, the child there has only its
     // working directory and does not know the other folders of the work.
     const b = hostB()
-    const target: RemoteTarget = { host: b.host, origin: { kind: 'session', hostLabel: 'Host A', sessionId: 'parent' } }
+    const target = b.host
     const orchestration = orchestrator()
 
     await orchestration.spawn('parent', { ...ORDER, prompt: 'Change the infrastructure.', codebaseId: SHOP.id }, 0, undefined, target)
@@ -178,44 +209,35 @@ describe('messages to a session on another host', () => {
     // organization is refused, and a Local parent's child must not become organization work.
     const b = hostB()
     const orchestration = orchestrator()
-    await orchestration.spawn('org-parent', { ...ORDER, prompt: 'Org work.' }, 0, undefined, { host: b.host, origin: { kind: 'session', hostLabel: 'Host A', sessionId: 'org-parent' } })
-    await orchestration.spawn('parent', { ...ORDER, prompt: 'Local work.' }, 0, undefined, { host: b.host, origin: { kind: 'session', hostLabel: 'Host A', sessionId: 'parent' } })
+    await orchestration.spawn('org-parent', { ...ORDER, prompt: 'Org work.' }, 0, undefined, b.host)
+    await orchestration.spawn('parent', { ...ORDER, prompt: 'Local work.' }, 0, undefined, b.host)
     await orchestration.settled()
     expect(b.started.map((request) => [request.prompt, request.organizationId])).toEqual([['Org work.', 'org-a'], ['Local work.', undefined]])
   })
 
-  test('send_session hears the turn that answers its message, not the turn in progress', async () => {
+  test('send_session names the exchange by the id of its prompt, and hears the result of that exchange only', async () => {
+    // WHY: host B decides which turn answers a message. The sender's host must
+    // not take the result of the first message for the result of the second.
     const b = hostB()
-    const target: RemoteTarget = { host: b.host, origin: { kind: 'session', hostLabel: 'Host A', sessionId: 'parent' } }
+    const target = b.host
     const orchestration = orchestrator()
     const child = await orchestration.spawn('parent', { ...ORDER, prompt: 'Start.' }, 0, undefined, target)
     await orchestration.settled()
-    b.emit(child.sessionId, { type: 'turn_settled', turnId: 't0', outcome: 'completed', settledAt: 1 })
-
-    b.answer({ disposition: 'queued', queueId: 'queue-1' })
     const sent = await orchestration.send('parent', child.sessionId, { prompt: 'More work.', delivery: 'queue', notify: true }, target)
-    expect(sent.disposition).toBe('queued')
-    expect(b.prompted[0]).toMatchObject({ sessionId: child.sessionId, prompt: 'More work.', delivery: 'queue', promptId: sent.exchangeId })
+    expect(b.prompted[0]).toMatchObject({ sessionId: child.sessionId, prompt: 'More work.', delivery: 'queue', promptId: sent.exchangeId, sender: 'parent' })
 
-    // The turn that was running when the message came ends first.
-    b.emit(child.sessionId, { type: 'task_complete', result: 'Old work done.', costUsd: 0, durationMs: 1, numTurns: 1, usage: { inputTokens: 0, outputTokens: 0 }, sessionId: 'thread' } as WireNormalizedEvent)
-    b.emit(child.sessionId, { type: 'turn_settled', turnId: 't1', outcome: 'completed', settledAt: 2 })
+    b.settle(child.exchangeId, child.sessionId, 'Old work done.')
     await orchestration.settled()
     expect(orchestration.readExchange('parent', sent.exchangeId)?.state).not.toBe('settled')
 
-    b.emit(child.sessionId, { type: 'prompt_dequeued', queueId: 'queue-1' })
-    b.emit(child.sessionId, { type: 'user_message', text: 'More work.', clientPromptId: sent.exchangeId })
-    b.emit(child.sessionId, { type: 'task_complete', result: 'More work done.', costUsd: 0, durationMs: 1, numTurns: 1, usage: { inputTokens: 0, outputTokens: 0 }, sessionId: 'thread' } as WireNormalizedEvent)
-    b.emit(child.sessionId, { type: 'turn_settled', turnId: 't2', outcome: 'completed', settledAt: 3 })
+    b.settle(sent.exchangeId, child.sessionId, 'More work done.')
     await orchestration.settled()
-    const exchange = orchestration.readExchange('parent', sent.exchangeId)
-    expect(exchange?.state).toBe('settled')
-    expect(exchange?.report?.reply).toBe('More work done.')
+    expect(orchestration.readExchange('parent', sent.exchangeId)).toMatchObject({ state: 'settled', report: { reply: 'More work done.' } })
   })
 
   test('send_session reaches only a session this sender started on that host', async () => {
     const b = hostB()
-    const target: RemoteTarget = { host: b.host, origin: { kind: 'session', hostLabel: 'Host A', sessionId: 'parent' } }
+    const target = b.host
     await expect(orchestrator().send('parent', 'someone-elses', { prompt: 'Hi.', delivery: 'queue', notify: true }, target))
       .rejects.toThrow('was not started on Host B by this session')
     expect(b.prompted).toEqual([])
@@ -227,7 +249,7 @@ describe('the tree of a session started on another host', () => {
     // WHY: an independent session is still its sender's child. The sender's
     // host lists it under the sender only from the copy it keeps.
     const b = hostB()
-    const target: RemoteTarget = { host: b.host, origin: { kind: 'session', hostLabel: 'Host A', sessionId: 'parent' } }
+    const target = b.host
     const orchestration = orchestrator()
     const delegated = await orchestration.spawn('parent', { ...ORDER, prompt: 'Delegated part.' }, 0, undefined, target)
     const independent = await orchestration.spawn('parent', { ...ORDER, prompt: 'Independent part.', independent: true }, 0, undefined, target)
@@ -245,25 +267,25 @@ describe('work an outside app starts on another host (plans/035 §0.6)', () => {
     const APP_A = 'client:grant-a'
     const b = hostB()
     const orchestration = orchestrator()
-    const child = await orchestration.spawn(APP_A, { ...ORDER, prompt: 'Run the suite.' }, 0, undefined, { host: b.host })
+    const child = await orchestration.spawn(APP_A, { ...ORDER, prompt: 'Run the suite.' }, 0, undefined, b.host)
     await orchestration.settled()
     expect(b.started[0]?.startedBy).toBeUndefined()
     expect(b.started[0]?.organizationId).toBeUndefined()
 
-    b.emit(child.sessionId, { type: 'task_complete', result: 'Suite passes.', costUsd: 0, durationMs: 1, numTurns: 1, usage: { inputTokens: 0, outputTokens: 0 }, sessionId: 'thread' } as WireNormalizedEvent)
-    b.emit(child.sessionId, { type: 'turn_settled', turnId: 't1', outcome: 'completed', settledAt: 1 })
+    expect(b.started[0]?.exchange).toEqual({ exchangeId: child.exchangeId, sender: APP_A })
+    b.settle(child.exchangeId, child.sessionId, 'Suite passes.')
     await orchestration.settled()
 
     expect(orchestration.readExchange(APP_A, child.exchangeId)?.report?.reply).toBe('Suite passes.')
     expect(orchestration.readExchange('client:grant-b', child.exchangeId)).toBeUndefined()
     expect(orchestration.readExchange('parent', child.exchangeId)).toBeUndefined()
-    expect(orchestration.remoteHostOf(APP_A, child.sessionId)).toBe('host-b')
+    expect(orchestration.remoteHostOf(APP_A, child.sessionId)).toBe('Host B')
     expect(orchestration.remoteHostOf('client:grant-b', child.sessionId)).toBeUndefined()
 
     // Only the app that started it reaches it there again.
-    await expect(orchestration.send('client:grant-b', child.sessionId, { prompt: 'Hi.', delivery: 'queue', notify: false }, { host: b.host }))
+    await expect(orchestration.send('client:grant-b', child.sessionId, { prompt: 'Hi.', delivery: 'queue', notify: false }, b.host))
       .rejects.toThrow('was not started on Host B')
-    const sent = await orchestration.send(APP_A, child.sessionId, { prompt: 'Once more.', delivery: 'queue', notify: false }, { host: b.host })
+    const sent = await orchestration.send(APP_A, child.sessionId, { prompt: 'Once more.', delivery: 'queue', notify: false }, b.host)
     expect(b.prompted.map((request) => request.prompt)).toEqual(['Once more.'])
     expect(orchestration.readExchange(APP_A, sent.exchangeId)?.targetSessionId).toBe(child.sessionId)
   })

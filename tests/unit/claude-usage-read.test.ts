@@ -14,6 +14,8 @@ const SLASH_REPORT = 'Current session: 43% used · resets Jul 31 at 1am (America
 
 /** What the stubbed query exposes as its usage method; undefined means an SDK without it. */
 let usageMethod: ((opts?: { skipBehaviors?: boolean }) => Promise<unknown>) | undefined
+/** What the stubbed query answers for `accountInfo()`. */
+let accountInfo: () => Promise<{ email?: string }> = async () => ({})
 const prompts: unknown[] = []
 const aborted: boolean[] = []
 const realSdk = await import('@anthropic-ai/claude-agent-sdk')
@@ -26,12 +28,14 @@ mock.module('@anthropic-ai/claude-agent-sdk', () => ({
     const messages = prompt === '/usage' ? [{ type: 'result', subtype: 'success', result: SLASH_REPORT }] : []
     return Object.assign((async function* () { yield* messages })(), {
       usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: usageMethod,
+      accountInfo,
     })
   },
 }))
 const { ClaudeAgent } = await import('@solus/server/execution/agents/claude/claude-agent')
 
 beforeEach(() => {
+  accountInfo = async () => ({})
   prompts.length = 0
   aborted.length = 0
 })
@@ -53,11 +57,36 @@ describe('ClaudeAgent.readUsageReport', () => {
     expect(usage).toEqual({
       fiveHour: { usedPercent: 12, resetsAt: Date.parse('2026-07-31T05:00:00Z'), resetsLabel: null },
       weekly: null,
+      fableWeekly: null,
       planType: 'pro',
+      accountEmail: null,
     })
     expect(prompts).toHaveLength(1)
     expect(prompts[0]).not.toBe('/usage')
     expect(aborted).toEqual([true])
+  })
+
+  test('reports the signed-in email, so two hosts on one account show as one account', async () => {
+    usageMethod = async () => ({
+      subscription_type: 'max',
+      rate_limits_available: true,
+      rate_limits: { five_hour: { utilization: 50, resets_at: '2026-07-31T05:00:00Z' }, seven_day: null },
+    })
+    accountInfo = async () => ({ email: ' dev@solus.sh ' })
+    expect((await new ClaudeAgent().readUsageReport())?.accountEmail).toBe('dev@solus.sh')
+  })
+
+  test('a failed account read still returns the usage, without an email', async () => {
+    usageMethod = async () => ({
+      subscription_type: 'max',
+      rate_limits_available: true,
+      rate_limits: { five_hour: { utilization: 50, resets_at: '2026-07-31T05:00:00Z' }, seven_day: null },
+    })
+    accountInfo = async () => { throw new Error('control request timed out') }
+    const usage = await new ClaudeAgent().readUsageReport()
+    expect(usage?.fiveHour?.usedPercent).toBe(50)
+    expect(usage?.accountEmail).toBeNull()
+    expect(prompts).toHaveLength(1)
   })
 
   test('an account without plan limits reads as no data, without the text fallback', async () => {

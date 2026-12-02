@@ -51,28 +51,33 @@
   // roles the transcript's code blocks use, so SQL does not read as a different
   // product.
   const highlight = HighlightStyle.define([
-    { tag: tags.keyword, color: "var(--solus-imported-syntax-keyword, var(--solus-accent))" },
-    { tag: [tags.string, tags.special(tags.string)], color: "var(--solus-imported-syntax-string, var(--solus-art-3))" },
-    { tag: tags.number, color: "var(--solus-imported-syntax-number, var(--solus-art-5))" },
-    { tag: tags.comment, color: "var(--solus-imported-syntax-comment, var(--muted-foreground))", fontStyle: "italic" },
-    { tag: [tags.function(tags.variableName), tags.standard(tags.name)], color: "var(--solus-imported-syntax-function, var(--solus-art-4))" },
-    { tag: tags.operator, color: "var(--solus-imported-syntax-operator, var(--muted-foreground))" },
+    { tag: tags.keyword, color: "var(--solus-accent)" },
+    { tag: [tags.string, tags.special(tags.string)], color: "var(--solus-art-3)" },
+    { tag: tags.number, color: "var(--solus-art-5)" },
+    { tag: tags.comment, color: "var(--muted-foreground)", fontStyle: "italic" },
+    { tag: [tags.function(tags.variableName), tags.standard(tags.name)], color: "var(--solus-art-4)" },
+    { tag: tags.operator, color: "var(--muted-foreground)" },
   ]);
 
   // The parts of the menu only the SQL completion draws: the icon tile, the
   // owning table, and the hover docs. The menu surface itself is the shared
   // editor's.
   const theme = EditorView.theme({
+    // The tile is the lead lane: 18px and its 10px gap, so the list moves
+    // left by 6 + 10 + 18 + 10 and the names sit under the typed text.
+    ".cm-tooltip-autocomplete:has(.cm-insights-completion-tile)": { marginLeft: "-2.75rem" },
     ".cm-insights-completion-tile": {
       alignItems: "center",
-      borderRadius: "0.5rem",
+      borderRadius: "0.3125rem",
       color: "var(--solus-text-tertiary)",
       display: "inline-flex",
       flexShrink: "0",
-      height: "1.375rem",
+      gridColumn: "lead",
+      height: "1.125rem",
+      marginRight: "0.625rem",
       justifyContent: "center",
       transition: "background var(--duration-quick) var(--ease-premium), color var(--duration-quick) var(--ease-premium)",
-      width: "1.375rem",
+      width: "1.125rem",
     },
     // A clause has no glyph, so its tile stays an empty spacer rather than a
     // lit box around nothing.
@@ -81,16 +86,18 @@
       background: "var(--solus-accent-soft)",
       color: "var(--solus-accent)",
     },
-    // Sans and smaller: the owning table is context about the name, not part of
-    // it, and a mono qualifier competes with the identifier it describes.
+    // The owning table is an identifier too, so mono, but smaller and quieter
+    // than the name it qualifies.
     ".cm-insights-completion-source": {
       color: "var(--solus-text-tertiary)",
-      fontFamily: "var(--solus-font-sans, ui-sans-serif, sans-serif)",
-      fontSize: "var(--text-menu-meta)",
+      fontFamily: "var(--solus-font-mono, ui-monospace, monospace)",
+      fontSize: "0.71875rem",
+      gridColumn: "qualifier",
       overflow: "hidden",
+      paddingLeft: "0.625rem",
       textOverflow: "ellipsis",
     },
-    ".cm-insights-completion-icon": { fill: "currentColor", height: "0.8125rem", width: "0.8125rem" },
+    ".cm-insights-completion-icon": { fill: "currentColor", height: "0.75rem", width: "0.75rem" },
     ".cm-insights-hover": {
       fontFamily: "var(--solus-font-sans, ui-sans-serif, sans-serif)",
       fontSize: "var(--text-menu)",

@@ -36,19 +36,6 @@ export const SIDEBAR_PANE_MIN_SIZE = 14
 export const SIDEBAR_PANE_DEFAULT_SIZE = 17
 export const SIDEBAR_PANE_MAX_SIZE = 24
 
-/**
- * A fresh tab starts without the project rail, even when the user's conversation
- * preference is open. The rail may still be revealed explicitly; once the
- * session starts, its persisted conversation preference takes over.
- */
-export function primaryProjectPanelOpen(
-  hasStartedSession: boolean,
-  persistedOpen: boolean,
-  newTabPoppedOut: boolean,
-): boolean {
-  return hasStartedSession ? persistedOpen : newTabPoppedOut
-}
-
 /** Chats and drafts keep the leading rail when its column has enough room. */
 export function companionMinimizesProjectPanel(ref: RouteRef | null): boolean {
   return ref !== null && ref.name !== 'chat' && ref.name !== 'draft'

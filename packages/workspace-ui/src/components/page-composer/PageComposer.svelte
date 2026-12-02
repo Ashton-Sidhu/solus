@@ -31,6 +31,13 @@
     /** Where the folded glyph docks, when the page has its own bar at its
      *  foot for the glyph to line up with. */
     class?: string;
+    /** False when the page opens the composer from its own control. */
+    glyph?: boolean;
+    /** Where the open panel sits, when it is not the corner's. */
+    panelClass?: string;
+    /** Whether the panel is open, for a page that hides its own control
+     *  while it is. */
+    expanded?: boolean;
     /** The composer is opening: a page with a second orb folds that one. */
     onOpen?: () => void;
   }
@@ -42,6 +49,9 @@
     destinationFixed = false,
     label = "Work with this page",
     class: glyphClass,
+    glyph = true,
+    panelClass,
+    expanded = $bindable(false),
     onAttachFile,
     onScreenshot,
     onOpen,
@@ -56,7 +66,6 @@
   // both read the draft they were given until they are gone — so the rendered
   // one is held apart, the way the draft pane holds its `sent` draft.
   let shown = $state.raw<SessionDraft | null>(null);
-  let expanded = $state(false);
   let composerInput = $state<ReturnType<typeof DraftComposer> | null>(null);
   // Folded with words still in it, the glyph says so.
   const hasUnsent = $derived(!!draft && !draft.isEmpty);
@@ -72,6 +81,16 @@
   /** Fold the open panel back to its glyph, without taking focus. */
   export function foldComposer() {
     if (expanded) void floating?.fold(false);
+  }
+
+  /** Open the panel from a control the page draws in place of the glyph. */
+  export function open() {
+    floating?.open();
+  }
+
+  /** Whether a folded composer still holds words. */
+  export function hasUnsentDraft(): boolean {
+    return hasUnsent;
   }
 
   function fold() {
@@ -118,6 +137,8 @@
   bind:expanded
   {label}
   {hasUnsent}
+  {glyph}
+  {panelClass}
   class={glyphClass}
   onExpand={expand}
   onFold={fold}

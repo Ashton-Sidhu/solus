@@ -144,7 +144,7 @@ export function pullRequestPermissions(pr: PullRequest | null, viewerLogin: stri
     lifecycle: (['ready', 'draft', 'close', 'reopen'] as const).filter((action) => lifecycleAllowed(pr, action)),
     canRequestReviewers: pr.state === 'open' && pr.capabilities.reviewerRequests && pr.viewerPermissions.requestReviewers,
     canManageLabels: pr.capabilities.labelManagement && pr.viewerPermissions.manageLabels,
-    canEditPullRequest: pr.viewerPermissions.editPullRequest !== false,
+    canEditPullRequest: pr.viewerPermissions.editPullRequest,
     canRevert: pr.state === 'merged' && may(pr, 'revert'),
     canApproveWorkflows: pr.state === 'open' && may(pr, 'approve-workflows'),
   }
@@ -157,10 +157,10 @@ export function canDeleteComment(permissions: PullRequestPermissions, item: PrCo
 }
 
 /** GitHub keeps the viewed marks of the whole pull request when the host says
- *  so (`capabilities.viewedFiles`; an older host leaves it out). Otherwise, and
+ *  so (`capabilities.viewedFiles`). Otherwise, and
  *  for the changes of one commit, the marks stay on this device. */
 export function viewedFilesOnHost(pr: PullRequest, commitSha: string | null): boolean {
-  return pr.capabilities.viewedFiles === true && commitSha === null
+  return pr.capabilities.viewedFiles && commitSha === null
 }
 
 /** A stack merge: the open layers from the bottom up to this pull request,

@@ -64,7 +64,6 @@
     LIST_PRIMARY_PANE_SIZE,
     maximizeTargetPaneId,
     PRIMARY_PANE_MIN_SIZE,
-    primaryProjectPanelOpen,
     SIDEBAR_PANE_DEFAULT_SIZE,
     SIDEBAR_PANE_MAX_SIZE,
     SIDEBAR_PANE_MIN_SIZE,
@@ -73,7 +72,6 @@
     isSidebarDrawer,
   } from "./lib/workspace-body";
   import { ComposerDock } from "../input/lib/composer-dock.svelte";
-  import { hasSessionStarted } from "../../lib/sessionUtils";
   import { isDarkSkyScene } from "../../lib/sky-scene";
   import { useSkyScene } from "../../lib/sky-scene.svelte";
   import {
@@ -151,8 +149,6 @@
       };
     },
   });
-  const sess = $derived(session.sessionFor(session.activeTabId));
-  const hasStartedSession = $derived(hasSessionStarted(sess));
   const leadingPane = $derived(router.leadingPane);
   const leadingRef = $derived(router.destination);
   // The leading pane resting on the conversation pool: naming no session means
@@ -167,37 +163,18 @@
       ? (session.drafts.sessionDrafts.get(leadingRef.params.draftId) ?? null)
       : null,
   );
-  // A draft's rail follows the fresh-tab rule regardless of what the tab behind
-  // it was doing: nothing has started here either.
-  const leadingStarted = $derived(!leadingDraft && hasStartedSession);
-  const activeProjectPanelTabKey = $derived(
-    leadingDraft?.id ?? (session.activeTabId || "workspace"),
+  // A session outside a Git repository has no project panel: no rail, no
+  // button, no shortcut (`offersProjectPanel`).
+  const leadingOffersProjectPanel = $derived(
+    enableProjectPanel &&
+      session.offersProjectPanel(leadingDraft?.id ?? session.activeTabId),
   );
-  let projectPanelPopoutTabKey = $state<string | null>(null);
   // The user opened the rail in a column too narrow for it to open on its own.
   // Transient: a narrow column hides a persisted-open rail again next launch.
   let projectRailRevealed = $state(false);
-  const newTabProjectPanelPoppedOut = $derived(
-    projectPanelPopoutTabKey === activeProjectPanelTabKey,
-  );
-  const isPrimaryProjectPanelOpen = $derived(
-    primaryProjectPanelOpen(
-      leadingStarted,
-      settings.projectPanelOpen,
-      newTabProjectPanelPoppedOut,
-    ),
-  );
-  // Popping the rail out on a fresh tab is intentionally transient. Starting
-  // that session or moving to another tab returns control to the normal rule.
-  $effect(() => {
-    if (
-      leadingStarted ||
-      (projectPanelPopoutTabKey !== null &&
-        projectPanelPopoutTabKey !== activeProjectPanelTabKey)
-    ) {
-      projectPanelPopoutTabKey = null;
-    }
-  });
+  // The rail follows the saved preference on every tab, a new tab and a draft
+  // included, so sending the first prompt never opens or closes it.
+  const isPrimaryProjectPanelOpen = $derived(settings.projectPanelOpen);
   const focusedChatTabId = $derived(
     session.focusedChatTabId ?? session.activeTabId,
   );
@@ -258,7 +235,7 @@
   // display, so covering surfaces don't pay a Git/Task section rebuild on exit.
   let hasMountedProjectRail = $state(false);
   $effect(() => {
-    if (enableProjectPanel && locationChromeVisible) hasMountedProjectRail = true;
+    if (leadingOffersProjectPanel && locationChromeVisible) hasMountedProjectRail = true;
   });
   // The one band over the leading pane, whatever it holds — a transcript, an
   // empty session, or a draft. It floats over the content rather than sitting in
@@ -379,16 +356,6 @@
       projectRailSoleViewWidth,
     );
     projectRailRevealed = revealed;
-    if (!leadingStarted) {
-      projectPanelPopoutTabKey = open ? activeProjectPanelTabKey : null;
-      // An explicit reveal becomes the user's conversation preference once the
-      // first session starts; hiding the empty-home rail remains transient.
-      if (open && !settings.projectPanelOpen) {
-        settings.setLayout("projectPanelOpen", true);
-      }
-      if (!open) requestInputFocus();
-      return;
-    }
     settings.setLayout("projectPanelOpen", open);
     if (!open) requestInputFocus();
   }
@@ -401,7 +368,7 @@
     const reveal = session.panelSectionReveal;
     if (!reveal || reveal.seq === handledPanelReveal) return;
     handledPanelReveal = reveal.seq;
-    if (!active || reveal.tabId === session.chatSurfaceTabId) return;
+    if (!active || !leadingOffersProjectPanel || reveal.tabId === session.chatSurfaceTabId) return;
     untrack(() => {
       const shown = isProjectRailOpen(
         isPrimaryProjectPanelOpen,
@@ -418,14 +385,15 @@
   // Plans, Settings) can host them inline in their own headers instead of in a
   // separate chrome strip. Settings owns the persisted project-panel flag;
   // this body owns the transient sidebar state and mirrors both here. When
-  // this body is inactive on mobile, report the panels as open so those
-  // headers don't offer to expand chrome that isn't on screen.
+  // this body is inactive on mobile, or its session has no project panel,
+  // report the panels as open so those headers don't offer to expand chrome
+  // that isn't on screen.
   frameChrome.toggleSidebar = toggleSidebar;
   // Full-page views never host a split chat, so this only ever means the lead.
   frameChrome.toggleProjectPanelFromFrame = () => toggleProjectPanel();
   $effect(() => {
     frameChrome.sidebarOpen = active ? sidebarShowsList : true;
-    frameChrome.projectPanelOpen = active
+    frameChrome.projectPanelOpen = active && leadingOffersProjectPanel
       ? !canExpandProjectRail(
           isPrimaryProjectPanelOpen,
           projectRailContainerWidth,
@@ -484,7 +452,7 @@
   useKeybinding("global.toggle-project-panel", () => toggleProjectPanel(), {
     enabled: () =>
       active &&
-      enableProjectPanel &&
+      leadingOffersProjectPanel &&
       !(session.chatSurfaceTabId && router.focusedPaneId !== leadingPane.id),
   });
   useKeybinding(
@@ -633,7 +601,7 @@
     secondaryVisible ? undefined : workspaceWidth,
   );
   const railOpen = $derived(
-    enableProjectPanel &&
+    leadingOffersProjectPanel &&
       locationChromeVisible &&
       isProjectRailOpen(
         isPrimaryProjectPanelOpen,
@@ -933,7 +901,7 @@
                         soleViewWorkspaceWidth={projectRailSoleViewWidth}
                         revealed={projectRailRevealed}
                         minimized={secondaryMinimizesProjectPanel ||
-                          (!leadingStarted && !newTabProjectPanelPoppedOut)}
+                          !leadingOffersProjectPanel}
                         onCollapse={() => toggleProjectPanel()}
                       />
                     {:catch}

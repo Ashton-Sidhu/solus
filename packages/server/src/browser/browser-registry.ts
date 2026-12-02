@@ -73,6 +73,7 @@ import {
   type BrowserEmulation,
   type BrowserGuestEvents,
   type BrowserHeadlessHost,
+  type BrowserPopup,
   type BrowserScreencastOptions,
   type BrowserSurfaceDriver,
   browserUrlForLog,
@@ -333,6 +334,10 @@ export class BrowserRegistry {
     this.records.delete(browserPageId)
     this.events.pageClosed(browserPageId)
     log.info('browser_page_closed', { browserPageId, forced: options.force === true })
+    // A popup page with no opener has nothing to send its answer to.
+    for (const popup of this.records.values()) {
+      if (popup.page.openerPageId === browserPageId) void this.close(popup.page.browserPageId, { force: true })
+    }
     return { closed: true }
   }
 
@@ -927,6 +932,61 @@ export class BrowserRegistry {
     if (!answered) throw new Error('This page is not asking for files now.')
   }
 
+  /**
+   * Make a page for a popup window that a page opened. The popup keeps the
+   * guest Chromium made for it, because only that guest has `window.opener`
+   * (docs/plans/browser-popups.md).
+   */
+  private openPopup(opener: PageRecord, popup: BrowserPopup): void {
+    try {
+      this.assertPageRoom(undefined)
+    } catch (error) {
+      log.warn('browser_popup_refused', { openerPageId: opener.page.browserPageId, message: String(error) })
+      void popup.driver.dispose().catch(() => {})
+      return
+    }
+    const { page: openerPage } = opener
+    const page: BrowserPage = {
+      browserPageId: `browser_${randomUUID()}`,
+      // The opener's target keeps the project, so the popup uses the same jar.
+      target: openerPage.target,
+      url: '',
+      title: '',
+      viewport: { ...openerPage.viewport },
+      appearance: openerPage.appearance,
+      profileId: openerPage.profileId,
+      ownerKey: openerPage.ownerKey,
+      hostKind: popup.driver.kind,
+      loadState: 'loading',
+      canGoBack: false,
+      canGoForward: false,
+      devToolsOpen: false,
+      annotationTool: null,
+      openerPageId: openerPage.browserPageId,
+      label: 'Popup',
+      automaticLabel: false,
+      createdAt: Date.now(),
+    }
+    if (openerPage.zoomFactor) page.zoomFactor = openerPage.zoomFactor
+    const record: PageRecord = {
+      page,
+      driver: popup.driver,
+      driverQueue: Promise.resolve(),
+      closing: false,
+      livenessTimer: null,
+      loadStartedAt: Date.now(),
+    }
+    this.records.set(page.browserPageId, record)
+    this.watchGuest(record, popup.driver)
+    void this.queueDriver(record, () => this.applyEmulation(record)).catch(() => {})
+    popup.follow({
+      report: (report) => { this.reportSurface(page.browserPageId, report) },
+      closed: () => { void this.close(page.browserPageId, { force: true }) },
+    })
+    this.events.pageChanged(this.projectPage(page))
+    log.info('browser_popup_opened', { browserPageId: page.browserPageId, openerPageId: openerPage.browserPageId })
+  }
+
   /** Hear what this guest asks of a person, and put it on the page. */
   private watchGuest(record: PageRecord, driver: BrowserSurfaceDriver): void {
     const current = () => record.driver === driver && !record.closing
@@ -951,6 +1011,10 @@ export class BrowserRegistry {
       },
       selectMenuInvalidated: () => {
         if (current()) this.invalidateSelectMenu(record)
+      },
+      popup: (popup) => {
+        if (current()) this.openPopup(record, popup)
+        else void popup.driver.dispose().catch(() => {})
       },
       downloaded: async (file) => {
         if (!current()) return

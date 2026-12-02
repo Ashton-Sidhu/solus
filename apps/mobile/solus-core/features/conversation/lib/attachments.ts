@@ -218,7 +218,7 @@ export interface ComposedPrompt {
 /**
  * The prompt the host runs: non-image files are named before the text by
  * their host path; images travel as host refs, or inline for a host that
- * cannot read refs (`promptImageRefs`).
+ * takes no uploads (`attachUpload`).
  */
 export function composePrompt(text: string, attachments: readonly UploadedAttachment[], hostReadsImageRefs: boolean): ComposedPrompt {
   const files = attachments.filter((attachment) => attachment.kind === 'file')
