@@ -50,6 +50,7 @@
   import SuggestionGroup from "./suggestions/SuggestionGroup.svelte";
   import SessionStatusCard from "./SessionStatusCard.svelte";
   import SessionLifecycleLine from "./SessionLifecycleLine.svelte";
+  import MissingWorkspaceCard from "./MissingWorkspaceCard.svelte";
   import ContinuationNotice from "./ContinuationNotice.svelte";
   import ContinueHostCard from "./ContinueHostCard.svelte";
   import SessionCloudRead from "./SessionCloudRead.svelte";
@@ -95,7 +96,7 @@
   import { serverConnections } from "@solus/client-core/server-connections";
   import { readSessionMeta } from "@solus/client-core/session-meta";
   import { showsBackgroundWork } from "@solus/client-core/background-work";
-  import { checkoutPlace, runHost } from "../../contexts/workspace/run-location";
+  import { checkoutPlace, runHost, workingPlace } from "../../contexts/workspace/run-location";
   import { measureMount } from "../../lib/mount-timing";
   measureMount("ConversationView");
 
@@ -1008,6 +1009,10 @@
                last turn draws it; this slot is for setup that runs or failed. -->
           <SessionStatusCard {sess} {tabId} onCancel={stopRun} />
           <ContinuationNotice {sess} {tabId} />
+          {#if sess.agentSessionId || sess.handoffPending}
+            <MissingWorkspaceCard sessionId={sess.id} serverId={runHost(sess.run)}
+              cwd={workingPlace(sess.run)?.path ?? ""} status={sess.status} visible={isVisible} />
+          {/if}
 
           {#if sess.permissionQueue.length > 0}
             <PermissionCard

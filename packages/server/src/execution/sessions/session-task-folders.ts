@@ -182,6 +182,10 @@ export class SessionTaskFolders {
 
   constructor(private readonly rt: SessionRuntime) {}
 
+  workspaceMoved(sessionId: string): void {
+    this.made.delete(sessionId)
+  }
+
   /**
    * The task folder that a session works in, or null. The first place that is
    * known decides: the task folder this process made for it, the checkout it

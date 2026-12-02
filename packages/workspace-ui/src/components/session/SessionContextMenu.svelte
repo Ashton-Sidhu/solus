@@ -8,6 +8,7 @@
     ArchiveRestore as ArchiveRestoreIcon,
     Activity as ActivityIcon,
     Check as CheckIcon,
+    FolderInput,
     GitFork as GitForkIcon,
     GitFork as TreeStructureIcon,
     Server as HostIcon,
@@ -26,7 +27,7 @@
     X as XIcon,
   } from "@lucide/svelte";
   import { GitPullRequestIcon } from "../ui/octicons";
-  import { getSessionSidebarStore, getWorkspaceContext, sharesStore } from "../../contexts";
+  import { getSessionSidebarStore, getWorkspaceContext, hosts, sharesStore } from "../../contexts";
   import { sessionTitle } from "../../lib/sessionUtils";
   import { toasts } from "../../lib/toasts";
   import { requestInputFocus } from "../../lib/inputFocus";
@@ -600,6 +601,16 @@
       <ContextMenu.Item onSelect={startRename}>
         <PencilSimpleIcon />
         Rename
+      </ContextMenu.Item>
+    {/if}
+    {#if unreadSessionId && unreadServerId && (sess?.agentSessionId || sess?.handoffPending || sessionId) && hosts.get(unreadServerId).supports("sessionWorkspace") && canDriveSession(unreadServerId, unreadSessionId, "edit")}
+      <ContextMenu.Item onSelect={() => {
+        const target = { sessionId: unreadSessionId!, serverId: unreadServerId! };
+        onClose();
+        session.ui.sessionWorkspace = target;
+      }}>
+        <FolderInput />
+        Move to project…
       </ContextMenu.Item>
     {/if}
     {#if canDrive && (tabId || onRegenerateTitle)}

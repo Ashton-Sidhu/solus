@@ -25,6 +25,7 @@ export function registerCapabilityHandlers(
       name: hostDisplayName(),
       sessionDirectoryOpen: server.hasHandler('sessionDirectoryOpen') && server.hasHandler('solusApiRequest'),
       sessionShell: server.hasHandler('sessionShellOpen') && server.hasHandler('solusApiRequest'),
+      sessionWorkspace: ctx.principal.kind !== 'guest' && server.hasHandler('sessionWorkspace'),
       sessionComposer: { sideChatCommands: false },
       stopSessionTurn: server.hasHandler('stopSessionTurn'),
       attachUpload: server.hasHandler('attachUpload'),

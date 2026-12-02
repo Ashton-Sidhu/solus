@@ -24,6 +24,12 @@
   preloadConversationView();
 </script>
 
+{#if session.ui.sessionWorkspace}
+  {#key session.ui.sessionWorkspace}
+    <SessionWorkspaceDialog target={session.ui.sessionWorkspace} onClose={() => session.ui.sessionWorkspace = null} />
+  {/key}
+{/if}
+
 <script lang="ts">
   import { untrack, type Snippet } from "svelte";
   import {
@@ -42,6 +48,7 @@
   import OuterScrollbar from "./OuterScrollbar.svelte";
   import SessionSplitDropZone from "./SessionSplitDropZone.svelte";
   import Pane from "../ui/Pane.svelte";
+  import SessionWorkspaceDialog from "../session/SessionWorkspaceDialog.svelte";
   import ConversationPool from "../conversation/ConversationPool.svelte";
   import { frameChrome } from "./frame-chrome.store.svelte";
   import type {

@@ -47,6 +47,8 @@ import { RequestNotAnswerableError } from '../../execution/sessions/pending-inpu
 import { chatFolderFor, chatHomeFor, projectsRootFor, setupProjectsRoot } from '../../workspace'
 import { actingPreferences } from '../../execution/person-settings'
 import { isChat, NEW_CHAT_DIRECTORY } from '@solus/contracts/chat'
+import { resolveSessionLineageById, workspaceThreadWasMoved } from '../../data/sessions/session-lineage'
+import { sessionWorkspace } from '../../execution/sessions/session-workspace'
 import { sessionStarterFromHostSchema } from '@solus/contracts/session-starter'
 import { recordingRetention } from '../../browser/recording-retention'
 import { getIndexedSession } from '../../db/session-indexer'
@@ -272,6 +274,18 @@ async function claudeSettingsContext(
 export function registerSessionHandlers(server: SolusServer, deps: SessionDeps): void {
   const { sessionRuntime, agentIdFromContext } = deps
 
+  server.register('sessionWorkspace', ([input], ctx) => {
+    const request = z.object({
+      sessionId: z.string().min(1).max(200),
+      move: z.object({
+        from: z.string().min(1).max(4096),
+        folder: z.string().min(1).max(4096).nullable(),
+        onlyIfMissing: z.boolean().optional(),
+      }).strict().optional(),
+    }).strict().parse(input)
+    return sessionWorkspace(sessionRuntime, request, ctx.actor)
+  })
+
   server.register('claudeAutoModeRestriction', async ([input], ctx) => {
     const scope = captureActingScope()
     if (!scope?.personKey || ctx.principal.kind === 'guest') return null
@@ -345,6 +359,16 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
       session.workingDirectory = chatFolderFor(basename(session.workingDirectory), principal)
     }
     session.projectPath = session.workingDirectory
+  }
+
+  function applyMovedWorkspace(ctx: IpcContext): void {
+    const { session } = ctx
+    const lineage = resolveSessionLineageById(session.sessionId)
+    if (!lineage || !workspaceThreadWasMoved(lineage)) return
+    const checkout = sessionRuntime.sessionCheckouts.getGitContext(session.sessionId)
+    const workingDirectory = checkout?.worktreePath ?? lineage.active.cwd
+    Object.assign(session, { workingDirectory, projectPath: workingDirectory, gitContext: checkout ?? null })
+    if (!lineage.active.providerSessionId) session.codebaseId = null
   }
 
   /**
@@ -445,7 +469,13 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
     // first makes the client apply the whole turn as live events.
     await deps.clientEvents?.delivered(clientId)
     const continuation = sessionRuntime.continuations?.current(sessionId)
-    return { ...watched, ...sessionState, ...(execution && { execution }), ...(continuation && { continuation }) }
+    const movedWorkspace = workspaceThreadWasMoved(resolveSessionLineageById(sessionId))
+      ? await getSessionRecord(recordScopeOf(handlerCtx.principal), sessionId)
+      : null
+    const workspace = movedWorkspace?.cwd
+      ? { cwd: movedWorkspace.cwd, projectRoot: movedWorkspace.projectRoot }
+      : undefined
+    return { ...watched, ...sessionState, ...(workspace && { workspace }), ...(execution && { execution }), ...(continuation && { continuation }) }
   })
 
   server.register('unwatchSession', (args, handlerCtx) => {
@@ -548,11 +578,12 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
   server.register('promptHeadlessSession', async (args, handlerCtx) => {
     const request = headlessPromptSchema.parse(args[0])
     log.info('rpc_prompt_headless_session', { sessionId: request.sessionId, delivery: request.delivery })
-    if (!getIndexedSession(request.sessionId) && !sessionRuntime.activeSessions.has(request.sessionId)) {
+    const meta = await sessionRuntime.history.sessionInfoOrRecord(request.sessionId)
+    if (!meta && !sessionRuntime.activeSessions.has(request.sessionId)) {
       throw new Error(`Session ${request.sessionId} not found on this host.`)
     }
     // A prompt from another host continues its session under the same admission as a prompt.
-    const workingDirectory = sessionRuntime.activeSessions.get(request.sessionId)?.runInput?.workingDirectory ?? getIndexedSession(request.sessionId)?.cwd ?? ''
+    const workingDirectory = sessionRuntime.activeSessions.get(request.sessionId)?.runInput?.workingDirectory ?? meta?.cwd ?? ''
     await sessionRuntime.dispatch.admitTurn({ session: { sessionId: request.sessionId, agentSessionId: null, workingDirectory } }, handlerCtx.actor)
     const origin = headlessPromptOrigin(request, handlerCtx)
     const organizationId = await organizationOfSession(request.sessionId)
@@ -602,6 +633,7 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
       sessionId: ctx.session.sessionId,
       agentSessionId: ctx.session.agentSessionId,
     })
+    applyMovedWorkspace(ctx)
     resolveChat(ctx, handlerCtx.principal)
     await claimSession(ctx.session.sessionId, handlerCtx, ctx.session.workingDirectory)
     return sessionRuntime.watchers.bindRuntimeSession(ctx, requireClientId(handlerCtx))
@@ -668,6 +700,7 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
       watchers.watchSession({ sessionId }, handlerCtx.clientId)
     }
     placeDispatchCheckout(ctx, handlerCtx)
+    applyMovedWorkspace(ctx)
     resolveChat(ctx, handlerCtx.principal)
     // A link visitor's turn keeps tool approvals with the people on the session (host-sharing.md §4.1).
     if (handlerCtx.principal.kind === 'guest') ctx.session.permissionMode = 'supervised'
@@ -712,6 +745,7 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
     sessionRuntime.continuations?.admitPrompt(ctx.session.sessionId)
     const forkPointId = await prepareResponseFork(ctx, handlerCtx)
     placeDispatchCheckout(ctx, handlerCtx)
+    applyMovedWorkspace(ctx)
     resolveChat(ctx, handlerCtx.principal)
     if (handlerCtx.principal.kind === 'guest') ctx.session.permissionMode = 'supervised'
     await sessionRuntime.dispatch.admitTurn(ctx, handlerCtx.actor, options)

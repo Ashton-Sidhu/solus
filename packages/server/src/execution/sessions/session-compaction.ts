@@ -27,6 +27,7 @@ function compactionTarget(rt: SessionRuntime, ctx: IpcContext) {
 export async function compactSession(rt: SessionRuntime, ctx: IpcContext, actor: Actor): Promise<void> {
   rt.assertNewWorkAllowed()
   const { sessionId, threadId, input } = compactionTarget(rt, ctx)
+  if (rt.workspaceMoves.has(sessionId)) throw new Error('Wait for the session to move before compacting its history.')
   const backend = rt.backendFor('codex')
   const controllers = rt.launcher.pendingSetupControllers
   if (rt.statuses.isSessionBusy(sessionId) || controllers.has(sessionId)

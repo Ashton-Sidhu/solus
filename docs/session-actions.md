@@ -35,3 +35,21 @@ optional fields blank. Forms from named MCP servers still use their cards.
 
 Use the question card to answer directly. Approvals, plan decisions, and
 requests for secrets still need you.
+
+## Move a session to another project
+
+Open the session menu or the command palette and choose **Move to project…**.
+Choose a folder on the session's host, or choose **Continue without project**
+to give the session an empty chat folder. If the current folder disappeared,
+use the warning in the conversation to choose a replacement, continue without
+a project, or check the folder after you restore it.
+
+The session keeps its address, conversation, links, and schedules. Files stay
+in their current folders. Worktree files also stay in place. When the session
+moves, it leaves its previous codebase and folder grants. The next turn starts
+a fresh thread with the same agent and carries prior conversation context.
+After that turn, you can switch agents as usual.
+
+Wait for running and queued work to finish before you move the session. If a
+guest link gives access to the current workspace, remove that access before
+moving. The session and its existing transcript remain available by the link.

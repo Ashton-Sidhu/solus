@@ -2,6 +2,7 @@ import type { HostCapabilities } from '@solus/contracts/types'
 import { z } from 'zod'
 
 export const HOST_BOOLEAN_CAPABILITY_KEYS = [
+  'sessionWorkspace',
   'attachUpload',
   'attachStreamUpload',
   'browserRecording',
@@ -35,6 +36,7 @@ const hostCapabilitiesSchema = z.object({
   sessionDirectoryOpen: tolerantBoolean,
   sessionShell: tolerantBoolean,
   stopSessionTurn: tolerantBoolean,
+  sessionWorkspace: tolerantBoolean,
   attachUpload: tolerantBoolean,
   attachStreamUpload: tolerantBoolean,
   browserRecording: tolerantBoolean,

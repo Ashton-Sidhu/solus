@@ -1074,12 +1074,13 @@ export class WorkspaceContext implements SurfaceContext {
    * codebase, and the continuation. A reply is never held or dropped as the replayed events of an
    * opening watch can be, so this state cannot be lost. Later changes come as events.
    */
-  applyWatchReply(session: Session, watched: Pick<WatchSessionResult, 'pendingQuestions' | 'sessionFolders' | 'codebase' | 'continuation'>): void {
+  applyWatchReply(session: Session, watched: Pick<WatchSessionResult, 'pendingQuestions' | 'sessionFolders' | 'codebase' | 'continuation' | 'workspace'>): void {
     for (const question of watched.pendingQuestions ?? []) {
       if (!session.questionQueue.some((current) => current.questionId === question.questionId)) {
         session.questionQueue.push(question)
       }
     }
+    if (watched.workspace) this.eventReducer.applySessionWorkspace(session, watched.workspace)
     if (watched.sessionFolders) session.sessionFolders = watched.sessionFolders
     if (watched.codebase) this.eventReducer.applySessionCodebase(session, watched.codebase.codebaseId)
     this.continuations.applyWatchReply(session, watched.continuation)

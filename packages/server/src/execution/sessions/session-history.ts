@@ -4,7 +4,7 @@ import { selectSubagentHistory } from './subagent-history'
 import { createLogger } from '../../logger'
 import { isRawReviewSkill } from '../agents/review-command'
 import { getIndexedSession } from '../../db/session-indexer'
-import { resolveSessionLineageById } from '../../data/sessions/session-lineage'
+import { workspaceThreadWasMoved, resolveSessionLineageById } from '../../data/sessions/session-lineage'
 import { withPromptSenders } from '../../data/activity/prompt-senders'
 import { ANY_ORGANIZATION } from '../../admission/principal'
 import { getSessionRecord } from '../../data/sessions/session-records'
@@ -29,7 +29,7 @@ function historySegments(lineage: SessionLineageResolution | null, provider: Age
       provider: member.provider,
       sessionId: member.providerSessionId,
       projectPath: member.cwd || projectPath,
-      divider: previous ? lineageSwitchDivider(lineage.sessionId, previous, member) : undefined,
+      divider: previous && previous.provider !== member.provider ? lineageSwitchDivider(lineage.sessionId, previous, member) : undefined,
     }
   })
 }
@@ -305,7 +305,7 @@ export class SessionHistory {
     const lineage = resolveSessionLineageById(sessionId)
     // An active member with no transcript yet has no metadata to read; the
     // lineage alone carries what the client needs for it.
-    if (lineage && !lineage.active.providerSessionId) return { lineage, meta: null }
+    if (lineage && !lineage.active.providerSessionId && !workspaceThreadWasMoved(lineage)) return { lineage, meta: null }
     return { lineage, meta: await this.getSessionInfo(sessionId) }
   }
 
@@ -332,6 +332,20 @@ export class SessionHistory {
       meta.sessionId = handoff.sessionId
       meta.provider = handoff.active.provider
       meta.cwd = handoff.active.cwd
+    }
+    if (workspaceThreadWasMoved(handoff)) {
+      const record = await getSessionRecord(ANY_ORGANIZATION, sessionId)
+      if (record) {
+        Object.assign(meta, {
+          cwd: record.cwd ?? meta.cwd,
+          projectPath: record.projectPath,
+          projectRoot: record.projectRoot ?? undefined,
+          firstMessage: record.title ?? meta.firstMessage,
+          customTitle: record.customTitle,
+          isWorktree: record.isWorktree,
+          branch: record.branch ?? undefined,
+        })
+      }
     }
     const active = this.rt.activeSessions.get(sessionId)
     if (active) {

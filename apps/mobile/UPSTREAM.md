@@ -1350,3 +1350,12 @@ Frozen installs, focused tests (207 cases on each platform configuration,
 passed. Android and iOS both use `sh.solus.mobile`. The mobile type check
 reported the same 63 diagnostics as captured main. No device interaction
 was part of this pass.
+
+## Session workspace moves and recovery
+
+Session workspace moves follow T3 Code #47234. The thread menu and command
+palette open the native workspace sheet. Recovery uses the same local folder
+picker that adds a project, fixed to the session's host. The Solus host checks
+the folder and moves only the session. A missing project folder therefore
+offers **Choose a replacement folder** in place of the upstream action that
+repoints the whole project.

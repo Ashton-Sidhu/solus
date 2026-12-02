@@ -626,7 +626,23 @@ export class SessionRuntime extends EventEmitter {
     if (this.updatePending) throw new Error('This host is waiting to update Solus. Cancel the update to start new work.')
   }
 
+  readonly workspaceMoves = new Set<string>()
+  readonly admittingTurns = new Map<string, number>()
+
   async runTurn(request: SessionRunRequest, deviceId?: string): Promise<SessionRunLifecycle> {
+    const { sessionId } = request
+    if (this.workspaceMoves.has(sessionId)) throw new Error('Wait for the session to move before sending a prompt.')
+    this.admittingTurns.set(sessionId, (this.admittingTurns.get(sessionId) ?? 0) + 1)
+    try {
+      return await this.admitRun(request, deviceId)
+    } finally {
+      const remaining = (this.admittingTurns.get(sessionId) ?? 1) - 1
+      if (remaining) this.admittingTurns.set(sessionId, remaining)
+      else this.admittingTurns.delete(sessionId)
+    }
+  }
+
+  private async admitRun(request: SessionRunRequest, deviceId?: string): Promise<SessionRunLifecycle> {
     if (this.isShuttingDown) throw new Error('The host is shutting down')
     this.dispatch.assertSessionCurrent(request.sessionId, request.options)
     // Existing automation runs, watch wakes, and agent follow-ups drain with

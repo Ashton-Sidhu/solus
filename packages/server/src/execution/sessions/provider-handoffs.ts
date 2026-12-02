@@ -16,6 +16,7 @@ import type { SessionRuntime, SessionRunRequest } from '../session-runtime'
 export interface PendingSessionHandoff {
   fromProvider: AgentId
   fromSessionId: string
+  workspaceMove?: boolean
 }
 
 /**
@@ -78,9 +79,17 @@ export class ProviderHandoffs {
     const restored = {
       fromProvider: previousMember.provider,
       fromSessionId: previousMember.providerSessionId,
+      workspaceMove: activeMember.provider === previousMember.provider,
     }
     this.pendingHandoffs.set(sessionId, restored)
     return restored
+  }
+
+  workspaceMoved(sessionId: string): void {
+    this.sessionsWithoutPendingHandoff.delete(sessionId)
+    this.pendingHandoffs.delete(sessionId)
+    const previousThread = this.pendingHandoffFor(sessionId)?.fromSessionId
+    if (previousThread) this.previousThreads.add(previousThread)
   }
 
   /**
@@ -123,7 +132,7 @@ export class ProviderHandoffs {
    */
   private async continueProvisionalHandoff(request: SessionRunRequest, pending: PendingSessionHandoff, actor: Actor, signal: AbortSignal): Promise<void> {
     const { sessionId, input } = request
-    if (input.provider !== pending.fromProvider) return
+    if (pending.workspaceMove || input.provider !== pending.fromProvider) return
     await withAsyncTx(async () => {})
     const restored = await this.switchSessionProvider(sessionId, input.provider, pending.fromSessionId, actor, { atSend: true, signal })
     // The prompt continues the thread it was handed back, even when its sender knew no thread.
@@ -156,12 +165,14 @@ export class ProviderHandoffs {
     // A switch, a plan accepted on another provider, or a prompt on another provider: the policies must allow it (plans/030 §6.5).
     enforce(hostPolicies().forWork(await organizationOfSession(sessionId)).selectionDenial(newProvider, options.model))
     options.signal?.throwIfAborted()
+    if (this.rt.workspaceMoves.has(sessionId)) throw new Error('Wait for the session to move before switching agents.')
     if (!options.atSend && this.rt.turns.stoppable(sessionId)?.phase.phase === 'starting') {
       throw new Error('Wait for the current turn to finish before switching providers.')
     }
     const session = this.rt.activeSessions.get(sessionId)
 
     const pendingHandoff = this.pendingHandoffFor(sessionId)
+    if (pendingHandoff?.workspaceMove) throw new Error('Send a turn in the new folder before switching agents.')
     if (pendingHandoff && newProvider === pendingHandoff.fromProvider) {
       if (this.previousWork.get(sessionId)?.has(pendingHandoff.fromSessionId)) {
         throw new Error('Stop the previous provider’s background work before resuming its session.')

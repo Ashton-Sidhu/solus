@@ -29,7 +29,7 @@ import { workspaceToolContext } from '../../data/workspace/tool-context'
 import { DEFAULT_EXECUTION_PREFERENCES } from '@solus/contracts/settings'
 import { ANY_ORGANIZATION, LOCAL_ORGANIZATION_ID } from '../../admission/principal'
 import { setForeignTaskSnapshot } from '../../data/tasks/foreign-tasks'
-import { resolveSessionLineageById } from '../../data/sessions/session-lineage'
+import { workspaceThreadWasMoved, resolveSessionLineageById } from '../../data/sessions/session-lineage'
 import { recordPromptSender, type RecordedPromptSender } from '../../data/activity/prompt-senders'
 import { ANSWERING_ANOTHER_SESSION } from '../orchestration/session-orchestrator'
 import type { AgentBackend, RunHandle } from '../agents/agent-backend'
@@ -550,6 +550,23 @@ export class RunLauncher {
   private async launchRun(request: SessionRunRequest, turnTraceId: string, turn: Turn, releaseLaunch: () => void): Promise<StartedRun> {
     const synced = await this.syncSession(request, turn)
     await this.rt.sessionCheckouts.finishHeldMove(request.sessionId)
+    const lineage = resolveSessionLineageById(request.sessionId)
+    if (lineage && workspaceThreadWasMoved(lineage) && !synced) {
+      const { active } = lineage
+      const checkout = this.rt.sessionCheckouts.getGitContext(request.sessionId)
+      const workingDirectory = checkout?.worktreePath ?? active.cwd
+      const workspaceHandoff = !active.providerSessionId && lineage.members.at(-2)?.provider === active.provider
+      Object.assign(request.input, {
+        workingDirectory,
+        projectPath: workingDirectory,
+        gitContext: checkout ?? null,
+        worktreeBaseBranch: null,
+        worktreeRepositories: null,
+        ...(workspaceHandoff && { agentSessionId: null, forked: false, codebaseId: null }),
+      })
+      request.repository = undefined
+      request.codebaseCopy = undefined
+    }
     request = this.rt.sessionCheckouts.continueInMovedCheckout(request)
     // More than one prompt can be queued before the first fork turn obtains
     // a provider thread. Once it exists, those prompts continue the fork.
@@ -632,6 +649,7 @@ export class RunLauncher {
     if (pendingHandoff) {
       const activeMember = resolveSessionLineageById(sessionId)?.active
       if (activeMember?.provider !== input.provider) {
+        if (pendingHandoff.workspaceMove) throw new Error('Send one turn with the current agent in the new folder before switching agents.')
         throw new Error(`Session ${sessionId} has a provisional handoff to ${activeMember?.provider ?? 'another provider'}`)
       }
     }
@@ -1061,7 +1079,7 @@ export class RunLauncher {
     // path. A provider spawned there fails with an unrelated error (Claude
     // reports a libc mismatch), so say what is really missing.
     if (effectiveCwd && !existsSync(effectiveCwd)) {
-      throw new Error(`The working directory ${effectiveCwd} no longer exists. Its worktree was probably removed; start a new session.`)
+      throw new Error(`The working directory ${effectiveCwd} no longer exists. Choose a replacement folder or continue without a project.`)
     }
 
     // Start mirroring this repo's HEAD/refs/index now that the session's git
@@ -1115,14 +1133,15 @@ export class RunLauncher {
           file: 'run-launcher.ts',
         },
         async (annotate) => {
-          const handoff = await this.rt.handoffs.handoffBuilder(pendingHandoff.fromSessionId, resolvedProjectPath, {
+          const handoff = await this.rt.handoffs.handoffBuilder(pendingHandoff.fromSessionId,
+            (pendingHandoff.workspaceMove ? lineage?.members.at(-2)?.cwd : null) ?? resolvedProjectPath, {
             fromProvider: pendingHandoff.fromProvider, targetProvider: input.provider, targetModel: input.model,
             contextWindow: input.contextWindow, nextPrompt: options.prompt + input.extraInstructions,
             historyTokens: input.executionPreferences?.handoffHistoryTokens ?? DEFAULT_EXECUTION_PREFERENCES.handoffHistoryTokens,
             sourceStatus: this.rt.handoffs.handoffCarry.get(pendingHandoff.fromSessionId)?.status ?? this.rt.activeSessions.get(sessionId)?.status,
             loadPage: (threadId, loadProjectPath, turnLimit, before) => this.rt.history.loadHandoffPage(
-              pendingHandoff.fromProvider, threadId, loadProjectPath, turnLimit, before),
-            loadFirstTurn: (threadId, loadProjectPath) => this.rt.history.loadHandoffFirstTurn(pendingHandoff.fromProvider, threadId, loadProjectPath),
+              pendingHandoff.fromProvider, pendingHandoff.workspaceMove ? sessionId : threadId, loadProjectPath, turnLimit, before),
+            loadFirstTurn: (threadId, loadProjectPath) => this.rt.history.loadHandoffFirstTurn(pendingHandoff.fromProvider, pendingHandoff.workspaceMove ? sessionId : threadId, loadProjectPath),
           })
           const seedSystemAppend = composeHandoffSeed({ fromProvider: pendingHandoff.fromProvider, ...handoff })
           annotate({ seedChars: seedSystemAppend.length })

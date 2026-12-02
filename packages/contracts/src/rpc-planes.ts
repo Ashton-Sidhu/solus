@@ -133,6 +133,7 @@ export const RPC_PLANES = {
   codebaseMembers: 'execution',
   codebaseScanFolder: 'execution',
   // The folders of a session are on the disk of its run host.
+  sessionWorkspace: 'execution',
   sessionAttachFolder: 'execution',
   sessionDetachFolder: 'execution',
   // A task folder and its worktrees are on the disk of the run host.

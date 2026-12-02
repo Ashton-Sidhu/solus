@@ -483,6 +483,7 @@ export const RESOURCE_ACTION_OF_METHOD = {
   stopSessionTurn: 'drive.prompt',
   stopSessionSubagent: 'drive.prompt',
   // The folders a session works in are host paths that its agent gets: a person who may prompt the session reads and changes them.
+  sessionWorkspace: 'edit',
   sessionAttachFolder: 'drive.prompt', sessionDetachFolder: 'drive.prompt',
   // A new worktree in the task folder of a session changes where its agent works.
   sessionAddRepositoryWorktree: 'drive.prompt', sessionWorktreeCandidates: 'drive.prompt',

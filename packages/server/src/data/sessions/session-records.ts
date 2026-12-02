@@ -1,7 +1,11 @@
 import { sql, type SQL } from 'drizzle-orm'
+import { announceWorkspaceThread, provisionWorkspaceThread, resolveSessionLineageById, workspaceThreadWasMoved } from './session-lineage'
 import { z } from 'zod'
+import { placeOfFolder } from '@solus/contracts/chat'
 import {
   agentIdSchema,
+  encodePathAsFolder,
+  type SessionLineageResolution,
   type SessionRecord,
   type SessionRecordDelegation,
   type SessionRecordStatus,
@@ -17,6 +21,8 @@ import { SESSION_LIST_IDLE_MS } from '@solus/contracts/session-state'
 import { parseStoredStarter } from '@solus/contracts/session-starter'
 import { sessionAttachedFolderSchema, type SessionAttachedFolder } from '@solus/contracts/codebases'
 import { aclEntry } from '../../sharing/schema'
+import { shareRoleSchema } from '@solus/contracts/sharing'
+import { sessionActionLeafSchema, standingAllows } from '@solus/contracts/permissions'
 import type { Activity } from '@solus/contracts/activity'
 import { appendActivity, deleteActivityFor } from '../activity/activity'
 import { personalResourceState } from '../personal-state/schema'
@@ -423,6 +429,44 @@ function emitChanged(record: SessionRecord | null): void {
   for (const listener of changedListeners) listener(record)
 }
 
+/** Move one record and its next provider thread in the same host transaction. */
+export function moveSessionRecord(
+  record: SessionRecord, lineage: SessionLineageResolution, cwd: string, projectRoot: string | null,
+): Promise<void> {
+  return serialized(record.sessionId, async () => {
+    const current = resolveSessionLineageById(record.sessionId)
+    if ((current?.lineageToken ?? '') !== lineage.lineageToken) throw new Error('The session changed. Open the folder picker again.')
+    const database = getDatabase()
+    if (database.engine !== 'sqlite') throw new Error('Move the session on its host.')
+    await database.transaction(async (db) => {
+      const link = z.object({ role: shareRoleSchema, actions: z.string().nullable() }).optional().parse(await db.get(sql`
+        SELECT role, actions FROM ${aclEntry}
+        WHERE resource_kind = 'session' AND resource_id = ${record.sessionId}
+          AND organization_id = ${record.organizationId} AND subject_kind = 'everyone'
+          AND (expires_at IS NULL OR expires_at > ${Date.now()})
+      `))
+      if (link) {
+        const actions = link.actions ? sessionActionLeafSchema.array().parse(JSON.parse(link.actions)) : undefined
+        const standing = { role: link.role, actions }
+        if (standingAllows(standing, 'read.files') || standingAllows(standing, 'read.diffs') || standingAllows(standing, 'drive.prompt')) {
+          throw new Error('The guest link gives access to this workspace. Remove that access before moving the session.')
+        }
+      }
+      const updated = await db.run(sql`
+        UPDATE ${session} SET cwd = ${cwd}, project_path = ${encodePathAsFolder(cwd)},
+          project_root = ${projectRoot}, project_remote = NULL, branch = NULL, is_worktree = 0,
+          place = ${projectRoot ? 'project' : 'chat'}, codebase_id = NULL, attached_folders = '[]'
+        WHERE session_id = ${record.sessionId} AND organization_id = ${record.organizationId}
+          AND cwd = ${record.cwd} AND status <> 'running' AND runner_host_id IS NULL
+      `)
+      if (!updated.changes) throw new Error('The session changed. Open the folder picker again.')
+      await provisionWorkspaceThread(db, lineage, cwd)
+    })
+    announceWorkspaceThread(record.sessionId)
+    await announceSessionRecordChanged(record.sessionId)
+  })
+}
+
 /** The stored record after a partial write, handed to the listeners. */
 export async function announceSessionRecordChanged(sessionId: string, execution?: SessionExecution): Promise<void> {
   if (changedListeners.size === 0) return
@@ -516,8 +560,10 @@ function mergeRecord(existing: SessionRecord | null, organizationId: string, inp
     branch: reported(input.branch, stored.branch),
     projectRoot: reported(input.projectRoot, stored.projectRoot),
     delegation: reported(input.delegation, stored.delegation),
-    // Written once, by the write that knows them (session-starter.md §3); a later report never changes them.
-    place: stored.place ?? input.place ?? null,
+    // A runner reports a workspace move with its new folder and the corresponding place.
+    // The starter remains the original one.
+    place: input.runnerHostId && input.cwd && input.cwd !== stored.cwd && input.place === placeOfFolder(input.cwd)
+      ? input.place : stored.place ?? input.place ?? null,
     startedBy: stored.startedBy ?? input.startedBy ?? null,
     codebaseId: reported(input.codebaseId, stored.codebaseId),
     attachedFolders: input.attachedFolders ?? stored.attachedFolders,
@@ -549,8 +595,8 @@ export function createResponseForkRecord(
  * which no run of this host wrote, is history and starts settled at its last
  * activity (plans/031 D6).
  */
-export function upsertOwnSessionRecord(input: SessionRecordUpsert, options: { bornSettled?: boolean } = {}): Promise<SessionRecord> {
-  return serialized(input.sessionId, () => upsertRecordNow(ANY_ORGANIZATION, input, null, options.bornSettled ?? false))
+export function upsertOwnSessionRecord(input: SessionRecordUpsert, options: { bornSettled?: boolean; indexedThreadId?: string } = {}): Promise<SessionRecord> {
+  return serialized(input.sessionId, () => upsertRecordNow(ANY_ORGANIZATION, input, null, options.bornSettled ?? false, undefined, options.indexedThreadId))
 }
 
 /**
@@ -567,10 +613,15 @@ async function readStoredRecord(db: Db, scope: RecordScope, input: SessionRecord
   return { record: recordFromRow({ ...row, provider: row.provider ?? input.provider, project_path: row.project_path ?? input.projectPath }), startedAt: row.started_at }
 }
 
-async function upsertRecordNow(scope: RecordScope, input: SessionRecordUpsert, birth: SessionBirth | null, bornSettled = false, forkActivity?: Extract<Activity, { kind: 'forked' }>): Promise<SessionRecord> {
+async function upsertRecordNow(scope: RecordScope, input: SessionRecordUpsert, birth: SessionBirth | null, bornSettled = false, forkActivity?: Extract<Activity, { kind: 'forked' }>, indexedThreadId?: string): Promise<SessionRecord> {
   const now = Date.now()
   const merged = await getDatabase().transaction(async (db) => {
     const stored = await readStoredRecord(db, scope, input)
+    if (stored && indexedThreadId) {
+      const lineage = resolveSessionLineageById(input.sessionId)
+      if (lineage && lineage.active.providerSessionId !== indexedThreadId) return stored.record
+      if (workspaceThreadWasMoved(lineage) && stored.record.title) input = { ...input, title: stored.record.title }
+    }
     if (forkActivity && stored) throw new Error('The fork session already exists.')
     const organizationId = isAnyOrganization(scope) ? birth?.organizationId ?? machineSessionHome().organizationId : scope
     const merged = mergeRecord(stored?.record ?? null, organizationId, input, birth)
@@ -617,7 +668,7 @@ async function upsertRecordNow(scope: RecordScope, input: SessionRecordUpsert, b
         delegation_exchange_id = excluded.delegation_exchange_id,
         delegation_depth = excluded.delegation_depth,
         delegation_created_at = excluded.delegation_created_at,
-        place = COALESCE(session_records.place, excluded.place),
+        place = excluded.place,
         started_by = COALESCE(session_records.started_by, excluded.started_by),
         codebase_id = excluded.codebase_id,
         attached_folders = excluded.attached_folders
