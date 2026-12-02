@@ -11,8 +11,12 @@
   import { webLinkIcon } from "@solus/client-core/web-link-icon";
   import type { ComponentProps } from "svelte";
   import * as ContextMenu from "../ui/context-menu";
-  import { Download } from "@lucide/svelte";
+  import { Copy, Download } from "@lucide/svelte";
+  import FileOpenMenuItems from "../files/FileOpenMenuItems.svelte";
+  import { fileOpenPath, fileOpenRoute, openFileAction, type FileOpenAction } from "../files/lib/file-open-actions";
   import { canSaveCheckoutFile, saveCheckoutFile } from "../files/lib/save-checkout-file";
+  import { requestInputFocus } from "../../lib/inputFocus";
+  import { copyText, toasts } from "../../lib/toasts";
   import { fileDrag } from "../../lib/file-drag";
   import { localApi } from "@solus/client-core/local-api";
   import { serverConnections } from "@solus/client-core/server-connections";
@@ -40,6 +44,7 @@
   import { getSessionLinkContext } from "./lib/session-link-context";
   import type { Snippet } from "svelte";
   import { checkoutPlace } from "../../contexts/workspace/run-location";
+  import { isAbsoluteHostPath } from "@solus/contracts/host-path";
 
   interface Props {
     href?: string;
@@ -157,11 +162,19 @@
   const webIcon = $derived(webLinkIcon(href));
   const faviconUrl = $derived(webIcon?.kind === "favicon" ? webIcon.url : null);
 
-  const canSaveFile = $derived.by(() => {
-    const serverId = assetContext?.serverId();
-    const cwd = assetContext?.cwd();
-    return !!fileRef && !/[\\/]$/.test(fileRef.path) && !!cwd && cwd !== "~" && !!serverId && canSaveCheckoutFile(serverId);
-  });
+  // A file chip offers what the Files pane offers for its row, wherever the
+  // file lives: an agent often saves its result outside the checkout.
+  const isFolderRef = $derived(!!fileRef && /[\\/]$/.test(fileRef.path));
+  const fileServerId = $derived(fileRef ? assetContext?.serverId() : undefined);
+  const fileCwd = $derived(assetContext?.cwd());
+  const hasFileBase = $derived(
+    !!fileRef && (isAbsoluteHostPath(fileRef.path) || fileRef.path.startsWith("~") || (!!fileCwd && fileCwd !== "~")),
+  );
+  const canSaveFile = $derived(!!fileServerId && hasFileBase && !isFolderRef && canSaveCheckoutFile(fileServerId));
+  const openRoute = $derived(fileServerId && assetContext?.api() && assetContext.ctx() ? fileOpenRoute(fileServerId) : null);
+  const openPath = $derived(
+    openRoute && fileRef ? fileOpenPath(openRoute, fileCwd ?? "", fileRef.path, isFolderRef) : null,
+  );
 
   function saveFile() {
     const serverId = assetContext?.serverId();
@@ -170,6 +183,23 @@
     if (serverId && ctx && api && fileRef) {
       void saveCheckoutFile({ serverId, api, ctx, cwd: assetContext?.cwd(), path: fileRef.path });
     }
+  }
+
+  function openFile(action: FileOpenAction) {
+    const serverId = assetContext?.serverId();
+    const ctx = assetContext?.ctx();
+    const api = assetContext?.api();
+    if (serverId && ctx && api && fileRef) {
+      void openFileAction(action, { serverId, api, ctx, cwd: assetContext?.cwd() ?? "", path: fileRef.path, isFolder: isFolderRef });
+    }
+  }
+
+  async function copyFilePath() {
+    if (!fileRef) return;
+    const write = copyText(openPath ?? fileRef.path);
+    requestInputFocus();
+    if (await write) toasts.success("Path copied");
+    else toasts.error("Could not copy path");
   }
 
   function openHost() {
@@ -326,20 +356,22 @@
 </span><span>{#if fileCopyParts}<span class="solus-token__copy-only">{fileCopyParts.open}</span><span class={fileCopyParts.isLabelCopied ? undefined : "solus-token__shown-only"}>{@render fileLabel()}</span><span class="solus-token__copy-only">{fileCopyParts.close}</span>{/if}</span>
   </button>
   {/snippet}
-  {#if canSaveFile}
-    <ContextMenu.Root>
-      <ContextMenu.Trigger>
-        {#snippet child({ props })}
-          {@render fileButton(fileRef?.path ?? "", props)}
-        {/snippet}
-      </ContextMenu.Trigger>
-      <ContextMenu.Content>
+  <ContextMenu.Root>
+    <ContextMenu.Trigger>
+      {#snippet child({ props })}
+        {@render fileButton(fileRef?.path ?? "", props)}
+      {/snippet}
+    </ContextMenu.Trigger>
+    <ContextMenu.Content class="min-w-48">
+      {#if openRoute && openPath}
+        <FileOpenMenuItems route={openRoute} path={openPath} isFolder={isFolderRef} onSelect={openFile} />
+      {/if}
+      {#if canSaveFile}
         <ContextMenu.Item onSelect={saveFile}><Download /> Save file</ContextMenu.Item>
-      </ContextMenu.Content>
-    </ContextMenu.Root>
-  {:else}
-    {@render fileButton(fileRef.path)}
-  {/if}
+      {/if}
+      <ContextMenu.Item onSelect={copyFilePath}><Copy /> Copy path</ContextMenu.Item>
+    </ContextMenu.Content>
+  </ContextMenu.Root>
 {:else}
   {#snippet linkContents()}
     {#if webIcon}<span class="mr-[0.3em] inline-flex size-[0.85em] items-center justify-center align-[-0.125em] text-(--solus-text-primary) [&>svg]:block [&>svg]:size-full" aria-hidden="true">

@@ -56,7 +56,7 @@ describe('signed URLs for host media files', () => {
     await expect(createAssetUrl(undefined, { path: 'diagram.avif' }, { secret, now })).rejects.toThrow()
   })
 
-  test('downloads the exact checkout file and rejects a symlink that leaves it', async () => {
+  test('downloads the exact checkout file and keeps a guest inside the shared checkout', async () => {
     await writeFile(join(projectRoot, 'notes.md'), '# Notes')
     const { relativeUrl } = await createFileDownloadUrl(ctx, { path: 'notes.md', name: 'café.md' }, { scope: null, secret, now })
     const response = await serve(relativeUrl)
@@ -66,13 +66,32 @@ describe('signed URLs for host media files', () => {
     const outside = join(sandbox, 'outside.md')
     await writeFile(outside, 'outside')
     await symlink(outside, join(projectRoot, 'link.md'))
-    await expect(createFileDownloadUrl(ctx, { path: 'link.md' }, { scope: null, secret, now })).rejects.toThrow('outside')
+    await expect(createFileDownloadUrl(ctx, { path: 'link.md' }, { scope: projectRoot, secret, now })).rejects.toThrow('outside')
+    await expect(createFileDownloadUrl(ctx, { path: outside }, { scope: projectRoot, secret, now })).rejects.toThrow('outside')
     const restricted = join(projectRoot, 'allowed')
     await mkdir(restricted)
     await expect(createFileDownloadUrl(ctx, { path: 'notes.md' }, { scope: restricted, secret, now })).rejects.toThrow('outside')
   })
 
-  test('signs a linked checkout file only when the caller can read outside the checkout', async () => {
+  test('downloads a file an agent saved outside the checkout', async () => {
+    // WHY: a chat writes its result to ~/Downloads. The owner can already
+    // preview that file, so saving it must not be narrower.
+    const downloads = join(sandbox, 'Downloads')
+    await mkdir(downloads)
+    const path = join(downloads, 'layout.json')
+    await writeFile(path, '{"layers":[]}')
+    const { relativeUrl } = await createFileDownloadUrl(ctx, { path }, { scope: null, secret, now })
+    const response = await serve(relativeUrl)
+    expect(response.headers.get('content-disposition')).toContain('layout.json')
+    expect(await response.text()).toBe('{"layers":[]}')
+  })
+
+  test('a relative download path needs a project directory', async () => {
+    const chat = { session: { workingDirectory: '~' } } as IpcContext
+    await expect(createFileDownloadUrl(chat, { path: 'package.json' }, { scope: null, secret, now })).rejects.toThrow('project directory')
+  })
+
+  test('signs a linked checkout file only for a caller unbounded by a guest scope', async () => {
     const outside = join(sandbox, 'outside')
     await mkdir(outside)
     await writeFile(join(outside, 'external.txt'), 'linked contents')
@@ -83,7 +102,6 @@ describe('signed URLs for host media files', () => {
     expect(response.headers.get('content-disposition')).toContain('external.txt')
     expect(await response.text()).toBe('linked contents')
     await expect(createFileDownloadUrl(ctx, { path }, { scope: projectRoot, secret, now })).rejects.toThrow('outside')
-    await expect(createFileDownloadUrl(ctx, { path: join(outside, 'external.txt') }, { scope: null, secret, now })).rejects.toThrow('outside')
   })
 
   test('uses the current session worktree for a chat download', async () => {

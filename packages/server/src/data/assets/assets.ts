@@ -305,28 +305,23 @@ export function createPageAssetUrl(
  *  page's own document limits what it loads. */
 const PAGE_SECURITY_POLICY = 'sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox'
 
+/** A guest reaches only the shared checkout, as `readFilePreview` bounds it.
+ *  Every other caller already reads any host file over `readProjectFile`, so
+ *  a download is no wider than a preview: a file an agent saved to Downloads
+ *  saves as readily as one in the checkout. */
 async function mayDownloadFile(
-  target: string, path: string, root: string | null, checkout: string | null, scope: string | null, sessionId: string | undefined,
+  target: string, path: string, root: string | null, checkout: string | null, scope: string | null,
 ): Promise<boolean> {
+  if (scope === null) return true
+  if (!root || !scope || !isInsideRoot(root, target) || !isInsideRoot(scope, target)) return false
   const linkRoot = checkout && isInsideRoot(checkout, path) ? checkout : root
-  if (scope !== null) {
-    if (!root || !scope || !isInsideRoot(root, target) || !isInsideRoot(scope, target)) return false
-    if (!linkRoot || !isInsideRoot(linkRoot, path)) return true
-    const link = await resolveCheckoutLink(linkRoot, path, scope).catch(() => null)
-    return link?.target === target
-  }
-  if (root && isInsideRoot(root, target)) return true
-  if (linkRoot && isInsideRoot(linkRoot, path)) {
-    const link = await resolveCheckoutLink(linkRoot, path, null).catch(() => null)
-    if (link?.hasExternalParent && link.target === target) return true
-  }
-  const uploadRoot = sessionId ? await realpath(attachmentsRoot()).catch(() => null) : null
-  return !!sessionId && !!uploadRoot && target.startsWith(join(uploadRoot, uploadFolderName(sessionId)) + sep)
+  if (!isInsideRoot(linkRoot, path)) return true
+  const link = await resolveCheckoutLink(linkRoot, path, scope).catch(() => null)
+  return link?.target === target
 }
 
-/** Mint an attachment URL for a checked-out file or a file already uploaded
- * to the originating draft/session. Use the canonical path and bind the token
- * to its inode, as with uploaded attachments. */
+/** Mint an attachment URL for a host file the caller may read. Use the
+ * canonical path and bind the token to its inode, as with uploaded attachments. */
 export async function createFileDownloadUrl(
   ctx: IpcContext | undefined,
   request: Pick<AssetCreateUrlRequest, 'path' | 'name' | 'cwd'>,
@@ -335,6 +330,9 @@ export async function createFileDownloadUrl(
   const requestedPath = request.path
   if (!requestedPath || !ctx) throw new Error('The download needs a session file path.')
   const checkout = projectRootForRequest(ctx, request.cwd)
+  if (!checkout && !isAbsolute(requestedPath) && !requestedPath.startsWith('~')) {
+    throw new Error('The session has no project directory.')
+  }
   const root = checkout ? await realpath(checkout).catch(() => null) : null
   const path = resolvePreviewPath(requestedPath, checkout ?? undefined)
   const target = await realpath(path).catch(async (error) => {
@@ -344,9 +342,8 @@ export async function createFileDownloadUrl(
     return realpath(match)
   })
   const scope = options.scope ? await realpath(options.scope).catch(() => '') : options.scope
-  const sessionId = ctx.session.sessionId || ctx.session.draftId
-  if (!await mayDownloadFile(target, path, root, checkout, scope, sessionId)) {
-    throw new Error('This file is outside the checkout and session uploads.')
+  if (!await mayDownloadFile(target, path, root, checkout, scope)) {
+    throw new Error('This file is outside the shared checkout.')
   }
   const file = await stat(target)
   if (!file.isFile()) throw new Error('Only files can be downloaded.')
