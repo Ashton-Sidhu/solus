@@ -63,7 +63,7 @@ describe("the step list", () => {
       ["site", "next"],
     ]);
     expect(rows[1]?.title).toBe("Sign in");
-    expect(rows[2]?.detail).toBe("Only when your account has more than one.");
+    expect(rows[2]?.detail).toBe("The site agents use.");
   });
 
   it("folds each done step to one line with its fact", () => {
@@ -75,7 +75,7 @@ describe("the step list", () => {
       key: "signIn",
       state: "done",
       title: "Connected as ada@acme.com",
-      detail: "Signed in with OAuth",
+      detail: null,
     });
     expect(rows[2]).toMatchObject({ key: "site", state: "current", title: "Choose site" });
   });

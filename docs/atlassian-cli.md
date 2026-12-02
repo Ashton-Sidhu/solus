@@ -18,9 +18,10 @@ You can connect one method or both.
 3. **Install.** Solus downloads the CLI for the host's platform from Atlassian
    and compares its checksum with the one that Atlassian publishes. You install
    nothing by hand. The download is about 107 MB, once for the host.
-4. **Sign in.** Solus shows a code and opens Atlassian in your browser. Make
-   sure that Atlassian shows the same code, then approve. The code is good for
-   five minutes; "New code" gives another.
+4. **Sign in.** Solus opens Atlassian in your browser. Approve the sign-in
+   there. You type no code: the link carries it. Solus shows the code in small
+   text, so you can see that the request on the page is yours. The request is
+   good for five minutes; "New code" starts another.
 5. **Choose site.** If your account has more than one site, choose the one
    that agents use by default.
 6. **Choose tools.** Turn off a tool that agents must not use.

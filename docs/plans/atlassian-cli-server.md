@@ -659,6 +659,27 @@ The host does not open the browser; the client does (§6).
 - The done steps fold to one line each: "CLI 1.4.8 installed", "Connected as
   ada@acme.com", and the site.
 
+### 13.4a The look of a step (2 December 2026)
+
+The first build made the code the main thing of the sign-in and gave each
+state several loose rows. The person types no code, and the rows did not
+align. The rules now:
+
+- **The code is a small fact, not a step.** The sign-in shows one line, "Code
+  7KQ2-M4XD · Expires in 4:12", in secondary text. There is no code panel.
+- **One block for each state**, on the left edge of the step's text: at most
+  one status line or one main action, then one line of details and links.
+  No row with text at one end and a value at the other.
+- **One Cancel.** In the connect dialog it is the footer's. The server's row
+  and the connect card have no footer, so their step shows a quiet Cancel.
+- **Short text.** A step that explains itself by its title has no hint. The
+  connection method options have one short line each.
+- **The connected row** has four rows: Account (with the sign-in method as its
+  second line), Site, CLI, and Rovo commands.
+
+The mock-up "Atlassian CLI connect flow" shows the first build and is not
+changed.
+
 ### 13.5 Messages in a step
 
 A message of a step is a Solus callout (`ui/MarkdownAlert.svelte`), as the

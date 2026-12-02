@@ -1,4 +1,5 @@
 import { getWorkspaceContext, getSettingsContext, getClientShellContext, resourceAttachments } from '../../../contexts';
+import { openAgentConnect } from '../../../contexts/seats/agent-connection'
 import type { Attachment, Prompt, PromptDelivery, RunConfig, PluginCommandsResult } from '@solus/contracts/types';
 import type PromptEditor from '../../ui/PromptEditor.svelte';
 import { CODEX_SLASH_COMMANDS, SLASH_COMMANDS, slashCommandAppliesTo, type SlashCommand } from '../slash-commands';
@@ -54,6 +55,9 @@ interface ComposerCommandOptions {
   onSent?: () => void;
   editor: ReturnType<typeof PromptEditor> | null;
   refocusComposer: () => void;
+  /** The composer's agent is not connected for this person on its host: a
+   *  prompt opens the picker's connect panel instead of going, and stays. */
+  connectsFirst?: boolean;
 }
 
 /** Owns send, slash commands, history recall, and paste for one prompt target. */
@@ -387,18 +391,11 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
   ): boolean {
     const { isReadOnly, isConnecting, prompt, refocusComposer, pluginCommands, editor: composerEl } = getOptions();
     const inputText = prompt.text;
-    const { attachments, planRefs, workRefs, sessionRefs } = prompt;
+    const { attachments } = prompt;
     const providerSkills = [...pluginCommands.project, ...pluginCommands.global].filter(command => command.kind === 'skill');
     if (isReadOnly) return false;
     let text = inputText.trim();
-    if (
-      !text &&
-      attachments.length === 0 &&
-      planRefs.length === 0 &&
-      workRefs.length === 0 &&
-      sessionRefs.length === 0
-    )
-      return false;
+    if (!text && !promptHasMoreThanText(prompt)) return false;
     if (isConnecting) return false;
     // A prompt may go while its files upload: its turn waits for them
     // (`PromptDispatch`). A failed upload must be retried or removed first.
@@ -444,12 +441,22 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
       return false;
     }
     if (mcpPrompts?.startFromLine(text)) return false;
+    if (opensConnectInstead()) return false;
 
     return sendPrompt(text, {
       delivery,
       refocus: options.refocus,
       background: options.background,
     });
+  }
+
+  /** The host would refuse the turn: the picker's connect panel opens, and what was written stays. */
+  function opensConnectInstead(): boolean {
+    const { connectsFirst, targetTabId, draftId } = getOptions();
+    const sourceId = targetTabId ?? draftId;
+    if (!connectsFirst || !sourceId) return false;
+    openAgentConnect(sourceId);
+    return true;
   }
 
   function navigateHistory(delta: -1 | 1) {

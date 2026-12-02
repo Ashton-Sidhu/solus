@@ -47,6 +47,7 @@ let projectA: string
 let projectB: string
 let asked: string[]
 let forgotten: string[]
+let idleStopsChanged: string[]
 let profileRemoved: string[]
 let profileSaved: string[]
 let writes: InstanceType<typeof IntegrationWrites>
@@ -67,6 +68,7 @@ beforeEach(() => {
   mkdirSync(projectB)
   asked = []
   forgotten = []
+  idleStopsChanged = []
   profileRemoved = []
   profileSaved = []
   // The person reaches A and B; no other folder of the host.
@@ -74,7 +76,7 @@ beforeEach(() => {
   writes = new IntegrationWrites({
     store,
     events: { broadcast: () => 1 } as never,
-    gateway: { forget: (id: string) => { forgotten.push(id) }, invalidate: () => undefined },
+    gateway: { forget: (id: string) => { forgotten.push(id) }, invalidate: () => undefined, idleStopChanged: (id: string) => { idleStopsChanged.push(id) } },
     connections: { removeAllFor: () => undefined },
     oauth: {} as never,
     profile: { saved: async (_principal, integration) => { profileSaved.push(integration.name) }, removing: async (_principal, integration) => { profileRemoved.push(integration.name) } },
@@ -207,6 +209,21 @@ describe('MCP server tools', () => {
     expect(refused.ok).toBe(false)
     expect(refused.text).toContain('list_projects')
     expect(store.list('local', OWNER)[0]!.offInProjects).toBeUndefined()
+  })
+
+  test('an agent sets when a command stops without use: alone, and on a command only', async () => {
+    // WHY: only a command has a process on the host, and a stop time mixed with another change would hide which one failed.
+    await update(projectA, { name: 'browser', server: { command: 'browser-mcp' } })
+    expect((await update(projectA, { name: 'browser', server: { idle_stop: 30, enabled: true } })).ok).toBe(false)
+
+    const saved = await update(projectA, { name: 'browser', server: { idle_stop: 'never' } })
+    expect(saved.body).toMatchObject({ saved: 'browser', servers: [{ name: 'browser', idleStop: 'never' }] })
+    const [command] = store.list('local', OWNER)
+    expect(command?.idleStop).toBe('never')
+    expect(idleStopsChanged).toEqual([command!.id])
+
+    await update(projectA, { name: 'docs', server: { url: fake.keyedMcpUrl, auth: 'none' } })
+    expect((await update(projectA, { name: 'docs', server: { idle_stop: 5 } })).ok).toBe(false)
   })
 
   test('mixed fields are refused before anything is written', async () => {

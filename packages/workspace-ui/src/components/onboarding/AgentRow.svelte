@@ -1,8 +1,9 @@
 <script lang="ts">
   /**
    * One provider in the Agents step: the 20 px mark slot, its name and a line
-   * when there is something to say, and the 120 px trailing slot with its status
-   * or action. A sign-in
+   * when there is something to do or a failure to read, and the 120 px trailing
+   * slot with its status as an icon (its words for a screen reader only) or its
+   * action. A sign-in
    * that waits on the browser expands under the row.
    */
   import type { Snippet } from "svelte";
@@ -34,14 +35,14 @@
     {#if trailing.kind === "action"}
       <Button variant="outline" size="sm" class="h-7.5 rounded-md px-3 text-[13px] font-medium" onclick={onaction}>{trailing.text}</Button>
     {:else if trailing.kind === "busy"}
-      <SpinnerIcon size={trailing.iconOnly ? 16 : 13} class="animate-spin text-(--solus-text-tertiary) motion-reduce:animate-none" aria-hidden="true" />
-      <span class={trailing.iconOnly ? "sr-only" : "text-(--solus-text-tertiary)"}>{trailing.text}</span>
+      <SpinnerIcon size={16} class="animate-spin text-(--solus-text-tertiary) motion-reduce:animate-none" aria-hidden="true" />
+      <span class="sr-only">{trailing.text}</span>
     {:else if trailing.kind === "waiting"}
-      <WaitingIcon size={13} class="text-(--solus-text-tertiary)" aria-hidden="true" />
-      <span class={trailing.iconOnly ? "sr-only" : "text-(--solus-text-secondary)"}>{trailing.text}</span>
+      <WaitingIcon size={16} class="text-(--solus-text-tertiary)" aria-hidden="true" />
+      <span class="sr-only">{trailing.text}</span>
     {:else}
-      <CheckIcon size={trailing.iconOnly ? 16 : 13} strokeWidth={2.8} class="text-(--solus-status-live)" aria-hidden="true" />
-      <span class={trailing.iconOnly ? "sr-only" : "text-(--solus-status-live)"}>{trailing.text}</span>
+      <CheckIcon size={16} strokeWidth={2.8} class="text-(--solus-status-live)" aria-hidden="true" />
+      <span class="sr-only">{trailing.text}</span>
     {/if}
   </div>
 </div>

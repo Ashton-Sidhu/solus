@@ -1,6 +1,9 @@
 <script lang="ts">
   import { checkoutGit, checkoutPlace, pendingClone, isNewChat } from "../../contexts/workspace/run-location";
-  import { agentForProject, agentProjectInstance } from "@solus/contracts/provider-instance-models";
+  import { agentForProject, agentProjectInstance, needsOnlyConnection } from "@solus/contracts/provider-instance-models";
+  import { seatProviderOf } from "../../contexts/seats/seats.store.svelte";
+  import { OPEN_AGENT_CONNECT_EVENT } from "../../contexts/seats/agent-connection";
+  import ConnectAgentPanel from "../seats/ConnectAgentPanel.svelte";
   import { isModelPickerAgentVisible } from "@solus/client-core/model-picker-agents";
   import { hosts } from "../../contexts/hosts/hosts.svelte";
   import { tick, untrack } from "svelte";
@@ -13,6 +16,7 @@
     Check as CheckIcon,
     Code as CodeIcon,
     FileText as ModelMarkIcon,
+    Lock as LockIcon,
     Sparkles as SparklesIcon,
     Zap as LightningIcon,
   } from "@lucide/svelte";
@@ -178,7 +182,14 @@
   const modelMeta = $derived(
     metadata[activeAgent] ?? (policyHostId || detached ? null : agentContext.activeMetadata),
   );
-  const modelUnavailable = $derived(!!policyHostId && modelMeta?.available !== true);
+  // An agent whose only lack is the person's connection keeps its models: the
+  // chip still names them, and the menu shows its connect panel instead. Only
+  // the host's own answer shows the panel, so a cached one never flashes it.
+  const connectsAgent = $derived(!!modelMeta && needsOnlyConnection(modelMeta));
+  const connectProvider = $derived(
+    !modelOnly && connectsAgent && !!policyHostId && (!!agents || catalogMachine?.state === "ready") ? seatProviderOf(activeAgent) : null,
+  );
+  const modelUnavailable = $derived(!!policyHostId && modelMeta?.available !== true && !connectsAgent);
   const modelUnavailableReason = $derived(
     catalogMachine?.state === "loading" ? "Loading providers…"
       : catalogMachine && catalogMachine.state !== "ready" ? "Could not load providers for this host."
@@ -286,7 +297,7 @@
     modelUnavailable ? [] : hoveredModelId ? reasoningLevelsFor(activeAgent, hoveredModelId, modelMeta) : reasoningLevels,
   );
   const showsFastMode = $derived(
-    !modelUnavailable && allowFastMode && isCodex && supportsFastModeFor(activeAgent, isAuto ? defaultModel : currentModelId, modelMeta),
+    !modelUnavailable && !connectProvider && allowFastMode && isCodex && supportsFastModeFor(activeAgent, isAuto ? defaultModel : currentModelId, modelMeta),
   );
   const showsFooter = $derived(
     !modelOnly && (allowPermissionMode || canRoute || (allowFastMode && offersFastMode(agentRows.map((agent) => agent.id), metadata))),
@@ -524,6 +535,27 @@
       window.removeEventListener("solus:toggle-session-settings-picker", handler);
   });
 
+  // The composer's "Connect to send" opens this picker on its connect panel.
+  $effect(() => {
+    const handler = (event: Event) => {
+      const sourceId = event instanceof CustomEvent ? event.detail?.sourceId : undefined;
+      if (!sourceId || sourceId !== (tabId ?? draftId)) return;
+      if (triggerEl && triggerEl.offsetParent === null) return;
+      open = true;
+    };
+    window.addEventListener(OPEN_AGENT_CONNECT_EVENT, handler);
+    return () => window.removeEventListener(OPEN_AGENT_CONNECT_EVENT, handler);
+  });
+
+  // Connected while the panel had the focus: the panel goes, and the focus goes
+  // to the model the agent lands on, so the picker keeps the keyboard.
+  let hadConnectPanel = false;
+  $effect(() => {
+    const shows = !!connectProvider;
+    if (hadConnectPanel && !shows && open) void tick().then(() => focusPickerRow("open"));
+    hadConnectPanel = shows;
+  });
+
   $effect(() => {
     const handler = (event: Event) => {
       const detail = event instanceof CustomEvent ? event.detail : undefined;
@@ -671,22 +703,29 @@
              disabled row takes no pointer. -->
         <DropdownMenu.RadioGroup value={activeAgent} aria-label="Agent" class="flex w-12 shrink-0 flex-col items-center gap-1 rounded-l-[inherit] bg-(--solus-menu-rail-bg) p-1.5">
           {#each agentRows as agent (agent.id)}
+            <!-- A disabled row takes no pointer, so its reason sits on a wrapper.
+                 An agent to connect is not disabled: its lock says so. -->
             <span class="block" title={agent.enabled ? agent.label : agent.reason}>
               <DropdownMenu.RadioItem
                 value={agent.id}
                 disabled={!agent.enabled}
-                aria-label={agent.label}
+                aria-label={agent.locked ? `${agent.label}, not connected` : agent.label}
                 data-picker-column="rail"
                 data-picker-value={agent.id}
                 closeOnSelect={pickClosesModelPicker("agent")}
                 onSelect={() => selectAgent(agent.id)}
                 onfocus={() => { hoveredModelId = null; hoveredLevel = null; }}
                 onpointerenter={() => { hoveredModelId = null; hoveredLevel = null; }}
-                class="size-9 justify-center p-0 data-[state=checked]:bg-(--solus-surface-hover) [&_[data-slot=dropdown-menu-radio-item-indicator]]:hidden"
+                class="relative size-9 justify-center p-0 data-[state=checked]:bg-(--solus-surface-hover) [&_[data-slot=dropdown-menu-radio-item-indicator]]:hidden"
               >
                 <span class="flex size-4.5 shrink-0 items-center justify-center [&_svg]:size-4.5 {agent.id === activeAgent ? (agent.id === 'codex' ? '' : 'text-(--solus-accent)') : 'opacity-55 grayscale'}" aria-hidden="true">
                   {@render agentMark(agent.id, "currentColor")}
                 </span>
+                {#if agent.locked}
+                  <span class="absolute right-0.5 bottom-0.5 flex size-3.5 items-center justify-center rounded-full bg-white text-neutral-600 shadow-[0_0_0_1px_var(--solus-menu-hairline)]" aria-hidden="true">
+                    <LockIcon size={9} strokeWidth={2.6} />
+                  </span>
+                {/if}
               </DropdownMenu.RadioItem>
             </span>
           {/each}
@@ -702,6 +741,11 @@
            inside it), so columns that outgrew the cap would push the footer
            out below the popup's edge. -->
       <div class={cn("flex min-h-0 items-stretch", !modelOnly && "min-h-[min(20rem,calc(var(--bits-dropdown-menu-content-available-height)-4rem))]")}>
+      {#if connectProvider && policyHostId}
+        <!-- Not connected for this person here: the connect stands in place of
+             the models and levels it would unlock (design E2). -->
+        <ConnectAgentPanel serverId={policyHostId} provider={connectProvider} agentLabel={agentName} modelLabels={modelSections.current.map((model) => model.label)} />
+      {:else}
       <!-- Beside the Reasoning column the model list takes no height of its
            own: it scrolls inside the column's reserved height, so opening the
            legacy list or switching agent never resizes the popup. -->
@@ -879,6 +923,7 @@
             {/each}
           </DropdownMenu.RadioGroup>
         </div>
+      {/if}
       {/if}
     </div>
     {#if showsFooter}

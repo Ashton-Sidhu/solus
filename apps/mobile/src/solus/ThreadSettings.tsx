@@ -1,4 +1,6 @@
-import { agentProjectInstance } from "@solus/contracts/provider-instance-models";
+import { agentProjectInstance, needsOnlyConnection } from "@solus/contracts/provider-instance-models";
+import { seatProviderSchema } from "@solus/contracts/seats";
+import { AGENT_LABELS } from "@solus/contracts/types";
 import { isTaskFolderPath } from "@solus/contracts/codebases";
 import { useSyncExternalStore } from "react";
 import {
@@ -77,10 +79,26 @@ function Picker({
     ? meta.run.projectRoot
     : meta.run.workingDirectory;
   const host = useModelPickerHost(params.environmentId, cwd);
+  // A phone offers what it can use: an agent missing for any reason other than
+  // this person's connection is left out, unless the session already runs it.
   const agents = (host.agents ?? meta.runOptions.agents ?? []).filter(
     (agent) =>
-      isModelPickerAgentVisible(agent.id, __DEV__) && !controller.policy.providerDenial(agent.id),
+      isModelPickerAgentVisible(agent.id, __DEV__) && !controller.policy.providerDenial(agent.id) &&
+      (agent.available !== false || needsOnlyConnection(agent) || agent.id === provider),
   );
+  // Not connected here: its models stay selectable, and the section offers the
+  // seat sign-in `/login` runs, shown in the conversation (design E2).
+  const connectAction = (agentId: string) => {
+    const seat = seatProviderSchema.safeParse(agentId);
+    if (!seat.success || !controller.mayDrive) return undefined;
+    return {
+      label: `Connect ${AGENT_LABELS[seat.data]}`,
+      onPress: () => {
+        navigation.goBack();
+        void controller.auth.run({ kind: "login", provider: seat.data }, meta.run.workingDirectory);
+      },
+    };
+  };
   const defaults = solus.personal.runSettings();
   const groups = agents.map((agent) => {
     const group = solusModelGroup(
@@ -88,11 +106,13 @@ function Picker({
       defaults,
       agentProjectInstance(agent, cwd),
     );
+    const connects = needsOnlyConnection(agent);
     return {
       ...group,
       statusNotice: agent.unavailableReason ?? host.providerNotice(agent.id),
+      noticeAction: connects ? connectAction(agent.id) : undefined,
       models:
-        agent.available === false
+        agent.available === false && !connects
           ? []
           : group.models.filter(
               (model) =>

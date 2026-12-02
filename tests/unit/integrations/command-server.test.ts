@@ -6,6 +6,8 @@ import {
   COMMAND_ADMIN_ONLY,
   commandLineText,
   commandProcessStatus,
+  IDLE_STOP_CHOICES,
+  idleStopChoiceText,
   parseEnvNames,
   suggestedCommandName,
   type CommandProcessInput,
@@ -19,7 +21,7 @@ import { FoundServerLabels } from '@solus/contracts/integrations/found-server-la
 
 const capabilities = { prompts: false, resources: false, resourceSubscribe: false, tasks: false }
 const facts = (process: IntegrationFacts['process'], era: IntegrationFacts['era'] = null): IntegrationFacts => ({ era, instructions: null, capabilities, process })
-const input = (patch: Partial<CommandProcessInput>): CommandProcessInput => ({ facts: undefined, isStarting: false, mayRunCommands: true, needsValues: false, ...patch })
+const input = (patch: Partial<CommandProcessInput>): CommandProcessInput => ({ facts: undefined, isStarting: false, mayRunCommands: true, needsValues: false, idleStop: undefined, ...patch })
 const view = (patch: Partial<CommandProcessInput>) => {
   const status = commandProcessStatus(input(patch))
   return { state: status.state, label: status.label, actions: status.actions.map((action) => action.label) }
@@ -35,7 +37,7 @@ describe('the process state of a command', () => {
     expect(view({ facts: facts({ state: 'stopped', message: 'Files stopped by itself.' }, 'modern') })).toEqual({ state: 'ended', label: 'Stopped by itself', actions: ['Start again', 'Test again'] })
     // The host says why a process that ran stopped; the row says it too.
     expect(view({ facts: facts({ state: 'stopped', stopReason: 'stop' }, 'modern') })).toEqual({ state: 'stopped', label: 'Stopped', actions: ['Start and test', 'Test again'] })
-    expect(commandProcessStatus(input({ facts: facts({ state: 'stopped', stopReason: 'idle' }, 'modern') })).detail).toBe('It stopped after 10 minutes without use. The next use starts it again.')
+    expect(commandProcessStatus(input({ facts: facts({ state: 'stopped', stopReason: 'idle' }, 'modern') })).detail).toBe('It stopped because nothing used it. The next use starts it again.')
     expect(commandProcessStatus(input({ facts: facts({ state: 'stopped', stopReason: 'limit' }, 'modern') })).detail).toContain('to make room for another command')
     expect(view({ facts: facts({ state: 'failed', message: 'It ended 3 times.' }) })).toEqual({ state: 'failed', label: 'Failed', actions: ['Start again'] })
     expect(view({ facts: facts({ state: 'failed', message: '`npx` is not installed on this host.', startFailure: 'not-installed' }) })).toEqual({ state: 'not-installed', label: 'Not installed', actions: ['Start again'] })
@@ -52,6 +54,16 @@ describe('the process state of a command', () => {
     expect(commandProcessStatus(input({ facts: facts({ state: 'stopped', stopReason: 'stop' }, 'modern') })).tone).toBe('muted')
     expect(view({ facts: facts({ state: 'stopped' }), needsValues: true }).label).toBe('Not started')
     expect(view({ facts: facts({ state: 'stopped', stopReason: 'idle' }, 'modern'), mayRunCommands: false }).label).toBe('Stopped')
+  })
+
+  test('the details say the stop time of the record', () => {
+    // WHY: a person who sets a command to never stop, or to stop sooner, must see that setting where the state shows.
+    const running = (idleStop: CommandProcessInput['idleStop']) => commandProcessStatus(input({ facts: facts({ state: 'running' }, 'modern'), idleStop })).detail
+    expect(running(undefined)).toBe('It stops after 10 minutes without use.')
+    expect(running(60)).toBe('It stops after 1 hour without use.')
+    expect(running('never')).toBe('It keeps running until you press Stop.')
+    expect(commandProcessStatus(input({ facts: facts({ state: 'stopped' }, 'legacy'), idleStop: 5 })).detail).toBe('It stops after 5 minutes without use. The next use starts it again.')
+    expect(IDLE_STOP_CHOICES.map(idleStopChoiceText)).toEqual(['After 5 minutes', 'After 10 minutes', 'After 30 minutes', 'After 1 hour', 'Never'])
   })
 
   test('a start that runs offers Cancel, which stops the process', () => {

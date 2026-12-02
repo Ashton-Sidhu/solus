@@ -28,14 +28,14 @@
   <span class="flex min-w-0 flex-1 flex-col gap-px">
     <span class="truncate text-[14px] leading-5 font-medium text-(--solus-text-primary)">
       {#if link.phase === "checking"}
-        Checking link code…
+        {directoryHost}<span class="sr-only">, checking the link code</span>
       {:else}
         {account?.email ?? "Solus Cloud did not name the account"}
       {/if}
     </span>
     <span class="truncate text-[13px] leading-4.5 text-(--solus-text-tertiary)">
       {#if link.phase === "checking"}
-        Reading account details from {directoryHost}
+        <span class="inline-block h-2.5 w-36 rounded-full bg-(--wash-2) align-middle" aria-hidden="true"></span>
       {:else}
         {account ? (account.organizationName ?? "Your personal account") : `The code is from ${directoryHost}`}
       {/if}

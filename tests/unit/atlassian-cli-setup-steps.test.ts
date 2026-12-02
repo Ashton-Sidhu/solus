@@ -38,7 +38,7 @@ describe('the steps of a setup', () => {
   test('a done step folds to one line that says what it has', () => {
     const steps = cliSetupSteps(setup({ install: installed, signIn: { state: 'done', method: 'apiToken', account: 'ada@acme.com' }, site: { state: 'done', site: ACME, sites: [ACME] } }), { hostLabel: 'MacBook Pro' })
     expect(steps.map((step) => step.title)).toEqual(['CLI 1.4.8 installed', 'Connected as ada@acme.com', 'acme.atlassian.net'])
-    expect(steps.map((step) => step.hint)).toEqual(['On MacBook Pro.', 'Signed in with an API token.', 'Acme'])
+    expect(steps.map((step) => step.hint)).toEqual(['On MacBook Pro', 'With an API token', 'Acme'])
     expect(openCliStep(steps)).toBeNull()
   })
 

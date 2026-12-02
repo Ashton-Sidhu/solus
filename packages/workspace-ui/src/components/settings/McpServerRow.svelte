@@ -46,6 +46,7 @@
   import McpCommandLine from "./McpCommandLine.svelte";
   import McpCommandActions from "./McpCommandActions.svelte";
   import McpCommandProcess from "./McpCommandProcess.svelte";
+  import McpIdleStopField from "./McpIdleStopField.svelte";
   import McpAuthWordsField from "./McpAuthWordsField.svelte";
   import StepRail from "../steps/StepRail.svelte";
   import AtlassianCliConnection from "./atlassian-cli/AtlassianCliConnection.svelte";
@@ -141,11 +142,12 @@
   const mayRunCommands = $derived(hosts.get(serverId)?.me.may("host.admin") ?? true);
   const processStatus = $derived(hostState?.processes.statusOf(integration, connection, mayRunCommands) ?? null);
   /** The row's short state: a command's process, or that a loopback server does not run, else the sign-in. */
-  const rowStatus = $derived<{ text: string; tone: "ready" | "muted" | "attention" | "error" }>(isOff
+  // A running command shows its icon alone: the word adds nothing to the green check.
+  const rowStatus = $derived<{ text: string; tone: "ready" | "muted" | "attention" | "error"; isIconOnly?: boolean }>(isOff
     ? { text: "Off", tone: "muted" }
     : cliStatus ? cliStatus
     : processStatus && (status.tone === "ready" || !status.canConnect)
-    ? { text: processStatus.label, tone: processStatus.tone }
+    ? { text: processStatus.label, tone: processStatus.tone, isIconOnly: processStatus.state === "running" }
     : isNotRunning && (status.tone === "ready" || !status.canConnect)
       ? { text: NOT_RUNNING_LABEL, tone: "muted" }
       : { text: status.text, tone: status.tone });
@@ -354,12 +356,12 @@
         <span class="flex min-w-0 items-center gap-2">
           <span class="truncate text-workspace-chrome leading-5 font-medium text-foreground">{integration.name}</span>
           <!-- The state sits beside the name, so it reads with the server it names. -->
-          <span class="flex max-w-[50%] shrink-0 items-center gap-1.5 overflow-hidden text-chrome-dense leading-5 {rowStatus.tone === 'error' ? 'text-(--solus-status-error)' : rowStatus.tone === 'attention' ? 'text-(--solus-status-permission)' : 'text-muted-foreground'}">
+          <span title={rowStatus.isIconOnly ? rowStatus.text : undefined} class="flex max-w-[50%] shrink-0 items-center gap-1.5 overflow-hidden text-chrome-dense leading-5 {rowStatus.tone === 'error' ? 'text-(--solus-status-error)' : rowStatus.tone === 'attention' ? 'text-(--solus-status-permission)' : 'text-muted-foreground'}">
             {#if rowStatus.tone === "ready"}<CircleCheck size={14} class="shrink-0 text-(--solus-status-complete)" aria-hidden="true" />
             {:else if rowStatus.tone === "error"}<CircleX size={14} class="shrink-0" aria-hidden="true" />
             {:else if rowStatus.tone === "attention"}<CircleAlert size={14} class="shrink-0" aria-hidden="true" />
             {:else}<CirclePause size={14} class="shrink-0" aria-hidden="true" />{/if}
-            <span class="truncate">{rowStatus.text}</span>
+            <span class={rowStatus.isIconOnly ? "sr-only" : "truncate"}>{rowStatus.text}</span>
           </span>
         </span>
         <!-- Open, a command's line shows in full below, so the header shows its name and state alone. -->
@@ -462,6 +464,7 @@
         <div class="flex min-w-0 flex-col gap-3 py-3.5">
           {@render command()}
           <McpCommandProcess {serverId} {integration} {mayRunCommands} inCard />
+          <McpIdleStopField {serverId} {integration} isDisabled={!mayRunCommands || !canEdit || isBusy || isOffline} />
         </div>
       {/if}
       {#if showsSetupSteps}

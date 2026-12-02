@@ -86,7 +86,7 @@
               <!-- The page's own field look (CodeStep's search): the shared form fill is white on this white page, with no edge at rest. -->
               <Input bind:value={codes[agent]} disabled={isChecking} placeholder="Paste code" aria-label="{row.label} sign-in code" class="h-8.5 flex-1 rounded-md border border-border bg-transparent px-3 text-[13px] text-(--solus-text-primary) placeholder:text-(--solus-text-tertiary) focus-visible:border-ring focus-visible:ring-0" autocomplete="off" spellcheck={false} />
               <Button type="submit" variant="outline" disabled={isChecking} class="h-8.5 gap-1.5 rounded-md px-3 text-[13px]">
-                {#if isChecking}<SpinnerIcon size={13} class="animate-spin motion-reduce:animate-none" />Checking…{:else}Connect{/if}
+                {#if isChecking}<SpinnerIcon size={13} class="animate-spin motion-reduce:animate-none" aria-hidden="true" /><span class="sr-only">Checking</span>{:else}Connect{/if}
               </Button>
             </form>
           {/if}

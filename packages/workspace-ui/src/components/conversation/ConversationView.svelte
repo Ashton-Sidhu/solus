@@ -43,7 +43,6 @@
   import SeatConnectCard from "../seats/SeatConnectCard.svelte";
   import TurnRefusalCard from "../connections/TurnRefusalCard.svelte";
   import { turnRefusalStore } from "../../contexts/connections/turn-refusal.store.svelte";
-  import SeatNeededNotice from "../seats/SeatNeededNotice.svelte";
   import AgentAuthCard from "../seats/AgentAuthCard.svelte";
   import ComposingLine from "../presence/ComposingLine.svelte";
   import QueuedPromptGroup from "./queued/QueuedPromptGroup.svelte";
@@ -1082,11 +1081,9 @@
           {#if turnRefusalStore.visibleFor(runHost(sess.run), sess.id)}
             <TurnRefusalCard tabId={tab.id} />
           {/if}
+          <!-- Before a send, the composer's Send connects the reader's seat (`ConnectToSendButton`). -->
           {#if seatsStore.visibleFor(runHost(sess.run), sess.id)}
             <SeatConnectCard />
-          {:else if runHost(sess.run)}
-            <!-- Before they send: the reader's seat for this agent on this host. -->
-            <SeatNeededNotice serverId={runHost(sess.run)} provider={sess.run.provider} turnRunning={isTurnLive} />
           {/if}
           <!-- A sign-in this conversation asked for with /design-login or /mcp login. -->
           {#if agentAuthStore.visibleFor(runHost(sess.run), sess.id)}

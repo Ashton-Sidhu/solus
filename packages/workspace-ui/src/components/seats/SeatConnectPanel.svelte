@@ -7,6 +7,7 @@
   import type { SeatProvider } from "@solus/contracts/seats";
   import { seatsStore } from "../../contexts/seats/seats.store.svelte";
   import { cloudAgentSeatsStore as cloudSeats, usesCloudAgentSeats } from "../../contexts/seats/cloud-agent-seats.store.svelte";
+  import { ExternalLink as ExternalLinkIcon } from "@lucide/svelte";
   import { Button } from "../ui/button";
   import { Input } from "../ui/input";
   import SignInSteps from "./SignInSteps.svelte";
@@ -22,9 +23,12 @@
     compact?: boolean;
     /** `/login`: a connected seat also offers a new sign-in over it. */
     signInAgain?: boolean;
+    /** The model picker's connect panel: its sign-in words on a dark button that
+     *  says it opens a browser, and "Paste a token" beside it. */
+    signInLabel?: string;
   }
 
-  let { serverId, provider, autofocus = false, compact = false, signInAgain = false }: Props = $props();
+  let { serverId, provider, autofocus = false, compact = false, signInAgain = false, signInLabel }: Props = $props();
 
   const label = $derived(seatLabel(provider));
   const cloud = $derived(usesCloudAgentSeats(serverId));
@@ -50,9 +54,15 @@
 
 <div class="flex flex-col gap-2">
   {#if cloud}
-    <Button size="sm" variant={compact ? "ghost" : "outline"} class="pointer-coarse:min-h-11" onclick={() => cloudSeats.connect()}>
-      {cloudSeats.connected(provider) ? "Manage cloud connection" : `Connect ${label}`}
-    </Button>
+    {#if signInLabel}
+      <Button class="self-start bg-foreground text-background hover:bg-foreground/85 pointer-coarse:min-h-11" onclick={() => cloudSeats.connect()}>
+        <ExternalLinkIcon aria-hidden="true" />{signInLabel}
+      </Button>
+    {:else}
+      <Button size="sm" variant={compact ? "ghost" : "outline"} class="pointer-coarse:min-h-11" onclick={() => cloudSeats.connect()}>
+        {cloudSeats.connected(provider) ? "Manage cloud connection" : `Connect ${label}`}
+      </Button>
+    {/if}
   {:else if status?.state === "connecting" && verification}
     <SignInSteps
       {label}
@@ -70,17 +80,24 @@
       {autofocus}
     />
   {:else if action !== "disconnect" || signInAgain}
-    <div class="flex flex-wrap items-center gap-2">
-      <Button size="sm" variant={compact ? "ghost" : action === "switch" ? "outline" : "default"} class="pointer-coarse:min-h-11" disabled={busy} onclick={() => void seatsStore.connect(serverId, provider)}>
-        {busy ? "Starting…" : action === "disconnect" ? "Sign in again" : action === "switch" ? "Switch account" : action === "reconnect" ? `Reconnect ${label}` : `Connect ${label}`}
-      </Button>
+    <div class="flex flex-wrap items-center {signInLabel ? 'gap-3' : 'gap-2'}">
+      {#if signInLabel}
+        <!-- The relayed sign-in opens the provider's page in this device's browser. -->
+        <Button class="bg-foreground text-background hover:bg-foreground/85 pointer-coarse:min-h-11" disabled={busy} onclick={() => void seatsStore.connect(serverId, provider)}>
+          <ExternalLinkIcon aria-hidden="true" />{busy ? "Starting…" : action === "reconnect" ? `Reconnect ${label}` : signInLabel}
+        </Button>
+      {:else}
+        <Button size="sm" variant={compact ? "ghost" : action === "switch" ? "outline" : "default"} class="pointer-coarse:min-h-11" disabled={busy} onclick={() => void seatsStore.connect(serverId, provider)}>
+          {busy ? "Starting…" : action === "disconnect" ? "Sign in again" : action === "switch" ? "Switch account" : action === "reconnect" ? `Reconnect ${label}` : `Connect ${label}`}
+        </Button>
+      {/if}
       <button
         type="button"
-        class="rounded-md text-xs text-(--solus-text-tertiary) hover:text-(--solus-text-secondary) focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11"
+        class="rounded-md text-(--solus-text-tertiary) hover:text-(--solus-text-secondary) focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11 {signInLabel ? '' : 'text-xs'}"
         aria-expanded={showToken}
         onclick={() => (showToken = !showToken)}
       >
-        {showToken ? "Use browser sign-in" : compact ? "More options" : "Paste a token instead"}
+        {showToken ? "Use browser sign-in" : signInLabel ? "Paste a token" : compact ? "More options" : "Paste a token instead"}
       </button>
     </div>
     {#if showToken}

@@ -54,6 +54,10 @@
   } from "../browser/lib/annotation-attachment";
   import DeferredPromptEditor from "../ui/DeferredPromptEditor.svelte";
   import RecordingControls from "./RecordingControls.svelte";
+  import ConnectToSendButton from "../seats/ConnectToSendButton.svelte";
+  import { agentNeedsConnection } from "../../contexts/seats/agent-connection";
+  import { sendsOrConnects } from "@solus/client-core/agent-connection";
+  import { seatProviderOf } from "../../contexts/seats/seats.store.svelte";
   import { fileDrag } from "../../lib/file-drag";
   import { fileMentionTarget } from "../conversation/lib/markdown-text";
   import { dictation } from "../../lib/dictation.svelte";
@@ -358,6 +362,13 @@
   /** The composer card, which the idle fold measures. */
   let composerRootEl = $state<HTMLElement | null>(null);
 
+  // The host says this person has not connected the composer's agent there:
+  // Send connects first (design D1). A steer runs on the running turn's seat.
+  const agentHost = $derived(run ? runHost(run) : undefined);
+  const connectAgent = $derived(
+    sendsOrConnects({ needsConnection: agentNeedsConnection(agentHost, activeProvider, composerCwd), isBusy }) === "connect" ? seatProviderOf(activeProvider) : null,
+  );
+
   // ─── Voice recorder ───
 
   const voice = dictation;
@@ -365,7 +376,7 @@
   const commands = useComposerCommands(() => ({
     isReadOnly, suggestsOnly: composerMode === "suggest", isConnecting, isTouch, run, prompt, sessionId, targetTabId,
     draftId, composerCwd, pluginCommands, onDispatch, onDispatchInBackground,
-    onSent, editor: composerEl, refocusComposer,
+    onSent, editor: composerEl, refocusComposer, connectsFirst: !!connectAgent,
   }));
   const { handleSend, handleSolusCommand, attachResource, stopRun, handleKeyDown, handleEditorChange, handlePaste } = commands;
 
@@ -974,7 +985,9 @@
        bar sends without taking the keyboard, so the bar stays folded. While the
        sidebar's sky shows, Send wears its scene, muted until there is something
        to send (`[data-send-sky]` in workspace.css). -->
-  {#if voiceControlState !== "recording" || stopsRun}
+  {#if connectAgent && agentHost && (targetTabId ?? draftId)}
+    <ConnectToSendButton serverId={agentHost} provider={connectAgent} sourceId={(targetTabId ?? draftId)!} />
+  {:else if voiceControlState !== "recording" || stopsRun}
     <TooltipUI.Root>
       <TooltipUI.Trigger>
         {#snippet child({ props: tooltipProps })}

@@ -55,16 +55,34 @@ export const draftImageCanvas = `<!doctype html>
       for (let index = 1; index < mark.points.length; index++) context.lineTo(...mark.points[index]);
     }
   }
+  // A label is a white note with dark text, as on desktop and web. Its measures are for a 15px font.
+  const labelBox = size => ({paddingX: size * 2 / 3, height: size * 2, radius: size * 0.4});
   function paint(context, mark) {
     context.strokeStyle = context.fillStyle = mark.color;
     context.lineCap = context.lineJoin = 'round';
     if (mark.kind === 'text') {
-      context.font = '600 ' + mark.size + 'px sans-serif';
-      context.textBaseline = 'top';
-      context.lineWidth = mark.size * 0.15;
-      context.strokeStyle = mark.color === '#000000' ? '#ffffff' : '#111111';
-      context.strokeText(mark.text, ...mark.point, mark.width);
-      context.fillText(mark.text, ...mark.point, mark.width);
+      const {paddingX, height, radius} = labelBox(mark.size);
+      const [x, y] = mark.point;
+      const pixel = mark.size / 15;
+      context.save();
+      context.shadowColor = 'rgba(0,0,0,0.18)';
+      context.shadowBlur = 6 * pixel;
+      context.shadowOffsetY = 2 * pixel;
+      context.fillStyle = '#ffffff';
+      context.beginPath();
+      context.roundRect(x, y, mark.width, height, radius);
+      context.fill();
+      context.shadowColor = 'transparent';
+      context.lineWidth = pixel;
+      context.strokeStyle = 'rgba(0,0,0,0.12)';
+      context.beginPath();
+      context.roundRect(x + pixel / 2, y + pixel / 2, mark.width - pixel, height - pixel, radius);
+      context.stroke();
+      context.font = '500 ' + mark.size + 'px sans-serif';
+      context.textBaseline = 'middle';
+      context.fillStyle = '#1c1917';
+      context.fillText(mark.text, x + paddingX, y + height / 2, mark.width - paddingX * 2);
+      context.restore();
     } else {
       context.lineWidth = mark.width;
       path(context, mark);
@@ -89,7 +107,7 @@ export const draftImageCanvas = `<!doctype html>
     if (mark.kind === 'text') {
       const [left, top] = mark.point;
       return x >= left - tolerance && x <= left + mark.width + tolerance &&
-        y >= top - tolerance && y <= top + mark.size + tolerance;
+        y >= top - tolerance && y <= top + labelBox(mark.size).height + tolerance;
     }
     path(context, mark);
     context.lineWidth = mark.width + tolerance * 2;
@@ -99,7 +117,7 @@ export const draftImageCanvas = `<!doctype html>
     if (gesture || labelPoint || event.button !== 0 || !image.naturalWidth) return;
     const anchor = point(event);
     if (tool === 'text') {
-      labelPoint = {anchor, color, size: 20 * scale()};
+      labelPoint = {anchor, size: 15 * scale()};
       send('label');
     } else if (tool === 'erase') {
       const target = marks.slice().reverse().find(mark => hit(mark, anchor));
@@ -154,16 +172,17 @@ export const draftImageCanvas = `<!doctype html>
       case 'color': color = value; break;
       case 'label': {
         if (!labelPoint) break;
-        const {anchor, color, size} = labelPoint;
+        const {anchor, size} = labelPoint;
         labelPoint = undefined;
         const text = value.trim();
         if (!text) break;
-        context.font = '600 ' + size + 'px sans-serif';
-        const padding = Math.min(size * 0.2, canvas.width / 4, canvas.height / 4);
-        const width = Math.min(context.measureText(text).width, canvas.width - padding * 2);
-        const x = Math.max(padding, Math.min(anchor[0], canvas.width - width - padding));
-        const y = Math.max(padding, Math.min(anchor[1], canvas.height - size - padding));
-        update([...marks, {kind: 'text', point: [x,y], color, size, width, text}]);
+        // The text starts at the tap, centered on it vertically.
+        const {paddingX, height} = labelBox(size);
+        context.font = '500 ' + size + 'px sans-serif';
+        const width = Math.min(context.measureText(text).width + paddingX * 2, canvas.width);
+        const x = Math.max(0, Math.min(anchor[0] - paddingX, canvas.width - width));
+        const y = Math.max(0, Math.min(anchor[1] - height / 2, canvas.height - height));
+        update([...marks, {kind: 'text', point: [x,y], size, width, text}]);
         break;
       }
       case 'undo':

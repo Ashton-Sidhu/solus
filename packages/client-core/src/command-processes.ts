@@ -63,6 +63,7 @@ export class CommandProcesses {
       isStarting: this.deps.starting.has(integration.id),
       mayRunCommands,
       needsValues: integration.auth.kind === 'env' && connection?.status !== 'connected',
+      idleStop: integration.idleStop,
     })
   }
 

@@ -1,11 +1,14 @@
 <script lang="ts">
   /**
-   * The sign-in code of the Atlassian CLI (docs/plans/atlassian-cli-server.md
-   * §6 and §13.3): the person makes sure that Atlassian shows the same code,
-   * then approves. The page opens on this device, never on the host. The time
-   * left counts down once each second while this is on screen.
+   * The wait for the person's approval of the Atlassian CLI's sign-in
+   * (docs/plans/atlassian-cli-server.md §6 and §13.3). The person types no
+   * code: the link carries it, so the code is one small fact in the text, for
+   * a person who wants to see that the request on the page is theirs. The
+   * page opens on this device, never on the host. The time left counts down
+   * once each second while this is on screen.
    */
   import { onDestroy, untrack } from "svelte";
+  import { LoaderCircle } from "@lucide/svelte";
   import { mcpStore } from "../../../contexts/mcp";
   import { copyText } from "../../../lib/toasts";
   import { conversationIsVisible } from "../../conversation/lib/conversation-visibility";
@@ -24,9 +27,13 @@
     isOpened: boolean;
     compact?: boolean;
     isOffline?: boolean;
+    /** The surface has no Cancel of its own (the connect dialog has one in its footer). */
+    ownsCancel?: boolean;
+    /** The other way to sign in, as one more link of the line. */
+    onUseApiToken?: () => void;
   }
 
-  let { serverId, integrationId, userCode, verificationUrl, expiresAt, isOpened, compact = false, isOffline = false }: Props = $props();
+  let { serverId, integrationId, userCode, verificationUrl, expiresAt, isOpened, compact = false, isOffline = false, ownsCancel = true, onUseApiToken }: Props = $props();
 
   const countdown = new Countdown();
   const onScreen = conversationIsVisible();
@@ -49,17 +56,25 @@
   }
 </script>
 
-<p class="text-pretty text-(--solus-text-secondary)">{isOpened ? "Solus opened Atlassian in your browser." : "Open Atlassian in your browser."} Make sure that it shows this code, then approve.</p>
-<p class="m-0 rounded-lg bg-muted px-4 py-3.5 text-center">
-  <span class="sr-only">Sign-in code</span>
-  <code class="font-mono text-2xl font-medium tracking-[0.12em] break-all text-foreground select-all">{userCode}</code>
-</p>
-<p class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-chrome-dense text-(--solus-text-secondary)">
-  <span role="status">Waiting for your approval</span>
+{#if isOpened}
+  <p role="status" class="flex items-center gap-2 text-(--solus-text-secondary)">
+    <LoaderCircle size={14} class="shrink-0 animate-spin motion-reduce:animate-none" />Waiting for your approval…
+  </p>
+{:else}
+  <div><AtlassianCliAction kind="main" {compact} onclick={() => void mcpStore.cliSetups.openCodePage(serverId)}>Open Atlassian</AtlassianCliAction></div>
+{/if}
+<!-- The person types no code: the link carries it. The page shows it, so they can see that the request is theirs. -->
+<p class="flex flex-wrap items-center gap-x-3 gap-y-1 text-chrome-dense text-(--solus-text-secondary)">
+  <span>Code <code class="font-mono text-foreground select-all">{userCode}</code></span>
   <span class="tabular-nums">Expires in {timeLeftText(countdown.seconds)}</span>
+  {#if isOpened}
+    <button type="button" class="rounded text-(--solus-accent) outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring" onclick={() => void mcpStore.cliSetups.openCodePage(serverId)}>Reopen</button>
+  {/if}
+  <button type="button" class="rounded text-(--solus-accent) outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring" onclick={() => void copyLink()}>{isCopied ? "Copied" : "Copy link"}</button>
+  {#if onUseApiToken}
+    <button type="button" class="rounded text-(--solus-accent) outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring" onclick={onUseApiToken}>Use an API token</button>
+  {/if}
 </p>
-<div class="flex flex-wrap items-center gap-2 {compact ? 'flex-row-reverse justify-start' : ''}">
-  <AtlassianCliAction kind={isOpened ? "plain" : "main"} {compact} onclick={() => void mcpStore.cliSetups.openCodePage(serverId)}>{isOpened ? "Open again" : "Open Atlassian"}</AtlassianCliAction>
-  <AtlassianCliAction {compact} onclick={() => void copyLink()}>{isCopied ? "Link copied" : "Copy link"}</AtlassianCliAction>
-  <AtlassianCliAction kind="quiet" {compact} disabled={isOffline} onclick={() => void mcpStore.cliSetups.cancel(serverId, integrationId)}>Cancel</AtlassianCliAction>
-</div>
+{#if ownsCancel}
+  <div><AtlassianCliAction kind="quiet" {compact} disabled={isOffline} onclick={() => void mcpStore.cliSetups.cancel(serverId, integrationId)}>Cancel</AtlassianCliAction></div>
+{/if}

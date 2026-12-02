@@ -8,7 +8,6 @@
   import InputBarFooter from "../input/InputBarFooter.svelte";
   import InputToolbar from "../input/InputToolbar.svelte";
   import PromptStashButton from "../input/PromptStashButton.svelte";
-  import SeatNeededNotice from "../seats/SeatNeededNotice.svelte";
   import { cn } from "../../lib/utils";
   import { draftModelSelection } from "./lib/draft-selection";
   import { useDraftPreflight } from "./lib/draft-preflight.svelte";
@@ -16,9 +15,9 @@
   import { LOCAL_SERVER_ID } from "@solus/client-core/known-host";
 
   /**
-   * The composer a session draft is written in: where it will run, the seat it
-   * still needs, and the bar with its pickers. Every surface that composes a
-   * draft renders this — the draft pane, and the composer docked on a page — so
+   * The composer a session draft is written in: where it will run, and the bar
+   * with its pickers. A seat it still needs is its Send button's to connect.
+   * Every surface that composes a draft renders this — the draft pane, and the composer docked on a page — so
    * the destination strip, the toolbar and the slash commands are
    * the same wherever a new session starts.
    */
@@ -92,15 +91,6 @@
     for (const file of files ?? []) current.prompt.attachments.push(file);
   }
 </script>
-
-{#if runHost(draft.run)}
-  <!-- Before the first send, on a host that runs turns on the member's own
-       seat: the seat this draft's agent still needs there. -->
-  <SeatNeededNotice
-    serverId={runHost(draft.run)}
-    provider={draft.run.provider ?? session.defaultRunConfig.provider ?? theme.activeAgent}
-  />
-{/if}
 
 <div
   data-slot="composer"

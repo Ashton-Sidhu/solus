@@ -74,6 +74,25 @@ describe('Stop on a Codex agent that ignores it', () => {
     expect(exits).toEqual([['thread-1', null, 'SIGINT']])
   })
 
+  // WHY: shutdown, and the timer of a first Stop, stop a turn from outside any
+  // acting scope. Ending the turn starts Git (the checkpoint, the folder state,
+  // the pull request sync), and a process with no acting identity is refused.
+  // The turn must end as whoever ran it.
+  test('a turn stopped from outside any acting scope ends as whoever ran it', async () => {
+    const { HOST_IDENTITY } = await import('@solus/server/execution/seats/acting-identity')
+    const { captureActingScope, withActingScope } = await import('@solus/server/vault/acting-scope')
+    const runner = { identity: HOST_IDENTITY, personKey: 'person-who-ran-it' }
+    const { backend, exits } = await withActingScope(runner, () => runningTurn(60_000))
+    const endedAs: Array<string | null | undefined> = []
+    backend.on('exit', () => { endedAs.push(captureActingScope()?.personKey) })
+    expect(captureActingScope()).toBeNull()
+    backend.cancelSession('thread-1')
+    backend.cancelSession('thread-1')
+    await Bun.sleep(5)
+    expect(exits).toEqual([['thread-1', null, 'SIGINT']])
+    expect(endedAs).toEqual(['person-who-ran-it'])
+  })
+
   test('the next prompt on the thread force stops the turn that ignored Stop before it resumes', async () => {
     const { backend, client } = await runningTurn(10)
     backend.cancelSession('thread-1')

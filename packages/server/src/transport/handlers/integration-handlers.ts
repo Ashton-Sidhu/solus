@@ -211,6 +211,10 @@ export function registerIntegrationHandlers(server: SolusServer, deps: {
       const to = request.availableIn === 'all_projects' ? null : newRecordPlaceOf(await placeFor(request.availableIn, ctx))
       return forReader(ctx.actor, await writes.move(existing, to, ctx.principal))
     }
+    if (request.idleStop !== undefined) {
+      requireStdio(existing)
+      return forReader(ctx.actor, writes.changeIdleStop(existing, request.idleStop, ctx.principal))
+    }
     const commandChanged = request.launch !== undefined || request.envNames !== undefined
     const serverChanged = url !== undefined || oauthClient !== undefined || request.scopes !== undefined || request.headerNames !== undefined
     if (existing.kind === 'stdio' ? serverChanged : commandChanged) throw new Error(`${existing.name} cannot take that change: a command has a launch and names, a server an address.`)

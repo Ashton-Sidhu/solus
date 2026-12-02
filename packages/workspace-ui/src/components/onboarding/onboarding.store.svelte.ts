@@ -214,9 +214,10 @@ class OnboardingStore {
     const host = cloud.chosenHost
     // Skipped, or the create was refused before it started: nothing runs.
     if (!host) return 'Not set up yet'
-    if (host.readiness === 'ready') return host.uplink?.kind === 'cloud' ? 'Running' : `${host.label} · ready`
+    // Running or reaching it is the step's marker (a check, a spinner); the line names the host.
+    if (host.readiness === 'ready') return host.label
     if (this.machineProgress === 'failed') return `${host.label} · ${reachability(host)}`
-    return host.uplink?.kind === 'cloud' ? 'Starting in the background · about a minute' : `${host.label} · connecting`
+    return host.uplink?.kind === 'cloud' ? 'Starting in the background · about a minute' : host.label
   }
 
   /** Cloud step 1 lists the hosts the account can use now (decision 5). */

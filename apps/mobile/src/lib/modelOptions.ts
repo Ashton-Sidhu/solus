@@ -73,6 +73,8 @@ export type ProviderGroup = {
   readonly models: ReadonlyArray<ModelOption>;
   readonly updateRequired?: ProviderUpdateRequired;
   readonly statusNotice?: string | undefined;
+  /** Solus: what fixes the notice, such as connecting the agent (UPSTREAM.md). */
+  readonly noticeAction?: { readonly label: string; readonly onPress: () => void } | undefined;
   readonly subProviders?: ModelOption["providerSubProviders"];
 };
 

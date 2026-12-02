@@ -64,9 +64,9 @@ export function siteHost(site: Pick<AtlassianCliSite, "url">): string {
 const STEP_TITLES = { install: "Install", signIn: "Sign in", site: "Choose site" } as const;
 
 const NEXT_DETAILS = {
-  install: "Solus downloads Atlassian's CLI to the host.",
-  signIn: "With a code at Atlassian.",
-  site: "Only when your account has more than one.",
+  install: null,
+  signIn: "In your browser.",
+  site: "The site agents use.",
 } as const;
 
 function doneRow(setup: AtlassianCliSetup, key: SetupStepKey): Pick<SetupStepRow, "title" | "detail"> {
@@ -76,7 +76,7 @@ function doneRow(setup: AtlassianCliSetup, key: SetupStepKey): Pick<SetupStepRow
   if (key === "signIn" && setup.signIn.state === "done") {
     return {
       title: `Connected as ${setup.signIn.account}`,
-      detail: setup.signIn.method === "oauth" ? "Signed in with OAuth" : "Signed in with an API token",
+      detail: setup.signIn.method === "oauth" ? null : "With an API token",
     };
   }
   if (key === "site" && setup.site.state === "done") {

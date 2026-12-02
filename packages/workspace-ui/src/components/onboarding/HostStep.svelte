@@ -6,7 +6,7 @@
    * (shown in grey after it fails, as the reason), then SSH where a paired server
    * can run it, then a code. Add a computer installs another one (decision 11).
    */
-  import { ArrowLeft as BackIcon, Check as CheckIcon, X as TriedIcon } from "@lucide/svelte";
+  import { ArrowLeft as BackIcon, Check as CheckIcon, LoaderCircle as SpinnerIcon, X as TriedIcon } from "@lucide/svelte";
   import { serversStore } from "../../contexts";
   import { Button } from "../ui/button";
   import HostPairingPanel from "../servers/HostPairingPanel.svelte";
@@ -55,7 +55,7 @@
 {:else if store.isPageHostConnected}
   <p class="m-0 flex items-center gap-2 py-1 text-[13px] leading-4.5 text-(--solus-text-secondary)">
     <CheckIcon size={14} strokeWidth={2.6} class="text-(--solus-status-live)" aria-hidden="true" />
-    {store.pageHostName} is connected.
+    {store.pageHostName}<span class="sr-only">, connected</span>
   </p>
 {:else if pageHost.error}
   <div class="flex flex-wrap items-center gap-3 py-1">
@@ -63,7 +63,10 @@
     <Button variant="outline" size="sm" class="h-7.5 rounded-md px-3 text-[13px]" onclick={() => void pageHost.startPairing()}>Try again</Button>
   </div>
 {:else}
-  <p class="m-0 py-1 text-[13px] leading-4.5 text-(--solus-text-tertiary)">Connecting to {store.pageHostName}…</p>
+  <p class="m-0 flex items-center gap-2 py-1 text-[13px] leading-4.5 text-(--solus-text-tertiary)">
+    <SpinnerIcon size={14} class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+    {store.pageHostName}<span class="sr-only">, connecting</span>
+  </p>
 {/if}
 
 {#if store.isPageHostConnected && !target}

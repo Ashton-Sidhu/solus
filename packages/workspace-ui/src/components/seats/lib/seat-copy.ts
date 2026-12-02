@@ -77,7 +77,14 @@ const NAMED_MODELS = 4
  * The connect panel's words (design E2). The models are the agent's own current
  * ones: by family when each has its own first word (Opus, Sonnet), else whole.
  */
-export function connectPanelCopy(provider: SeatProvider, agentLabel: string, modelLabels: readonly string[]): { title: string; detail: string; signIn: string } {
+export interface ConnectPanelCopy {
+  title: string
+  detail: string
+  /** The primary button: where the person signs in. */
+  signIn: string
+}
+
+export function connectPanelCopy(provider: SeatProvider, agentLabel: string, modelLabels: readonly string[]): ConnectPanelCopy {
   const label = agentLabel
   const account = SEAT_ACCOUNTS[provider]
   const families = modelLabels.map((model) => model.split(' ')[0] ?? model)

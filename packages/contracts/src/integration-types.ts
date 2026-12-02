@@ -160,6 +160,16 @@ export const integrationLaunchSchema = z.object({
 export type IntegrationLaunch = z.infer<typeof integrationLaunchSchema>
 
 /**
+ * When the host stops a `stdio` integration's process that no call uses: after
+ * that many minutes, or `never`. A record without it stops after 10 minutes.
+ */
+export const integrationIdleStopSchema = z.union([z.number().int().min(1).max(24 * 60), z.literal('never')])
+export type IntegrationIdleStop = z.infer<typeof integrationIdleStopSchema>
+
+/** The minutes a command runs without use when its record names no `idleStop`. */
+export const DEFAULT_IDLE_STOP_MINUTES = 10
+
+/**
  * The address of a `stdio` integration: `stdio:` and the first 16 hexadecimal
  * characters of SHA-256 over `JSON.stringify([command, ...args])`. The host
  * computes it, so two records with one command have one address.
@@ -195,6 +205,8 @@ export const integrationSchema = z.object({
   usesHostCredentials: z.literal(true).optional(),
   /** The command of a `stdio` integration (§7.1); absent for the other kinds. */
   launch: integrationLaunchSchema.optional(),
+  /** When the host stops the command's process without use; absent for the other kinds and for the default. */
+  idleStop: integrationIdleStopSchema.optional(),
   /**
    * `resolveProjectKey` of the project the integration came from
    * (mcp-first-class.md §8.4): it joins only the runs of that project. Absent:
@@ -585,6 +597,8 @@ export const integrationUpdateRequestSchema = z.object({
   launch: integrationLaunchSchema.optional(),
   /** A `stdio` integration's new environment variable names; an empty list needs none. Needs `host.admin`. */
   envNames: integrationEnvNamesSchema.optional(),
+  /** When the host stops a `stdio` integration's process without use. Needs `host.admin`; the process keeps running. */
+  idleStop: integrationIdleStopSchema.optional(),
   /**
    * The switch of one place (docs/plans/project-mcp-servers.md): on or off in
    * that project or codebase. The other places keep their state.
@@ -593,8 +607,11 @@ export const integrationUpdateRequestSchema = z.object({
   /** The move (decisions 7 and 13): available in all projects, or in one project or codebase only. */
   availableIn: z.union([z.literal('all_projects'), integrationPlaceSchema]).optional(),
 }).strict().refine(
-  ({ id: _id, inPlace, availableIn, ...change }) => (inPlace === undefined && availableIn === undefined) || (Object.values(change).every((value) => value === undefined) && (inPlace === undefined || availableIn === undefined)),
-  'A project switch or a move goes alone, without another change.',
+  ({ id: _id, inPlace, availableIn, idleStop, ...change }) => {
+    const aloneCount = [inPlace, availableIn, idleStop].filter((value) => value !== undefined).length
+    return aloneCount === 0 || (aloneCount === 1 && Object.values(change).every((value) => value === undefined))
+  },
+  'A project switch, a move, or a stop time goes alone, without another change.',
 )
 export type IntegrationUpdateRequest = z.infer<typeof integrationUpdateRequestSchema>
 

@@ -24,8 +24,8 @@
 <form id={formId} onsubmit={(event) => { event.preventDefault(); onChoose(method); }}>
   <AtlassianCliOptions legend="How to connect" name="atlassian-connection-method" {disabled}
     options={[
-      { value: "rovo", title: "Rovo MCP server", hint: "Atlassian hosts it. The sign-in returns to a callback on this computer." },
-      { value: "cli", title: "Atlassian CLI", hint: `Solus installs and runs Atlassian’s CLI on ${hostLabel}. You sign in with a code. No callback.` },
+      { value: "rovo", title: "Rovo MCP server", hint: "Hosted by Atlassian." },
+      { value: "cli", title: "Atlassian CLI", hint: `Runs on ${hostLabel}. Needs no callback.` },
     ]}
     bind:value={() => method, (value) => { method = value === "cli" ? "cli" : "rovo"; }} />
 </form>

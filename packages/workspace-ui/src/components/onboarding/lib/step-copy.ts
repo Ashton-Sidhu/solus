@@ -32,12 +32,21 @@ export interface StepCopy {
   editLabel: 'Edit' | 'Change'
 }
 
+/**
+ * The agents a folded step names. Their state is the step's check mark, never a word
+ * such as "connected" or "ready".
+ */
 function agentsDetail(facts: StepCopyFacts): string {
   const ready = facts.readyAgentNames
   if (ready.length === 0) return 'Not set up yet'
-  if (facts.flow === 'cloud') return `${ready.join(' and ')} connected`
-  const later = facts.laterAgentNames.length > 0 ? ` · ${facts.laterAgentNames.join(' and ')} later` : ''
-  return `${ready.join(' and ')} ready${later}`
+  if (facts.flow === 'cloud') return andList(ready)
+  const later = facts.laterAgentNames.length > 0 ? ` · ${andList(facts.laterAgentNames)} later` : ''
+  return `${andList(ready)}${later}`
+}
+
+/** "A", "A and B", "A, B and C". */
+function andList(names: readonly string[]): string {
+  return names.length <= 2 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
 }
 
 function namesLine(names: readonly string[], empty: string): string {
@@ -93,7 +102,8 @@ const accountCopy: CopyOf = (status) => {
 }
 
 const hostCopy: CopyOf = (status, facts) => {
-  if (status === 'done') return { title: facts.pageHostName, detail: facts.isPageHostConnected === false ? 'Not connected yet' : 'Connected', editLabel: 'Edit' }
+  // A paired host is the step's check mark; one that is not yet says so, since the mark cannot.
+  if (status === 'done') return { title: facts.pageHostName, detail: facts.isPageHostConnected === false ? 'Not paired yet' : '', editLabel: 'Edit' }
   if (status === 'open' && facts.isPairingPageHost) {
     return { title: `Pair with ${facts.pageHostName}`, detail: `Confirm this browser with ${facts.pageHostName} to continue.`, editLabel: 'Edit' }
   }

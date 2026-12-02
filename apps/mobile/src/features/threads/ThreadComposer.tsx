@@ -2,6 +2,7 @@ import { DraftImageEditor } from "./DraftImageEditor";
 import { useDraftImageEdit, type SaveHostDraftImage } from "./useDraftImageEdit";
 import { useHostQueryScope } from "../../state/host-query-scope";
 import { Button } from "../../components/ui/Button";
+import { ConnectToSendButton } from "../../solus/ConnectToSendButton";
 import * as Dialog from "../../components/ui/Dialog";
 import type { ComposerTextPaste } from "../../native/T3ComposerEditor.types";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
@@ -170,6 +171,13 @@ export interface ThreadComposerProps {
   readonly environmentId: EnvironmentId;
   readonly projectCwd: string | null;
   readonly sendBlockedReason?: string | null;
+  /** Solus: the agent is not connected for this person on the host. Send
+   *  becomes the sign-in, and what was written stays (UPSTREAM.md). */
+  readonly connectToSend?: {
+    readonly provider: import("@solus/contracts/seats").SeatProvider;
+    readonly label: string;
+    readonly onPress: () => void;
+  } | null;
   readonly interactionLocked?: boolean;
   readonly draftKey?: string;
   readonly queuedEdit?: {
@@ -1135,6 +1143,8 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                     disabled={!props.canOperateThread || resumingQueue}
                     onPress={() => void handleResumeQueue()}
                   />
+                ) : props.connectToSend ? (
+                  <ConnectToSendButton {...props.connectToSend} />
                 ) : (
                   <SendActionButton
                     size={usesLargeControls ? "large" : "regular"}
@@ -1206,6 +1216,8 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                       disabled={!props.canOperateThread || resumingQueue}
                       onPress={() => void handleResumeQueue()}
                     />
+                  ) : voicePresentation.showsSend && props.connectToSend ? (
+                    <ConnectToSendButton {...props.connectToSend} />
                   ) : voicePresentation.showsSend ? (
                     <SendActionButton
                       size={usesLargeControls ? "large" : "regular"}

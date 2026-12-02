@@ -508,7 +508,7 @@
                       {:else if step === "address"}{@render addressStep()}{:else}{@render sourceStep()}{/if}
                     {:else if isCli && item.key !== "tools"}
                       {#if integration}
-                        <AtlassianCliStep {serverId} integrationId={integration.id} step={item.key} bind:usesApiToken {isOffline}
+                        <AtlassianCliStep {serverId} integrationId={integration.id} step={item.key} bind:usesApiToken {isOffline} ownsCancel={false}
                           onUseRovo={connect.canChangeMethod ? () => void connect.changeMethod() : undefined} />
                       {:else if connect.addError}
                         <!-- The host did not add the record of the CLI server. -->

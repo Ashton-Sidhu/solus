@@ -826,6 +826,7 @@ type ThreadSettingsCatalogItem =
       readonly kind: "notice";
       readonly key: string;
       readonly text: string;
+      readonly action?: ProviderGroup["noticeAction"];
     }
   | {
       readonly kind: "empty";
@@ -1037,6 +1038,7 @@ function buildThreadSettingsCatalogItems(
               kind: "notice" as const,
               key: `notice:${group.providerKey}`,
               text: notice,
+              action: notice === group.statusNotice ? group.noticeAction : undefined,
             },
           ]
         : []),
@@ -1233,7 +1235,20 @@ function ThreadSettingsMainContent(props: {
         />
       );
     } else if (item.kind === "notice") {
-      content = <Text className="mx-8 mt-2 text-xs text-foreground-muted">{item.text}</Text>;
+      content = item.action ? (
+        <View className="mx-8 mt-2 flex-row items-center gap-3">
+          <Text className="shrink text-xs text-foreground-muted">{item.text}</Text>
+          <Pressable
+            accessibilityRole="button"
+            onPress={item.action.onPress}
+            className="min-h-[44px] justify-center active:opacity-70"
+          >
+            <Text className="text-sm font-t3-medium text-primary">{item.action.label}</Text>
+          </Pressable>
+        </View>
+      ) : (
+        <Text className="mx-8 mt-2 text-xs text-foreground-muted">{item.text}</Text>
+      );
     } else if (item.kind === "empty") {
       content = (
         <View className="items-center px-8 py-14">

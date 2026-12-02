@@ -183,6 +183,13 @@
       "when": 1796141714259,
       "tag": "0025_schema_cleanup",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "6",
+      "when": 1796225530494,
+      "tag": "0026_integration_idle_stop",
+      "breakpoints": true
     }
   ]
 }

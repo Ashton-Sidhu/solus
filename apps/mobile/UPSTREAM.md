@@ -63,6 +63,26 @@ its native paste context event for rich paste and text drop. The iOS and Android
 editors continue to handle images and copied context through their existing
 paths. Rich link recovery needs one native item with both HTML and plain text.
 
+## Agents that are not connected
+
+Approved by the maintainer on 2026-12-02. On a host where each person runs
+turns on their own login, the host says when this person has not connected an
+agent (`AgentMetadata.needsConnection`). Desktop and web keep that agent
+selectable and offer the connect in its place. Two T3 interactions change so
+the phone and tablet do the same:
+
+- **Model sheet.** `ProviderGroup.noticeAction` puts a button beside a provider
+  section's notice in `ThreadSettingsSheet`. The Solus adapter
+  (`solus/ThreadSettings.tsx`) keeps the models of an agent whose only lack is
+  the connection, and its "Connect <Agent>" runs the seat sign-in that `/login`
+  runs (`AgentAuthFlow`). The sheet leaves out an agent that is unavailable for
+  any other reason, unless the session already runs it.
+- **Composer.** `ThreadComposerProps.connectToSend` replaces the send button
+  with "Connect <Agent> to send" (`solus/ConnectToSendButton.tsx`) while the
+  session's agent is not connected and no turn runs. It runs the same sign-in.
+  What was written stays. `solus/use-host-machine.ts` follows the host's
+  machine facts, which read again on `host.seatChanged`.
+
 ## Text Appearance fonts
 
 The phone and tablet Appearance screen uses T3 Code #43840

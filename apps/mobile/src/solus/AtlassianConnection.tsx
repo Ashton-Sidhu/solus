@@ -203,14 +203,14 @@ function MethodChoice(props: {
         <ListSection>
           <ListChoiceRow
             label="Rovo MCP server"
-            description={`Atlassian hosts it. The sign-in returns to a callback on ${props.hostName}.`}
+            description="Hosted by Atlassian."
             selected={method === "rovo"}
             disabled={isBusy}
             onPress={() => setMethod("rovo")}
           />
           <ListChoiceRow
             label="Atlassian CLI"
-            description={`Solus installs and runs Atlassian's CLI on ${props.hostName}. You sign in with a code. No callback.`}
+            description={`Runs on ${props.hostName}. Needs no callback.`}
             selected={method === "cli"}
             separated
             disabled={isBusy}
@@ -354,7 +354,7 @@ function ConnectedServer(props: {
       <ListSection>
         <ListToggleRow
           label="Rovo commands"
-          description="Cross-product context. Uses Rovo credits."
+          description="Uses Rovo credits."
           value={rovoCommands ?? setup.rovoCommands}
           disabled={rovoCommands !== null || isSigningOut}
           onValueChange={(enabled) => {

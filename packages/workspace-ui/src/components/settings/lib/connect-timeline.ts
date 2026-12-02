@@ -68,7 +68,7 @@ export function signInWords(auth: IntegrationAuth | undefined): string {
     case 'bearer': return auth.scheme === 'basic' ? 'takes a user name and password' : 'takes an API key'
     case 'headers': return 'takes header values'
     case 'env': return 'takes values'
-    case 'cli': return 'signs in with a code or an API token'
+    case 'cli': return 'signs in with the browser'
     case 'none': return 'no sign-in'
     default: return ''
   }

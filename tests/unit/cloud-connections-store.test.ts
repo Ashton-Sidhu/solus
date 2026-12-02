@@ -53,9 +53,9 @@ test('GitHub connects in a window, and the page learns of it from that window al
 })
 
 test('an agent row says nothing while it signs in or once connected: a spinner, then a check', () => {
-  expect(cloudAgentTrailing(false, { step: 'starting' })).toEqual({ kind: 'busy', text: 'Signing in', iconOnly: true })
-  expect(cloudAgentTrailing(true, undefined)).toEqual({ kind: 'synced', text: 'Connected', iconOnly: true })
-  expect(cloudAgentTrailing(null, undefined)).toEqual({ kind: 'busy', text: 'Checking', iconOnly: true })
+  expect(cloudAgentTrailing(false, { step: 'starting' })).toEqual({ kind: 'busy', text: 'Signing in' })
+  expect(cloudAgentTrailing(true, undefined)).toEqual({ kind: 'synced', text: 'Connected' })
+  expect(cloudAgentTrailing(null, undefined)).toEqual({ kind: 'busy', text: 'Checking' })
   expect(cloudAgentTrailing(false, { step: 'failed', message: 'x' })).toEqual({ kind: 'action', text: 'Try again' })
   expect(cloudAgentTrailing(false, undefined)).toEqual({ kind: 'action', text: 'Sign in' })
 })

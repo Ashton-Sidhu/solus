@@ -54,7 +54,10 @@
 {#snippet failure()}<p class="m-0 break-words text-pretty">{hostSetup?.error}</p>{/snippet}
 
 <form class="flex min-w-0 flex-col gap-3" onsubmit={submit}>
-  <p class="text-pretty text-(--solus-text-secondary)">Solus opened the API tokens page at Atlassian. Create a token, copy it, and paste it here.</p>
+  <p class="text-pretty text-(--solus-text-secondary)">
+    Paste a token from Atlassian’s
+    <button type="button" class="rounded text-(--solus-accent) outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring" onclick={() => void mcpStore.integrations.openInBrowser(ATLASSIAN_API_TOKENS_URL)}>API tokens page</button>.
+  </p>
   <div class="flex flex-col gap-1.5">
     <label for="{idPrefix}-token" class={compact ? "text-transcript-meta text-(--muted-foreground)" : "text-workspace-chrome font-medium text-foreground"}>API token</label>
     <!-- svelte-ignore a11y_autofocus -->
@@ -80,10 +83,6 @@
   {/if}
   <div class="flex flex-wrap items-center gap-2 {compact ? 'flex-row-reverse justify-start' : ''}">
     <AtlassianCliAction kind="main" type="submit" {compact} disabled={isOffline || isChecking || !token.trim() || !email.trim() || !site.trim()}>{isChecking ? "Checking…" : "Connect"}</AtlassianCliAction>
-    <AtlassianCliAction {compact} onclick={() => void mcpStore.integrations.openInBrowser(ATLASSIAN_API_TOKENS_URL)}>Open again</AtlassianCliAction>
+    <AtlassianCliAction kind="quiet" {compact} disabled={isChecking} onclick={onUseOAuth}>Use the browser</AtlassianCliAction>
   </div>
-  <p class="text-chrome-dense">
-    <button type="button" class="rounded text-(--solus-accent) outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 pointer-coarse:min-h-11"
-      disabled={isChecking} onclick={onUseOAuth}>Use OAuth instead</button>
-  </p>
 </form>

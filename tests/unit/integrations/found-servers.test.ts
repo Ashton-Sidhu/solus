@@ -89,7 +89,7 @@ function found(configWrites?: InstanceType<typeof ConfigWrites>, env: NodeJS.Pro
       store,
       events: { broadcast: () => 1 } as never,
       profile: { saved: async (_principal, integration: Integration) => { profileSaves.push(integration.name) }, removing: async () => undefined },
-      gateway: { forget: () => undefined, invalidate: () => undefined },
+      gateway: { forget: () => undefined, invalidate: () => undefined, idleStopChanged: () => undefined },
       connections: { removeAllFor: () => undefined },
       oauth: {
         withOwnerClient: async (integration: Integration, client: { clientId: string }) => {

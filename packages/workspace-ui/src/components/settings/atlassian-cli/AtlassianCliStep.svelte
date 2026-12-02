@@ -28,9 +28,14 @@
     isOffline?: boolean;
     /** Where the person chose the CLI as one of two methods: the way back to the Rovo MCP server when this host cannot run the CLI. */
     onUseRovo?: () => void;
+    /**
+     * This step shows its own Cancel for a download or a sign-in that runs.
+     * False in the connect dialog, whose footer has the one Cancel.
+     */
+    ownsCancel?: boolean;
   }
 
-  let { serverId, integrationId, step, usesApiToken = $bindable(false), compact = false, isOffline = false, onUseRovo }: Props = $props();
+  let { serverId, integrationId, step, usesApiToken = $bindable(false), compact = false, isOffline = false, onUseRovo, ownsCancel = true }: Props = $props();
 
   const hostSetup = $derived(mcpStore.cliSetups.states.get(serverId));
   const connection = $derived(mcpStore.integrations.connection(serverId, integrationId));
@@ -64,11 +69,6 @@
   <div role="alert"><MarkdownAlert alertType={kind} content={body} /></div>
 {/snippet}
 
-{#snippet apiTokenLink()}
-  <p class="text-chrome-dense">
-    <button type="button" class="rounded text-(--solus-accent) outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11" onclick={useApiToken}>Use an API token instead</button>
-  </p>
-{/snippet}
 
 {#if !setup}
   {#if hostSetup?.status === "unsupported"}
@@ -87,13 +87,12 @@
       {#if percent !== null}
         <Progress value={percent} class="h-1.5" aria-label="Download of the Atlassian CLI" />
       {/if}
-      <p class="flex justify-between gap-4 text-chrome-dense tabular-nums text-(--solus-text-secondary)">
-        <span>{downloadText(install.receivedBytes, install.totalBytes)}</span>
-        {#if percent !== null}<span>{percent}%</span>{/if}
-      </p>
+      <p class="text-chrome-dense tabular-nums text-(--solus-text-secondary)">{downloadText(install.receivedBytes, install.totalBytes)}{percent !== null ? ` · ${percent}%` : ""}</p>
     </div>
     {#if requestError}{@render callout("error", requestError)}{/if}
-    <div><AtlassianCliAction {compact} disabled={isOffline || pending === "cancel"} onclick={() => void mcpStore.cliSetups.cancel(serverId, integrationId)}>Cancel</AtlassianCliAction></div>
+    {#if ownsCancel}
+      <div><AtlassianCliAction kind="quiet" {compact} disabled={isOffline || pending === "cancel"} onclick={() => void mcpStore.cliSetups.cancel(serverId, integrationId)}>Cancel</AtlassianCliAction></div>
+    {/if}
   {:else if install.state === "checking"}
     {@render busy("Checking the download…")}
   {:else if install.state === "failed"}
@@ -119,12 +118,12 @@
   {:else}
     {#if pending === "sign-in" || signIn.state === "starting"}
       {@render busy("Starting the sign-in…")}
-      {#if signIn.state === "starting"}
+      {#if signIn.state === "starting" && ownsCancel}
         <div><AtlassianCliAction kind="quiet" {compact} disabled={isOffline} onclick={() => void mcpStore.cliSetups.cancel(serverId, integrationId)}>Cancel</AtlassianCliAction></div>
       {/if}
     {:else if signIn.state === "code"}
       <AtlassianCliCode {serverId} {integrationId} userCode={signIn.userCode} verificationUrl={signIn.verificationUrl} expiresAt={signIn.expiresAt}
-        isOpened={hostSetup?.openedCode === signIn.userCode} {compact} {isOffline} />
+        isOpened={hostSetup?.openedCode === signIn.userCode} {compact} {isOffline} {ownsCancel} onUseApiToken={useApiToken} />
     {:else}
       <!-- An expired code needs one action, so it is a warning. A sign-in that the person cancelled needs no message. -->
       {#if signIn.state === "failed" && signIn.reason === "expired"}
@@ -133,13 +132,14 @@
         {@render callout("error", signIn.message)}
       {/if}
       {#if requestError}{@render callout("error", requestError)}{/if}
-      <div>
+      <!-- One row: the action that moves the step on, then the other way to sign in. -->
+      <div class="flex flex-wrap items-center gap-2 {compact ? 'flex-row-reverse justify-start' : ''}">
         <AtlassianCliAction kind="main" {compact} disabled={isOffline} onclick={() => void mcpStore.cliSetups.signIn(serverId, integrationId)}>
           {signIn.state === "failed" && signIn.reason === "expired" ? "New code" : signIn.state === "failed" && signIn.reason !== "cancelled" ? "Try again" : "Sign in"}
         </AtlassianCliAction>
+        <AtlassianCliAction kind="quiet" {compact} onclick={useApiToken}>Use an API token</AtlassianCliAction>
       </div>
     {/if}
-    {@render apiTokenLink()}
   {/if}
 {:else}
   {@const site = setup.site}

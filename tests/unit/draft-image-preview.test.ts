@@ -8,7 +8,7 @@ import { compile } from 'svelte/compiler'
  * Annotating a draft image is one gesture: Done keeps the marks and closes the
  * preview, and X closes it from any state. Both once took two clicks — Done
  * fell back to the preview, and X first only left drawing mode. Annotate is a
- * labelled button.
+ * labelled button. The text tool types the label where the person clicked.
  */
 test('draft image annotation saves and closes in one click each', async () => {
   const root = new URL('../../', import.meta.url)
@@ -29,6 +29,11 @@ test('draft image annotation saves and closes in one click each', async () => {
     const icon = component('<svg></svg>', 'icon')
     const drawing = join(directory, 'drawing.mjs')
     writeFileSync(drawing, `
+      export const LABEL_SIZE = 20;
+      export const labelBox = (size) => ({ paddingX: size / 2, height: size * 1.6, radius: size / 3 });
+      export const drawingCanvasSize = (image, natural) => natural;
+      export const labelInputPlacement = (bounds, clientX, clientY) =>
+        ({ left: clientX - bounds.left - 10, top: clientY - bounds.top - 16, maxWidth: 100 });
       export class DraftImageDrawing {
         hasMarks = false;
         start(event, tool) { this.tool = tool; this.hasMarks = true; }
@@ -50,7 +55,7 @@ test('draft image annotation saves and closes in one click each', async () => {
         import Button from ${JSON.stringify(button)};
         import Toggle from ${JSON.stringify(toggle)};
         import Icon from ${JSON.stringify(icon)};
-        import { DraftImageDrawing } from ${JSON.stringify(drawing)};
+        import { DraftImageDrawing, LABEL_SIZE, labelBox, labelInputPlacement, drawingCanvasSize } from ${JSON.stringify(drawing)};
         const ArrowUpRight = Icon, Type = Icon, ChevronLeft = Icon, ChevronRight = Icon, Eraser = Icon, Pencil = Icon, Undo2 = Icon, X = Icon;
       `)
     const preview = component(source, 'preview')
@@ -68,8 +73,8 @@ test('draft image annotation saves and closes in one click each', async () => {
       const byLabel = (label) => document.querySelector('[aria-label="' + label + '"]');
       const byText = (text) => [...document.querySelectorAll('button')].find((el) => el.textContent.trim().startsWith(text));
       const loadImage = () => document.querySelector('img').dispatchEvent(new Event('load'));
-      const draw = () => document.querySelector('canvas[aria-label]').dispatchEvent(
-        new dom.window.MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 10, clientY: 25 }),
+      const draw = (clientX = 10, clientY = 25) => document.querySelector('canvas[aria-label]').dispatchEvent(
+        new dom.window.MouseEvent('pointerdown', { bubbles: true, button: 0, clientX, clientY }),
       );
       const press = (element, key) => element.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
 
@@ -132,8 +137,16 @@ test('draft image annotation saves and closes in one click each', async () => {
         press(labelInput, 'Escape'); await settle();
         assert.equal(byLabel('Image label'), null);
         assert.equal(calls.closes, 0);
-        draw(); await settle();
+        document.querySelector('canvas[aria-label]').getBoundingClientRect = () => ({ left: 100, top: 50, width: 400, height: 300 });
+        draw(160, 120); await settle();
         const input = byLabel('Image label');
+        // The label input opens where the person clicked, not at a fixed place under the image.
+        assert.equal(input.form.style.left, '50px');
+        assert.equal(input.form.style.top, '54px');
+        // The same click's mousedown must not take focus from the input.
+        const mousedown = new dom.window.MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 });
+        document.querySelector('canvas[aria-label]').dispatchEvent(mousedown);
+        assert.ok(mousedown.defaultPrevented, 'mousedown on the canvas keeps focus in the label input');
         input.value = 'Check this';
         input.dispatchEvent(new Event('input', { bubbles: true })); await settle();
         input.form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); await settle();

@@ -83,20 +83,16 @@ export function siteHost(site: Pick<AtlassianCliSite, 'url'>): string {
   return URL.canParse(site.url) ? new URL(site.url).host : site.url
 }
 
-export function signInMethodText(method: 'oauth' | 'apiToken'): string {
-  return method === 'oauth' ? 'OAuth' : 'API token'
-}
-
 function installStep(install: AtlassianCliInstallStep, hostLabel: string | undefined): CliSetupStep {
-  if (install.state === 'done') return { key: 'install', title: `CLI ${install.version} installed`, hint: hostLabel ? `On ${hostLabel}.` : 'On this host.', state: 'done' }
+  if (install.state === 'done') return { key: 'install', title: `CLI ${install.version} installed`, hint: hostLabel ? `On ${hostLabel}` : '', state: 'done' }
   if (install.state === 'failed') return { key: 'install', title: 'Install', hint: '', state: 'failed' }
-  return { key: 'install', title: 'Install', hint: 'Solus downloads Atlassian’s CLI to this host.', state: 'current' }
+  return { key: 'install', title: 'Install', hint: '', state: 'current' }
 }
 
 function signInStep(signIn: AtlassianCliSignInStep, isOpen: boolean, usesApiToken: boolean): CliSetupStep {
-  if (!isOpen) return { key: 'sign-in', title: 'Sign in', hint: 'With a code at Atlassian.', state: 'next' }
+  if (!isOpen) return { key: 'sign-in', title: 'Sign in', hint: 'In your browser.', state: 'next' }
   if (signIn.state === 'done') {
-    return { key: 'sign-in', title: `Connected as ${signIn.account}`, hint: `Signed in with ${signIn.method === 'oauth' ? 'OAuth' : 'an API token'}.`, state: 'done' }
+    return { key: 'sign-in', title: `Connected as ${signIn.account}`, hint: signIn.method === 'oauth' ? '' : 'With an API token', state: 'done' }
   }
   if (usesApiToken) return { key: 'sign-in', title: 'Sign in with an API token', hint: '', state: 'current' }
   if (signIn.state === 'failed' && signIn.reason === 'expired') return { key: 'sign-in', title: 'Sign in', hint: '', state: 'warning' }
@@ -106,10 +102,10 @@ function signInStep(signIn: AtlassianCliSignInStep, isOpen: boolean, usesApiToke
 }
 
 function siteStep(site: AtlassianCliSiteStep, isOpen: boolean): CliSetupStep {
-  if (!isOpen) return { key: 'site', title: 'Choose site', hint: 'Only when your account has more than one.', state: 'next' }
+  if (!isOpen) return { key: 'site', title: 'Choose site', hint: 'The site agents use.', state: 'next' }
   if (site.state === 'done') return { key: 'site', title: siteHost(site.site), hint: site.site.name, state: 'done' }
   if (site.state === 'failed') return { key: 'site', title: 'Choose site', hint: '', state: 'failed' }
-  return { key: 'site', title: 'Choose site', hint: site.state === 'choosing' ? 'Agents use this site unless they name another.' : '', state: 'current' }
+  return { key: 'site', title: 'Choose site', hint: site.state === 'choosing' ? 'The site agents use.' : '', state: 'current' }
 }
 
 /**
@@ -120,7 +116,7 @@ function siteStep(site: AtlassianCliSiteStep, isOpen: boolean): CliSetupStep {
 export function cliSetupSteps(setup: AtlassianCliSetup | null, options: { hostLabel?: string; usesApiToken?: boolean } = {}): CliSetupStep[] {
   if (!setup) {
     return [
-      { key: 'install', title: 'Install', hint: 'Solus downloads Atlassian’s CLI to this host.', state: 'current' },
+      { key: 'install', title: 'Install', hint: '', state: 'current' },
       signInStep({ state: 'waiting' }, false, false),
       siteStep({ state: 'waiting' }, false),
     ]

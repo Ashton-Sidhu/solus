@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { integrationEnvNamesSchema, integrationHeaderNamesSchema, integrationUrlSchema, type Integration, type IntegrationAuthChoice, type IntegrationCommandCreateRequest } from '@solus/contracts/integration-types'
+import { DEFAULT_IDLE_STOP_MINUTES, integrationEnvNamesSchema, integrationHeaderNamesSchema, integrationIdleStopSchema, integrationUrlSchema, type Integration, type IntegrationAuthChoice, type IntegrationCommandCreateRequest } from '@solus/contracts/integration-types'
 import type { ProjectEntry } from '@solus/contracts/types'
 import { recordScopeOf, type Principal } from '../admission/principal'
 import { workspaceToolAuthority } from '../admission/workspace-tool-authority'
@@ -33,7 +33,7 @@ const log = createLogger('integrations', 'mcp-server-tools.ts')
 
 interface McpServerToolsDeps {
   store: Pick<IntegrationStore, 'list'>
-  writes: Pick<IntegrationWrites, 'addServer' | 'addCommand' | 'changeAddress' | 'changeCommand' | 'switchIn' | 'replaceSameName' | 'move' | 'remove'>
+  writes: Pick<IntegrationWrites, 'addServer' | 'addCommand' | 'changeAddress' | 'changeCommand' | 'changeIdleStop' | 'switchIn' | 'replaceSameName' | 'move' | 'remove'>
   /** `reportIntegrationConnection`: the sign-in or values card of a server that needs one. */
   askToConnect(integration: Integration, sessionId: string | undefined): Promise<AgentToolResult>
 }
@@ -74,6 +74,8 @@ interface ServerView {
   url?: string
   command?: string
   args?: string[]
+  /** A command's minutes without use before the host stops it, or `never`. */
+  idleStop?: number | 'never'
   auth: Integration['auth']['kind']
   /** The names a person gives values for: headers of a server, environment variables of a command. */
   names?: string[]
@@ -93,6 +95,7 @@ function baseView(integration: Integration): ServerView {
   if (integration.launch) {
     view.command = integration.launch.command
     view.args = integration.launch.args
+    view.idleStop = integration.idleStop ?? DEFAULT_IDLE_STOP_MINUTES
   } else view.url = integration.url
   if (integration.auth.kind === 'headers' || integration.auth.kind === 'env') view.names = integration.auth.names
   return view
@@ -294,6 +297,7 @@ const serverSchema = z.object({
   command: z.string().trim().min(1).max(1024).optional(),
   args: z.array(z.string().max(4096)).max(64).optional(),
   env_names: integrationEnvNamesSchema.optional(),
+  idle_stop: integrationIdleStopSchema.optional(),
 }).strict()
 type ServerInput = z.infer<typeof serverSchema>
 
@@ -312,6 +316,7 @@ const updateFields = {
     command: z.string().optional().describe('Host admins only. Solus does not start it; the user does.'),
     args: z.array(z.string()).optional(),
     env_names: z.array(z.string()).optional(),
+    idle_stop: z.union([z.number(), z.literal('never')]).optional().describe('Alone, host admins only: minutes (1 to 1440) a command runs without use before the host stops it, or `never` to keep it running.'),
   }).nullable(),
 }
 
@@ -323,6 +328,7 @@ function authChoice(server: ServerInput): IntegrationAuthChoice | undefined {
 
 /** A move alone, to another scope; a switch only in one place. Null when neither refuses. */
 function scopeRefusal(server: ServerInput, scope: Scope): string | null {
+  if (server.idle_stop !== undefined && Object.keys(server).length > 1) return 'Give `idle_stop` alone.'
   if (server.move_to !== undefined) {
     if (Object.keys(server).length > 1) return 'Give `move_to` alone.'
     if (server.move_to === scope) return `The server is already in \`${scope}\` scope. Give \`scope\` as where the server is now, and \`move_to\` as where it goes.`
@@ -334,7 +340,7 @@ function scopeRefusal(server: ServerInput, scope: Scope): string | null {
 /** A switch alone, a move alone, or a server with exactly one of `url` or `command`, each with only its own fields. */
 function inputRefusal(server: ServerInput, scope: Scope): string | null {
   const scoped = scopeRefusal(server, scope)
-  if (scoped || server.move_to !== undefined) return scoped
+  if (scoped || server.move_to !== undefined || server.idle_stop !== undefined) return scoped
   const urlFields = server.auth !== undefined || server.header_names !== undefined
   const commandFields = server.args !== undefined || server.env_names !== undefined
   if (server.url !== undefined && server.command !== undefined) return 'Give `url` or `command`, not both.'
@@ -388,6 +394,16 @@ async function removeServer(call: UpdateCall): Promise<AgentToolResult> {
   const facts: UpdateFacts = { removed: removing.name }
   if (call.place?.kind === 'project' && call.forAll && !isOnIn(call.forAll, call.place)) facts.note = `${call.forAll.name} for all projects is still off in this project. To use it here again, give server: { enabled: true }.`
   return answerOf(call, facts)
+}
+
+/** A stop time alone, for the command of the scope: the place's own, else a member's, else the one for all projects. */
+function setIdleStop(call: UpdateCall, idleStop: number | 'never'): Promise<AgentToolResult> | AgentToolResult {
+  const changing = target(call) ?? call.member ?? call.forAll
+  if (!changing) return { ok: false, text: `No server named '${call.name}' is in \`${call.scope}\` scope. Use read_mcp_servers.` }
+  if (changing.kind !== 'stdio') return { ok: false, text: `${changing.name} is not a command: only a command has a process that stops without use.` }
+  if (!mayRunCommands(call.principal)) return { ok: false, text: COMMAND_CHANGE_REFUSAL }
+  call.tools.writes.changeIdleStop(changing, idleStop, call.principal)
+  return answerOf(call, { saved: changing.name })
 }
 
 /** A switch alone: the place's own server first, then a member's, then the one for all projects. */
@@ -497,6 +513,7 @@ async function updateServer(input: z.infer<z.ZodObject<typeof updateFields>>, co
   const call: UpdateCall = { ...person, scope: input.scope, place, name: input.name, ...serversNamed(servers, place, input.name), context }
   if (server === null) return removeServer(call)
   if (server.move_to) return moveServer(call, server.move_to, input)
+  if (server.idle_stop !== undefined) return setIdleStop(call, server.idle_stop)
   const { command, url } = server
   const save = command !== undefined ? saveCommand(call, { ...server, command })
     : url !== undefined ? await saveAddress(call, { ...server, url })
@@ -507,7 +524,7 @@ async function updateServer(input: z.infer<z.ZodObject<typeof updateFields>>, co
 
 export const updateMcpServerAgentTool: AgentTool<typeof updateFields> = {
   name: 'update_mcp_server',
-  description: 'Change one of the user\'s MCP servers in a scope: `project` (default: this session\'s), `codebase` (default: this session\'s), or `all_projects`. `server: null` removes the server of that scope. `{ enabled }` alone switches a server in a project or codebase. `{ move_to }` alone moves a server to another scope. `url` (+ `auth` or `header_names`) or `command` (+ `args`, `env_names`) adds or replaces the server of that scope. Give names only: the user enters values in a card.',
+  description: 'Change one of the user\'s MCP servers in a scope: `project` (default: this session\'s), `codebase` (default: this session\'s), or `all_projects`. `server: null` removes the server of that scope. `{ enabled }` alone switches a server in a project or codebase. `{ move_to }` alone moves a server to another scope. `{ idle_stop }` alone sets when the host stops a command without use. `url` (+ `auth` or `header_names`) or `command` (+ `args`, `env_names`) adds or replaces the server of that scope. Give names only: the user enters values in a card.',
   inputFields: updateFields,
   strictInput: true,
   // It changes which servers, and which commands, the user's runs get.

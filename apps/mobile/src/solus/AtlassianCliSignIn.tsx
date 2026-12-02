@@ -4,7 +4,6 @@ import type { AtlassianCliSignInStep } from "@solus/contracts/atlassian-cli";
 import * as Clipboard from "expo-clipboard";
 import { type ReactNode, useEffect, useState } from "react";
 import { View } from "react-native";
-import { AppActivityIndicator } from "../components/ui/AppActivityIndicator";
 import { AppText, AppTextInput } from "../components/ui/AppText";
 import { Button } from "../components/ui/Button";
 import { SecretTextInput } from "../components/ui/SecretTextInput";
@@ -13,7 +12,11 @@ import { apiTokenValues, type ApiTokenDraft, secondsLeft, timeLeftText } from ".
 import { type SetupBusy, TextButton, Waiting } from "./AtlassianCliParts";
 import { MobileCallout } from "./UsageSettingsViews";
 
-/** The sign-in step with OAuth: the code, its time left, and the ways to open Atlassian. */
+/**
+ * The sign-in step with the browser. The person types no code: the link
+ * carries it. The code is one small fact of the wait, for a person who wants
+ * to see that the request on the page is theirs.
+ */
 export function SignInStep(props: {
   readonly step: AtlassianCliSignInStep;
   readonly busy: SetupBusy;
@@ -27,7 +30,7 @@ export function SignInStep(props: {
   const { step } = props;
   const isStarting = props.busy === "sign-in";
   const apiTokenLink = (
-    <TextButton label="Use an API token instead" onPress={props.onUseApiToken} />
+    <TextButton label="Use an API token" onPress={props.onUseApiToken} />
   );
   if (step.state === "starting") {
     return (
@@ -48,28 +51,9 @@ export function SignInStep(props: {
     const { userCode, verificationUrl } = step;
     return (
       <>
-        <AppText className="text-sm text-foreground-muted">
-          {props.isOpened
-            ? "Solus opened Atlassian in your browser. Make sure that it shows this code, then approve."
-            : "Open Atlassian in your browser. Make sure that it shows this code, then approve."}
-        </AppText>
-        <View className="items-center rounded-2xl bg-card px-4 py-4">
-          <AppText
-            selectable
-            accessibilityLabel={`Sign-in code ${userCode.split("").join(" ")}`}
-            className="font-mono text-3xl tracking-[3px] text-foreground"
-          >
-            {userCode}
-          </AppText>
-        </View>
-        <View className="flex-row items-center justify-between gap-3">
-          <View className="min-w-0 flex-1 flex-row items-center gap-2">
-            <AppActivityIndicator colorClassName="accent-icon-muted" />
-            <AppText className="shrink text-sm text-foreground-muted">Waiting for your approval</AppText>
-          </View>
-          <TimeLeft expiresAt={step.expiresAt} />
-        </View>
-        {props.isOpened ? null : (
+        {props.isOpened ? (
+          <Waiting text="Waiting for your approval" />
+        ) : (
           <Button
             label="Open Atlassian"
             accessibilityLabel="Open Atlassian in your browser"
@@ -79,6 +63,16 @@ export function SignInStep(props: {
             onPress={() => props.onOpen(verificationUrl, userCode)}
           />
         )}
+        <View className="flex-row flex-wrap items-center gap-x-3 gap-y-1">
+          <AppText
+            selectable
+            accessibilityLabel={`Sign-in code ${userCode.split("").join(" ")}`}
+            className="text-sm text-foreground-muted"
+          >
+            Code <AppText className="font-mono text-sm text-foreground">{userCode}</AppText>
+          </AppText>
+          <TimeLeft expiresAt={step.expiresAt} />
+        </View>
         <View className="flex-row flex-wrap gap-2">
           {props.isOpened ? (
             <Button
@@ -138,7 +132,6 @@ export function SignInStep(props: {
   // The setup waits for the person: they opened it with the install done, or they cancelled the sign-in.
   return (
     <>
-      <AppText className="text-sm text-foreground-muted">With a code at Atlassian.</AppText>
       <Button
         label="Sign in"
         accessibilityLabel="Sign in to Atlassian"
@@ -207,10 +200,10 @@ export function ApiTokenForm(props: {
   return (
     <>
       <AppText className="text-sm text-foreground-muted">
-        Create an API token at Atlassian, copy it, and paste it here.
+        Paste a token from Atlassian's API tokens page.
       </AppText>
       <Button
-        label="Open the API tokens page"
+        label="Open the page"
         accessibilityLabel="Open the API tokens page of Atlassian"
         icon="arrow.up.right"
         size="compact"
@@ -265,7 +258,7 @@ export function ApiTokenForm(props: {
         disabled={apiTokenValues(draft) === null}
         onPress={() => submit()}
       />
-      <TextButton label="Use OAuth instead" disabled={props.isBusy} onPress={props.onUseOAuth} />
+      <TextButton label="Use the browser" disabled={props.isBusy} onPress={props.onUseOAuth} />
     </>
   );
 }

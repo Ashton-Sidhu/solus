@@ -3,7 +3,7 @@
   import { ArrowUpRight, ChevronLeft, ChevronRight, Eraser, Pencil, Type, Undo2, X } from "@lucide/svelte";
   import { Button } from "../ui/button";
   import { Toggle } from "../ui/toggle";
-  import { DraftImageDrawing, type DrawingTool } from "./lib/draft-image-drawing";
+  import { DraftImageDrawing, LABEL_SIZE, labelBox, labelInputPlacement, drawingCanvasSize, type DrawingTool } from "./lib/draft-image-drawing";
 
   let { src, label, position, onNavigate, onClose, onSave }: {
     src: string;
@@ -30,7 +30,15 @@
   let marksCanvas: HTMLCanvasElement;
   let arrowCanvas: HTMLCanvasElement;
   let labelInput: HTMLInputElement;
-  let labelDraft = $state<{ clientX: number; clientY: number; color: string } | null>(null);
+  let labelDraft = $state<{
+    clientX: number;
+    clientY: number;
+    color: string;
+    left: number;
+    top: number;
+    maxWidth: number;
+  } | null>(null);
+  const labelNote = labelBox(LABEL_SIZE);
   let labelText = $state("");
   let drawing: DraftImageDrawing | undefined;
   let dimensions = $state<{ width: number; height: number } | null>(null);
@@ -54,14 +62,20 @@
   }
 
   async function startLabel(event: PointerEvent) {
-    labelDraft = { clientX: event.clientX, clientY: event.clientY, color: strokeColor() };
+    const markColor = strokeColor();
+    labelDraft = {
+      clientX: event.clientX,
+      clientY: event.clientY,
+      color: markColor,
+      ...labelInputPlacement(marksCanvas.getBoundingClientRect(), event.clientX, event.clientY),
+    };
     labelText = "";
     await tick();
     labelInput?.focus();
   }
 
   function finishLabel(keep: boolean) {
-    if (keep && labelDraft) drawing?.addLabel(labelDraft, labelText, labelDraft.color);
+    if (keep && labelDraft) drawing?.addLabel(labelDraft, labelText);
     labelDraft = null;
     labelText = "";
     hasMarks = drawing?.hasMarks ?? false;
@@ -269,18 +283,19 @@
         onerror={() => { error = "Could not load the image."; }}
       />
       {#if editing && dimensions}
+        {@const canvasSize = drawingCanvasSize(image, dimensions)}
         <canvas
           bind:this={arrowCanvas}
-          width={dimensions.width}
-          height={dimensions.height}
+          width={canvasSize.width}
+          height={canvasSize.height}
           class="pointer-events-none absolute inset-0 size-full rounded-lg"
           aria-hidden="true"
         ></canvas>
         <canvas
           bind:this={marksCanvas}
           {@attach (element) => { drawing = new DraftImageDrawing(element, arrowCanvas); }}
-          width={dimensions.width}
-          height={dimensions.height}
+          width={canvasSize.width}
+          height={canvasSize.height}
           tabindex="-1"
           class="absolute inset-0 size-full touch-none rounded-lg outline-none"
           class:cursor-crosshair={tool !== "text"}
@@ -293,6 +308,10 @@
             else drawing?.start(event, tool, strokeColor());
             hasMarks = drawing?.hasMarks ?? false;
           }}
+          onmousedown={(event) => {
+            // The click's mousedown comes after pointerdown and would move focus from the new label input to the canvas.
+            if (labelDraft) event.preventDefault();
+          }}
           onpointermove={(event) => { if (!isSaving) drawing?.move(event); }}
           onpointerup={(event) => {
             drawing?.end(event);
@@ -302,12 +321,18 @@
           onlostpointercapture={(event) => drawing?.end(event)}
         ></canvas>
         {#if labelDraft}
-          <form class="absolute bottom-2 left-1/2 z-10 flex w-[min(22rem,calc(100cqw-2rem))] -translate-x-1/2 items-center gap-1 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg"
+          <!-- The input is the label as it will be drawn: a white note with the caret at the click.
+               The note is part of the image, so it stays white in dark mode. The ring in the mark color
+               shows only while the label is typed. -->
+          <form class="absolute z-10 flex" style:left="{labelDraft.left}px" style:top="{labelDraft.top}px"
+            style:max-width="{labelDraft.maxWidth}px"
             onsubmit={(event) => { event.preventDefault(); finishLabel(true); }}>
             <input bind:this={labelInput} bind:value={labelText} type="text" maxlength="160"
-              aria-label="Image label" placeholder="Enter a label"
-              class="min-w-0 flex-1 rounded-md bg-transparent px-2 py-1 text-workspace-chrome focus-visible:outline-ring" />
-            <Button type="submit" size="sm" disabled={!labelText.trim()}>Add label</Button>
+              aria-label="Image label" placeholder="Type a label"
+              style:height="{labelNote.height}px" style:padding-inline="{labelNote.paddingX}px"
+              style:border-radius="{labelNote.radius}px" style:font-size="{LABEL_SIZE}px"
+              style:box-shadow="0 0 0 2px {labelDraft.color}, 0 2px 6px rgb(0 0 0 / 0.18)"
+              class="field-sizing-content max-w-full min-w-[4ch] bg-white leading-5 font-medium text-stone-900 outline-none placeholder:text-stone-400" />
           </form>
         {/if}
       {/if}

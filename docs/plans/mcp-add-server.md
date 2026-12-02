@@ -99,7 +99,18 @@ An installed command opens as a card in the Installed list.
 
 - **Header.** The name and the process state show one time. The process
   actions (Start, Stop, Test again, Cancel) are icons beside the state. Each
-  icon gives its action as a tooltip and as its accessible name.
+  icon gives its action as a tooltip and as its accessible name. On the
+  closed row, a running command shows the green check alone; the word
+  "Running" is its tooltip and its accessible name.
+- **Stop when not used.** A select below the process state sets when the host
+  stops the command if no call uses it: after 5, 10 (the default), or 30
+  minutes, after 1 hour, or never (`Integration.idleStop`). A server that keeps
+  state between calls, such as a browser or a database connection, needs
+  "Never". A command set to never stop is not stopped to make room at the limit
+  of 16 commands. Only a host admin changes it. A new time applies at once to
+  the process that runs. Agents set it with `update_mcp_server`
+  (`server: { idle_stop }`, alone). A server at an address has no process on
+  the host, so it takes no stop time.
 - **Reading.** The command is in a quiet well. Each word that the host starts
   has a tile, so the person sees how Solus split the line. The folder and the
   number of variable names follow the words. The pencil opens the editor.

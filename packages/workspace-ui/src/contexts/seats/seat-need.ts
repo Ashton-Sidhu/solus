@@ -19,21 +19,6 @@ export function seatNeeded(
 }
 
 /**
- * Whether the seat notice stands in a conversation (plan 004, item 9): the same
- * rule as a draft, so a member who joins a shared session learns before they
- * send, not from the refusal. A steer runs on the turn author's seat (D3), so
- * while a turn runs the reader needs no seat of their own and the notice goes.
- */
-export function seatNoticeShown(
-  hasSeats: boolean | undefined,
-  seats: readonly SeatStatus[] | undefined,
-  provider: SeatProvider,
-  turnRunning: boolean,
-): boolean {
-  return !turnRunning && seatNeeded(hasSeats, seats, provider)
-}
-
-/**
  * Whether the account has connected an agent that its cloud machine still says
  * the person must connect (`AgentMetadata.needsConnection`). The account's login
  * reaches the machine's seat folder by a sync, and the machine reads it at its

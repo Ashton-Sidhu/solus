@@ -333,7 +333,10 @@ describe('a step with nothing left to do folds as done (decision 10)', () => {
 describe('the words of a folded step', () => {
   test('a done step says what was decided, in one line', () => {
     expect(stepCopy('setup', 'done', COPY)).toMatchObject({ title: 'This Mac only', editLabel: 'Change' })
-    expect(stepCopy('agents', 'done', COPY).detail).toBe('Claude Code ready · Codex later')
+    // WHY: the step's check mark is the state; the line names the agents, never "ready" or "connected".
+    expect(stepCopy('agents', 'done', COPY).detail).toBe('Claude Code · Codex later')
+    expect(stepCopy('agents', 'done', { ...COPY, flow: 'cloud', readyAgentNames: ['Claude Code', 'Codex', 'Google Antigravity'] }).detail)
+      .toBe('Claude Code, Codex and Google Antigravity')
     expect(stepCopy('projects', 'done', COPY).detail).toBe('solus, solus-cloud, t3code')
   })
 
@@ -347,9 +350,9 @@ describe('the words of a folded step', () => {
     expect(stepCopy('machine', 'done', { ...COPY, flow: 'cloud' }).editLabel).toBe('Change')
   })
 
-  test('a skipped host step that is not connected does not claim Connected', () => {
-    expect(stepCopy('host', 'done', { ...COPY, isPageHostConnected: false }).detail).toBe('Not connected yet')
-    expect(stepCopy('host', 'done', { ...COPY, isPageHostConnected: true }).detail).toBe('Connected')
+  test('a skipped host step that is not paired says so; a paired one leaves it to the check mark', () => {
+    expect(stepCopy('host', 'done', { ...COPY, isPageHostConnected: false }).detail).toBe('Not paired yet')
+    expect(stepCopy('host', 'done', { ...COPY, isPageHostConnected: true }).detail).toBe('')
   })
 })
 
@@ -366,10 +369,12 @@ describe('an agent row in the Agents step (§3.1)', () => {
       .toEqual({ kind: 'action', text: 'Sign in' })
   })
 
-  test('a signed-in host is ready, and its login stays on the host in either setup', () => {
+  test('a signed-in host shows a check, and its login stays on the host in either setup', () => {
     // WHY (decision 7): cloud hosts sign in on their own, so the row never speaks of the account.
+    // The status is the check alone; its words are for a screen reader (AgentRow).
     expect(agentRow({ row: row('done'), verification: undefined, machineNoun: 'Mac' }))
-      .toEqual({ detail: 'Signed in on this Mac', trailing: { kind: 'ready', text: 'Ready' } })
+      .toEqual({ detail: '', trailing: { kind: 'ready', text: 'Signed in on this Mac' } })
+    expect(agentRow({ row: row('available'), verification: undefined, machineNoun: 'Mac' }).detail).toBe('')
   })
 
   test('a relayed login waits on the browser', () => {

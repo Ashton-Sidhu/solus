@@ -1,4 +1,4 @@
-import { integrationSlug, solusServerIdOf, type Integration, type IntegrationAuth, type IntegrationAuthChoice, type IntegrationCommandCreateRequest, type IntegrationOAuthClientInput, type IntegrationLaunch, type IntegrationProbeResult, type IntegrationProbeUndeterminedReason, type IntegrationPlaceKeys, type IntegrationUpdateRequest, type IntegrationUrlCreateRequest } from '@solus/contracts/integration-types'
+import { integrationSlug, solusServerIdOf, type Integration, type IntegrationAuth, type IntegrationAuthChoice, type IntegrationCommandCreateRequest, type IntegrationIdleStop, type IntegrationOAuthClientInput, type IntegrationLaunch, type IntegrationProbeResult, type IntegrationProbeUndeterminedReason, type IntegrationPlaceKeys, type IntegrationUpdateRequest, type IntegrationUrlCreateRequest } from '@solus/contracts/integration-types'
 import { basename } from 'node:path'
 import { splitCommandLine } from '@solus/contracts/integrations/command-line'
 import { OAuthSignInError } from '@solus/contracts/integrations/oauth-protocol'
@@ -142,7 +142,7 @@ export interface IntegrationWritesDeps {
     saved(principal: Principal, integration: Integration): Promise<void>
     removing(principal: Principal, integration: Integration): Promise<void>
   }
-  gateway: Pick<IntegrationGateway, 'forget' | 'invalidate'>
+  gateway: Pick<IntegrationGateway, 'forget' | 'invalidate' | 'idleStopChanged'>
   connections: Pick<IntegrationConnections, 'removeAllFor'>
   /** The OAuth of a server the person chose OAuth for, and the owner's client they gave with it. */
   oauth: Pick<IntegrationOAuth, 'oauthAuthAt' | 'withOwnerClient' | 'registerAhead'>
@@ -254,6 +254,20 @@ export class IntegrationWrites {
     this.deps.gateway.forget(existing.id)
     if (request.envNames) this.deps.connections.removeAllFor(existing)
     this.changed(existing)
+    return integration
+  }
+
+  /**
+   * When the host stops a command without use: `host.admin` only, since a
+   * command that never stops keeps a process on the host. A running process
+   * keeps running and takes the new time from now.
+   */
+  changeIdleStop(existing: Integration, idleStop: IntegrationIdleStop, principal: Principal): Integration {
+    if (!mayRunCommands(principal)) throw new Error(COMMAND_CHANGE_REFUSAL)
+    const integration = this.updated(existing, { idleStop }, principal)
+    this.deps.gateway.idleStopChanged(existing.id)
+    log.info('integration_idle_stop_changed', { integrationId: existing.id, idleStop })
+    void this.deps.events.broadcast('integration.changed', { integrationId: existing.id, change: 'updated' })
     return integration
   }
 

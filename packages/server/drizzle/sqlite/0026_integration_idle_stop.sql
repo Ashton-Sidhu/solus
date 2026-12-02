@@ -1,0 +1,1 @@
+ALTER TABLE `integration` ADD `idle_stop` text;

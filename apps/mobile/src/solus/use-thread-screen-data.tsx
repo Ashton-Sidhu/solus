@@ -69,7 +69,10 @@ import { File } from "expo-file-system";
 import { KeyboardController } from "react-native-keyboard-controller";
 import { useNavigation } from "@react-navigation/native";
 import { CommandId, EnvironmentId, MessageId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
-import { isSessionBusyStatus, isSteerableStatus, requestExpiryText } from "@solus/contracts/types";
+import { AGENT_LABELS, isSessionBusyStatus, isSteerableStatus, requestExpiryText } from "@solus/contracts/types";
+import { seatProviderSchema } from "@solus/contracts/seats";
+import { connectionNeededIn, sendsOrConnects } from "@solus/client-core/agent-connection";
+import { useHostMachine } from "./use-host-machine";
 import type { ConversationStore } from "@solus-mobile/features/conversation/conversation-store";
 import { hostFeedWork } from "./conversation-feed";
 import {
@@ -152,6 +155,18 @@ export function useThreadScreenData({
     solus.threadList.facts().states.get(listKey) ?? listed?.state,
   );
   const busy = isSessionBusyStatus(meta.status);
+  // The host says this person has not connected the session's agent: Send
+  // connects first, with the seat sign-in `/login` runs (design D1).
+  const machine = useHostMachine(hostId);
+  const seatProvider = seatProviderSchema.safeParse(meta.run.provider);
+  const connectToSend = seatProvider.success && controller.mayDrive &&
+    sendsOrConnects({ needsConnection: connectionNeededIn(machine, meta.run.provider, meta.run.workingDirectory), isBusy: busy }) === "connect"
+    ? {
+        provider: seatProvider.data,
+        label: `Connect ${AGENT_LABELS[seatProvider.data]} to send`,
+        onPress: () => void controller.auth.run({ kind: "login", provider: seatProvider.data }, meta.run.workingDirectory),
+      }
+    : null;
   const { feed } = useAtomValue(sessionFeed(store));
   const shell = toThreadShell(
     hostId,
@@ -738,6 +753,7 @@ export function useThreadScreenData({
     canSwitchThreadProvider: controller.mayDrive && !!meta.runOptions.agents?.some(agent =>
       agent.available !== false && agent.id !== meta.run.provider && isModelPickerAgentVisible(agent.id, __DEV__) && !controller.policy.providerDenial(agent.id)),
     offersSideChat,
+    connectToSend,
   } satisfies Omit<ThreadDetailScreenProps, "header">;
   return {
     binding,

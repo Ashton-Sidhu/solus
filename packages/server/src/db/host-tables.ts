@@ -345,6 +345,8 @@ export const integration = defineTable('integration', {
   disabled_tools: json({ notNull: true, default: '[]' }),
   /** The command of a `stdio` integration (docs/plans/mcp-first-class.md §7.1); null for the other kinds. */
   launch: json(),
+  /** When the host stops a `stdio` integration's process without use: minutes or `"never"`; null stops it after 10 minutes. */
+  idle_stop: json(),
   /** The project an integration joins the runs of (§8.4); null joins every run of its owner. */
   project_key: text(),
   /** The folder name of that project when the integration was added, for the row's "Only in <project>" (§8.4). */

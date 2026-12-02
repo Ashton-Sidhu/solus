@@ -1,5 +1,37 @@
 export type DrawingTool = 'draw' | 'arrow' | 'text' | 'erase'
 
+/** The font size of a label in CSS pixels. The label input in the preview uses the same size. */
+export const LABEL_SIZE = 15
+
+/**
+ * A label is a white note with dark text, readable over any image. These are the note's
+ * measures for a font size; the label input uses them too, so the typed label and the drawn one match.
+ */
+export function labelBox(size: number) {
+  return { paddingX: size * 2 / 3, height: size * 2, radius: size * 0.4 }
+}
+
+/**
+ * Where the label input opens over the image, in CSS pixels from its top-left corner:
+ * the caret at the click, and the note inside the image, as addLabel puts it.
+ */
+export function labelInputPlacement(bounds: DOMRect, clientX: number, clientY: number) {
+  const { paddingX, height } = labelBox(LABEL_SIZE)
+  // Near the right edge, keep room to type a short label. The drawn label moves left to fit as well.
+  const left = Math.max(0, Math.min(clientX - bounds.left - paddingX, bounds.width - LABEL_SIZE * 8))
+  const top = Math.max(0, Math.min(clientY - bounds.top - height / 2, bounds.height - height))
+  return { left, top, maxWidth: bounds.width - left }
+}
+
+/**
+ * The size of the drawing canvases. They are at least as sharp as the screen shows the image,
+ * so marks do not look soft when a small image is shown large. Save scales them to the image's size.
+ */
+export function drawingCanvasSize(image: HTMLImageElement, natural: { width: number; height: number }) {
+  const factor = Math.max(1, Math.ceil(image.clientWidth * window.devicePixelRatio / natural.width))
+  return { width: natural.width * factor, height: natural.height * factor }
+}
+
 interface Point {
   x: number
   y: number
@@ -21,11 +53,13 @@ interface Arrow {
 
 interface Label {
   kind: 'label'
+  /** The top-left corner of the note. */
   point: Point
   text: string
   size: number
+  /** The width of the note. */
   width: number
-  color: string
+  font: string
 }
 
 type Mark = Stroke | Arrow | Label
@@ -106,18 +140,22 @@ export class DraftImageDrawing {
     this.gesture = null
   }
 
-  addLabel(event: Pick<PointerEvent, 'clientX' | 'clientY'>, value: string, color: string): void {
+  /** Puts the label so that its text starts at the point, centered on it vertically, as the input showed it. */
+  addLabel(event: Pick<PointerEvent, 'clientX' | 'clientY'>, value: string): void {
     const context = this.canvas.getContext('2d')
     const text = value.trim()
     if (!context || !text) return
-    const size = 20 * this.scale()
-    const point = this.point(event)
-    const padding = Math.min(size * 0.2, this.canvas.width / 4, this.canvas.height / 4)
-    context.font = `600 ${size}px sans-serif`
-    const width = Math.min(context.measureText(text).width, this.canvas.width - padding * 2)
-    point.x = Math.max(padding, Math.min(point.x, this.canvas.width - width - padding))
-    point.y = Math.max(padding, Math.min(point.y, this.canvas.height - size - padding))
-    const label: Label = { kind: 'label', point, text, size, width, color }
+    const size = LABEL_SIZE * this.scale()
+    const { paddingX, height } = labelBox(size)
+    const font = `500 ${size}px ${getComputedStyle(this.canvas).fontFamily || 'sans-serif'}`
+    context.font = font
+    const width = Math.min(context.measureText(text).width + paddingX * 2, this.canvas.width)
+    const click = this.point(event)
+    const point = {
+      x: Math.max(0, Math.min(click.x - paddingX, this.canvas.width - width)),
+      y: Math.max(0, Math.min(click.y - height / 2, this.canvas.height - height)),
+    }
+    const label: Label = { kind: 'label', point, text, size, width, font }
     this.edits.push(label)
     this.paintLabel(context, label)
   }
@@ -133,12 +171,13 @@ export class DraftImageDrawing {
 
   async flatten(image: HTMLImageElement): Promise<Blob> {
     const output = document.createElement('canvas')
-    output.width = this.canvas.width
-    output.height = this.canvas.height
+    output.width = image.naturalWidth
+    output.height = image.naturalHeight
     const context = output.getContext('2d')
     if (!context) throw new Error('Could not edit this image.')
+    context.imageSmoothingQuality = 'high'
     context.drawImage(image, 0, 0, output.width, output.height)
-    context.drawImage(this.canvas, 0, 0)
+    context.drawImage(this.canvas, 0, 0, output.width, output.height)
     return new Promise((resolve, reject) => {
       output.toBlob((blob) => {
         if (blob) resolve(blob)
@@ -214,7 +253,7 @@ export class DraftImageDrawing {
     if (mark.kind === 'stroke') return false
     if (mark.kind === 'label') {
       return point.x >= mark.point.x - tolerance && point.x <= mark.point.x + mark.width + tolerance &&
-        point.y >= mark.point.y - tolerance && point.y <= mark.point.y + mark.size + tolerance
+        point.y >= mark.point.y - tolerance && point.y <= mark.point.y + labelBox(mark.size).height + tolerance
     }
     const context = this.canvas.getContext('2d')
     if (!context) return false
@@ -234,15 +273,29 @@ export class DraftImageDrawing {
   }
 
   private paintLabel(context: CanvasRenderingContext2D, label: Label): void {
+    const { paddingX, height, radius } = labelBox(label.size)
+    const { x, y } = label.point
+    const pixel = label.size / LABEL_SIZE
+    context.save()
     context.globalCompositeOperation = 'source-over'
-    context.font = `600 ${label.size}px sans-serif`
-    context.textBaseline = 'top'
-    context.lineJoin = 'round'
-    context.lineWidth = label.size * 0.15
-    context.strokeStyle = label.color === '#000000' ? '#ffffff' : '#111111'
-    context.fillStyle = label.color
-    context.strokeText(label.text, label.point.x, label.point.y, label.width)
-    context.fillText(label.text, label.point.x, label.point.y, label.width)
+    context.shadowColor = 'rgba(0, 0, 0, 0.18)'
+    context.shadowBlur = 6 * pixel
+    context.shadowOffsetY = 2 * pixel
+    context.fillStyle = '#ffffff'
+    context.beginPath()
+    context.roundRect(x, y, label.width, height, radius)
+    context.fill()
+    context.shadowColor = 'transparent'
+    context.lineWidth = pixel
+    context.strokeStyle = 'rgba(0, 0, 0, 0.12)'
+    context.beginPath()
+    context.roundRect(x + pixel / 2, y + pixel / 2, label.width - pixel, height - pixel, radius)
+    context.stroke()
+    context.font = label.font
+    context.textBaseline = 'middle'
+    context.fillStyle = '#1c1917'
+    context.fillText(label.text, x + paddingX, y + height / 2, label.width - paddingX * 2)
+    context.restore()
   }
 
   private paintSegment(stroke: Stroke, from: Point, to: Point): void {

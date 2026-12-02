@@ -1,4 +1,4 @@
-import { integrationEnvNameSchema, type Integration, type IntegrationFacts, type IntegrationLaunch, type IntegrationStopReason } from '../integration-types'
+import { DEFAULT_IDLE_STOP_MINUTES, integrationEnvNameSchema, type Integration, type IntegrationFacts, type IntegrationIdleStop, type IntegrationLaunch, type IntegrationStopReason } from '../integration-types'
 import { splitCommandLine } from './command-line'
 import { loopbackServerPort } from './local-servers'
 
@@ -127,11 +127,33 @@ export interface CommandProcessInput {
   mayRunCommands: boolean
   /** The command names environment variables and the person saved no values. */
   needsValues: boolean
+  /** The record's stop time; absent is the default. */
+  idleStop: IntegrationIdleStop | undefined
+}
+
+/** The stop times a person chooses from, shortest first. */
+export const IDLE_STOP_CHOICES: readonly IntegrationIdleStop[] = [5, 10, 30, 60, 'never']
+
+/** A time in words: "10 minutes", "1 hour". */
+function minutesText(minutes: number): string {
+  if (minutes % 60 === 0) return minutes === 60 ? '1 hour' : `${minutes / 60} hours`
+  return minutes === 1 ? '1 minute' : `${minutes} minutes`
+}
+
+/** A stop time as a choice says it: "After 10 minutes", "Never". */
+export function idleStopChoiceText(idleStop: IntegrationIdleStop): string {
+  return idleStop === 'never' ? 'Never' : `After ${minutesText(idleStop)}`
+}
+
+/** What the record's stop time does, as the details say it. */
+function idleStopSentence(idleStop: IntegrationIdleStop | undefined): string {
+  const time = idleStop ?? DEFAULT_IDLE_STOP_MINUTES
+  return time === 'never' ? 'It keeps running until you press Stop.' : `It stops after ${minutesText(time)} without use.`
 }
 
 /** Why a process that ran stopped, as the row says it (§7.3). */
 const STOP_REASON_TEXT = {
-  idle: 'It stopped after 10 minutes without use.',
+  idle: 'It stopped because nothing used it.',
   stop: 'It stopped when Stop was pressed.',
   limit: 'It stopped to make room for another command: at most 16 run on this host at one time.',
 } satisfies { [reason in IntegrationStopReason]: string }
@@ -161,13 +183,13 @@ export function commandProcessStatus(input: CommandProcessInput): CommandProcess
   const idleTone: CommandProcessStatus['tone'] = blockedReason === null ? 'ready' : 'muted'
   switch (process.state) {
     case 'running':
-      return status('running', 'Running', 'ready', null, actions('stop', 'test-again'))
+      return status('running', 'Running', 'ready', idleStopSentence(input.idleStop), actions('stop', 'test-again'))
     case 'stopped':
       if (process.message) return status('ended', 'Stopped by itself', 'attention', `${process.message} The next use starts it again.`, actions('start-again', 'test-again'), stderrTail)
       if (process.stopReason === 'stop') return status('stopped', 'Stopped', 'muted', `${STOP_REASON_TEXT.stop} The next use starts it again.`, actions('start', 'test-again'))
       if (process.stopReason) return status('stopped', idleLabel, idleTone, `${STOP_REASON_TEXT[process.stopReason]} The next use starts it again.`, actions('start', 'test-again'))
       // A saved verdict or saved facts mean it ran before this host started: it stopped with the host.
-      if (input.facts?.era) return status('stopped', idleLabel, idleTone, 'It stops after 10 minutes without use. The next use starts it again.', actions('start', 'test-again'))
+      if (input.facts?.era) return status('stopped', idleLabel, idleTone, `${idleStopSentence(input.idleStop)} The next use starts it again.`, actions('start', 'test-again'))
       return status('not-started', blockedReason === null ? 'Ready' : 'Not started', idleTone, 'It starts when an agent first uses it. Start and test it now to see its tools.', actions('start'))
     case 'failed':
       if (process.startFailure === 'not-installed') return status('not-installed', 'Not installed', 'error', process.message ?? null, actions('start-again'), stderrTail)

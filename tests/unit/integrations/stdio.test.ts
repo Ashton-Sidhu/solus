@@ -230,6 +230,43 @@ describe('the process (§7.3)', () => {
     expect((await asOwner(() => shared.facts(b.integration.id))).process).toEqual({ state: 'running' })
   })
 
+  test('a command set to never stop keeps running after the idle time', async () => {
+    // WHY: a server that keeps state (an open browser, a database connection) loses it when the host stops it.
+    const clock = new FakeClock()
+    const { integration, starts } = command()
+    store.update(integration.id, { idleStop: 'never' }, 'local')
+    const shared = gateway({ clock })
+    await asOwner(() => shared.call(integration.id, 'echo', { text: 'a' }, context(), ADMIN))
+    const [pid] = startsOf(starts).slice(-1)
+
+    clock.advance(24 * 60 * 60_000)
+    expect(isAlive(pid)).toBe(true)
+    expect((await asOwner(() => shared.facts(integration.id))).process).toEqual({ state: 'running' })
+  })
+
+  test('a new stop time applies to the process that runs now', async () => {
+    // WHY: a person who shortens the time must not wait for the old time, or restart the command, before it applies.
+    const clock = new FakeClock()
+    const { integration, starts } = command()
+    const shared = gateway({ clock })
+    await asOwner(() => shared.call(integration.id, 'echo', { text: 'a' }, context(), ADMIN))
+    const [pid] = startsOf(starts).slice(-1)
+
+    store.update(integration.id, { idleStop: 2 }, 'local')
+    shared.idleStopChanged(integration.id)
+    const stopped = new Promise<void>((resolve) => shared.onFactsChanged((id) => { if (id === integration.id) resolve() }))
+    clock.advance(2 * 60_000 + 1)
+    await stopped
+    expect(isAlive(pid)).toBe(false)
+    expect((await asOwner(() => shared.facts(integration.id))).process).toEqual({ state: 'stopped', stopReason: 'idle' })
+  })
+
+  test('only a command takes a stop time', () => {
+    // WHY: a server at an address has no process on this host, so a stop time on it would promise nothing.
+    const remote = store.create({ name: 'Remote', url: 'https://mcp.example.com/mcp', slug: 'remote', auth: { kind: 'none' } }, 'local', OWNER)
+    expect(() => store.update(remote.id, { idleStop: 'never' }, 'local')).toThrow('Only a command stops without use')
+  })
+
   test('a command that never ran and one stopped with Stop are two states', async () => {
     // WHY: B1 promised a stopped process says so; without a reason "Not started" and "Stopped" looked the same.
     const { integration } = command()

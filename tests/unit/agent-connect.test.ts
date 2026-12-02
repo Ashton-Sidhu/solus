@@ -3,8 +3,9 @@ import type { HostFact } from '@solus/client-core/host-facts'
 import { needsOnlyConnection } from '@solus/contracts/provider-instance-models'
 import type { AgentMetadata, StartInfo } from '@solus/contracts/types'
 import { buildAgentAvailabilityRows } from '@solus/workspace-ui/lib/agentAvailability'
-import { connectionNeededIn, sendsOrConnects } from '@solus/workspace-ui/contexts/seats/agent-connection'
+import { connectionNeededIn, sendsOrConnects } from '@solus/client-core/agent-connection'
 import { connectPanelCopy } from '@solus/workspace-ui/components/seats/lib/seat-copy'
+import { nextPanelControl, panelKeepsKey } from '@solus/workspace-ui/components/seats/lib/connect-panel-keys'
 
 // The picker's connect panel (design E2): an agent the person has not connected
 // on this host stays selectable, and the picker and the composer offer the
@@ -78,5 +79,24 @@ describe('the words of the connect panel', () => {
       .toBe('Sign in with your ChatGPT account to use A, B, C, D and 2 more. Your draft stays as it is.')
     expect(connectPanelCopy('antigravity', 'Google Antigravity', []).detail)
       .toBe('Sign in with your Google account to use Google Antigravity. Your draft stays as it is.')
+  })
+})
+
+describe('the keys of the connect panel inside the picker', () => {
+  // WHY: the menu closes on Tab and jumps to a row on a typed letter. A token
+  // could not be typed, and Tab could not reach the panel's second button.
+  test('keeps Tab, letters, and every key in its token field; Escape and ← still belong to the picker', () => {
+    expect(panelKeepsKey('Tab', false)).toBe(true)
+    expect(panelKeepsKey('a', false)).toBe(true)
+    expect(panelKeepsKey('ArrowLeft', true)).toBe(true)
+    expect(panelKeepsKey('Escape', true)).toBe(false)
+    expect(panelKeepsKey('ArrowLeft', false)).toBe(false)
+    expect(panelKeepsKey('Enter', false)).toBe(false)
+  })
+
+  test('↑ and ↓ move between its controls and stop at the ends', () => {
+    expect(nextPanelControl(2, 0, 'ArrowDown')).toBe(1)
+    expect(nextPanelControl(2, 1, 'ArrowDown')).toBe(1)
+    expect(nextPanelControl(2, 0, 'ArrowUp')).toBe(0)
   })
 })

@@ -14,7 +14,7 @@
   import { mcpStore } from "../../../contexts/mcp";
   import AtlassianCliSitePicker from "./AtlassianCliSitePicker.svelte";
   import { atlassianCliVersionText } from "@solus/contracts/atlassian-cli";
-  import { signInMethodText, siteHost } from "./lib/cli-setup-steps";
+  import { siteHost } from "./lib/cli-setup-steps";
 
   interface Props {
     serverId: string;
@@ -76,7 +76,12 @@
 
 {#snippet account()}
   <div class="flex flex-wrap items-center justify-between gap-2">
-    <p class="min-w-0 flex-1 truncate text-workspace-chrome text-foreground">{setup?.signIn.state === "done" ? setup.signIn.account : label || "Connected"}</p>
+    <div class="min-w-0 flex-1">
+      <p class="truncate text-workspace-chrome text-foreground">{setup?.signIn.state === "done" ? setup.signIn.account : label || "Connected"}</p>
+      {#if setup?.signIn.state === "done"}
+        <p class="text-chrome-dense text-(--solus-text-secondary)">{setup.signIn.method === "oauth" ? "Browser sign-in" : "API token"}</p>
+      {/if}
+    </div>
     {#if flow?.kind === "disconnecting"}
       {@render busy("Signing out…")}
     {:else}
@@ -111,7 +116,7 @@
           onclick={() => void changeSite()}>Change site</Button>
       </div>
       {#if hasNoSiteList}
-        <p class="text-pretty text-chrome-dense text-(--solus-text-secondary)">{hostLabel} sent no list of the other sites of this account.</p>
+        <p class="text-chrome-dense text-(--solus-text-secondary)">No other site found.</p>
       {/if}
     {/if}
     {#if hostSetup?.error && (isChangingSite || siteStep?.state === "choosing")}
@@ -120,17 +125,13 @@
   </div>
 {/snippet}
 
-{#snippet signInMethod()}
-  <p class="text-workspace-chrome text-foreground">{setup?.signIn.state === "done" ? signInMethodText(setup.signIn.method) : "—"}</p>
-{/snippet}
-
 {#snippet cli()}
   <p class="text-workspace-chrome text-foreground">{(setup && atlassianCliVersionText(setup.install, hostLabel)) || "—"}</p>
 {/snippet}
 
 {#snippet rovoCommands()}
   <div class="flex items-center justify-between gap-3 pointer-coarse:min-h-11">
-    <p id="atlassian-cli-rovo-{integrationId}" class="min-w-0 flex-1 text-pretty text-workspace-chrome text-(--solus-text-secondary)">Cross-product context. Uses Rovo credits.</p>
+    <p id="atlassian-cli-rovo-{integrationId}" class="min-w-0 flex-1 text-pretty text-workspace-chrome text-(--solus-text-secondary)">Uses Rovo credits.</p>
     <Switch
       bind:checked={() => setup?.rovoCommands ?? false, (isOn) => void mcpStore.cliSetups.setRovoCommands(serverId, integrationId, isOn)}
       disabled={isOffline || !setup || pending === "rovo-commands"}
@@ -151,6 +152,5 @@
 {/if}
 {@render field("Account", account)}
 {@render field("Site", site)}
-{@render field("Sign-in", signInMethod)}
 {@render field("CLI", cli)}
 {@render field("Rovo commands", rovoCommands)}

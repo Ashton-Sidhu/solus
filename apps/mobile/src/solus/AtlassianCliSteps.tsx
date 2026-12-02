@@ -142,7 +142,6 @@ export function AtlassianCliSteps(props: {
       return (
         <InstallStep
           step={setup.install}
-          hostName={props.hostName}
           busy={busy}
           onInstall={() => void askForCode({ action: "install" })}
           onCancel={cancel}
@@ -264,7 +263,6 @@ function StepRow(props: {
 
 function InstallStep(props: {
   readonly step: AtlassianCliInstallStep;
-  readonly hostName: string;
   readonly busy: SetupBusy;
   readonly onInstall: () => void;
   readonly onCancel: () => void;
@@ -273,9 +271,6 @@ function InstallStep(props: {
   if (step.state === "waiting") {
     return (
       <>
-        <AppText className="text-sm text-foreground-muted">
-          Solus downloads Atlassian's CLI to {props.hostName}.
-        </AppText>
         <Button
           label="Install"
           accessibilityLabel="Install the Atlassian CLI"
@@ -392,7 +387,7 @@ export function SiteList(props: {
   return (
     <>
       <AppText className="text-sm text-foreground-muted">
-        {`Your account has ${props.sites.length} ${props.sites.length === 1 ? "site" : "sites"}. Agents use the site that you choose unless they name another.`}
+        Agents use this site by default.
       </AppText>
       <View accessibilityRole="radiogroup" accessibilityLabel="Atlassian site">
         <ListSection>

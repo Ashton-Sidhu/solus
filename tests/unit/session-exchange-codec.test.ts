@@ -238,13 +238,11 @@ describe('the line a session writes for the person', () => {
     expect(parseOrchestrationItems(formatParentPrompt([{ type: 'report', report: shown }]))).toEqual([{ type: 'report', report: shown }])
   })
 
-  // WHY: the thread shows one short sentence for each session. A session that
-  // writes more must not fill the thread: only its first sentence shows, cut
-  // to the limit.
-  test('only the first sentence shows, and a long one is cut', () => {
-    expect(updateLineOf('Update: finished the offline queue. It replays writes on reconnect. Tests pass.')).toBe('finished the offline queue.')
-    expect(updateLineOf('Update: moved the API to v2.1 and removed the old routes.')).toBe('moved the API to v2.1 and removed the old routes.')
-    expect(updateLineOf(`Update: ${'x'.repeat(500)}`)!.length).toBe(ORCHESTRATION_LIMITS.updateLine)
+  // WHY: the session is told to keep its line short. The host must show what
+  // the session wrote: a line that is cut can lose the part that matters.
+  test('the host shows the whole line and cuts nothing', () => {
+    const long = `finished the offline queue. It replays writes on reconnect. ${'Tests pass. '.repeat(40).trim()}`
+    expect(updateLineOf(`Update: ${long}\nBranch feat/offline.`)).toBe(long)
   })
 })
 

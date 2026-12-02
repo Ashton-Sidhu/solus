@@ -1,6 +1,6 @@
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
 import { ProtocolError, SdkError, SdkErrorCode, type GetPromptResult, type SdkHttpError, type ReadResourceResult, type PriorDiscovery } from '@modelcontextprotocol/client'
-import { ACCOUNT_INPUT, DEFAULT_INTEGRATION_ACCOUNT, type Integration, type IntegrationConnection, type IntegrationConnectNeeded, type IntegrationCustomServerNeeded, type IntegrationEnvValue, type IntegrationFacts, type IntegrationProcessFacts, type IntegrationStopReason, type IntegrationToolSummary } from '@solus/contracts/integration-types'
+import { ACCOUNT_INPUT, DEFAULT_IDLE_STOP_MINUTES, DEFAULT_INTEGRATION_ACCOUNT, type Integration, type IntegrationConnection, type IntegrationConnectNeeded, type IntegrationCustomServerNeeded, type IntegrationEnvValue, type IntegrationFacts, type IntegrationProcessFacts, type IntegrationStopReason, type IntegrationToolSummary } from '@solus/contracts/integration-types'
 import { ANY_ORGANIZATION } from '../admission/principal'
 import { createLogger } from '../logger'
 import { currentPersonKey } from '../vault/acting-scope'
@@ -56,7 +56,6 @@ export type { IntegrationAppCapture, ToolArguments, UpstreamPrompt, UpstreamTool
 
 const log = createLogger('integrations', 'gateway.ts')
 
-const IDLE_CLOSE_MS = 10 * 60 * 1000
 /** The SDK's own request timeout is 60 s; the gateway's limits bound a call instead, so they can pause while a person answers. */
 const SDK_TIMEOUT_OFF_MS = 24 * 60 * 60 * 1000
 /** A session's `Authorization` header is a snapshot: ask for it again after this, before a token expires (§4.1 rule 5). */
@@ -868,12 +867,12 @@ export class IntegrationGateway {
     this.factsChanged(session.integrationId)
   }
 
-  /** At most 16 live commands (§7.3): a new one closes the idle one used least recently, or fails. */
+  /** At most 16 live commands (§7.3): a new one closes the idle one used least recently, or fails. A command set to never stop is never closed for room. */
   private async makeRoomForStdio(): Promise<void> {
     const live = [...this.sessions.values()].filter((session) => session.stdio && !session.stdio.ended)
     if (live.length + this.stdioStarting <= STDIO_SESSION_LIMIT) return
-    const idle = live.filter((session) => !session.calls.length && !this.holdsUpstream(session)).sort((a, b) => a.lastUsedAt - b.lastUsedAt)[0]
-    if (!idle) throw new Error('Too many MCP servers are running on this host.')
+    const idle = live.filter((session) => !session.calls.length && !this.holdsUpstream(session) && this.idleStopOf(session) !== 'never').sort((a, b) => a.lastUsedAt - b.lastUsedAt)[0]
+    if (!idle) throw new Error('Too many MCP servers are running on this host. Stop one, or set one that never stops to stop without use.')
     log.info('integration_process_evicted', { integrationId: idle.integrationId })
     await this.closeSession(idle.key, 'limit')
   }
@@ -970,12 +969,31 @@ export class IntegrationGateway {
     const session = this.sessions.get(key)
     if (!session) return
     session.lastUsedAt = this.clock.now()
+    this.armIdleStop(session)
+  }
+
+  /** A command's record says when it stops without use (10 minutes, or `never`); every other session closes after 10 minutes. */
+  private armIdleStop(session: UpstreamSession): void {
     if (session.idleTimer) this.clock.clearTimeout(session.idleTimer)
+    session.idleTimer = null
+    const idleStop = this.idleStopOf(session)
+    if (idleStop === 'never') return
     session.idleTimer = this.clock.setTimeout(() => {
-      if (session.calls.length || this.holdsUpstream(session)) return this.touch(key)
-      void this.closeSession(key, 'idle')
-    }, IDLE_CLOSE_MS)
+      if (session.calls.length || this.holdsUpstream(session)) return this.touch(session.key)
+      void this.closeSession(session.key, 'idle')
+    }, idleStop * 60_000)
     session.idleTimer.unref?.()
+  }
+
+  private idleStopOf(session: UpstreamSession): number | 'never' {
+    return this.store.get(session.integrationId, ANY_ORGANIZATION)?.idleStop ?? DEFAULT_IDLE_STOP_MINUTES
+  }
+
+  /** The record has a new stop time: each open session of it counts the new time from now. */
+  idleStopChanged(integrationId: string): void {
+    for (const session of this.sessions.values()) {
+      if (session.integrationId === integrationId) this.armIdleStop(session)
+    }
   }
 
   private holdsUpstream(session: UpstreamSession): boolean {

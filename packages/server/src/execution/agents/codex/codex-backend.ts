@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { RUNNING_SERVER_PROVIDER_ENV, RUNNING_SERVER_SESSION_ENV } from '@solus/contracts/running-servers'
 import { instanceRuntime, providerHistoryInstanceId, type ProviderRuntime } from '../../seats/provider-runtime'
 import { privateProviderInstances } from '../../seats/provider-instances'
-import { requireActingScope } from '../../../vault/acting-scope'
+import { captureActingScope, requireActingScope, withActingScope, type ActingScope } from '../../../vault/acting-scope'
 import { asyncQuestionStore } from '../../../data/sessions/async-questions'
 import { sameHostPath, trimTrailingSeparators } from '@solus/contracts/host-path'
 import { historyFileRevision, ProviderHistoryPages } from '../history-page-cache'
@@ -332,6 +332,8 @@ type CodexRunHandle = RunHandle & {
   isCompaction: boolean
   /** Armed by Stop: Solus settles the run if Codex has not ended the turn by then. */
   stopTimer?: ReturnType<typeof setTimeout>
+  /** Who started the run. A turn that Solus settles ends as them, whatever stopped it. */
+  actingScope: ActingScope | null
 }
 
 interface CodexSkillsListResponse {
@@ -795,6 +797,7 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
       releaseTools: toolAccess?.release,
       persistent: request.persistence === 'session',
       isCompaction: request.operation === 'compact',
+      actingScope: captureActingScope(),
     }
 
     if (handle.threadId) this.clearThreadIdle(client, handle.threadId)
@@ -1106,7 +1109,9 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
     log.warn(isForced ? 'codex_stop_forced' : 'codex_stop_unanswered', { sessionId: threadId, turnId: handle.turnId, timeoutMs: this.stopConfirmTimeoutMs })
     this.unansweredStops.set(threadId, handle.client)
     if (isForced) void this.forceStopUnansweredTurn(threadId)
-    void this.finishCompletedTurn(handle, [], true, null, 'SIGINT', handle.turnId)
+    // Shutdown and the Stop timer call this from outside any acting scope; ending the turn starts Git.
+    const finish = () => this.finishCompletedTurn(handle, [], true, null, 'SIGINT', handle.turnId)
+    void (handle.actingScope ? withActingScope(handle.actingScope, finish) : finish())
   }
 
   /** Unload a thread whose turn ignored Stop. Codex reloads it on the next `thread/resume`. */

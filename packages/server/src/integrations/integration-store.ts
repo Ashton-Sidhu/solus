@@ -1,6 +1,6 @@
 import { sql, type SQL } from 'drizzle-orm'
 import { z } from 'zod'
-import { integrationAuthSchema, integrationKindSchema, integrationLaunchSchema, solusServerIdOf, stdioServerAddressSchema, type Integration, type IntegrationAuth, type IntegrationKind, type IntegrationLaunch } from '@solus/contracts/integration-types'
+import { integrationAuthSchema, integrationIdleStopSchema, integrationKindSchema, integrationLaunchSchema, solusServerIdOf, stdioServerAddressSchema, type Integration, type IntegrationAuth, type IntegrationIdleStop, type IntegrationKind, type IntegrationLaunch } from '@solus/contracts/integration-types'
 import { ulid } from '@solus/contracts/ulid'
 import type { RecordScope } from '../admission/principal'
 import { scopeClause } from '../data/scope'
@@ -30,6 +30,7 @@ const integrationRowSchema = z.object({
   auth: z.string(),
   disabled_tools: z.string(),
   launch: z.string().nullable(),
+  idle_stop: z.string().nullable(),
   project_key: z.string().nullable(),
   project_name: z.string().nullable(),
   off_in_projects: z.string(),
@@ -42,7 +43,7 @@ const integrationRowSchema = z.object({
 
 type IntegrationRow = z.infer<typeof integrationRowSchema>
 
-const INTEGRATION_COLUMNS = sql.raw('id, organization_id, created_by, kind, slug, name, url, auth, disabled_tools, launch, project_key, project_name, off_in_projects, codebase_id, codebase_name, off_in_codebases, created_at, updated_at')
+const INTEGRATION_COLUMNS = sql.raw('id, organization_id, created_by, kind, slug, name, url, auth, disabled_tools, launch, idle_stop, project_key, project_name, off_in_projects, codebase_id, codebase_name, off_in_codebases, created_at, updated_at')
 
 /**
  * `slug` is the wanted slug; the store adds a suffix when the owner already has
@@ -75,6 +76,7 @@ export interface IntegrationPatch {
   auth?: IntegrationAuth
   disabledTools?: string[]
   launch?: IntegrationLaunch
+  idleStop?: IntegrationIdleStop
   hostReferences?: HostCredentialReference[] | null
 }
 
@@ -121,6 +123,7 @@ function integrationFromRow(row: IntegrationRow): Integration {
   }
   if (hostReferences?.length && (auth.kind === 'none' || (auth.kind === 'headers' && auth.names.every((name) => hostReferences.some(([header]) => header === name))))) integration.usesHostCredentials = true
   if (row.launch !== null) integration.launch = integrationLaunchSchema.parse(JSON.parse(row.launch))
+  if (row.idle_stop !== null) integration.idleStop = integrationIdleStopSchema.parse(JSON.parse(row.idle_stop))
   if (row.project_key !== null) integration.projectKey = row.project_key
   if (row.project_name !== null) integration.projectName = row.project_name
   const offInProjects = z.array(z.string()).parse(JSON.parse(row.off_in_projects))
@@ -224,8 +227,11 @@ export class IntegrationStore {
     // The kind never changes: a URL cannot become a command, nor a command a URL.
     if (kindOf(url) !== existing.kind) throw new Error('An integration keeps its kind: add a new one for another kind of server.')
     const launch = launchColumn(url, patch.launch ?? existing.launch)
+    const idleStop = patch.idleStop ?? existing.idleStop
+    if (idleStop !== undefined && existing.kind !== 'stdio') throw new Error('Only a command stops without use: a server at an address has no process on this host.')
+    const idleStopColumn = idleStop === undefined ? null : JSON.stringify(integrationIdleStopSchema.parse(idleStop))
     runSql(sql`
-      UPDATE integration SET name = ${name}, url = ${url}, auth = ${auth}, disabled_tools = ${disabledTools}, launch = ${launch}, updated_at = ${new Date().toISOString()}
+      UPDATE integration SET name = ${name}, url = ${url}, auth = ${auth}, disabled_tools = ${disabledTools}, launch = ${launch}, idle_stop = ${idleStopColumn}, updated_at = ${new Date().toISOString()}
       WHERE ${scopeClause(scope)} AND id = ${id}
     `)
     return this.get(id, scope)

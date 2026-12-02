@@ -13,19 +13,34 @@ If a provider is unavailable on that host, you cannot select its models.
 
 A provider is unavailable when its program is not on the host. On a host where
 each person runs turns on their own login (a cloud machine, or a host that an
-organization shares), a provider is also unavailable until you connect it: the
-picker shows "Not connected". The host gives this answer for the person who
-asks, with the same rule that refuses a turn, so desktop, web, and phone show
-the same state.
+organization shares), a provider is also not usable until you connect it. The
+host gives this answer for the person who asks, with the same rule that refuses
+a turn, so desktop, web, and phone show the same state.
+
+You can still select an agent that you have not connected. Its icon in the
+picker's agent rail has a lock. When you select it, a connect panel takes the
+place of the models and reasoning levels: "Connect <agent>", the account to sign
+in with, a sign-in button, and "Paste a token". The sign-in is the one that
+Settings and `/login` use, with its code steps and errors. When the host says
+that the agent is connected, the panel changes into the models. The picker shows
+the panel only after the host has answered, never from a guess.
+
+While the composer's agent is not connected and no turn runs, the send button
+says "Connect <agent> to send". It starts the same sign-in and opens the panel.
+You can keep typing; Enter opens the panel and does not send. On the phone, the
+model sheet keeps that agent's models and offers "Connect <agent>", and the send
+button does the same. The phone leaves out an agent that it cannot use for any
+other reason.
 
 A new chat starts on your default agent. When the host says that the default
 agent is unavailable, Solus moves the default to the first available agent, and
-moves each chat that has not started off an unavailable agent. A connection
-that you make or remove on the host later (`/login`, Settings, a disconnect)
-updates the picker and the default at once. On a cloud machine, an agent that
-you connect on your account's Connections page shows when you come back to
-Solus. Solus moves the default only on a fresh answer from
-the host, never on a cached one, and never back by itself.
+moves the chats that have not started and followed the default. A chat that you
+put on an agent to connect stays on it. A connection that you make or remove on
+the host later (`/login`, Settings, a disconnect) updates the picker, the send
+button, and the default at once. On a cloud machine, an agent that you connect
+on your account's Connections page shows when you come back to Solus. Solus
+moves the default only on a fresh answer from the host, never on a cached one,
+and never back by itself.
 
 ## Rich text
 
@@ -61,12 +76,17 @@ Markdown view.
 On desktop and web, open an image in your draft and select **Annotate** (D).
 The toolbar has **Draw** (D), **Arrow** (A), **Text** (T), **Erase** (E), a
 color palette, and **Undo** (Cmd/Ctrl+Z). Drag to draw an arrow. To add a
-label, click its location, enter text, and press Enter. Press Escape while
+label, click its location, enter text, and press Enter. The text field opens
+at the pointer and looks like the label: a white note with dark text, so it
+stays readable on any image. While you type, a ring in the mark color shows the
+note.
+Clicking somewhere else on the image also keeps the label. Press Escape while
 entering a label to discard that label.
 
 On mobile, select the pencil on an image tile or touch and hold the tile
 to open the editor. Drag to draw an arrow or tap the image to place a text
-label. Select **Add label** to keep the label.
+label. Select **Add label** to keep the label. The label starts where you
+tapped, in the same style as on desktop and web.
 
 Select **Done** to replace the draft image with a PNG that includes the
 marks at the original pixel size. **Cancel** discards the marks. If the
