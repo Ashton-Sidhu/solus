@@ -182,6 +182,10 @@ export function attachWebSocketTransport(
      *  Such a request is loopback on the wire and must never be trusted for it. */
     isTunnelRequest?: (request: IncomingMessage) => boolean
     responseBudget?: ResponseReceiptBudget
+    /** True while a new version starts and its supervisor has not confirmed it. Such a
+     *  host answers only `hostUpdateStatus`, so a socket admitted now would read every
+     *  other fact as missing for its whole session. Upgrades get 503, as HTTP does. */
+    isVerifyingUpdate?: () => boolean
     /** Verifies the next access token a token-admitted socket sends (`authRenew`). Absent: a socket ends at its token's expiry. */
     verifyAccessToken?: (token: string) => Promise<TokenVerdict>
     /** Admits the one credential a handshake presents (`admission/doors.ts`). Absent: no credential admits a socket. */
@@ -236,6 +240,10 @@ export function attachWebSocketTransport(
   const handleUpgrade = (request: IncomingMessage, socket: Duplex, head: Buffer): void => {
     if (opts.allowRemoteAddress?.(request.socket.remoteAddress) === false) {
       socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
+      return
+    }
+    if (opts.isVerifyingUpdate?.()) {
+      socket.end('HTTP/1.1 503 Service Unavailable\r\nRetry-After: 1\r\nConnection: close\r\n\r\n')
       return
     }
     // The listener a request came in on is the only trustworthy origin marker:

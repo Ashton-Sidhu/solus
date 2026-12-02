@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { HostSupervisor, ladderDelayMs, RESTART_DIAL_JITTER_MS } from '@solus/client-core/host-supervisor'
+import { HostSupervisor, ladderDelayMs, RESTART_DIAL_JITTER_MS, RESTART_DIAL_WINDOW_MS } from '@solus/client-core/host-supervisor'
 import type { HostSessionChange } from '@solus/client-core/host-facts'
 import { UNREACHABLE_AFTER_MS, type LinkReadiness } from '@solus/client-core/host-readiness'
 
@@ -121,6 +121,54 @@ describe('host supervisor', () => {
     expect(unreachableCalls).toEqual([])
     // The new process is a fresh session: facts reload, and were never cleared.
     expect(sessionChanges).toEqual(['fresh'])
+  })
+
+  test('a host that closed for a restart is dialed every second until it answers, not on the ladder', () => {
+    // WHY: an update keeps the host down for tens of seconds. On the ladder the
+    // first answer after that could wait 16 or 30 more seconds; the person sees a
+    // host that is back as still reconnecting.
+    const { supervisor, dials, advance } = harness()
+    supervisor.start()
+    supervisor.report({ kind: 'accepted', recovered: false })
+    supervisor.report({ kind: 'dropped', isRestart: true })
+    advance(RESTART_DIAL_JITTER_MS)
+    // 40 seconds of failed dials, past the grace: each next dial is one second later.
+    for (let second = 0; second < 40; second++) {
+      const dialsBefore = dials.length
+      supervisor.report({ kind: 'dial-failed' })
+      advance(1_000)
+      expect(dials.length).toBe(dialsBefore + 1)
+    }
+    expect(supervisor.readiness).toBe('unreachable')
+    supervisor.report({ kind: 'accepted', recovered: false })
+    expect(supervisor.readiness).toBe('ready')
+  })
+
+  test('the fast dial ends after its window and after the host answers', () => {
+    // WHY: a host that does not come back must not be dialed every second forever,
+    // and a later unplanned drop uses the ladder again.
+    const { supervisor, dials, advance } = harness()
+    supervisor.start()
+    supervisor.report({ kind: 'accepted', recovered: false })
+    supervisor.report({ kind: 'dropped', isRestart: true })
+    advance(RESTART_DIAL_JITTER_MS)
+    while (true) {
+      supervisor.report({ kind: 'dial-failed' })
+      const dialsBefore = dials.length
+      advance(1_000)
+      if (dials.length === dialsBefore) break
+    }
+    // Past the window the ladder's long wait applies.
+    advance(RESTART_DIAL_WINDOW_MS)
+    supervisor.report({ kind: 'accepted', recovered: false })
+    const dialsBefore = dials.length
+    supervisor.report({ kind: 'dropped' })
+    advance(1_000)
+    expect(dials.length).toBe(dialsBefore + 1)
+    supervisor.report({ kind: 'dial-failed' })
+    advance(1_000)
+    // The second attempt of an ordinary drop waits two seconds.
+    expect(dials.length).toBe(dialsBefore + 1)
   })
 
   test('a restart whose dials fail stays ready for the grace, then is unreachable as any drop', () => {

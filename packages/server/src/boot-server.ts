@@ -1737,12 +1737,17 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     hasWork: () => hostUpdates.isUpdatingAgents || activeSetupSteps > 0 || hasAutomationWork() || opts.sessionRuntime.hasWorkForUpdate(),
     send: (message) => { if (!supervisor) throw new Error('No update supervisor.'); supervisor.send(message) },
   }, supervisor?.support ?? { supported: false, reason: 'Start a supported installation through solus start or solus-server to enable remote updates.', operation: null })
+  /** This server stops so that the supervisor starts the new version: its clients come back to that one. */
+  let isStoppingForUpdate = false
   const stopSupervisor = supervisor?.subscribe((message) => {
     if (message.type === 'solus:update-status') {
       server.setUpdateTrial(message.support.operation?.phase === 'restarting')
       remoteUpdates.apply(message.support)
     }
-    if (message.type === 'solus:stop-for-update' && remoteUpdates.canStop(message.operationId)) supervisor.shutdown()
+    if (message.type === 'solus:stop-for-update' && remoteUpdates.canStop(message.operationId)) {
+      isStoppingForUpdate = true
+      supervisor.shutdown()
+    }
   })
   phaseDone('update_services_ready')
   // Restore receipts before scheduled work or client admission can add requests.
@@ -2509,6 +2514,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     allowRemoteAddress,
     isTunnelRequest,
     responseBudget: responseReceiptBudget,
+    isVerifyingUpdate: () => server.isVerifyingUpdate,
     onClientConnected: ({ clientId }) => {
       handlePresenceConnected(clientId)
       // A client that connects may list sessions started outside Solus.
@@ -2732,6 +2738,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       allowRemoteAddress,
       isTunnelRequest,
       responseBudget: responseReceiptBudget,
+      isVerifyingUpdate: () => server.isVerifyingUpdate,
       onClientConnected: ({ clientId }) => {
         handlePresenceConnected(clientId)
         opts.sessionRuntime.requestSessionIndexRefresh()
@@ -2907,7 +2914,8 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
         registrar.stopResuming()
         await uplinkConnector.stop()
         prSync.dropClients()
-        try { ws.close() } catch (err) { log.warn('ws_close_failed', { error: err instanceof Error ? err.message : String(err) }) }
+        // An update restarts this host: its clients keep it ready and dial the new version at once.
+        try { ws.close({ isRestarting: isStoppingForUpdate }) } catch (err) { log.warn('ws_close_failed', { error: err instanceof Error ? err.message : String(err) }) }
         await new Promise<void>((resolve) => http.close(() => resolve()))
         await new Promise<void>((resolve) => tunnelHttp.close(() => resolve()))
         await workStorageRuntime.stop()

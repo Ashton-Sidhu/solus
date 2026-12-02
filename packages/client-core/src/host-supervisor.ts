@@ -37,6 +37,12 @@ const MAX_DELAY_MS = 30_000
 const JITTER_FACTOR = 0.5
 /** A host that closed for a restart is dialed again within this, spread so its clients do not all dial at once. */
 export const RESTART_DIAL_JITTER_MS = 500
+/**
+ * How long a host that closed for a restart is dialed about once a second, not on
+ * the ladder. An update stops the server and starts the new version: it is down for
+ * tens of seconds, and the ladder's long waits would add as much again after it answers.
+ */
+export const RESTART_DIAL_WINDOW_MS = 120_000
 
 export function ladderDelayMs(attempt: number, random: () => number = Math.random): number {
   const base = Math.min(MAX_DELAY_MS, BASE_DELAY_MS * 2 ** Math.max(0, attempt - 1))
@@ -87,6 +93,8 @@ export class HostSupervisor {
   private started = false
   /** When the current grace began; null while ready. */
   private downSince: number | null = null
+  /** Until when a host that closed for a restart is dialed at the ladder's first step; null otherwise. */
+  private restartDialUntil: number | null = null
   private retryTimer: ReturnType<typeof setTimeout> | null = null
   private graceTimer: ReturnType<typeof setTimeout> | null = null
   private destroyed = false
@@ -126,6 +134,7 @@ export class HostSupervisor {
       case 'accepted': {
         this.dialInFlight = false
         this.isHostRestarting = false
+        this.restartDialUntil = null
         this.clearRetryTimer()
         this.clearGraceTimer()
         this.downSince = null
@@ -151,6 +160,7 @@ export class HostSupervisor {
         this.dialInFlight = false
         if (this.readiness === 'ready') this.lastSeenAt = this.now()
         this.isHostRestarting = false
+        this.restartDialUntil = null
         this.refusedReason = outcome.kind === 'auth-blocked' ? 'auth' : 'identity-mismatch'
         this.options.onSessionChange?.('lost')
         this.clearRetryTimer()
@@ -220,6 +230,7 @@ export class HostSupervisor {
   private awaitRestart(): void {
     this.isHostRestarting = true
     this.lastSeenAt = this.now()
+    this.restartDialUntil = this.now() + RESTART_DIAL_WINDOW_MS
     this.beginGrace()
     this.clearRetryTimer()
     const setTimeoutFn = this.options.setTimeoutFn ?? setTimeout
@@ -240,7 +251,7 @@ export class HostSupervisor {
       this.retryTimer = null
       if (this.destroyed || this.refusedReason) return
       this.dial()
-    }, ladderDelayMs(this.attempt, this.options.random))
+    }, ladderDelayMs(this.isInRestartWindow() ? 1 : this.attempt, this.options.random))
   }
 
   private waitingReadiness(): LinkReadiness {
@@ -266,6 +277,11 @@ export class HostSupervisor {
       this.options.onSessionChange?.('lost')
     }
     this.setReadiness('unreachable')
+  }
+
+  /** The host closed for a restart recently: it comes back soon, so it is dialed often. */
+  private isInRestartWindow(): boolean {
+    return this.restartDialUntil !== null && this.now() < this.restartDialUntil
   }
 
   private isPastGrace(): boolean {

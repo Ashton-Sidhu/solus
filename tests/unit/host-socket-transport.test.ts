@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, mock, test } from 'bun:test'
 import { createServer, type Server as HttpServer } from 'http'
-import { createServer as createNetServer } from 'node:net'
+import { connect, createServer as createNetServer } from 'node:net'
 import { DatabaseSync } from './helpers/bun-sqlite'
 import { WebSocket as RawSocket } from 'ws'
 import type { Doors } from '@solus/server/admission/doors'
@@ -716,6 +716,31 @@ describe('the host socket protocol', () => {
     expect(await unplanned.closed).toBe(1006)
   })
 
+  test('a host that verifies an update refuses new sockets until the new version is confirmed', async () => {
+    // WHY: while it verifies, the host answers only hostUpdateStatus. A client admitted
+    // then reads its capabilities as empty and keeps that for its whole session, so
+    // features stay hidden after the update. It must dial again once the host is confirmed.
+    let isVerifying = true
+    const harness = await createHarness(false, '127.0.0.1', '127.0.0.1', { isVerifyingUpdate: () => isVerifying })
+    const { port } = new URL(harness.url)
+    // Node answers 503 here; Bun ends the socket without the status line. Either way it is not upgraded.
+    const answer = await new Promise<string>((resolve, reject) => {
+      const socket = connect(Number(port), '127.0.0.1', () => socket.write([
+        'GET /ws HTTP/1.1', `Host: 127.0.0.1:${port}`, 'Connection: Upgrade', 'Upgrade: websocket',
+        'Sec-WebSocket-Version: 13', 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==', '', '',
+      ].join('\r\n')))
+      cleanups.push(() => socket.destroy())
+      socket.once('data', (data) => resolve(data.toString().split('\r\n')[0]))
+      socket.once('close', () => resolve('closed'))
+      socket.once('error', reject)
+    })
+    expect(['HTTP/1.1 503 Service Unavailable', 'closed']).toContain(answer)
+    expect(harness.transport.sessions.size).toBe(0)
+    isVerifying = false
+    const admitted = await rawSocket(harness.url)
+    expect(admitted.socket.readyState).toBe(RawSocket.OPEN)
+  })
+
   test('a client of a host that restarts stays ready and sends a call made in the gap to the next process', async () => {
     // WHY: a Solus Cloud release must be invisible: the host never reads
     // reconnecting, and a prompt sent while the socket is down is queued, not refused.
@@ -882,7 +907,7 @@ async function messagesAfterRpc(url: string, hello: { frameParts?: true }): Prom
   return messages
 }
 
-async function createHarness(requireAuth: boolean, bindHost = '127.0.0.1', urlHost = bindHost, lifecycle: Pick<Parameters<typeof attachWebSocketTransport>[2], 'onClientConnected' | 'onClientDisconnected' | 'onClientExpired'> = {}): Promise<Harness> {
+async function createHarness(requireAuth: boolean, bindHost = '127.0.0.1', urlHost = bindHost, lifecycle: Pick<Parameters<typeof attachWebSocketTransport>[2], 'onClientConnected' | 'onClientDisconnected' | 'onClientExpired' | 'isVerifyingUpdate'> = {}): Promise<Harness> {
   const http = createServer((_request, response) => {
     response.statusCode = 404
     response.end()

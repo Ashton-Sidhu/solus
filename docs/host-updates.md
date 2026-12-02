@@ -25,8 +25,11 @@ without one.
 | **Host map** (desktop and web) | The update icon beside the host name | The current step under the name, and the ring around the host fills with the update | The ring shows CPU again |
 | **Settings → Maintenance** (mobile) | Version and release, **Install** | Step list, a bar, and a toast | The result in the note, and a toast for an update the page saw run |
 
-While a host restarts, the clients cannot reach it. The step then reads
-**Reconnecting**, and the host map does not show the host as a problem.
+While a host restarts, the clients cannot reach it. The host closes its
+sockets as a planned restart (`docs/host-restarts.md`), so for the first 12
+seconds the step reads **Restarting**, then **Reconnecting**. The host map does
+not show the host as a problem. Clients dial the host about once a second, so
+they connect again about one second after the new version is confirmed.
 The update is done when the host answers on the version it installs. The
 supervisor reports its result while the new server starts, before clients
 reconnect, so a client does not wait for that report: `settledHostUpdate` in
