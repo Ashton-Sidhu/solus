@@ -43,7 +43,7 @@
   {#if provider === "claude-code"}
     <span class="inline-flex h-4 w-4 flex-shrink-0 items-center justify-center text-(--solus-accent)"><ClaudeIcon size={11} /></span>
   {:else if provider === "codex"}
-    <span class="inline-flex h-4 w-4 flex-shrink-0 items-center justify-center rounded-full bg-white text-(--solus-accent)"><OpenAIBlossom size={11} /></span>
+    <span class="inline-flex h-4 w-4 flex-shrink-0 items-center justify-center text-(--solus-text-primary)"><OpenAIBlossom size={11} fill="currentColor" /></span>
   {:else if provider === "antigravity"}
     <span class="inline-flex h-4 w-4 flex-shrink-0 items-center justify-center"><ProviderMark mark="antigravity" size={12} transparent /></span>
   {:else}
