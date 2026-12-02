@@ -20,7 +20,7 @@ import { hosts } from '../hosts/hosts.svelte'
 import { GONE_MACHINE_READ_ONLY_REASON, LOCAL_HOST_OFF_READ_ONLY_REASON, RUNNER_NOT_HERE_READ_ONLY_REASON, knownHostsAreAuthoritative } from './machine-references'
 import { z } from 'zod'
 import { AUTO_MODEL_ID } from '@solus/contracts/model-routing'
-import { checkoutGit, checkoutPlace, folderLocation, projectHome, remapHosts, runHost } from './run-location'
+import { checkoutGit, checkoutPlace, folderLocation, homeHost, runDirectoryName, isNewChat, remapHosts, runHost, savedLocation } from './run-location'
 
 const permissionModeSchema = z.enum(PERMISSION_MODES).catch('full-access')
 
@@ -291,13 +291,13 @@ function _materializeTabs(
           ? knownHosts.find((server) => server.installationId === installationId)?.id ?? serverId
           : serverId
       const saved = snapTab.location
-      const location = remapHosts(saved, (serverId) =>
+      const location = savedLocation(remapHosts(saved, (serverId) =>
         serverId === runHost(snapTab)
           ? reidentify(serverId, snapTab.serverInstallationId)
-          : reidentify(serverId, snapTab.projectInstallationId))
+          : reidentify(serverId, snapTab.projectInstallationId)))
       const serverId = runHost({ location })
       const run: Partial<RunConfig> = {
-        location: checkoutPlace({ location }).path
+        location: isNewChat({ location }) || checkoutPlace({ location })?.path
           ? location
           : folderLocation({ serverId, path: machineProjectPath(serverId) || NEW_CHAT_DIRECTORY }),
         provider: snapTab.provider,
@@ -440,7 +440,7 @@ async function hydrateTab(ctx: WorkspaceContext, snapTab: PersistedTab): Promise
 
   const api = ctx.apiFor(snapTab.tabId)
   const snapshotProvider = snapTab.provider ?? ctx.settings.activeAgent
-  const displayCwd = checkoutPlace(snapTab).path || machineProjectPath(runHost(session.run)) || NEW_CHAT_DIRECTORY
+  const displayCwd = runDirectoryName(snapTab) || machineProjectPath(runHost(session.run)) || NEW_CHAT_DIRECTORY
   // The host reads the session's whole lineage from its session id. Read the
   // bytes alongside the lineage, but build cards using the lineage below. A
   // worktree transcript lives under its checkout, not the repo root.
@@ -622,7 +622,7 @@ async function hydrateTab(ctx: WorkspaceContext, snapTab: PersistedTab): Promise
   void afterPaint().then(async () => {
     if (ctx.sessionFor(snapTab.tabId) !== session) return
     const environmentRefresh = ctx.environment.refreshEnvironment(ctx, { sourceId: snapTab.tabId, level: 'details', force: false }).catch(() => null)
-    const taskHydration = ctx.issuesStore.ensureSessionBinding(session.id, projectHome(snapTab).serverId).catch(() => null)
+    const taskHydration = ctx.issuesStore.ensureSessionBinding(session.id, homeHost(snapTab)).catch(() => null)
     await Promise.all([environmentRefresh, taskHydration])
   })
 

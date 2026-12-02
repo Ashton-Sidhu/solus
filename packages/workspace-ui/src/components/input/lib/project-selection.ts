@@ -28,7 +28,7 @@ export async function aimRunAtCheckout(
   // holds it. Send connects first if that host is not online yet.
   workspace.moveRun(sourceId, openFolder(current.location, { serverId: checkout.serverId, path: checkout.projectRoot }))
   const place = workingPlace(workspace.runFor(sourceId) ?? workspace.defaultRunConfig)
-  if (place.path) void environment.refresh(place.serverId, place.path, { force: true })
+  if (place?.path) void environment.refresh(place.serverId, place.path, { force: true })
 }
 
 /**
@@ -58,7 +58,8 @@ export async function aimRunAtCodebase(
   }
   const run = workspace.runFor(sourceId)
   if (!run) return
-  decisions.note(sourceId, checkoutPlace(run))
+  const place = checkoutPlace(run)
+  if (place) decisions.note(sourceId, place)
   workspace.moveRun(sourceId, selection.codebaseId
     ? chooseCodebase(run.location, selection.codebaseId)
     // "No codebase" also tells the host to make none and to take none for this session.

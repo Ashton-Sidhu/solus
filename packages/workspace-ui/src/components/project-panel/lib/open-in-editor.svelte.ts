@@ -1,4 +1,3 @@
-import { NEW_CHAT_DIRECTORY } from '@solus/contracts/chat'
 import type { EditorId } from '@solus/contracts/types'
 import { codebasesStore, getSessionEnvironmentStore, getWorkspaceContext, hosts } from '../../../contexts'
 import { codebaseOf, runHost } from '../../../contexts/workspace/run-location'
@@ -44,7 +43,7 @@ export class OpenInEditor {
   readonly hasToolsError = $derived(this.#state.hasToolsError)
   readonly unavailableTooltip = $derived(workspaceOpenUnavailableMessage(this.#state.unavailableReason))
   readonly workingFolder = $derived(this.#environment.checkout?.worktreePath || this.#environment.cwd)
-  readonly hasFolder = $derived(!!this.workingFolder && this.workingFolder !== NEW_CHAT_DIRECTORY)
+  readonly hasFolder = $derived(!!this.workingFolder)
 
   /** The other folders of the run on its host: the granted session folders, or the members of the codebase of a draft. */
   readonly #otherFolders = $derived.by((): string[] => {
@@ -62,8 +61,8 @@ export class OpenInEditor {
 
   /** The folders that the main action gives the chosen editor. */
   readonly folders = $derived(
-    this.target === 'terminal' || !this.hasFolder
-      ? { paths: [this.workingFolder], leftOut: 0 }
+    this.target === 'terminal' || !this.workingFolder
+      ? { paths: this.workingFolder ? [this.workingFolder] : [], leftOut: 0 }
       : editorFolders({ workingFolder: this.workingFolder, otherFolders: this.#otherFolders, editorId: this.target, isRemote: !this.isLocal }),
   )
   readonly foldersTooltip = $derived(
@@ -83,11 +82,12 @@ export class OpenInEditor {
 
   /** Opens a terminal in the working folder (locally, over SSH, or copying the SSH command on Web). */
   async openTerminal(): Promise<void> {
-    if (!this.hasFolder || !this.host?.id) return
+    const cwd = this.workingFolder
+    if (!cwd || !this.host?.id) return
     const sessionId = this.#workspace.sessionFor(this.input.sourceId)?.id
     await openWorkspaceTerminal({
       serverId: this.host.id,
-      cwd: this.workingFolder,
+      cwd,
       sessionId,
       fallbackTerminalId: this.#workspace.settings.fallbackTerminal,
     })

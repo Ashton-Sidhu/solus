@@ -1,5 +1,5 @@
 import type { Session, SessionTitleChangedEvent } from '@solus/contracts/types'
-import { projectHome, runHost } from './run-location'
+import { homeHost, runHost } from './run-location'
 
 export interface ChangedSessionTitle {
   sessionId: string
@@ -25,7 +25,7 @@ export function applySessionTitleChange(
     if (runHost(session.run) !== serverId || session.id !== event.sessionId) continue
     session.title = event.title ?? 'New Tab'
     session.titleCustom = event.title !== null
-    changed.push({ sessionId, taskServerId: projectHome(session.run).serverId })
+    changed.push({ sessionId, taskServerId: homeHost(session.run) })
   }
   return changed
 }

@@ -653,7 +653,7 @@
     try {
       const result = await environmentStore.refreshEnvironment(session, {
         sourceId,
-        cwd: env.cwd,
+        cwd: env.cwd ?? undefined,
         level: "details",
         force: true,
       });
@@ -690,7 +690,7 @@
         gitContext: environment.checkout,
         via: "click",
       },
-      environment.cwd,
+      environment.cwd ?? undefined,
     );
     draft.prompt.text = prompt;
     requestInputFocus({ tabId: draft.id });

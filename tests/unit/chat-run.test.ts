@@ -3,7 +3,7 @@ import type { RunConfig } from '@solus/contracts/types'
 import { NEW_CHAT_DIRECTORY } from '@solus/contracts/chat'
 import { CHAT_LABEL, displayDirName, projectDirLabel } from '@solus/workspace-ui/lib/paths'
 import { defaultStartProject, inheritRunConfig, resolveNewRunConfig } from '@solus/workspace-ui/contexts/workspace/run-config'
-import { checkoutPlace, folderLocation, runHost } from '@solus/workspace-ui/contexts/workspace/run-location'
+import { checkoutPlace, folderLocation, isNewChat, runHost } from '@solus/workspace-ui/contexts/workspace/run-location'
 
 // A chat (docs/plans/projectless-chat.md) is a session with no project. Its
 // folder is its own, so it never leaks into the next session, and every client
@@ -42,9 +42,9 @@ describe('a session opened from a chat', () => {
   test('starts a new chat on the same host, never in the old chat folder', () => {
     // WHY: one folder per chat. Sharing it would mix the files of two chats.
     const fresh = resolveNewRunConfig(defaults, run(CHAT), { freshTask: true })
-    expect(checkoutPlace(fresh).path).toBe(NEW_CHAT_DIRECTORY)
+    expect(isNewChat(fresh)).toBe(true)
     expect(runHost(fresh)).toBe('studio')
-    expect(checkoutPlace(inheritRunConfig(defaults, run(CHAT))).path).toBe(NEW_CHAT_DIRECTORY)
+    expect(isNewChat(inheritRunConfig(defaults, run(CHAT)))).toBe(true)
   })
 
   test('a session opened from a project stays in that project', () => {

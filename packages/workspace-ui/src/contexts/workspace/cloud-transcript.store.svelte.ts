@@ -21,7 +21,7 @@ import { hostSettingsStore } from '../app/host-settings.store.svelte'
 import { serversStore } from '../connections/servers.store.svelte'
 import { recordHomeOf, RUNNER_NOT_HERE_READ_ONLY_REASON } from './machine-references'
 import { sessionListStore } from './session-list.store.svelte'
-import { checkoutPlace } from './run-location'
+import { runDirectoryName } from './run-location'
 import { loadSessionTranscript } from './session-transcript'
 import type { WorkspaceContext } from './workspace.context.svelte'
 
@@ -326,7 +326,7 @@ export function workspaceCloudTranscriptDeps(workspace: WorkspaceContext): Cloud
       if (event.sessionId === sessionId) onNewerRows()
     }),
     materialize: (tabId, session, apiServerId, page) => {
-      const folder = checkoutPlace(session.run).path
+      const folder = runDirectoryName(session.run)
       return loadSessionTranscript(workspace, {
         sessionId: session.id, loadPath: folder, displayCwd: folder,
         provider: session.run.provider ?? workspace.settings.activeAgent,

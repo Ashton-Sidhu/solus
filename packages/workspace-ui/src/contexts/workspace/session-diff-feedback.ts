@@ -1,7 +1,7 @@
 import type { AgentId, GitCheckout, ReasoningEffort, Session } from '@solus/contracts/types'
 import type { WorkspaceContext } from './workspace.context.svelte'
 import { formatDiffInlineComments } from './session.utils'
-import { checkoutGit, checkoutPlace, folderLocation, projectHome, runHost } from './run-location'
+import { checkoutGit, checkoutPlace, folderLocation, runDirectoryName, projectHome, runHost } from './run-location'
 
 /** The conversation a diff surface is reviewing. Callers name the tab they are
  *  looking at; the queued feedback belongs to the session behind it. */
@@ -72,11 +72,11 @@ export async function submitDiffFeedbackToNewSession(ctx: WorkspaceContext, opts
   const newSession = ctx.sessionFor(newTabId)
   if (newSession) {
     newSession.run.location = folderLocation(
-      { serverId: runHost(newSession.run), path: workingDirectory ?? checkoutPlace(newSession.run).path },
+      { serverId: runHost(newSession.run), path: workingDirectory ?? runDirectoryName(newSession.run) },
       {
         git: gitContext ? { ...gitContext } : null,
         // Feedback on a dispatched session keeps its project, and its tasks, home.
-        project: session && !opts.sessionTarget ? projectHome(session.run) : undefined,
+        project: session && !opts.sessionTarget ? projectHome(session.run) ?? undefined : undefined,
         newWorktree: opts.useWorktree ? { baseBranch: checkoutGit(session?.run)?.targetBranch ?? null } : null,
       },
     )

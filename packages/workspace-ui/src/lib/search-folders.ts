@@ -2,7 +2,7 @@ import type { SessionFolder } from '@solus/contracts/codebases'
 import { isInsideHostPath, sameHostPath } from '@solus/contracts/host-path'
 import type { RunConfig, Session } from '@solus/contracts/types'
 import type { CodebaseHostMembers } from '../contexts/codebases/codebases.store.svelte'
-import { codebaseOf, workingPlace } from '../contexts/workspace/run-location'
+import { codebaseOf, checkoutHost } from '../contexts/workspace/run-location'
 import { hasSessionStarted } from './sessionUtils'
 
 /**
@@ -39,7 +39,7 @@ export function otherSearchFoldersOfRun(
     session?.sessionFolders ?? [],
     hasSessionStarted(session),
     codebaseId ? codebases.membersOf(codebaseId) : [],
-    workingPlace(run)?.serverId,
+    run ? checkoutHost(run) : undefined,
   )
 }
 

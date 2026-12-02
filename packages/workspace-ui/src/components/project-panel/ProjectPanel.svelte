@@ -292,7 +292,8 @@
     read: (root) => session.apiFor(sourceId).taskFolderOf(root),
   });
   const gitRepositories = $derived(
-    gitShown
+    // A new chat has no folder, so it has no repository.
+    gitShown && gitCwd
       ? gitCardRepositories({
           working: {
             path: gitCwd,
@@ -389,7 +390,7 @@
     const [result] = await Promise.all([
       environmentStore.refreshEnvironment(session, {
         sourceId,
-        cwd: gitCwd,
+        cwd: gitCwd ?? undefined,
         level: "full",
       }),
       new Promise((resolve) => setTimeout(resolve, 600)),

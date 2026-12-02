@@ -77,7 +77,7 @@ import { sessionListStore, type ListedSession, type SessionListTarget } from './
 import { SessionUnavailableError } from './session-errors'
 import { isUnopenedShare } from './shared-sessions'
 import { canDriveSession } from '../sharing/resource-roles'
-import { checkoutPlace, codebaseOf, projectHome, runHost, workingPlace } from './run-location'
+import { codebaseOf, homeHost, runDirectoryName, runHost, workingPlace } from './run-location'
 import { codebaseOnClient } from '../codebases/codebase-rules'
 import { usesWindowFilter, visibleInWindow } from '@solus/client-core/organization-filter'
 import { hostCatalog } from '@solus/client-core/host-catalog'
@@ -186,7 +186,7 @@ function projectLabel(projectKey: string): string {
  *  the host it was opened from, so the path is read on that host, not on the
  *  host its agent runs on. */
 export function runGroupKey(run: Pick<RunConfig, 'location'>, projectKey: string): string {
-  return groupKeyFor(projectHome(run).serverId, projectKey)
+  return groupKeyFor(homeHost(run), projectKey)
 }
 
 /** Every mounted conversation the sidebar must project. `tabOrder` gives the
@@ -714,7 +714,7 @@ export class SessionSidebarStore {
       sessionId: source.id,
       provider: source.run.provider ?? this.session.settings.activeAgent,
       title: row.title,
-      cwd: checkoutPlace(source.run).path,
+      cwd: runDirectoryName(source.run),
       serverId: runHost(source.run),
     }
   }
@@ -1699,7 +1699,7 @@ export class SessionSidebarStore {
       serverId: pinServerId,
       provider: session.run.provider ?? this.settings.activeAgent,
       title: sessionTitle(session),
-      cwd: workingPlace(session.run).path,
+      cwd: workingPlace(session.run)?.path ?? runDirectoryName(session.run),
       pinnedAt: existing?.pinnedAt ?? Date.now(),
     }
     // The pin lives on the session's own host; the host's answer is only that

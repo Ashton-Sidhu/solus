@@ -4,7 +4,7 @@ import type { HostBalancePreference } from '@solus/contracts/settings'
 import type { RunConfig } from '@solus/contracts/types'
 import { NEW_CHAT_DIRECTORY } from '@solus/contracts/chat'
 import type { ProjectRef } from '../../../contexts/projects/project-catalog'
-import { checkoutPlace, runHost } from '../../../contexts/workspace/run-location'
+import { runDirectoryName, runHost } from '../../../contexts/workspace/run-location'
 import { canRunOnHost } from './managed-host'
 import { checkoutPathOn, runOnHostAction } from './run-on-hosts'
 
@@ -40,7 +40,6 @@ export interface BalanceCandidatesInput {
 export function balanceCandidates(input: BalanceCandidatesInput): BalanceCandidate[] {
   const { run, servers, checkouts, balancing, runsAgent } = input
   const selectedHostId = runHost(run)
-  const place = checkoutPlace(run)
   const candidates: BalanceCandidate[] = []
   for (const server of servers) {
     const preference = hostBalancePreference(balancing, server)
@@ -52,7 +51,7 @@ export function balanceCandidates(input: BalanceCandidatesInput): BalanceCandida
       ? action.path
       : action.kind === 'chat'
         ? NEW_CHAT_DIRECTORY
-        : checkoutPathOn(run, server.id, checkouts) ?? place.path
+        : checkoutPathOn(run, server.id, checkouts) ?? runDirectoryName(run)
     candidates.push({ serverId: server.id, path, preference })
   }
   return candidates

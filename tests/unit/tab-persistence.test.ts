@@ -9,7 +9,7 @@ import {
   savePersistedTabsDebounced,
   type PersistedTabs,
 } from '@solus/workspace-ui/contexts/workspace/tab-persistence'
-import { folderLocation } from '@solus/workspace-ui/contexts/workspace/run-location'
+import { folderLocation, newChatLocation } from '@solus/workspace-ui/contexts/workspace/run-location'
 
 class MemoryStorage implements Storage {
   private values = new Map<string, string>()
@@ -84,6 +84,15 @@ describe('tab persistence server scoping', () => {
     removePersistedTab('none', 'tab-1')
 
     expect(loadPersistedTabs()).not.toBeNull()
+  })
+
+  test('keeps a tab of a new chat, which has a host and no folder', () => {
+    // WHY: a shape the schema does not know drops the whole snapshot on boot.
+    const snapshot = sampleSnapshot()
+    snapshot.tabs[0]!.location = newChatLocation('local')
+    storage.setItem('solus-open-tabs', JSON.stringify(snapshot))
+
+    expect(loadPersistedTabs()?.tabs[0]?.location).toEqual(newChatLocation('local'))
   })
 
   test('rejects an incomplete snapshot instead of guessing its selection', () => {

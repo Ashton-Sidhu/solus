@@ -15,7 +15,7 @@
   import * as TooltipUI from "@solus/workspace-ui/components/ui/tooltip";
   import { MiddleTruncate } from "@solus/workspace-ui/components/ui/middle-truncate";
   import { comboHint } from "../../lib/keybindings/manifest";
-  import { checkoutGit, checkoutPlace, cloneBaseBranch, pendingClone, startsWorktree, workingPlace, worktreeBaseBranch } from "../../contexts/workspace/run-location";
+  import { checkoutGit, checkoutPlace, cloneBaseBranch, pendingClone, startsWorktree, workingPlace, worktreeBaseBranch, runDirectoryName, checkoutHost } from "../../contexts/workspace/run-location";
 
   interface Props {
     active: boolean;
@@ -53,12 +53,12 @@
   const displayDir = $derived(displayDirName(ctx.workingDirectory));
   // A chat's folder is the host's business, not the reader's.
   const dirTooltip = $derived(isChat(ctx.workingDirectory) ? displayDir : ctx.workingDirectory);
-  const projectDir = $derived(checkoutPlace((run ?? session.defaultRunConfig)).path);
+  const projectDir = $derived(runDirectoryName(run ?? session.defaultRunConfig));
   const defaultGitContext = $derived(session.tabCtx.gitContext);
   const worktreePath = $derived(checkoutGit(run)?.worktreePath ?? defaultGitContext?.worktreePath ?? null);
   const gitStatusCwd = $derived(worktreePath ?? projectDir);
   // The host that holds the folder is the one asked; a path alone names no machine.
-  const gitServerId = $derived(checkoutPlace(run ?? session.defaultRunConfig).serverId);
+  const gitServerId = $derived(checkoutHost(run ?? session.defaultRunConfig));
   const git = $derived(environmentStore.statusFor(gitServerId, gitStatusCwd));
 
   const newWorktreeBase = $derived(worktreeBaseBranch(run));
@@ -178,7 +178,7 @@
 
   function settleOnDestination() {
     const place = workingPlace(session.runFor(source) ?? session.defaultRunConfig);
-    if (place.path) void environmentStore.refresh(place.serverId, place.path, { force: true });
+    if (place?.path) void environmentStore.refresh(place.serverId, place.path, { force: true });
     requestInputFocus(focusTarget);
   }
 

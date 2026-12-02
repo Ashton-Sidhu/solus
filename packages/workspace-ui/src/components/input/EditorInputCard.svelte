@@ -1,7 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { cn } from "../../lib/utils";
-  import { isChat } from "@solus/contracts/chat";
   import { getWorkspaceContext } from "../../contexts";
   import { hasSessionStarted } from "../../lib/sessionUtils";
   import InputBar from "./InputBar.svelte";
@@ -9,7 +8,7 @@
   import RunHostNote from "./RunHostNote.svelte";
   import InputToolbar from "./InputToolbar.svelte";
   import { sessionComposerMode, VIEW_ONLY_REASON } from "../../contexts/sharing/resource-roles";
-  import { checkoutPlace, runHost } from "../../contexts/workspace/run-location";
+  import { checkoutPlace, runHost, isChatRun } from "../../contexts/workspace/run-location";
   import { serversStore } from "../../contexts/connections/servers.store.svelte";
   import HostUnavailable from "../conversation/HostUnavailable.svelte";
   import { isWaitingForHost } from "@solus/client-core/host-readiness";
@@ -145,7 +144,7 @@
           {onAttachFile}
           {onScreenshot}
           {trailingActions}
-          chatSourceId={!started && isChat(checkoutPlace(sess?.run)?.path) ? targetTabId : null}
+          chatSourceId={!started && isChatRun(sess?.run) ? targetTabId : null}
         />
       {/snippet}
     </InputBar>

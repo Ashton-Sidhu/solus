@@ -38,7 +38,6 @@
     SessionReference,
   } from "@solus/contracts/types";
   import { isSteerableStatus } from "@solus/contracts/types";
-  import { isChat } from "@solus/contracts/chat";
   import { useKeybinding } from "../../lib/keybindings/use-keybinding.svelte";
   import { isEditableTarget } from "../../lib/keybindings/dispatcher.svelte";
   import { isMac } from "../../lib/keybindings/match";
@@ -79,7 +78,7 @@
   import { sessionComposerMode, SUGGEST_ONLY_REASON, VIEW_ONLY_REASON } from "../../contexts/sharing/resource-roles";
 
   import type { Snippet } from "svelte";
-  import { checkoutGit, checkoutPlace, runHost, workingPlace } from "../../contexts/workspace/run-location";
+  import { checkoutGit, checkoutPlace, runHost, workingPlace, isChatRun, checkoutHost } from "../../contexts/workspace/run-location";
 
   interface Props {
     active: boolean;
@@ -229,7 +228,7 @@
   // A chat is plain conversation; a project is where work gets planned and built,
   // so its placeholder names the three triggers once.
   const defaultIdlePlaceholder = $derived(
-    isChat(checkoutPlace(run)?.path)
+    isChatRun(run)
       ? "Ask anything"
       : "Plan, Build, Automate · @ files, / commands, # references",
   );
@@ -944,7 +943,7 @@
         onCommandsOpen={suppliedPluginCommands ? undefined : () => void session.lifecycle.refreshOldPluginCommands(targetTabId)}
         provider={activeProvider}
         tabId={targetTabId}
-        serverId={workingPlace(run)?.serverId}
+        serverId={run ? checkoutHost(run) : undefined}
         sessionId={sessionId ?? undefined}
         workingDirectory={composerCwd}
         otherFolders={composerFolders}

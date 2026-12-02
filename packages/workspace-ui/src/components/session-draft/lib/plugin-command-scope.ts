@@ -4,7 +4,7 @@ import type {
   IpcContext,
   RunConfig,
 } from '@solus/contracts/types'
-import { checkoutGit, checkoutPlace } from '../../../contexts/workspace/run-location'
+import { checkoutGit, checkoutPlace, runHost } from '../../../contexts/workspace/run-location'
 
 export interface DraftPluginCommandScope {
   workingDirectory: string
@@ -21,7 +21,7 @@ export interface DraftPluginCommandScope {
  */
 export function draftPluginCommandIdentity(run: RunConfig, fallbackProvider: AgentId): string {
   const place = checkoutPlace(run)
-  return `${place.serverId}\0${place.path}\0${run.provider ?? fallbackProvider}\0${run.modelConfig.modelId ?? ''}`
+  return `${place?.serverId ?? runHost(run)}\0${place?.path ?? ''}\0${run.provider ?? fallbackProvider}\0${run.modelConfig.modelId ?? ''}`
 }
 
 /** Build command discovery from the draft's picker selection, not the active tab. */
@@ -36,15 +36,17 @@ export function draftPluginCommandScope(
   ) => IpcContext,
 ): DraftPluginCommandScope {
   const provider = run.provider ?? fallbackProvider
+  // A new chat has no folder yet, so it reads the commands every folder has.
+  const workingDirectory = checkoutPlace(run)?.path ?? '~'
   const context = contextForEnvironment(
-    checkoutPlace(run).path,
+    workingDirectory,
     checkoutGit(run),
     draftId,
   )
   context.session.provider = provider
   context.session.preferredModel = run.modelConfig.modelId
   return {
-    workingDirectory: checkoutPlace(run).path,
+    workingDirectory,
     provider,
     modelId: run.modelConfig.modelId,
     context,

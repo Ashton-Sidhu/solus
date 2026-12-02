@@ -91,8 +91,10 @@ const persistedTabFields = z.object({
     checkout: z.union([
       placeSchema.extend({ kind: z.literal('folder') }),
       z.object({ kind: z.literal('clone'), serverId: z.string(), repoKey: z.string() }),
+      z.object({ kind: z.literal('new-chat'), serverId: z.string() }),
     ]),
-    project: placeSchema,
+    // Null for a new chat (docs/plans/new-chat-location.md).
+    project: placeSchema.nullable(),
   }),
 })
 // Checked by shape, kept whole: the saved value is the tab as it was written.

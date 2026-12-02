@@ -406,7 +406,7 @@ export function installDesktopRuntime(core: DesktopAppCore) {
       const unsubAtlassian = atlassianStore.listenForOAuthCompletion();
       const unsubShown = window.solusNative.onWindowShown(() => {
         const run = session.sessionFor(session.activeTabId)?.run ?? session.defaultRunConfig;
-        const cwd = checkoutGit(run)?.worktreePath ?? checkoutPlace(run).path;
+        const cwd = checkoutGit(run)?.worktreePath ?? checkoutPlace(run)?.path;
         if (cwd)
           void sessionEnvironmentStore.refreshEnvironment(session, {
             sourceId: session.activeTabId,

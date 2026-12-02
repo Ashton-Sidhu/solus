@@ -12,7 +12,7 @@ import type { HostOption, ProjectSource } from './lib/open-project-flow'
 import { openProjectStore } from './open-project.store.svelte'
 import { moveTabToHost } from './run-on'
 import { hasSessionStarted } from '../../lib/sessionUtils'
-import { checkoutPlace, openFolder, runHost } from '../../contexts/workspace/run-location'
+import { checkoutPlace, openFolder, runHost, checkoutHost } from '../../contexts/workspace/run-location'
 import { hostPathBaseName } from '@solus/contracts/host-path'
 
 type PickerIntent = 'dispatch' | 'open-project'
@@ -209,7 +209,7 @@ export function createProjectPicker(session: WorkspaceContext) {
         draft.moveTo(
           draftHostOverride && runHost(draft.run) !== draftHostOverride
             ? applyHostIntent(draft.run.location, draftHostOverride, dir, draftIntent)
-            : openFolder(draft.run.location, { serverId: checkoutPlace(draft.run).serverId, path: dir }),
+            : openFolder(draft.run.location, { serverId: checkoutHost(draft.run), path: dir }),
         )
         if (draftIntent === 'open-project') draft.task = { kind: 'none' }
         void session.environment.refresh(runHost(draft.run), dir)

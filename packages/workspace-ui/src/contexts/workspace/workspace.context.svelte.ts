@@ -96,7 +96,7 @@ import {
   reviewGuideStore,
 } from '../../components/review/review-guide.store.svelte'
 import { z } from 'zod'
-import { checkoutGit, checkoutPlace, chooseStart, fileTasksOn, folderLocation, projectHome, projectRoot, runHost, startsWorktree, usedCodebase } from './run-location'
+import { checkoutGit, checkoutPlace, chooseStart, fileTasksOn, folderLocation, runDirectoryName, projectHome, projectRoot, runHost, startsWorktree, usedCodebase, checkoutHost } from './run-location'
 
 export interface PullRequestOpenTarget {
   number: number
@@ -330,15 +330,15 @@ export class WorkspaceContext implements SurfaceContext {
     this.config = new SessionConfigController({
       settings: this.settings,
       providerMetadataFor: (provider, run) => {
-        const place = checkoutPlace(run)
-        const serverId = place?.serverId ?? this.settings.lastProject?.serverId ?? this.fallbackServerId
+        // With no run, the last project stands in. A new chat has a host and no folder.
+        const serverId = run ? checkoutHost(run) : this.settings.lastProject?.serverId ?? this.fallbackServerId
         const metadata = serverId ? hosts.get(serverId).machineInfo?.agents.find((agent) => agent.id === provider) : undefined
-        return metadata ? agentForProject(metadata, checkoutGit(run)?.repoRoot ?? place?.path ?? this.settings.lastProject?.directory) : undefined
+        return metadata ? agentForProject(metadata, checkoutGit(run)?.repoRoot ?? (run ? checkoutPlace(run)?.path : this.settings.lastProject?.directory)) : undefined
       },
       modelProfileFor: (provider, modelId, run) => {
-        const serverId = run ? checkoutPlace(run)?.serverId : this.settings.lastProject?.serverId ?? this.fallbackServerId
+        const serverId = run ? checkoutHost(run) : this.settings.lastProject?.serverId ?? this.fallbackServerId
         const metadata = serverId ? hosts.get(serverId).machineInfo?.agents.find((agent) => agent.id === provider) : undefined
-        return modelProfileForAgent(provider, modelId, metadata ? agentForProject(metadata, checkoutGit(run)?.repoRoot ?? checkoutPlace(run)?.path ?? this.settings.lastProject?.directory) : undefined)
+        return modelProfileForAgent(provider, modelId, metadata ? agentForProject(metadata, checkoutGit(run)?.repoRoot ?? (run ? checkoutPlace(run)?.path : this.settings.lastProject?.directory)) : undefined)
       },
       registry: this.registry,
       statusBar: this.statusBar,
@@ -354,7 +354,7 @@ export class WorkspaceContext implements SurfaceContext {
       apiForRun: (run) => this.apiForRun(run),
       refreshPluginCommands: (dir, tabId) => { void this.lifecycle.refreshPluginCommands(dir, tabId) },
       refreshGitRefs: (run, projectRoot, ctx) => {
-        void this.environment.refreshRefs(checkoutPlace(run)?.serverId ?? this.fallbackServerId, projectRoot, ctx, { force: true })
+        void this.environment.refreshRefs(run ? checkoutHost(run) : this.fallbackServerId, projectRoot, ctx, { force: true })
       },
       refreshGitState: (opts) => this.environment.refreshEnvironment(this, opts),
       selectTab: (tabId) => this.selectTab(tabId),
@@ -590,10 +590,12 @@ export class WorkspaceContext implements SurfaceContext {
   private get currentProject(): ProjectRef | null {
     const run = this.activeRun
     const root = projectRoot(run)
-    return run && root ? { serverId: projectHome(run).serverId, projectRoot: worktreeProjectRoot(root) } : null
+    const home = projectHome(run)
+    return home && root ? { serverId: home.serverId, projectRoot: worktreeProjectRoot(root) } : null
   }
   projectDefaultBranchFor(run: RunConfig): string | null {
     const place = checkoutPlace(run)
+    if (!place) return null
     const directory = checkoutGit(run)?.repoRoot ?? place.path
     if (!directory || directory === '~') return null
     const repositoryKey = projectsStore.repositoryKeyFor(place.serverId, directory)
@@ -603,6 +605,7 @@ export class WorkspaceContext implements SurfaceContext {
   get activeCheckout(): ProjectRef | null {
     const run = this.activeRun ?? this.defaultRunConfig
     const place = checkoutPlace(run)
+    if (!place) return null
     const directory = checkoutGit(run)?.repoRoot ?? place.path
     if (!directory || directory === '~') return null
     return { serverId: place.serverId, projectRoot: worktreeProjectRoot(directory) }
@@ -929,7 +932,7 @@ export class WorkspaceContext implements SurfaceContext {
   }
 
   get galleryProjectPath(): string {
-    return checkoutPlace(this.activeSession?.run ?? this.defaultRunConfig).path
+    return runDirectoryName(this.activeSession?.run ?? this.defaultRunConfig)
   }
 
   /** The run backing the leading pane — a started session's, or a draft's when
@@ -954,13 +957,13 @@ export class WorkspaceContext implements SurfaceContext {
     for (const tabId of this.tabOrder) {
       const sess = this.sessionFor(tabId)
       if (!sess) continue
-      const key = checkoutGit(sess.run)?.repoRoot ?? checkoutPlace(sess.run).path ?? '~'
+      const key = checkoutGit(sess.run)?.repoRoot ?? runDirectoryName(sess.run)
       let project = byKey.get(key)
       if (!project) {
         project = { key, label: projectDirLabel(key), roots: [] }
         byKey.set(key, project)
       }
-      for (const root of [checkoutGit(sess.run)?.repoRoot, checkoutGit(sess.run)?.worktreePath, checkoutPlace(sess.run).path]) {
+      for (const root of [checkoutGit(sess.run)?.repoRoot, checkoutGit(sess.run)?.worktreePath, runDirectoryName(sess.run)]) {
         if (root && !project.roots.includes(root)) project.roots.push(root)
       }
       if (project.roots.length === 0) project.roots.push(key)
@@ -1011,7 +1014,7 @@ export class WorkspaceContext implements SurfaceContext {
   }
 
   /** Context scoped to an environment checkout, independent of chat-tab existence. */
-  ctxForEnvironment(workingDirectory: string, gitContext: GitCheckout | null, tabId = ''): IpcContext {
+  ctxForEnvironment(workingDirectory: string | null, gitContext: GitCheckout | null, tabId = ''): IpcContext {
     return this.ipcContextBuilder.forEnvironment(tabId, workingDirectory, gitContext)
   }
 
@@ -1174,7 +1177,7 @@ export class WorkspaceContext implements SurfaceContext {
       if (options.gitInitialization === 'background') void gitInitialization
       else await gitInitialization
     }
-    if (!options.skipPluginCommands) void this.lifecycle.refreshPluginCommands(checkoutPlace(run).path)
+    if (!options.skipPluginCommands) void this.lifecycle.refreshPluginCommands(checkoutPlace(run)?.path ?? null)
     if (options.activate !== false) requestInputFocus()
     return tabId
   }
@@ -1234,10 +1237,10 @@ export class WorkspaceContext implements SurfaceContext {
     }
     void this.config.refreshSessionStartTarget(
       tabId,
-      checkoutPlace(spec.run).path,
+      checkoutPlace(spec.run)?.path ?? null,
       startsWorktree(spec.run),
     ).catch(() => null)
-    void this.lifecycle.refreshPluginCommands(checkoutPlace(spec.run).path, tabId)
+    void this.lifecycle.refreshPluginCommands(checkoutPlace(spec.run)?.path ?? null, tabId)
     if (options.activate !== false && options.reveal !== false) requestInputFocus({ tabId })
     return tabId
   }
@@ -1324,7 +1327,7 @@ export class WorkspaceContext implements SurfaceContext {
     if (companion && tabId === this.chatSurfaceTabId) {
       this.router.focusPane(companion.id)
       const surfaceSession = this.sessionFor(tabId)
-      if (surfaceSession) void this.lifecycle.refreshPluginCommands(checkoutPlace(surfaceSession.run).path, tabId, { onlyIfStale: true })
+      if (surfaceSession) void this.lifecycle.refreshPluginCommands(checkoutPlace(surfaceSession.run)?.path ?? null, tabId, { onlyIfStale: true })
       requestInputFocus({ tabId })
       track('tab_selected', { via })
       return
@@ -1353,7 +1356,7 @@ export class WorkspaceContext implements SurfaceContext {
     if (session?.run.provider && this.settings.activeAgent !== session.run.provider) {
       this.config.followActiveSessionAgent(session.run.provider)
     }
-    if (session) void this.lifecycle.refreshPluginCommands(checkoutPlace(session.run).path, tabId, { onlyIfStale: true })
+    if (session) void this.lifecycle.refreshPluginCommands(checkoutPlace(session.run)?.path ?? null, tabId, { onlyIfStale: true })
     track('tab_selected', { via })
   }
 
@@ -1566,7 +1569,7 @@ export class WorkspaceContext implements SurfaceContext {
     session.title = 'New Tab'
     session.titleCustom = false
     this.metadata.metadataFinalizedTabs.delete(targetTabId)
-    if (checkoutPlace(session.run).path && !checkoutGit(session.run)) {
+    if (checkoutPlace(session.run) && !checkoutGit(session.run)) {
       void this.environment.refreshEnvironment(this, { sourceId: targetTabId })
     }
   }
@@ -1616,7 +1619,7 @@ export class WorkspaceContext implements SurfaceContext {
   /** Read where a source will start, from the host that holds the directory.
    *  A tab moved to another machine and a draft opened on one arrive the same
    *  way — pointed at a path nothing here has read yet. */
-  refreshStartTarget(sourceId: string, path: string, worktree: boolean): Promise<void> {
+  refreshStartTarget(sourceId: string, path: string | null, worktree: boolean): Promise<void> {
     // `worktree` is the run's own answer, which already folds in the saved
     // preference — so it is taken as final. Or-ing the preference back in here
     // would overrule a run that explicitly declined isolation.
@@ -1745,7 +1748,7 @@ export class WorkspaceContext implements SurfaceContext {
     // the same run.
     const api = this.apiForRun(run)
     const serverId = this.serverIdForRun(run)
-    const work = await api.createWork(title, type, content, workPreview(type, content), undefined, provider, checkoutPlace(run).path)
+    const work = await api.createWork(title, type, content, workPreview(type, content), undefined, provider, runDirectoryName(run))
     this.worksStore.acceptCreated(work, serverId)
     this.openWork(work.id)
   }
@@ -1795,7 +1798,7 @@ export class WorkspaceContext implements SurfaceContext {
         workPreview('artifact', html),
         undefined,
         provider,
-        checkoutPlace(run).path,
+        runDirectoryName(run),
       )
       this.worksStore.acceptCreated(work, serverId)
       return { workId: work.id, title: work.title }

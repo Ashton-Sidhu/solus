@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { checkoutGit, checkoutPlace, pendingClone } from "../../contexts/workspace/run-location";
+  import { checkoutGit, checkoutPlace, pendingClone, isNewChat } from "../../contexts/workspace/run-location";
   import { agentForProject, agentProjectInstance } from "@solus/contracts/provider-instance-models";
   import { isModelPickerAgentVisible } from "@solus/client-core/model-picker-agents";
   import { hosts } from "../../contexts/hosts/hosts.svelte";
@@ -164,7 +164,7 @@
     : run ? session.serverIdForRun(run) : undefined));
   const policy = $derived(policyHostId ? workPolicy(policyHostId, sess?.organizationId) : null);
 
-  const modelCatalogCwd = $derived(modelOnly || pendingClone(pickerRun)
+  const modelCatalogCwd = $derived(modelOnly || pendingClone(pickerRun) || isNewChat(pickerRun)
     ? undefined
     : checkoutGit(pickerRun)?.repoRoot ?? checkoutPlace(pickerRun)?.path ?? ctx.workingDirectory);
   const catalogMachine = $derived(!agents && policyHostId ? hosts.get(policyHostId).machine : undefined);

@@ -4,7 +4,7 @@ import { serverConnections } from '@solus/client-core/server-connections'
 import { hostCatalog } from '@solus/client-core/host-catalog'
 import { loadPersistedTabs } from './tab-persistence'
 import { afterPaint } from '../../lib/after-paint'
-import { checkoutPlace, runHost, workingPlace } from './run-location'
+import { checkoutPlace, runDirectoryName, runHost, workingPlace } from './run-location'
 
 /**
  * Coordinates boot-time prefetching and first-paint signaling for the restored
@@ -35,7 +35,7 @@ export class StartupTranscriptCoordinator {
     try {
       const snapshot = loadPersistedTabs()
       const tab = snapshot?.tabs.find((candidate) => candidate.tabId === snapshot.activeTabId)
-      if (!tab?.agentSessionId || !tab.provider || tab.pendingFork || !checkoutPlace(tab).path) return
+      if (!tab?.agentSessionId || !tab.provider || tab.pendingFork || !checkoutPlace(tab)?.path) return
       const serverId = tab.serverInstallationId
         ? hostCatalog.hosts().find((server) => server.installationId === tab.serverInstallationId)?.id ?? runHost(tab)
         : runHost(tab)
@@ -47,7 +47,7 @@ export class StartupTranscriptCoordinator {
       performance.mark('solus.boot.transcript.requested')
       const pageRequest: SessionHistoryPageRequest = {
         sessionId: tab.sessionId || tab.agentSessionId,
-        projectPath: workingPlace(tab).path,
+        projectPath: workingPlace(tab)?.path ?? runDirectoryName(tab),
         provider: tab.provider,
         turnLimit: INITIAL_HISTORY_TURNS,
         deferArtifactHtml: true,

@@ -1095,7 +1095,7 @@ export interface Place {
  * `packages/workspace-ui/src/contexts/workspace/run-location.ts`.
  */
 export interface RunLocation {
-  checkout: FolderCheckout | CloneCheckout
+  checkout: FolderCheckout | CloneCheckout | NewChatCheckout
   /** The codebase the run starts with (docs/plans/codebases.md), or null for a
    *  run with one working directory. The project home stays the folder the
    *  run works in: a codebase does not replace the project. */
@@ -1107,9 +1107,21 @@ export interface RunLocation {
    * Where the project lives: its tasks are filed on this host, and the sidebar
    * groups the session under this folder. Not the checkout's host for a
    * dispatch: sending a session to another host gives that host a
-   * clone, so the project and its tasks stay where they were opened.
+   * clone, so the project and its tasks stay where they were opened. Null
+   * for a new chat, and only for a new chat: it has no project.
    */
-  project: Place
+  project: Place | null
+}
+
+/**
+ * A chat whose host has not made its folder yet (docs/plans/new-chat-location.md).
+ * It has a host and no path: the host names the folder when the session
+ * starts, and the run becomes a `FolderCheckout` there. Only the first prompt
+ * sends the host `NEW_CHAT_DIRECTORY` for it.
+ */
+export interface NewChatCheckout {
+  kind: 'new-chat'
+  serverId: string
 }
 
 /** A folder that exists on `serverId`. The agent runs on that host. */

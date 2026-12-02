@@ -6,7 +6,7 @@ import { formatInlineComments } from './session.utils'
 import { track } from '../../lib/analytics'
 import type { WorkspaceContext } from './workspace.context.svelte'
 import { SessionUnavailableError } from './session-errors'
-import { checkoutGit, checkoutPlace, chooseStart, runHost } from './run-location'
+import { checkoutGit, chooseStart, runDirectoryName, runHost } from './run-location'
 import { HostPolicies, type WorkPolicy } from '@solus/contracts/host-policies'
 
 // ─── Active plan waiting state ───
@@ -55,7 +55,7 @@ export async function openPlanModal(ctx: WorkspaceContext, planId: string, ref?:
   )
   const sessionId = plan?.sessionId ?? descriptor?.sessionId ?? referencedSessionId
   const planToolUseId = plan?.planToolUseId ?? referencedPlanToolUseId
-  const cwd = plan?.cwd ?? descriptor?.cwd ?? checkoutPlace(ctx.activeSession?.run ?? ctx.defaultRunConfig).path
+  const cwd = plan?.cwd ?? descriptor?.cwd ?? runDirectoryName(ctx.activeSession?.run ?? ctx.defaultRunConfig)
   const projectPath = plan?.projectPath ?? descriptor?.projectPath ?? encodePathAsFolder(cwd)
   if (!sessionId || !planToolUseId || !cwd) return
 

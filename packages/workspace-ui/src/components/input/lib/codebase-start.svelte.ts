@@ -35,7 +35,7 @@ function decidableFolder(run: RunConfig | undefined, isStarted: boolean): Place 
   // codebase" uses its project: the person chose that, or the session it came from used a project.
   if (!run || isStarted || pendingClone(run) || refusesCodebase(run)) return null
   const folder = isDispatch(run) ? projectHome(run) : checkoutPlace(run)
-  return folder.path && folder.path !== '~' && !isChat(folder.path) ? folder : null
+  return folder && folder.path && folder.path !== '~' && !isChat(folder.path) ? folder : null
 }
 
 /**

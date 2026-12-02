@@ -87,7 +87,7 @@
     const activeServerId = (activeTabId ? runHost(workspace.runFor(activeTabId)) : undefined)
       ?? workspace.fallbackServerId;
     if (activeServerId !== targetServerId) return;
-    const cwd = checkoutPlace((workspace.activeSession?.run ?? workspace.defaultRunConfig)).path;
+    const cwd = checkoutPlace(workspace.activeSession?.run ?? workspace.defaultRunConfig)?.path ?? null;
     void workspace.lifecycle.refreshPluginCommands(cwd, activeTabId || undefined, { onlyIfStale: false });
   }
 

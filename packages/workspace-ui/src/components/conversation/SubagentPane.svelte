@@ -14,7 +14,7 @@
   import { formatActivityDuration } from "./lib/activity-summary";
   import { subagentTranscriptText } from "./lib/tool-trace";
   import { liveActivityClock } from "../../lib/shared-clock";
-  import { runHost, workingPlace } from "../../contexts/workspace/run-location";
+  import { runHost, workingPlace, runDirectoryName } from "../../contexts/workspace/run-location";
   import { sessionTreeStore } from "../../contexts/sessions/session-tree.store.svelte";
 
   /**
@@ -51,7 +51,7 @@
   // run does not start a new read.
   const toolId = $derived(requestedToolId ?? message?.toolId);
   const provider = $derived((requestedToolId ? currentSession?.threadProvider : null) ?? currentSession?.run.provider ?? node?.record.provider);
-  const projectPath = $derived(currentSession ? workingPlace(currentSession.run).path : node?.record.projectPath);
+  const projectPath = $derived(currentSession ? (workingPlace(currentSession.run)?.path ?? runDirectoryName(currentSession.run)) : node?.record.projectPath);
   const history = $derived(
     toolId && provider
       ? new SubagentHistoryStore(requestedToolId && serverId ? serverConnections.apiFor(serverId) : surface.apiForSession(sessionId), { sessionId, toolId, provider, projectPath })

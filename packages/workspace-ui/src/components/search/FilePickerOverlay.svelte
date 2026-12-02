@@ -47,7 +47,7 @@
   // The working directory first, then the session's other folders on its host. A
   // string key, so a new array of the same folders does not search again.
   const searchRootsKey = $derived(
-    searchFolders(searchCwd, otherSearchFoldersOfRun(targetSession?.run, targetSession, codebasesStore)).join("\0"),
+    searchFolders(searchCwd ?? undefined, otherSearchFoldersOfRun(targetSession?.run, targetSession, codebasesStore)).join("\0"),
   );
   const scopeName = $derived(
     searchScopeName(

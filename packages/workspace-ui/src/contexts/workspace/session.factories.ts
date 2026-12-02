@@ -1,9 +1,8 @@
 import type { Session, Tab, Prompt, RunConfig } from '@solus/contracts/types'
 import { uuid } from '@solus/contracts/uuid'
-import { NEW_CHAT_DIRECTORY } from '@solus/contracts/chat'
 import type { SettingsContext } from '../app/settings.context.svelte'
 import { LOCAL_SERVER_ID } from '@solus/client-core/known-host'
-import { folderLocation } from './run-location'
+import { newChatLocation } from './run-location'
 
 export function makePrompt(overrides?: Partial<Prompt>): Prompt {
   return { text: '', attachments: [], planRefs: [], workRefs: [], sessionRefs: [], ...overrides }
@@ -12,7 +11,7 @@ export function makePrompt(overrides?: Partial<Prompt>): Prompt {
 export function makeRunConfig(overrides?: Partial<RunConfig>): RunConfig {
   return {
     // No folder named: a new chat, never the home folder by accident.
-    location: folderLocation({ serverId: LOCAL_SERVER_ID, path: NEW_CHAT_DIRECTORY }),
+    location: newChatLocation(LOCAL_SERVER_ID),
     modelConfig: { modelId: null, reasoningEffort: 'high', contextWindow: null, fastMode: false },
     permissionMode: 'full-access',
     provider: null,

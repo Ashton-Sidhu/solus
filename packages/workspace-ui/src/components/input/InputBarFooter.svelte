@@ -43,23 +43,7 @@
     shouldResetTaskForProjectChange,
     type TaskProjectScope,
   } from "./lib/task-project-scope";
-  import {
-    checkoutGit,
-    checkoutPlace,
-    chooseStart,
-    chooseWorktreeRepositories,
-    cloneBaseBranch,
-    codebaseOf,
-    isDispatch,
-    pendingClone,
-    projectHome,
-    projectRoot,
-    runHost,
-    startsWorktree,
-    workingPlace,
-    worktreeBaseBranch,
-    worktreeRepositories,
-  } from "../../contexts/workspace/run-location";
+  import { checkoutGit, checkoutPlace, chooseStart, chooseWorktreeRepositories, cloneBaseBranch, codebaseOf, isDispatch, pendingClone, projectHome, projectRoot, runHost, startsWorktree, workingPlace, worktreeBaseBranch, worktreeRepositories, runDirectoryName, homeHost, checkoutHost } from "../../contexts/workspace/run-location";
   interface Props {
     active: boolean;
     /** The tab or draft this footer describes. A draft has no tab, so the footer
@@ -97,8 +81,8 @@
   // primary bar, so it takes no target.
   const focusTarget = $derived(sess ? { tabId: source } : undefined);
 
-  const projectDir = $derived(checkoutPlace((run ?? session.defaultRunConfig)).path);
-  const projectPath = $derived(projectHome(run ?? session.defaultRunConfig).path);
+  const projectDir = $derived(runDirectoryName(run ?? session.defaultRunConfig));
+  const projectPath = $derived(projectHome(run ?? session.defaultRunConfig)?.path ?? projectDir);
   // Tasks belong to a project. The directory picker updates a draft outside
   // this component, so observe the run rather than only the project-chip click.
   // Changing active tabs is not a project change for either composer.
@@ -142,7 +126,7 @@
   const pendingDispatch = $derived(pendingClone(run));
   // The host that holds the folder is the one asked; a path alone names no
   // machine. A clone not yet made reads the checkout it copies.
-  const gitServerId = $derived(checkoutPlace(run ?? session.defaultRunConfig).serverId);
+  const gitServerId = $derived(checkoutHost(run ?? session.defaultRunConfig));
   const newWorktreeBase = $derived(worktreeBaseBranch(run));
 
   // What the host of the run read about the codebase: the working folder can
@@ -334,7 +318,7 @@
   // A run with no project yet uses its own host.
   const projectHost = $derived.by(() => {
     const current = run ?? session.defaultRunConfig;
-    return projectRoot(current) ? projectHome(current).serverId : runHost(current);
+    return projectRoot(current) ? homeHost(current) : runHost(current);
   });
   const projectHostIsLocal = $derived(
     serversStore.hostFor(projectHost)?.local ?? true,
@@ -450,7 +434,7 @@
 
   function settleOnDestination() {
     const place = workingPlace(session.runFor(source) ?? session.defaultRunConfig);
-    if (place.path) void environmentStore.refresh(place.serverId, place.path, { force: true });
+    if (place?.path) void environmentStore.refresh(place.serverId, place.path, { force: true });
     requestInputFocus(focusTarget);
   }
 </script>

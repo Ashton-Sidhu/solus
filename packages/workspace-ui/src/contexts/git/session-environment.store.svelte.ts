@@ -103,7 +103,9 @@ export interface SessionEnvironmentWorkspace {
 export type EnvironmentKind = 'workspace' | 'branch' | 'worktree'
 
 export interface SessionEnvironment {
-  cwd: string
+  /** The folder the run reads files and Git from, or null for a new chat: its
+   *  host has not made its folder yet (docs/plans/new-chat-location.md). */
+  cwd: string | null
   checkout: GitCheckout | null
   kind: EnvironmentKind
   name: string
@@ -213,6 +215,7 @@ export class SessionEnvironmentStore {
     // The host that holds the folder is the one asked. A clone reads the checkout
     // it copies until Send makes it.
     const place = workingPlace(target)
+    if (!place) return this.project(null, null, null, false, null)
     const cwd = place.path
     const status = this.statusFor(place.serverId, cwd)
     const checkout = this.checkouts.resolve(place.serverId, cwd, gitCheckoutFromState(status, attachedCheckout?.worktreePath, attachedCheckout?.repoRoot) ?? attachedCheckout)
@@ -237,7 +240,7 @@ export class SessionEnvironmentStore {
   }
 
   private project(
-    cwd: string,
+    cwd: string | null,
     checkout: GitCheckout | null,
     status: GitState | null | undefined,
     wantsWorktree: boolean,
@@ -310,9 +313,10 @@ export class SessionEnvironmentStore {
     // A clone has no folder until Send. Its branch list reads the checkout it
     // copies, which the run did not leave when it chose the clone.
     if (pendingClone(target)) return { status: false, details: false, refs: false, registration: false, ok: false, error: 'This session has no folder until it is sent.' }
-    const place: Place = { serverId: workingPlace(target).serverId, path: opts.cwd ?? workingPlace(target).path }
-    const cwd = place.path
-    if (!cwd || cwd === '~' || isChat(cwd)) return { status: false, details: false, refs: false, registration: false, ok: false, error: 'This session has no Git working directory.' }
+    const working = workingPlace(target)
+    const cwd = opts.cwd ?? working?.path
+    if (!working || !cwd || cwd === '~' || isChat(cwd)) return { status: false, details: false, refs: false, registration: false, ok: false, error: 'This session has no Git working directory.' }
+    const place: Place = { serverId: working.serverId, path: cwd }
     // The host that holds the directory is the only one that can read it, and
     // the run is what names that host. A host this client does not know (it was
     // deleted) or one that runs nothing (the workspace service) has no checkout.
@@ -334,8 +338,8 @@ export class SessionEnvironmentStore {
     // The source moved to a different checkout while a read was in flight, so
     // its answer describes a directory the source has left.
     const movedAway = (): boolean => {
-      const current = workspace.runFor(sourceId)
-      return !current || !samePlace(workingPlace(current), place)
+      const current = workingPlace(workspace.runFor(sourceId))
+      return !current || !samePlace(current, place)
     }
     // A draft's run is replaced on every edit, so an answer lands on the run the
     // source owns when it arrives, not the one it owned when the read began.
@@ -928,14 +932,15 @@ export class SessionEnvironmentStore {
     ctxForDirectory: (cwd: string) => IpcContext,
   ): Promise<boolean> {
     const pending = pendingClone(run)
-    if (!run || !pending) return false
+    const home = projectHome(run)
+    if (!run || !pending || !home) return false
     const serverId = serverConnections.resolveId(pending.serverId)
     const key = hostKey(serverId, pending.repoKey)
     const existing = this.dispatchRefsInflight.get(key)
     if (existing) return existing
     const targetApi = serverConnections.apiFor(serverId)
     // Origin branches are listed from the checkout the clone copies.
-    const sourceServerId = serverConnections.resolveId(projectHome(run).serverId)
+    const sourceServerId = serverConnections.resolveId(home.serverId)
     const sourceApi = serverConnections.apiFor(sourceServerId)
     const sourceRoot = projectRoot(run)
     this.dispatchBranchesLoading.add(key)

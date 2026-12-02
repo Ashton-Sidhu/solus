@@ -1,6 +1,5 @@
 import { agentForProject } from '@solus/contracts/provider-instance-models'
 import type { HistoryFindRequest, SessionHistoryPage, WireSessionLoadMessage } from '@solus/contracts/session-history'
-import { NEW_CHAT_DIRECTORY } from '@solus/contracts/chat'
 import { isSessionBusyStatus, type AgentId, type AgentMetadata, type IpcContext, type Message, type QueuedPromptSnapshot, type RunConfig, type Session, type StartInfo, type TurnSnapshot } from '@solus/contracts/types'
 import type { GitRefreshResult } from '../git/session-environment.store.svelte'
 import { loadCachedStart, saveCachedStart } from './tab-persistence'
@@ -16,7 +15,7 @@ import type { SessionRecords } from './session-records.svelte'
 import { TransportDisconnectedError } from '@solus/client-core/ws-transport'
 import type { HostApi } from '@solus/client-core/host-api'
 import { hosts } from '../hosts/hosts.svelte'
-import { checkoutGit, checkoutPlace, projectHome } from './run-location'
+import { checkoutGit, checkoutPlace, runDirectoryName, projectHome, checkoutRoot } from './run-location'
 
 
 type ChangedFilesScan = typeof import('../../lib/changedFiles')
@@ -143,7 +142,7 @@ export class WorkspaceLifecycleStore {
   private applyAgents(result: StartInfo, opts: { fresh: boolean }): void {
     this.deps.agent?.hydrate(result.agents ?? [])
     this.deps.config.refreshDefaultModel(this.deps.settings.activeAgent)
-    if (opts.fresh) this.followAvailableAgent((result.agents ?? []).map((agent) => agentForProject(agent, projectHome(this.deps.defaultRunConfig()).path)))
+    if (opts.fresh) this.followAvailableAgent((result.agents ?? []).map((agent) => agentForProject(agent, projectHome(this.deps.defaultRunConfig())?.path)))
   }
 
   /**
@@ -164,7 +163,7 @@ export class WorkspaceLifecycleStore {
       // A run with no provider reads the default at send, so the settings move
       // above already answers for it.
       if (!run.provider) continue
-      const scoped = agents.map((agent) => agentForProject(agent, checkoutGit(run)?.repoRoot ?? checkoutPlace(run).path))
+      const scoped = agents.map((agent) => agentForProject(agent, checkoutRoot(run) ?? undefined))
       if (scoped.some((agent) => agent.id === run.provider && agent.available)) continue
       const next = scoped.find((agent) => agent.available)
       if (!next) continue
@@ -216,8 +215,7 @@ export class WorkspaceLifecycleStore {
       if (coldLoad) {
         await this.deps.refreshGitState({ force: false })
       }
-      const commandDirectory = checkoutPlace(this.deps.registry.activeSession?.run)?.path
-        ?? checkoutPlace(this.deps.defaultRunConfig()).path
+      const commandDirectory = checkoutPlace(this.deps.registry.activeSession?.run ?? this.deps.defaultRunConfig())?.path ?? null
       void this.refreshPluginCommands(commandDirectory).catch((error) => {
         if (!(error instanceof TransportDisconnectedError)) {
           console.error('getPluginCommands failed', error)
@@ -257,9 +255,10 @@ export class WorkspaceLifecycleStore {
    * and directory keeps them: selecting a tab is not a reason to ask again.
    * Composers also retain their source. Skill edits pass `onlyIfStale: false`;
    * host, provider, and directory changes each name a new source. With
-   * `maxAgeMs`, commands read longer ago than that are read again.
+   * `maxAgeMs`, commands read longer ago than that are read again. A null
+   * directory is a new chat: it has no folder yet.
    */
-  async refreshPluginCommands(workingDirectory: string, tabId?: string, opts: { onlyIfStale?: boolean; maxAgeMs?: number } = {}): Promise<void> {
+  async refreshPluginCommands(workingDirectory: string | null, tabId?: string, opts: { onlyIfStale?: boolean; maxAgeMs?: number } = {}): Promise<void> {
     const targetTabId = tabId ?? this.deps.registry.activeTabId
     // Slash commands are a checkout's; a run that names no machine (the account
     // origin before one connects) falls to the workspace service, which has none.
@@ -302,8 +301,7 @@ export class WorkspaceLifecycleStore {
   async refreshOldPluginCommands(tabId?: string): Promise<void> {
     const targetTabId = tabId ?? this.deps.registry.activeTabId
     const run = this.deps.registry.sessionFor(targetTabId)?.run ?? this.deps.defaultRunConfig()
-    const directory = checkoutPlace(run)?.path
-    if (!directory) return
+    const directory = checkoutPlace(run)?.path ?? null
     await this.refreshPluginCommands(directory, targetTabId, { maxAgeMs: PLUGIN_COMMANDS_MAX_AGE_MS }).catch(() => {})
   }
 
@@ -330,7 +328,7 @@ export class WorkspaceLifecycleStore {
     targetTabId: string,
     targetSession: Session | undefined,
     provider: AgentId,
-    workingDirectory: string,
+    workingDirectory: string | null,
     source: string,
   ): Promise<void> {
     const requestSequence = ++this.pluginCommandRequestSequence
@@ -338,8 +336,8 @@ export class WorkspaceLifecycleStore {
     const ctx = this.deps.ctxFor(targetTabId)
     ctx.session.provider = provider
     // A new chat has no folder yet, so it reads the commands every folder has.
-    const directory = workingDirectory === NEW_CHAT_DIRECTORY ? '~' : workingDirectory
-    if (directory !== workingDirectory) ctx.session.workingDirectory = ctx.session.projectPath = directory
+    const directory = workingDirectory ?? '~'
+    if (workingDirectory === null) ctx.session.workingDirectory = ctx.session.projectPath = directory
     const result = await this.deps.apiFor(targetTabId)
       .getPluginCommands(directory, $state.snapshot(ctx))
     if (this.pluginCommandRequests.get(requestKey) !== requestSequence) return
@@ -350,7 +348,7 @@ export class WorkspaceLifecycleStore {
 
     if (targetSession) {
       const currentSession = this.deps.registry.sessionFor(targetTabId)
-      if (currentSession !== targetSession || checkoutPlace(currentSession.run).path !== workingDirectory) return
+      if (currentSession !== targetSession || (checkoutPlace(currentSession.run)?.path ?? null) !== workingDirectory) return
       currentSession.pluginCommands = result
       this.pluginCommandSources.set(currentSession, source)
       if (this.deps.registry.activeTabId === targetTabId) this.pluginCommands = result
@@ -358,7 +356,7 @@ export class WorkspaceLifecycleStore {
     }
 
     if (this.deps.registry.activeSession) return
-    if (checkoutPlace(this.deps.defaultRunConfig()).path !== workingDirectory) return
+    if ((checkoutPlace(this.deps.defaultRunConfig())?.path ?? null) !== workingDirectory) return
     this.composerCommands = { source, commands: result }
     this.pluginCommands = result
   }
@@ -427,7 +425,7 @@ export class WorkspaceLifecycleStore {
     const before = session?.historyCursor
     if (!session || !before) return undefined
     const cloud = this.deps.cloudHistory?.(session)
-    const loadPath = checkoutGit(session.run)?.worktreePath || checkoutPlace(session.run).path
+    const loadPath = checkoutGit(session.run)?.worktreePath || runDirectoryName(session.run)
     const provider = session.run.provider ?? this.deps.settings.activeAgent
     const api = this.deps.apiFor(tabId)
     const current = () => session === this.deps.registry.sessionFor(tabId)
@@ -446,7 +444,7 @@ export class WorkspaceLifecycleStore {
       ...page, messages: rows, before: extension?.direction === 'newer' ? extension.older : page.before,
     })
     const transcript = await this.deps.loadTranscript({
-      sessionId: session.id, loadPath, displayCwd: checkoutPlace(session.run).path,
+      sessionId: session.id, loadPath, displayCwd: runDirectoryName(session.run),
       provider, ctx: this.deps.ctxFor(tabId), history,
       serverId: cloud?.serverId,
     })
@@ -459,8 +457,8 @@ export class WorkspaceLifecycleStore {
     const cloud = this.deps.cloudHistory?.(session) ?? null
     const transcript = await this.deps.loadTranscript({
       sessionId: session.id,
-      loadPath: checkoutGit(session.run)?.worktreePath || checkoutPlace(session.run).path,
-      displayCwd: checkoutPlace(session.run).path,
+      loadPath: checkoutGit(session.run)?.worktreePath || runDirectoryName(session.run),
+      displayCwd: runDirectoryName(session.run),
       provider: session.run.provider ?? this.deps.settings.activeAgent,
       ctx: this.deps.ctxFor(tabId), turnLimit: OLDER_HISTORY_TURNS, before,
       pendingMessages: session.historyPendingMessages,

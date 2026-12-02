@@ -63,7 +63,7 @@
     type BreadcrumbDraftMode,
     type CompletedSectionOverride,
   } from "./lib/session-breadcrumb";
-  import { checkoutGit, checkoutPlace, codebaseOf, openFolder, projectHome, runHost } from "../../contexts/workspace/run-location";
+  import { checkoutGit, checkoutPlace, codebaseOf, openFolder, projectHome, runHost, runDirectoryName, checkoutHost } from "../../contexts/workspace/run-location";
 
   interface Props {
     /** The session on screen — the last crumb. Empty for a draft, which has no
@@ -125,12 +125,11 @@
   const projectKey = $derived(
     draft
       ? (homeGitDetails(
-          checkoutPlace(draft.run).path ?? "~",
+          runDirectoryName(draft.run),
           checkoutGit(draft.run) ?? null,
           null,
         ).projectRoot ??
-          checkoutPlace(draft.run).path ??
-          "~")
+          runDirectoryName(draft.run))
       : (task?.projectKey ?? "~"),
   );
   // The project the crumb names, grouped as the column groups it: every
@@ -348,7 +347,7 @@
     menu = null;
     // A draft moves to the project's checkout on its own host; with none
     // there, it lands on the project's session like any other crumb.
-    const host = draft ? checkoutPlace(draft.run).serverId : null;
+    const host = draft ? checkoutHost(draft.run) : null;
     const nextPath = draft && host ? projectsStore.checkoutPathOn(host, nextGroupKey) : null;
     if (draft && host && nextPath) {
       draft.moveTo(openFolder(draft.run.location, { serverId: host, path: nextPath }));

@@ -46,7 +46,7 @@
   import { sameHostPath } from "@solus/contracts/host-path";
   import CodebaseBadge from "../codebases/CodebaseBadge.svelte";
   import CodebaseTooltip from "./CodebaseTooltip.svelte";
-  import { codebaseOf, isDispatch, projectHome, projectRoot, refusesCodebase, runHost } from "../../contexts/workspace/run-location";
+  import { codebaseOf, isDispatch, projectHome, projectRoot, refusesCodebase, runHost, homeHost } from "../../contexts/workspace/run-location";
 
   interface Props {
     /** Where the next session will run. Read for its host, never written here. */
@@ -97,7 +97,7 @@
   // The host the project lives on, and the host the run is headed for. They
   // differ for a dispatch, whose project stays home while the agent moves.
   // A run with no project yet lists what its own host holds.
-  const hostId = $derived(projectRoot(run) ? projectHome(run).serverId : runHost(run));
+  const hostId = $derived(projectRoot(run) ? homeHost(run) : runHost(run));
   const selectedHostId = $derived(runHost(run));
   // A chat draws no chip (its list opens from the + menu); a project's list
   // offers the way back to a chat.

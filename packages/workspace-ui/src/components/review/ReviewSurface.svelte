@@ -152,7 +152,7 @@
   });
   const folderCheckout = $derived(repository.folderCheckout);
   const reviewCheckoutRoot = $derived(
-    checkoutRepoRoot ?? folderCheckout?.path ?? environment.worktreePath ?? environment.repoRoot ?? environment.cwd,
+    checkoutRepoRoot ?? folderCheckout?.path ?? environment.worktreePath ?? environment.repoRoot ?? environment.cwd ?? undefined,
   );
   $effect(() => repository.leaveMissingFolder());
   // A guide or a lens that opens while the picker is on a session folder puts
@@ -218,7 +218,7 @@
   const guideIdentity = $derived.by((): ReviewGuideIdentity | null => {
     if (!hasGuide) return null;
     if (target?.kind === "pr") {
-      return prGuideIdentity(checkoutRepoRoot ?? environment.repoRoot ?? environment.cwd, target);
+      return prGuideIdentity(checkoutRepoRoot ?? environment.repoRoot ?? environment.cwd ?? "", target);
     }
     if (target && checkoutRepoRoot && guideKeyOverride) {
       return {
@@ -508,11 +508,12 @@
     {paneId}
     {getCtx}
     {getApi}
-    projectPath={checkoutRepoRoot ?? folderCheckout?.path ?? checkoutPlace(sourceSession?.run)?.path ?? environment.cwd}
+    projectPath={checkoutRepoRoot ?? folderCheckout?.path ?? checkoutPlace(sourceSession?.run)?.path ?? environment.cwd ?? ""}
     workingTreePreviewRoot={reviewCheckoutRoot}
     worktreePath={checkoutRepoRoot ?? folderCheckout?.path ?? checkoutGit(sourceSession?.run)?.worktreePath ??
       environment.worktreePath ??
-      environment.cwd}
+      environment.cwd ??
+      undefined}
     worktreeBranch={targetLabel ?? folderCheckout?.branch ?? checkoutGit(sourceSession?.run)?.branch ??
       environment.branch ??
       ""}

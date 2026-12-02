@@ -5,7 +5,7 @@ import { firstActivityAt } from './session-activity'
 import { RUNNER_NOT_HERE_READ_ONLY_REASON } from './machine-references'
 import type { PersistedTab } from './tab-persistence'
 import type { WorkspaceContext } from './workspace.context.svelte'
-import { projectHome, runHost } from './run-location'
+import { homeHost, runHost } from './run-location'
 
 /** One tab snapshot builder for desktop and web. Reload state must not diverge
  * because two client entry points copied this mapping independently. */
@@ -29,7 +29,7 @@ export function snapshotPersistedTabs(session: WorkspaceContext): PersistedTab[]
           (server) => server.id === runHost({ location: persistedLocation }),
         )?.installationId,
         projectInstallationId: knownHosts.find(
-          (server) => server.id === projectHome(restoredSession?.run ?? session.defaultRunConfig).serverId,
+          (server) => server.id === homeHost(restoredSession?.run ?? session.defaultRunConfig),
         )?.installationId,
         agentSessionId: restoredSession?.agentSessionId ?? null,
         pendingFork: restoredSession?.forked ? pendingForkOf(restoredSession) : undefined,

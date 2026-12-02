@@ -18,7 +18,7 @@
     worktreeProjectRoot,
     type WorktreeEntry,
   } from "@solus/contracts/types";
-  import { checkoutPlace, chooseStart, cloneBaseBranch, pendingClone, runHost, startsWorktree, workingPlace, worktreeBaseBranch } from "../../contexts/workspace/run-location";
+  import { checkoutHost, checkoutPlace, chooseStart, cloneBaseBranch, pendingClone, runHost, startsWorktree, workingPlace, worktreeBaseBranch } from "../../contexts/workspace/run-location";
   import type { SessionFolderPlace } from "../../contexts/git/session-environment.store.svelte";
   import { sameHostPath } from "@solus/contracts/host-path";
   import { checkoutFolderBranch, TASK_FOLDER_BRANCH_NOTE } from "./lib/repository-actions";
@@ -70,10 +70,10 @@
     env.checkout?.repoRoot ??
       checkoutPlace(sectionRun)?.path ??
       status?.repoRoot ??
-      worktreeProjectRoot(env.cwd),
+      (env.cwd ? worktreeProjectRoot(env.cwd) : null),
   );
   const worktrees = $derived(
-    environmentStore.refsFor(checkoutPlace(sectionRun)?.serverId ?? session.fallbackServerId, branchRepoRoot).worktrees,
+    environmentStore.refsFor(sectionRun ? checkoutHost(sectionRun) : session.fallbackServerId, branchRepoRoot).worktrees,
   );
 
   // Both pickers edit a pre-flight destination. A panel on a session first
@@ -154,7 +154,7 @@
 
   function settleOnDestination(draftId: string) {
     const place = workingPlace(session.runFor(draftId) ?? session.defaultRunConfig);
-    if (place.path) void environmentStore.refresh(place.serverId, place.path, { force: true });
+    if (place?.path) void environmentStore.refresh(place.serverId, place.path, { force: true });
     requestInputFocus();
   }
 </script>
@@ -190,7 +190,7 @@
       <CaretDownIcon size={11} />
     </button>
   </div>
-  {#if currentBranch}
+  {#if currentBranch && branchRepoRoot}
     <GitDropdown
       bind:open={branchPickerOpen}
       side="bottom"

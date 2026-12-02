@@ -10,10 +10,9 @@
   import PromptStashButton from "../input/PromptStashButton.svelte";
   import SeatNeededNotice from "../seats/SeatNeededNotice.svelte";
   import { cn } from "../../lib/utils";
-  import { isChat } from "@solus/contracts/chat";
   import { draftModelSelection } from "./lib/draft-selection";
   import { useDraftPreflight } from "./lib/draft-preflight.svelte";
-  import { checkoutPlace, runHost } from "../../contexts/workspace/run-location";
+  import { checkoutPlace, runHost, isChatRun, runDirectoryName } from "../../contexts/workspace/run-location";
   import { LOCAL_SERVER_ID } from "@solus/client-core/known-host";
 
   /**
@@ -89,7 +88,7 @@
     const current = draft;
     const files = await session
       .apiForRun(current.run)
-      .attachFiles(session.ctxForDirectory(checkoutPlace(current.run).path));
+      .attachFiles(session.ctxForDirectory(runDirectoryName(current.run)));
     for (const file of files ?? []) current.prompt.attachments.push(file);
   }
 </script>
@@ -150,7 +149,7 @@
         selection={modelSelection}
         onAttachFile={attachFile}
         {onScreenshot}
-        chatSourceId={!destinationFixed && isChat(checkoutPlace(draft.run).path) ? draft.id : null}
+        chatSourceId={!destinationFixed && isChatRun(draft.run) ? draft.id : null}
       >
         <!-- A draft has no Session actions row, so its stash opens from here. -->
         {#snippet trailingActions()}

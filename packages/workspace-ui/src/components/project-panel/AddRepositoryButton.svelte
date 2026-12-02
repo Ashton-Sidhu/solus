@@ -28,7 +28,7 @@
   const panelSession = $derived(session.sessionFor(sourceId));
   const env = $derived(environmentStore.environmentFor(session.runFor(sourceId)));
   const place = $derived(
-    panelSession && hasSessionStarted(panelSession) && canDriveSession(serverId, panelSession.id)
+    panelSession && hasSessionStarted(panelSession) && canDriveSession(serverId, panelSession.id) && env.cwd
       ? addRepositoryPlace(env.cwd)
       : null,
   );

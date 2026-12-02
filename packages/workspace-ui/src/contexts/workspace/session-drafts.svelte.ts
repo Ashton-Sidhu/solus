@@ -10,7 +10,7 @@ import { SessionDraft, requestedTaskTarget } from './session-draft.svelte'
 import { alignRunProvider, resolveNewRunConfig } from './run-config'
 import { disposeGitActions } from '../../lib/git-actions.svelte'
 import type { WorkspaceContext, PersistedSessionDrafts, CreateTabOptions } from './workspace.context.svelte'
-import { checkoutGit, checkoutPlace, chooseStart, pendingClone, runHost, startsWorktree } from './run-location'
+import { checkoutGit, checkoutPlace, chooseStart, pendingClone, runHost, savedLocation, startsWorktree } from './run-location'
 import type { DraftBalancer } from './draft-balancer'
 
 /** The workspace members this controller reads or calls, and no others. */
@@ -76,7 +76,7 @@ export class SessionDrafts {
       return
     }
     const place = checkoutPlace(run)
-    if (pendingClone(run) || !place.path || place.path === '~') return
+    if (pendingClone(run) || !place || !place.path || place.path === '~') return
     const worktreeRequested = startsWorktree(run)
     const key = `${place.serverId}\0${place.path}\0${worktreeRequested}`
     if (this.startTargetReads.get(draft.id) === key) return
@@ -352,7 +352,7 @@ export class SessionDrafts {
       draft.task = spec.task
       draft.boundWorkId = spec.boundWorkId ?? null
       draft.prReview = spec.prReview ?? null
-      draft.applyRun(alignRunProvider(spec.run, this.workspace.defaultRunConfig.provider))
+      draft.applyRun(alignRunProvider({ ...spec.run, location: savedLocation(spec.run.location) }, this.workspace.defaultRunConfig.provider))
       this.sessionDrafts.set(draftId, draft)
       this.readStartTarget(draft)
     }

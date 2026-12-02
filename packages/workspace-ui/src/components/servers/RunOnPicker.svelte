@@ -42,7 +42,7 @@
   import HostOperatingSystemIcon from "./HostOperatingSystemIcon.svelte";
   import MarkdownAlert from "../ui/MarkdownAlert.svelte";
   import { continueHostList, pickContinueHost, type ContinueHostRow } from "./lib/continue-on-host-picker";
-  import { checkoutGit, checkoutPlace, codebaseOf, pendingClone, projectHome, projectRoot, refusesCodebase, runHost } from "../../contexts/workspace/run-location";
+  import { codebaseOf, pendingClone, projectHome, projectRoot, refusesCodebase, runHost, checkoutHost, homeHost, runDirectoryName, checkoutRoot } from "../../contexts/workspace/run-location";
 
   interface Props {
     /** Where the next session will run. A started session and a session draft
@@ -135,7 +135,7 @@
   const shell = getClientShellContext();
   // The host of the checkout the run works from: for a clone not yet made, the
   // one it copies.
-  const currentHostId = $derived(checkoutPlace(run).serverId);
+  const currentHostId = $derived(checkoutHost(run));
   const stayLabel = $derived(
     !shell.supportsLocalAttachments
       ? (serversStore.hostFor(currentHostId)?.label ?? "This host")
@@ -154,8 +154,8 @@
   // not where the agent is headed. Its checkouts on every host come from the
   // catalog, so each row can say what that host would use.
   // A run with no project yet lists what its own host holds.
-  const projectHost = $derived(projectRoot(run) ? projectHome(run).serverId : runHost(run));
-  const projectDir = $derived(projectHome(run).path);
+  const projectHost = $derived(projectRoot(run) ? homeHost(run) : runHost(run));
+  const projectDir = $derived(projectHome(run)?.path ?? runDirectoryName(run));
   const checkouts = $derived(
     projectDir && projectDir !== "~"
       ? projectsStore.checkoutsOf(
@@ -168,7 +168,7 @@
   const detectedRepoKey = $derived(
     repoKeyForPath(
       serversStore.projectIdentitiesFor(currentHostId),
-      checkoutGit(run)?.repoRoot ?? checkoutPlace(run).path,
+      checkoutRoot(run),
     ),
   );
 
@@ -311,7 +311,7 @@
       void workspace.continuations.loadTargets(requesterId);
       return;
     }
-    const path = checkoutGit(run)?.repoRoot ?? checkoutPlace(run).path;
+    const path = checkoutRoot(run);
     if (variant !== "scope" && !locked && path && path !== "~") {
       const serverId = currentHostId;
       if (!serversStore.hasProbedIdentities(serverId)) identitiesLoadingHostId = serverId;

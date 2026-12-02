@@ -11,9 +11,18 @@ import {
   cloneBaseBranch,
   codebaseOf,
   dispatchTo,
+  checkoutHost,
+  fileTasksOn,
   folderLocation,
+  homeHost,
   inheritedLocation,
+  isChatRun,
   isDispatch,
+  isNewChat,
+  newChatLocation,
+  runDirectoryName,
+  savedLocation,
+  usedCodebase,
   landClone,
   openFolder,
   pendingClone,
@@ -155,7 +164,9 @@ describe('a new session from another', () => {
 
   test('from a chat is a new chat', () => {
     const chat = folderLocation({ serverId: 'mac', path: '/Users/me/.solus/solus-chats/abc' })
-    expect(checkoutPlace(run(inheritedLocation(chat))).path).toBe(NEW_CHAT_DIRECTORY)
+    const next = run(inheritedLocation(chat))
+    expect(isNewChat(next)).toBe(true)
+    expect(runHost(next)).toBe('mac')
   })
 })
 
@@ -318,5 +329,72 @@ describe('the repositories of a new worktree', () => {
     const other = run(chooseCodebase(chosen(), 'codebase-tools'))
     expect(startsWorktree(other)).toBe(true)
     expect(worktreeRepositories(other)).toBeNull()
+  })
+})
+
+// docs/plans/new-chat-location.md: a new chat has a host and no folder. No
+// answer may give its placeholder as a folder, because a reader then sends it to
+// the host, which rejects it (the project panel's running servers did).
+describe('a new chat', () => {
+  const chat = run(newChatLocation('mac'))
+
+  test('has no folder, no working place, and no project', () => {
+    expect(isNewChat(chat)).toBe(true)
+    expect(checkoutPlace(chat)).toBeNull()
+    expect(workingPlace(chat)).toBeNull()
+    expect(projectHome(chat)).toBeNull()
+    expect(projectRoot(chat)).toBeNull()
+  })
+
+  test('runs on its host, and files its tasks there', () => {
+    expect(runHost(chat)).toBe('mac')
+    expect(homeHost(chat)).toBe('mac')
+    expect(checkoutHost(chat)).toBe('mac')
+    expect(isDispatch(chat)).toBe(false)
+    expect(startsWorktree(chat)).toBe(false)
+    expect(isChatRun(chat)).toBe(true)
+  })
+
+  test('names the placeholder only where the host or a label needs a name', () => {
+    expect(runDirectoryName(chat)).toBe(NEW_CHAT_DIRECTORY)
+    expect(runDirectoryName(run(local()))).toBe('/Users/me/solus')
+  })
+
+  test('is what the placeholder path gives, so a path from the host never becomes a folder', () => {
+    const location = folderLocation({ serverId: 'mac', path: NEW_CHAT_DIRECTORY })
+    expect(location.checkout).toEqual({ kind: 'new-chat', serverId: 'mac' })
+    expect(location.project).toBeNull()
+  })
+
+  test('a new chat saved as a folder with the placeholder path is a new chat again', () => {
+    const saved: RunLocation = {
+      checkout: { kind: 'folder', serverId: 'mac', path: NEW_CHAT_DIRECTORY, git: null, newWorktree: null },
+      project: { serverId: 'mac', path: NEW_CHAT_DIRECTORY },
+      codebaseId: null,
+    }
+    expect(savedLocation(saved)).toEqual(newChatLocation('mac'))
+    const folder = local()
+    expect(savedLocation(folder)).toBe(folder)
+  })
+
+  test('has no checkout for a start, Git, a clone, or a codebase rule to change', () => {
+    const location = chat.location
+    expect(chooseStart(location, { kind: 'new-worktree' })).toBe(location)
+    expect(adoptGit(location, { serverId: 'mac', path: NEW_CHAT_DIRECTORY }, main)).toBe(location)
+    expect(dispatchTo(location, 'omarchy', 'github.com/me/solus')).toBe(location)
+    expect(fileTasksOn(location, 'omarchy')).toBe(location)
+    expect(usedCodebase(location)).toBe(location)
+  })
+
+  test('opening a folder makes it a folder run, and a new session from it is a new chat', () => {
+    const opened = openFolder(chat.location, { serverId: 'mac', path: '/Users/me/solus' })
+    expect(checkoutPlace(run(opened))).toEqual({ serverId: 'mac', path: '/Users/me/solus' })
+    expect(isNewChat(run(inheritedLocation(chat.location)))).toBe(true)
+  })
+
+  test('keeps no project when its host id is remapped', () => {
+    const remapped = remapHosts(chat.location, () => 'studio')
+    expect(remapped.checkout).toEqual({ kind: 'new-chat', serverId: 'studio' })
+    expect(remapped.project).toBeNull()
   })
 })

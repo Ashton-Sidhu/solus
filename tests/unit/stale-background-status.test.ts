@@ -30,7 +30,7 @@ test.each([
     'replaceHydratedMessages', 'startupTranscript', 'INITIAL_HISTORY_TURNS', 'isSessionBusyStatus',
     'serverConnections', 'runLocation', 'machineProjectPath', 'fitTranscriptToWatch',
     'seedCachedSessionTranscript', 'canReusePaintedPage',
-    `const { runHost, checkoutPlace, checkoutGit, projectHome } = runLocation;\n${hydration}\nreturn hydrateTab;`)(
+    `const { runHost, checkoutPlace, checkoutGit, projectHome, runDirectoryName, homeHost } = runLocation;\n${hydration}\nreturn hydrateTab;`)(
     () => new Promise(() => {}), { hasPrefetched: () => true, consumeOrLoad: async () => ({ messages: [] }) },
     async () => ({ messages: [], planIds: [] }), () => {}, { markApplied() {} }, 200, () => false,
     { presenceOf: () => 'present' }, runLocation, () => null, async () => {},

@@ -13,7 +13,7 @@ export interface RunOnWorkspace {
   sessionFor(tabId: string): Session | undefined
   ctxFor(tabId: string): IpcContext
   apiFor(tabId: string): Pick<SolusAPI, 'unwatchSession' | 'watchSession'>
-  refreshStartTarget(tabId: string, path: string, worktree: boolean): void | Promise<void>
+  refreshStartTarget(tabId: string, path: string | null, worktree: boolean): void | Promise<void>
 }
 
 export interface MoveTabToHostOptions {
@@ -57,7 +57,7 @@ export function moveTabToHost(opts: MoveTabToHostOptions): { ok: true; refreshSt
   if (hasSessionStarted(session) && !session.forked) {
     void workspace.apiFor(tabId).watchSession({ sessionId: session.id }).catch(() => {})
   }
-  const refreshed = workspace.refreshStartTarget(tabId, workingPlace(session.run).path, startsWorktree(session.run))
+  const refreshed = workspace.refreshStartTarget(tabId, workingPlace(session.run)?.path ?? null, startsWorktree(session.run))
   const refreshStartTarget = refreshed instanceof Promise ? refreshed : undefined
   const stillInUse = workspace.tabOrder.some(
     (id) => id !== tabId && runHost(workspace.sessionFor(id)?.run) === previousServerId,
@@ -168,7 +168,7 @@ export async function copiedProjectFiles(
   apiFor: (serverId: string) => Pick<SolusAPI, 'readWorktreeIncludedFiles'> = (serverId) => serverConnections.apiFor(serverId),
 ): Promise<CopiedProjectFile[]> {
   const home = projectHome(run)
-  if (home.path === '~') return []
+  if (!home || home.path === '~') return []
   try {
     return await apiFor(home.serverId).readWorktreeIncludedFiles(home.path)
   } catch (error) {
@@ -243,7 +243,7 @@ export async function dispatchCodebase(
   apiFor: (serverId: string) => Pick<SolusAPI, 'codebaseMembers' | 'readWorktreeIncludedFiles'> = (serverId) => serverConnections.apiFor(serverId),
 ): Promise<DispatchCodebase> {
   const home = projectHome(run)
-  if (!codebaseId || home.path === '~') return { workingFiles, members: [] }
+  if (!codebaseId || !home || home.path === '~') return { workingFiles, members: [] }
   const api = apiFor(home.serverId)
   let members: CodebaseMember[]
   try {
