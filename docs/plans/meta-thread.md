@@ -31,7 +31,9 @@ sessions costs one turn, not one turn for each session.
 - **Update line** — what a session tells the person when its turn ends. The
   session starts its reply with `Update: ` and the rest of a sentence that
   begins with its name (`ANSWERING_ANOTHER_SESSION`, `updateLineOf`). The
-  thread shows the session chip, then that text, in the type of a reply. The
+  session is told to use at most ten plain words for the one result that
+  matters most. The host shows only the first sentence, cut to 100 characters.
+  The thread shows the session chip, then that text, in the type of a reply. The
   client makes it one sentence: no leading session name, a small first letter,
   and a full stop (`tidyUpdateLine`). A parent gives each session a name of one
   to three words, so the sentence reads well (the `title` of `start_sessions`).

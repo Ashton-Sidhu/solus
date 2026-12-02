@@ -35,6 +35,7 @@ import { isSessionBusyStatus, isSteerableStatus, projectScopeOf } from '@solus/c
 import { activityLeases } from './activity-leases'
 import { SessionEmitter } from './observability/session-emitter'
 import { isSeatProvider, type SeatStore, type TurnSeat } from './seats/seat-manager'
+import type { Seat } from '@solus/contracts/seats'
 import { attributionOf, HOST_ACTOR, seatFor, type Actor, type AgentVia } from '../admission/actor'
 import type { Activity, ActivityKind, ActivitySubject } from '@solus/contracts/activity'
 import { appendActivity, newActivity } from '../data/activity/activity'
@@ -568,6 +569,14 @@ export class SessionRuntime extends EventEmitter {
    */
   useSeats(seats: SeatStore): void {
     this.seats = seats
+  }
+
+  /**
+   * Whether a seat must connect `provider` before its turn runs here. False on a
+   * host with no seats: every turn runs on the host's login.
+   */
+  needsConnection(seat: Seat, provider: AgentId): Promise<boolean> {
+    return this.seats ? this.seats.needsConnection(seat, provider) : Promise.resolve(false)
   }
 
   /**

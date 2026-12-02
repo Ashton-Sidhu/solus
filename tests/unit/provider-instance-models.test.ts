@@ -97,3 +97,29 @@ describe('private instance model catalogs', () => {
     expect(instanceModelCatalog(instance).models).toEqual([{ id: 'private-model', label: 'Private model' }])
   })
 })
+
+describe('an agent the person has not connected', () => {
+  // WHY: on a host with seats (a cloud machine, a shared host) every agent's program
+  // is installed, so "installed" alone let the composer default to an agent whose
+  // first turn the host refuses. The host's answer that the person must connect is
+  // part of `available`, and the project catalog the client applies keeps it.
+  const instance = { ...newProviderInstance('claude-code', 'claude-code', 'Claude Code'), binaryAvailable: true }
+  const metadata = (binaryAvailable: boolean, needsConnection?: boolean) => ({
+    id: 'claude-code' as const, label: 'Claude Code', defaultModel: 'claude-opus-5-5', models: [],
+    needsConnection,
+    instancePreferences: { selected: 'claude-code', projects: [], instances: [{ ...instance, binaryAvailable }] },
+  })
+
+  test('is unavailable, and says it is not connected rather than not installed', () => {
+    const agent = agentForProject(metadata(true, true))
+    expect(agent.available).toBe(false)
+    expect(agent.unavailableReason).toBe('Not connected')
+    // The client applies the project catalog again; the answer stays.
+    expect(agentForProject(agent, '/repo').available).toBe(false)
+  })
+
+  test('a connected agent is available; a missing program is still named first', () => {
+    expect(agentForProject(metadata(true)).available).toBe(true)
+    expect(agentForProject(metadata(false, true)).unavailableReason).toBe('Provider binary not found')
+  })
+})

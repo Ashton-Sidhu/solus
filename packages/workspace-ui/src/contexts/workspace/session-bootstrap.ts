@@ -261,7 +261,7 @@ export function applyRestoredSessionMeta(session: Session, meta: SessionMeta): v
   }
   if (followsThread && meta.reasoningEffort) session.run.modelConfig.reasoningEffort = meta.reasoningEffort
   session.startedBy = meta.startedBy
-  session.parentSessionId = parentSessionIdOf(meta)
+  session.parentSessionId = parentSessionIdOf(meta) ?? session.parentSessionId
   if (meta.organizationId) session.organizationId = meta.organizationId
   session.currentTurnStartedAt = isSessionBusyStatus(session.status)
     ? meta.currentTurnStartedAt ?? session.currentTurnStartedAt

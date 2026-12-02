@@ -77,7 +77,7 @@ const ignored: unknown = new Proxy(() => {}, { get: () => ignored, apply: () => 
 
 interface FakeSession {
   id: string; messages: unknown[]; run: Record<string, unknown>; title?: string; threadProvider?: string; loadingHistory?: boolean
-  agentSessionId?: string | null; handoffPending?: boolean
+  agentSessionId?: string | null; handoffPending?: boolean; parentSessionId?: string
 }
 
 function harness() {
@@ -311,4 +311,28 @@ test('hovering row A then row B keeps row A description prefetched when clicking
 
   expect(await opening.resumeSession(listed)).toBe('tab-1')
   expect(descriptions).toHaveLength(2)
+})
+
+// WHY: a session that a conversation started nests under that conversation in
+// the sidebar. A host that does not name the session's starter must not undo
+// the parent the card opened it under when the description answers.
+test('a session the card opens under its conversation keeps that parent after the description answers', async () => {
+  const { opening, sessions } = harness()
+  const resumed = opening.resumeSession(listed, { parentSessionId: 'parent-1' })
+  await settle()
+  expect(sessions['tab-1'].parentSessionId).toBe('parent-1')
+
+  descriptions[0].resolve({ lineage: null, meta: listed })
+  expect(await resumed).toBe('tab-1')
+  expect(sessions['tab-1'].parentSessionId).toBe('parent-1')
+})
+
+test('the starter the host names is the parent, over the one the card gives', async () => {
+  const { opening, sessions } = harness()
+  const started: SessionMeta = { ...listed, startedBy: { kind: 'session', hostLabel: 'Windows', sessionId: 'starter-1' } }
+  const resumed = opening.resumeSession(started, { parentSessionId: 'parent-1' })
+  await settle()
+  descriptions[0].resolve({ lineage: null, meta: started })
+  expect(await resumed).toBe('tab-1')
+  expect(sessions['tab-1'].parentSessionId).toBe('starter-1')
 })

@@ -100,6 +100,18 @@ export function agentProjectInstance(metadata: AgentMetadata, cwd?: string) {
 }
 
 /** Derive only the chosen project's catalog. The host facts remain unchanged. */
+/** Why an agent the person has not connected on this host is unavailable (`AgentMetadata.needsConnection`). */
+export const NOT_CONNECTED_REASON = 'Not connected'
+
+/**
+ * The agent's only lack is the person's connection: it is installed and enabled,
+ * and connecting it makes it available. The pickers keep it selectable and offer
+ * the connect; an agent that is not installed stays disabled.
+ */
+export function needsOnlyConnection(agent: AgentMetadata): boolean {
+  return agent.needsConnection === true && agent.unavailableReason === NOT_CONNECTED_REASON
+}
+
 export function agentForProject(metadata: AgentMetadata, cwd?: string): AgentMetadata {
   const preferences = metadata.instancePreferences
   if (!preferences) return metadata
@@ -119,8 +131,9 @@ export function agentForProject(metadata: AgentMetadata, cwd?: string): AgentMet
   }
   const enabled = project?.enabled[instance.id] ?? instance.enabled
   const builtin = Object.entries(catalog.modelProfiles).find(([, profile]) => profile.isDefault)?.[0] ?? metadata.defaultModel
-  return { ...metadata, ...catalog, defaultModel: builtin, available: enabled && instance.binaryAvailable,
-    unavailableReason: !enabled ? `${instance.displayName} is disabled for this project` : !instance.binaryAvailable ? 'Provider binary not found' : undefined }
+  const connected = metadata.needsConnection !== true
+  return { ...metadata, ...catalog, defaultModel: builtin, available: enabled && instance.binaryAvailable && connected,
+    unavailableReason: !enabled ? `${instance.displayName} is disabled for this project` : !instance.binaryAvailable ? 'Provider binary not found' : !connected ? NOT_CONNECTED_REASON : undefined }
 }
 
 export type ProjectProviderChange = { kind: 'enabled'; instanceId: string; enabled: boolean | null }

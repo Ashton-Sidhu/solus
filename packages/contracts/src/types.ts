@@ -3191,6 +3191,12 @@ export interface AgentMetadata {
   defaultModel: string
   available?: boolean
   unavailableReason?: string
+  /**
+   * The person this answer is for has no connected login (seat, `seats.ts`) for
+   * this agent on this host, so the host would refuse their turn. `available` is
+   * false with it. Absent on a host that runs every turn on its own login.
+   */
+  needsConnection?: boolean
   binaryPath?: string
   capabilities?: {
     planMode?: boolean

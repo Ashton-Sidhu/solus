@@ -31,6 +31,7 @@
   import ProjectsStep from "./ProjectsStep.svelte";
   import SetupStep from "./SetupStep.svelte";
   import { TimelineStep } from "../ui/timeline";
+  import StepRail from "../steps/StepRail.svelte";
   import { cloudOnboardingStore as cloud } from "./cloud-onboarding.store.svelte";
   import { onboardingStore as store, type OnboardingEnd } from "./onboarding.store.svelte";
   import { SIGNING_IN_COPY, stepCopy } from "./lib/step-copy";
@@ -170,6 +171,10 @@
 
 <svelte:window onkeydown={onKeydown} />
 
+{#snippet machineStartRail()}
+  <StepRail steps={store.machineStartSteps ?? []} />
+{/snippet}
+
 <div
   bind:this={shell}
   class="onboarding-shell @container fixed inset-0 z-[10005] overflow-y-auto text-(--solus-text-primary)"
@@ -196,6 +201,7 @@
           isFirst={index === 0}
           isLast={index === store.timeline.length - 1}
           onedit={store.signingIn || store.isBusy ? undefined : () => edit(entry.step)}
+          foldedBody={entry.step === "machine" && store.machineStartSteps ? machineStartRail : undefined}
         >
           {#snippet body()}
             {#if entry.step === "setup"}

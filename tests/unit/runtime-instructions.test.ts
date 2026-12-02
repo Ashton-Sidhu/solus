@@ -323,6 +323,14 @@ describe('runtime instructions', () => {
     expect(prompt).toContain('Set independent=true on a session only for a child that continues without you')
   })
 
+  test('an agent that moves its checkout is told to continue with continue_with', () => {
+    // WHY: the move runs when the turn ends. Without continue_with the session
+    // stops after the move, and the user must send a message to resume it.
+    const prompt = runtimeInstructions({ harness: 'Codex', ...codexRuntime, workingDirectory: '/repo' }, [tool('move_checkout')])
+    expect(prompt).toContain('call move_checkout last in your turn. Put the work that remains in `continue_with`')
+    expect(prompt).toContain("Leave it out only when you must stop for the user's input.")
+  })
+
   test('an agent is told to link the plan files it writes', () => {
     // WHY: an agent writes a plan as a file without being told, but an unlinked
     // file never reaches the session's Artifacts surface.

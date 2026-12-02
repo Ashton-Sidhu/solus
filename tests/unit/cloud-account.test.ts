@@ -148,3 +148,35 @@ describe('the cloud account source', () => {
     expect(startupAccountRead()).toBeNull()
   })
 })
+
+// Cloud onboarding signs agents and connections in on its own page
+// (docs/plans/one-page-onboarding.md decision 5): the account calls behind it.
+describe('signing in from the onboarding page', () => {
+  test('an agent seat starts in the login sandbox, takes the pasted code, and waits for the end', async () => {
+    const answers: Record<string, Response> = {
+      'POST /v1/vault/seats/sign-in/antigravity': Response.json({ verificationUrl: 'https://accounts.google.com/o/oauth2/auth?x=1', requiresCodeInput: true }),
+      'POST /v1/vault/seats/sign-in/antigravity/code': new Response(null, { status: 204 }),
+      'GET /v1/vault/seats/sign-in/antigravity': Response.json({ state: 'connected' }),
+    }
+    const recorded = recordingFetch((url, init) => answers[`${init.method ?? 'GET'} ${new URL(url).pathname}`]!)
+    const account = signedInAccount(ORIGIN, recorded.fetchImpl)
+    expect(await account.startSeatSignIn('antigravity')).toEqual({
+      ok: true,
+      value: { verificationUrl: 'https://accounts.google.com/o/oauth2/auth?x=1', requiresCodeInput: true },
+    })
+    expect(await account.sendSeatSignInCode('antigravity', '4/0AVG')).toEqual({ ok: true, value: null })
+    expect(recorded.calls[1]!.body).toBe(JSON.stringify({ code: '4/0AVG' }))
+    expect(await account.waitSeatSignIn('antigravity')).toEqual({ ok: true, value: { state: 'connected' } })
+  })
+
+  test('a refused sign-in says why, in the server\'s words', async () => {
+    const refused = recordingFetch(() => Response.json({ error: 'sign_in_unavailable', message: 'The sign-in did not print a link.' }, { status: 502 }))
+    expect(await signedInAccount(ORIGIN, refused.fetchImpl).startSeatSignIn('codex')).toEqual({ ok: false, message: 'The sign-in did not print a link.' })
+  })
+
+  test('GitHub starts with a browser sign-in to open', async () => {
+    const recorded = recordingFetch(() => Response.json({ kind: 'browser', url: `${ORIGIN}/oauth/vault/start?ticket=t` }))
+    expect(await signedInAccount(ORIGIN, recorded.fetchImpl).startConnection('github')).toEqual({ kind: 'browser', url: `${ORIGIN}/oauth/vault/start?ticket=t` })
+    expect(recorded.calls).toEqual([{ url: `${ORIGIN}/v1/vault/connect`, method: 'POST', body: JSON.stringify({ ref: { kind: 'provider', provider: 'github' } }) }])
+  })
+})

@@ -1,6 +1,6 @@
 import { modelLabelFor } from '@solus/contracts/types'
 import type { AgentConversationRef, AgentExchange, AgentExchangeStatus, AgentId, SessionMeta } from '@solus/contracts/types'
-import { exchangeRequestText, type ExchangeRequest } from '@solus/contracts/session-exchange'
+import { exchangeRequestText, replyWithoutUpdateMark, type ExchangeRequest } from '@solus/contracts/session-exchange'
 import type { SessionExecution } from '@solus/contracts/session-execution'
 import type { AgentActivity } from '@solus/contracts/agent-activity'
 import { LOCAL_SERVER_ID } from '@solus/client-core/known-host'
@@ -234,7 +234,7 @@ export function provenanceLine(ref: AgentConversationRef, meta: SessionMeta | un
 }
 
 export interface AgentSessionOpener {
-  resume: (meta: SessionMeta, opts?: { background?: boolean }) => Promise<string>
+  resume: (meta: SessionMeta, opts?: { background?: boolean; parentSessionId?: string }) => Promise<string>
   openInSplit: (tabId: string) => void
 }
 
@@ -245,9 +245,11 @@ export interface AgentSessionOpener {
  *  live exchange stays watchable while the other side is read — which is why it
  *  resumes in the background first. */
 export async function openAgentSession(
-  ref: Pick<AgentConversationRef, 'sessionId' | 'cwd'>,
+  ref: Pick<AgentConversationRef, 'sessionId' | 'cwd' | 'origin'>,
   provider: AgentId,
   sourceServerId: string | undefined,
+  /** The conversation the card is in. */
+  callerSessionId: string | undefined,
   opener: AgentSessionOpener,
   options: { split?: boolean; background?: boolean } = {},
 ): Promise<void> {
@@ -257,7 +259,9 @@ export async function openAgentSession(
     serverId: null,
     cwd: ref.cwd,
   }, sourceServerId)
-  const tabId = await opener.resume(meta, { background: Boolean(options.split || options.background) })
+  // A session this conversation started nests under it, also when its host does not name its starter.
+  const parentSessionId = ref.origin === 'created' ? callerSessionId : undefined
+  const tabId = await opener.resume(meta, { background: Boolean(options.split || options.background), parentSessionId })
   if (options.split) opener.openInSplit(tabId)
 }
 
@@ -281,7 +285,8 @@ export function agentConversationLink(
     return { standing: 'live', mark: { kind: 'dot', mark: 'starting' }, label: 'Starting', detail: '' }
   }
   const link = agentExecutionLink(execution, { activity })
-  const detail = link.standing === 'done' ? plainDetail(ref.exchanges.at(-1)?.reply ?? '') : ''
+  // The reply's first line is marked for this conversation's thread; the card shows it as a plain sentence.
+  const detail = link.standing === 'done' ? plainDetail(replyWithoutUpdateMark(ref.exchanges.at(-1)?.reply ?? '')) : ''
   return { ...link, detail }
 }
 

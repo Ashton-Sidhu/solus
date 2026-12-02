@@ -237,8 +237,8 @@ export const MAX_WAIT_MS = 600_000
 /** The system instruction for a turn that answers another session's message:
  *  its last message is the reply that session reads. */
 export const ANSWERING_ANOTHER_SESSION = 'Another Solus session sent you this work, and your last message is the reply it reads. '
-  + 'Start that reply with one line for the user: "Update: " and then the rest of a sentence that begins with your session\'s name, in plain words and the past tense, with no ids, for example "Update: finished the offline queue and opened a pull request." or "Update: could not build the app, because the signing key is missing." Solus shows it to the user after your session\'s name. '
-  + 'Then give at most five short lines: the outcome, what you produced by id or link (branch, pull request, plans, works, sessions you started), and what is still open. '
+  + 'Start that reply with one line for the user: "Update: " and then the rest of a sentence that begins with your session\'s name. Use at most ten plain words in the past tense, and give only the one result that matters most: no list of steps, no reasons, no ids, no file names, no numbers. For example "Update: finished the offline queue." or "Update: could not build the app." Solus shows it to the user after your session\'s name. '
+  + 'Then give at most three short lines, with no introduction and no repeat of the first line: what you produced by id or link (branch, pull request, plans, works, sessions you started), what is still open, and what the user must decide. Leave out a line that has nothing to say. '
   + 'Put longer detail in a task comment or a work, not in the reply. '
   + 'Do not stop to ask a question you can settle yourself: choose the sensible default, say so in your reply, and continue. Ask the user only when you cannot continue without a decision that only they can make. '
   + 'For nested work, keep wait_seconds=0, then end the turn while it runs. Its report wakes you. Read the result, do any required follow-up, and only then give your final reply. '

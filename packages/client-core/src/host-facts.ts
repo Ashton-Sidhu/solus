@@ -106,6 +106,8 @@ export class HostFacts {
         if (this.requested.has('usage')) void this.refresh('usage', { force: true })
       }),
       source.events.subscribe('host.modelProfilesChanged', () => { if (this.requested.has('machine')) void this.refresh('machine'); }),
+      // On a host with seats, an agent is available only once this person connected it.
+      source.events.subscribe('host.seatChanged', () => { if (this.requested.has('machine')) void this.refresh('machine'); }),
       source.events.subscribe('usage.limitsChanged', ({ snapshots }) => this.set('usage', snapshots)),
       source.events.subscribe('voice.modelStatusChanged', (status) => this.set('voiceModel', status)),
       source.events.subscribe('host.policyChanged', (policy) => this.set('policy', new HostPolicies(policy))),

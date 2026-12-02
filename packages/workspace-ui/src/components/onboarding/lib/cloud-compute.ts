@@ -13,6 +13,7 @@ import { CLOUD_HOST_LABEL } from '../../../contexts/connections/host-label'
 import { managedHostStateLabel } from '../../servers/lib/managed-host'
 import { operatingSystemName } from '../../servers/lib/pairing-bridge'
 import type { HostOperatingSystem } from '@solus/contracts/types'
+import type { StepRailState } from '../../steps/lib/step-rail'
 
 /**
  * Where a cloud account's agents can run (docs/plans/cloud-onboarding.md §3.1):
@@ -151,6 +152,49 @@ export function machineStepProgress(input: {
   if (input.hasError || input.host?.uplink?.managedState === 'failed') return 'failed'
   if (input.isBusy || input.isLinking || input.host) return 'working'
   return 'settled'
+}
+
+/** One step of a cloud host that comes up, as a `StepRail` draws it. */
+export interface HostStartStep {
+  title: string
+  state: StepRailState
+}
+
+/**
+ * The steps folded step 1 shows while a cloud host comes up: make or start the
+ * machine, start Solus on it, then connect this browser. Only what this client
+ * knows moves them: the directory's `managedState` and its own connection. A
+ * `failed` host fails at "Start Solus", where a boot that exits stops; the
+ * folded line gives the reason. Null when there is nothing to watch: no cloud
+ * host, a host this browser reaches, or one being deleted.
+ */
+export function cloudHostStartSteps(input: {
+  host: ComputeHost | null
+  /** Solus Cloud is making the host now. */
+  isCreating: boolean
+  /** This flow made the host, so its first step is "Create", not "Start". */
+  wasCreated: boolean
+  hasError: boolean
+}): HostStartStep[] | null {
+  const { host } = input
+  if (!input.isCreating && (!host?.uplink?.hasManagedCompute || host.readiness === 'ready')) return null
+  const state = host?.uplink?.managedState
+  if (state === 'deleting') return null
+  const isNew = input.isCreating || input.wasCreated
+  const titles = [
+    isNew ? 'Create the machine' : 'Start the machine',
+    isNew ? 'Install and start Solus' : 'Start Solus',
+    'Connect this browser',
+  ]
+  const at = input.isCreating || !host ? 0
+    : state === 'starting' || state === 'failed' ? 1
+    : state === 'ready' || state === undefined ? 2
+    : 0
+  const failed = input.hasError || state === 'failed'
+  return titles.map((title, index) => ({
+    title,
+    state: index < at ? 'done' : index > at ? 'next' : failed ? 'failed' : 'current',
+  }))
 }
 
 /**

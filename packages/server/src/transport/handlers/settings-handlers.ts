@@ -83,7 +83,7 @@ export function registerSettingsHandlers(
         .filter((id) => SOLUS_TOOL_AGENT_IDS.some((agent) => agent === id))
         .map((id) => deps.sessionRuntime.getMetadataFor(id))
         .filter((metadata) => metadata !== undefined)
-        .map(enrichAgentMetadata),
+        .map((metadata) => enrichAgentMetadata(metadata, deps.sessionRuntime)),
     )
     // The host holds no person's writing models (plans/018): this reports the
     // built-in values and what a requester with no preferences gets on this host.

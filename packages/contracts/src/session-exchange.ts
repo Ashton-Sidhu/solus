@@ -43,7 +43,7 @@ export const ORCHESTRATION_LIMITS = {
   /** Reports and notices kept whole in one merged prompt. */
   mergedItems: 10,
   /** Characters of the line a session writes for the person when its turn ends. */
-  updateLine: 200,
+  updateLine: 100,
 } as const
 
 /** `text` on one line, cut to `max` characters with an ellipsis. */
@@ -357,11 +357,15 @@ export interface UpdateLine {
 const UPDATE_LINE_RE = /^Update:[ \t]*(\S.*)$/
 
 /** The line a session wrote for the person at the start of its reply: the rest
- *  of a sentence that begins with the session's name. Null when the reply has none. */
+ *  of a sentence that begins with the session's name. Null when the reply has
+ *  none. The thread shows one short sentence, so a second sentence on the line
+ *  is left out and a long one is cut. */
 export function updateLineOf(reply: string): string | null {
   const first = reply.trimStart().split('\n', 1)[0]!.trim()
   const match = UPDATE_LINE_RE.exec(first)
-  return match ? clip(match[1]!, ORCHESTRATION_LIMITS.updateLine) : null
+  if (!match) return null
+  const sentence = match[1]!.split(/(?<=[.!?])\s+(?=[A-Z])/, 1)[0]!
+  return clip(sentence, ORCHESTRATION_LIMITS.updateLine)
 }
 
 /** The line as it reads after the session chip. A session can start it with a

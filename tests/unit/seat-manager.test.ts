@@ -12,6 +12,7 @@ import { MemberFolders, useMemberFolders } from '@solus/server/host/member-folde
 import { runSqliteSchemaMigrations } from '@solus/server/db/sqlite-migrations'
 import { HOST_LOGIN_SEAT, type Seat, type SeatChangedEvent } from '@solus/contracts/seats'
 import { installTestIdentities } from './helpers/acting-identities'
+import { providerLoginConnected } from '@solus/server/execution/seats/seat-login'
 
 /** The key a host wrote for its owner before plan 012 stage 1; old rows and links may still hold it. */
 const LEGACY_HOST_OWNER_KEY = 'host-owner'
@@ -286,6 +287,17 @@ describe('a login copied into a member\'s folder', () => {
     expect(existsSync(join(root, 'seats', 'codex', 'u1', 'auth.json'))).toBe(true)
   })
 
+  test('a cloud machine\'s Antigravity sign-in from the account vault connects the seat', async () => {
+    // The vault's bundle: Solus's record that Google accepted the sign-in, with agy's own files.
+    const { seats, root } = manager(undefined, undefined, (provider, home) => providerLoginConnected(provider, home))
+    const profile = join(root, 'seats', 'antigravity', 'bob')
+    mkdirSync(join(profile, 'antigravity-acp', 'cache'), { recursive: true })
+    writeFileSync(join(profile, 'antigravity-acp', 'cache', 'acp-auth-state.json'), '{}')
+    expect((await seats.status(BOB_SEAT, 'antigravity')).state).toBe('none')
+    writeFileSync(join(profile, 'solus-sign-in.json'), '{"method":"oauth-personal","verifiedAt":1}\n')
+    expect(await seats.status(BOB_SEAT, 'antigravity')).toMatchObject({ state: 'connected', method: 'login' })
+  })
+
   test('a sign-in in progress is left to finish', async () => {
     const { seats, root } = manager()
     await seats.markConnecting(BOB_SEAT, 'codex')
@@ -331,5 +343,37 @@ describe('lifecycle', () => {
     expect((await seats.status(BOB_SEAT, 'codex')).state).toBe('none')
     expect((await seats.status(CARA_SEAT, 'codex')).state).toBe('connected')
     expect(await seats.status(HOST_LOGIN_SEAT, 'claude-code')).toMatchObject({ state: 'connected', method: 'token' })
+  })
+})
+
+// The picker, the default agent, and the balancer read `available`; on a host with
+// seats it must say what `resolveForTurn` would: no connected seat, no turn.
+describe('whether a person must connect an agent', () => {
+  const place = (root: string, provider: 'claude' | 'codex', file: string) => {
+    const dir = join(root, 'seats', provider, 'bob')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, file), '{"tokens":{"access_token":"x"}}')
+  }
+
+  test('a member needs every seat provider they have not connected, and nothing else', async () => {
+    const { seats, root } = manager()
+    // A cloud machine: the account's Codex login was copied into the member's folder.
+    place(root, 'codex', 'auth.json')
+    expect(await seats.needsConnection(BOB_SEAT, 'codex')).toBe(false)
+    expect(await seats.needsConnection(BOB_SEAT, 'claude-code')).toBe(true)
+    expect(await seats.needsConnection(BOB_SEAT, 'opencode')).toBe(false)
+  })
+
+  test('follows the seat: connected, then expired', async () => {
+    const { seats } = manager()
+    await seats.markConnected(BOB_SEAT, 'claude-code', 'login')
+    expect(await seats.needsConnection(BOB_SEAT, 'claude-code')).toBe(false)
+    await seats.markExpired(BOB_SEAT, 'claude-code', '401 from the provider')
+    expect(await seats.needsConnection(BOB_SEAT, 'claude-code')).toBe(true)
+  })
+
+  test('the host login never does: a personal host keeps the program rule', async () => {
+    const { seats } = manager(undefined, async () => false)
+    expect(await seats.needsConnection(HOST_LOGIN_SEAT, 'claude-code')).toBe(false)
   })
 })

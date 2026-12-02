@@ -122,6 +122,7 @@
       ref,
       provider,
       serverId,
+      caller.sessionId,
       {
         resume: (resumed, opts) => session.opening.resumeSession(resumed, opts),
         openInSplit: (openedTabId) => session.openTabAsSurface(openedTabId),

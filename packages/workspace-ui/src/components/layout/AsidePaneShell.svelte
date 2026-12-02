@@ -62,8 +62,6 @@
   const settings = getSettingsContext();
   const shell = getClientShellContext();
   let paneWidth = $state(0);
-  // A session outside a Git repository has no project panel (`offersProjectPanel`).
-  const offersRail = $derived(session.offersProjectPanel(tabId ?? draft?.id ?? ""));
   // A conversation can end up in the leading pane — "Ask Solus" beside a review
   // already showing in the companion puts it there, and so does moving a pane
   // across. This shell is then the leftmost surface, and its row has to clear
@@ -93,7 +91,7 @@
     const reveal = session.panelSectionReveal;
     if (!reveal || reveal.seq === handledPanelReveal) return;
     handledPanelReveal = reveal.seq;
-    if (!offersRail || !tabId || reveal.tabId !== tabId || tabId !== session.chatSurfaceTabId) return;
+    if (!tabId || reveal.tabId !== tabId || tabId !== session.chatSurfaceTabId) return;
     untrack(() => {
       if (!isProjectRailOpen(settings.splitProjectPanelOpen, paneWidth, false, railRevealed)) toggleRail();
     });
@@ -104,7 +102,6 @@
   useKeybinding("global.toggle-project-panel", () => toggleRail(), {
     enabled: () =>
       surfaceVisible &&
-      offersRail &&
       !!tabId &&
       tabId === session.chatSurfaceTabId &&
       session.router.focusedPaneId !== session.router.leadingPane.id,
@@ -128,7 +125,7 @@
         variant="inline"
         showNewSessionAction={false}
         showProjectPanelAction
-        projectPanelOpen={!offersRail || !canExpandProjectRail(
+        projectPanelOpen={!canExpandProjectRail(
           settings.splitProjectPanelOpen,
           paneWidth,
           railRevealed,
@@ -155,7 +152,6 @@
       containerWidth={paneWidth}
       workspaceWidth={shell.workAreaWidth}
       revealed={railRevealed}
-      minimized={!offersRail}
       active={surfaceVisible}
       onCollapse={toggleRail}
     />

@@ -67,9 +67,9 @@ function lifecycleFor(activeAgent: AgentId, runs: RunConfig[]) {
     loadTranscript: async () => ({ messages: [], progress: null, planIds: [] }),
     rebuildAgentConversations: () => {},
   } as never)
-  const applyAgents = (agents: AgentMetadata[]) => {
+  const applyAgents = (agents: AgentMetadata[], opts = { fresh: true }) => {
     ;(store as unknown as { applyAgents(result: StartInfo, opts: { fresh: boolean }): void })
-      .applyAgents({ version: '0', projectPath: '/repo', homePath: '/home', agents } as StartInfo, { fresh: true })
+      .applyAgents({ version: '0', projectPath: '/repo', homePath: '/home', agents } as StartInfo, opts)
   }
   return { settings, applyAgents }
 }
@@ -148,5 +148,58 @@ describe('the agent a new automation is created on', () => {
   test('never offers an agent with no headless runner', () => {
     const agents = [agent('opencode', true), agent('codex', true)]
     expect(runnableAutomationAgent(agents, 'opencode')).toBe('codex')
+  })
+})
+
+/**
+ * Installed is not usable. On a host with seats (a cloud machine) every agent's
+ * program is installed, and the host says an agent the person has not connected
+ * is unavailable. The default and the composers that have begun nothing follow
+ * that answer as they follow a missing program.
+ */
+describe('an agent the person has not connected', () => {
+  const notConnected = (id: AgentId): AgentMetadata => ({ ...agent(id, false), needsConnection: true, unavailableReason: 'Not connected' })
+
+  test('moves the default and the seeded composer onto the connected agent', () => {
+    const draftRun = run('claude-code')
+    const { settings, applyAgents } = lifecycleFor('claude-code', [draftRun])
+
+    applyAgents([notConnected('claude-code'), agent('codex', true)])
+
+    expect(settings.activeAgent).toBe('codex')
+    expect(draftRun.provider).toBe('codex')
+    expect(draftRun.modelConfig).toEqual(CODEX_DEFAULT)
+  })
+
+  test('keeps a composer on an agent the person chose there and can connect', () => {
+    // WHY: the picker offers the connect for that agent and the composer's send
+    // button starts it (design E2). Moving the draft at each fresh answer, as a
+    // sign-in starts, would take the agent away while the person connects it.
+    const draftRun = run('claude-code')
+    const { settings, applyAgents } = lifecycleFor('codex', [draftRun])
+
+    applyAgents([notConnected('claude-code'), agent('codex', true), agent('antigravity', true)])
+
+    expect(settings.activeAgent).toBe('codex')
+    expect(draftRun.provider).toBe('claude-code')
+  })
+
+  test('moves a composer off an agent that is not installed to the default, not the first in the list', () => {
+    const draftRun = run('claude-code')
+    const { applyAgents } = lifecycleFor('codex', [draftRun])
+
+    applyAgents([agent('claude-code', false), agent('antigravity', true), agent('codex', true)])
+
+    expect(draftRun.provider).toBe('codex')
+  })
+
+  test('an answer from the cache moves nothing: only a fresh answer from the host can', () => {
+    const draftRun = run('claude-code')
+    const { settings, applyAgents } = lifecycleFor('claude-code', [draftRun])
+
+    applyAgents([notConnected('claude-code'), agent('codex', true)], { fresh: false })
+
+    expect(settings.activeAgent).toBe('claude-code')
+    expect(draftRun.provider).toBe('claude-code')
   })
 })

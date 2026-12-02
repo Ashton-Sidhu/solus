@@ -48,6 +48,8 @@ class CloudOnboardingStore {
   /** `starting` asks a stopped host to run; `connecting` only waits for this client to reach it. */
   hostBusy = $state<'creating' | 'starting' | 'connecting' | null>(null)
   hostError = $state<string | null>(null)
+  /** The cloud host this flow made, so its start steps begin with "Create the machine". */
+  createdServerId = $state<string | null>(null)
 
   linkCode = $state<UplinkEnrollmentTicket | null>(null)
   /** Where the link code is on Solus Cloud: a desktop app opened it, or a host used it. */
@@ -237,6 +239,7 @@ class CloudOnboardingStore {
       const created = outcome.ok
         ? serversStore.servers.find((server) => server.uplink?.hostId === outcome.hostId)
         : this.choices.cloudHost
+      if (created && outcome.ok) this.createdServerId = created.id
       if (created) this.choose(created.id)
       else if (!outcome.ok) this.hostError = createHostFailureMessage(outcome.code, outcome.message)
     } finally {

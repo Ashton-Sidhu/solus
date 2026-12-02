@@ -19,6 +19,8 @@ import { PersonalSettingsHosts, personalSettingsHomeId } from '@solus/client-cor
 import { settingsSyncStore } from './settings-sync.store.svelte'
 import { agentProfileHomeHost } from '@solus/client-core/agent-profile-sync'
 import { agentProfileLocalStore } from '../seats/agent-profile-local.store.svelte'
+import { cloudAgentSeatsStore, usesCloudAgentSeats } from '../seats/cloud-agent-seats.store.svelte'
+import { cloudSeatsAhead } from '../seats/seat-need'
 import { accountSyncStore } from '../account/account-sync.store.svelte'
 import { startActivityLeaseHeartbeat } from '@solus/client-core/activity-lease'
 import { startHostStallToasts } from '../connections/host-stall-toasts'
@@ -120,6 +122,19 @@ export function initializeRuntime(
   // contribute its own rows too — not only the hosts present at bootstrap.
   const stopProviderInstances = subscribeAllHosts('provider-instances.changed', (serverId) => {
     if (hosts.runOn?.id === serverId) void session.lifecycle.refreshAgentAvailability().catch((error) => logConnectionReadError('provider settings refresh', error))
+  })
+  // On a host with seats, an agent is available once this person connects it: the
+  // default agent and the composers that have begun nothing follow.
+  const stopSeats = subscribeAllHosts('host.seatChanged', (serverId) => {
+    if (hosts.runOn?.id === serverId) void session.lifecycle.refreshAgentAvailability().catch((error) => logConnectionReadError('seat refresh', error))
+  })
+  // A cloud machine's seats are the account's: one connected on the account's
+  // Connections page reaches the machine by a sync, so the machine is asked again.
+  const stopCloudSeats = cloudAgentSeatsStore.onRead((seats) => {
+    const host = hosts.runOn
+    const agents = host?.machineInfo?.agents
+    if (!host || !agents || !usesCloudAgentSeats(host.id) || !cloudSeatsAhead(agents, seats)) return
+    void session.lifecycle.refreshAgentAvailability().catch((error) => logConnectionReadError('seat refresh', error))
   })
   const stopConnections = serverConnections.onConnectionCreated((connection) => {
     // A forgotten host is released to a gone connection: its tabs and rows leave with it.
@@ -230,6 +245,8 @@ export function initializeRuntime(
     stopHistoryWarm()
     stopCatalog()
     stopProviderInstances()
+    stopSeats()
+    stopCloudSeats()
     stopConnections()
     stopPersonalHosts()
     stopPersonalPrimary()

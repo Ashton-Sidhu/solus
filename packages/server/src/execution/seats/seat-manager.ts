@@ -153,11 +153,15 @@ const SEAT_FOLDERS = {
   antigravity: 'antigravity',
 } as const satisfies Record<SeatProvider, string>
 
-/** The file a provider CLI writes when a sign-in succeeds, inside a seat directory. */
+/**
+ * The file a sign-in leaves in a seat directory. For Antigravity it is Solus's record:
+ * agy keeps a Google sign-in in different files on each platform, and a cloud machine
+ * receives the record with them from the account vault.
+ */
 const LOGIN_FILES = {
   'claude-code': CLAUDE_CREDENTIALS_FILE,
   codex: CODEX_AUTH_FILE,
-  antigravity: ANTIGRAVITY_TOKEN_FILE,
+  antigravity: ANTIGRAVITY_SIGN_IN_FILE,
 } as const satisfies Record<SeatProvider, string>
 
 /** Every file a seat's login is kept in: a CLI's own sign-in, and what a person pasted. */
@@ -214,6 +218,7 @@ export interface SeatStore {
   list(seat: Seat): Promise<SeatStatus[]>
   status(seat: Seat, provider: SeatProvider): Promise<SeatStatus>
   resolveForTurn(seat: Seat, provider: AgentId): Promise<TurnSeat | null>
+  needsConnection(seat: Seat, provider: AgentId): Promise<boolean>
   connectedSeat(seat: Seat, provider: SeatProvider): TurnSeat | null
   homeFor(seat: Seat, provider: SeatProvider): string
   shimBinDir(): string
@@ -230,6 +235,17 @@ export interface SeatStore {
 
 export function isSeatProvider(provider: AgentId): provider is SeatProvider {
   return seatProviderSchema.safeParse(provider).success
+}
+
+/**
+ * The acting person runs this provider through a provider instance of their own
+ * (a home, a shadow home, or an environment): its login is theirs, so it needs no seat.
+ */
+function hasPrivateRuntime(provider: SeatProvider): boolean {
+  const personKey = captureActingScope()?.personKey
+  if (!personKey) return false
+  return privateProviderInstances().snapshot(personKey).instances.some((instance) =>
+    instance.provider === provider && (instance.id !== provider || !!instance.homePath || !!instance.shadowHomePath || instance.environment.length > 0))
 }
 
 export interface SeatManagerDeps {
@@ -327,13 +343,8 @@ export class SeatManager implements SeatStore {
   async resolveForTurn(seat: Seat, provider: AgentId): Promise<TurnSeat | null> {
     if (!isSeatProvider(provider)) return null
     if (seat.kind === 'host-login') return this.connectedSeat(seat, provider)
-    const personKey = captureActingScope()?.personKey
-    if (personKey) {
-      const snapshot = privateProviderInstances().snapshot(personKey)
-      const hasPrivateRuntime = snapshot.instances.some((instance) => instance.provider === provider && (instance.id !== provider || instance.homePath || instance.shadowHomePath || instance.environment.length))
-      if (hasPrivateRuntime) {
-        return { seat, provider, home: this.homeFor(seat, provider), launch: await identityFor(seat).launchOptions() }
-      }
+    if (hasPrivateRuntime(provider)) {
+      return { seat, provider, home: this.homeFor(seat, provider), launch: await identityFor(seat).launchOptions() }
     }
     this.forgetLostSignIn(seat, provider)
     await this.adoptPresentLogin(seat, provider)
@@ -348,6 +359,17 @@ export class SeatManager implements SeatStore {
     // A turn waits for the member's GitHub connection, so their commits name them.
     turnSeat.launch = await identityFor(seat).launchOptions()
     return turnSeat
+  }
+
+  /**
+   * Whether the person must connect this provider before a turn runs: what
+   * `resolveForTurn` refuses with, read without touching last use. The host login
+   * never does (a missing login is the provider's own error, as it always was),
+   * nor does a person whose provider instance brings its own login.
+   */
+  async needsConnection(seat: Seat, provider: AgentId): Promise<boolean> {
+    if (!isSeatProvider(provider) || seat.kind === 'host-login' || hasPrivateRuntime(provider)) return false
+    return (await this.status(seat, provider)).state !== 'connected'
   }
 
   /**

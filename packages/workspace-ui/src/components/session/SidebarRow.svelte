@@ -233,9 +233,7 @@
   const nestedMarksLabel = $derived(
     nestedMarks
       .map((nested) =>
-        nested.kind === "dot" ? `a session it started is ${nested.mark}`
-        : nested.status === "finished" ? "a session it started has unread output"
-        : `a session it started: ${nested.status}`,
+        nested.kind === "dot" ? `a session it started is ${nested.mark}` : `a session it started: ${nested.status}`,
       )
       .join("; "),
   );

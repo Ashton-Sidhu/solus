@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import type { SeatStatus } from '@solus/contracts/seats'
-import { seatNeeded, seatNoticeShown } from '@solus/workspace-ui/contexts/seats/seat-need'
+import { cloudSeatsAhead, seatNeeded, seatNoticeShown } from '@solus/workspace-ui/contexts/seats/seat-need'
 
 // A member of an organization runs each turn on their own seat. A draft or an
 // open shared session says so before the send, never only after a refusal.
@@ -51,5 +51,19 @@ describe('seat notice in an open shared session (plan 004, item 9)', () => {
     // WHY: the host owner's turns run on the host login; a "Connect" there is a false alarm.
     expect(seatNoticeShown(false, missing, 'claude-code', false)).toBe(false)
     expect(seatNoticeShown(undefined, undefined, 'claude-code', false)).toBe(false)
+  })
+})
+
+describe('an agent connected on the account that the cloud machine has not seen yet', () => {
+  // WHY: a login connected on the account's Connections page reaches the cloud
+  // machine's seat folder by a sync, and the machine reads it at its next answer.
+  // Without one more read the picker and the default agent keep saying "Not connected".
+  const claude = { id: 'claude-code' as const, label: 'Claude Code', models: [], defaultModel: '', available: false, needsConnection: true }
+  const codex = { id: 'codex' as const, label: 'Codex', models: [], defaultModel: '', available: true }
+
+  test('asks the machine again only when the account is ahead of it', () => {
+    expect(cloudSeatsAhead([claude, codex], [{ provider: 'claude-code', connected: true, updatedAt: 1 }])).toBe(true)
+    expect(cloudSeatsAhead([claude, codex], [{ provider: 'claude-code', connected: false, updatedAt: 1 }, { provider: 'codex', connected: true, updatedAt: 1 }])).toBe(false)
+    expect(cloudSeatsAhead([{ ...claude, available: true, needsConnection: undefined }], [{ provider: 'claude-code', connected: true, updatedAt: 1 }])).toBe(false)
   })
 })

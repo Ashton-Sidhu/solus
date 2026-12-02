@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import {
   computeChoices,
+  cloudHostStartSteps,
   createHostFailureMessage,
   defaultComputeHost,
   defaultSize,
@@ -140,6 +141,41 @@ describe('step 1 after the person moved on', () => {
   test('a ready host is settled, even after an older error; a skipped step is settled', () => {
     expect(machineStepProgress({ ...idle, host: adaLaptop, hasError: true })).toBe('settled')
     expect(machineStepProgress(idle)).toBe('settled')
+  })
+})
+
+describe('the start steps of a cloud host (folded step 1)', () => {
+  const idle = { host: null, isCreating: false, wasCreated: false, hasError: false }
+  const withState = (managedState: NonNullable<ComputeHost['uplink']>['managedState'], readiness: ComputeHost['readiness'] = 'unreachable'): ComputeHost =>
+    ({ ...cloudHost, readiness, uplink: { ...cloudHost.uplink!, managedState } })
+  const rail = (input: Parameters<typeof cloudHostStartSteps>[0]) =>
+    cloudHostStartSteps(input)?.map((step) => `${step.title}:${step.state}`) ?? null
+
+  test('a new cloud host moves through create, install, and connect as Solus Cloud and the connection answer', () => {
+    expect(rail({ ...idle, isCreating: true })).toEqual(['Create the machine:current', 'Install and start Solus:next', 'Connect this browser:next'])
+    const created = { ...idle, wasCreated: true }
+    expect(rail({ ...created, host: withState('provisioning') })).toEqual(['Create the machine:current', 'Install and start Solus:next', 'Connect this browser:next'])
+    expect(rail({ ...created, host: withState('starting') })).toEqual(['Create the machine:done', 'Install and start Solus:current', 'Connect this browser:next'])
+    // Solus Cloud says ready before this browser reaches it: only the connection is left.
+    expect(rail({ ...created, host: withState('ready') })).toEqual(['Create the machine:done', 'Install and start Solus:done', 'Connect this browser:current'])
+  })
+
+  test('a stopped cloud host is started, not created', () => {
+    expect(rail({ ...idle, host: withState('stopped') })).toEqual(['Start the machine:current', 'Start Solus:next', 'Connect this browser:next'])
+    expect(rail({ ...idle, host: withState('starting') })?.[0]).toBe('Start the machine:done')
+  })
+
+  test('a failure marks the step it stopped at, never a spinner with no end', () => {
+    expect(rail({ ...idle, host: withState('failed') })).toEqual(['Start the machine:done', 'Start Solus:failed', 'Connect this browser:next'])
+    // The wait timed out while the browser could not reach a host Solus Cloud calls ready.
+    expect(rail({ ...idle, host: withState('ready'), hasError: true })?.[2]).toBe('Connect this browser:failed')
+  })
+
+  test('no steps once this browser reaches the host, for a computer of the person’s own, or with nothing chosen', () => {
+    expect(rail({ ...idle, host: withState('ready', 'ready') })).toBeNull()
+    expect(rail({ ...idle, host: { ...adaLaptop, readiness: 'reconnecting' } })).toBeNull()
+    expect(rail({ ...idle, host: withState('deleting') })).toBeNull()
+    expect(rail(idle)).toBeNull()
   })
 })
 

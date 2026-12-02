@@ -15,6 +15,8 @@
     onedit?: () => void;
     trailing?: Snippet;
     body?: Snippet;
+    /** Shown under a folded step's line while its work goes on, such as a cloud host that starts. */
+    foldedBody?: Snippet;
     children?: never;
     style?: string;
     class?: string;
@@ -38,11 +40,12 @@
     trailing?: never;
     style?: never;
     body?: never;
+    foldedBody?: never;
     progress?: never;
   }
 
   let {
-    layout = "setup", entry, copy, isFirst, isLast, onedit, trailing, body, progress,
+    layout = "setup", entry, copy, isFirst, isLast, onedit, trailing, body, foldedBody, progress,
     glyph, tone, ariaHidden, style, children, class: className,
   }: StepProps | ActivityProps = $props();
 
@@ -155,6 +158,10 @@
       {#if body && (compact || isOpen)}
         <div class="col-span-full min-w-0" class:pt-2.5={!compact}>
           {@render body()}
+        </div>
+      {:else if foldedBody && isDone && !compact}
+        <div class="col-span-full min-w-0 pt-3">
+          {@render foldedBody()}
         </div>
       {/if}
     </div>

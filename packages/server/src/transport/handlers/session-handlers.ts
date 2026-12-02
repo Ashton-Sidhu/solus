@@ -6,7 +6,7 @@ import { resolveProjectRoot } from '../../project-config/project-config'
 import { isInsideRoot, realPathOf } from '../../paths'
 import { memberFolderFor } from '../../host/member-folders'
 import { readSessionExecution } from '../../data/sessions/session-executions'
-import { agentForProject } from '@solus/contracts/provider-instance-models'
+import { NOT_CONNECTED_REASON, agentForProject } from '@solus/contracts/provider-instance-models'
 import { privateProviderInstances } from '../../execution/seats/provider-instances'
 import { isInstanceProvider } from '@solus/contracts/provider-instances'
 import { captureActingScope } from '../../vault/acting-scope'
@@ -219,11 +219,19 @@ async function resolveAgentBinary(agentId: AgentId): Promise<string | null> {
   return result
 }
 
-export async function enrichAgentMetadata(metadata: AgentMetadata): Promise<AgentMetadata> {
+/**
+ * The agent as the caller can use it on this host: its program, the caller's
+ * provider instances, and — on a host with seats — whether the caller has
+ * connected their own login for it (`needsConnection`). Every reader of
+ * `available` (the picker, the default agent, Auto, the agent tools) then
+ * agrees with the turn that the host would refuse.
+ */
+export async function enrichAgentMetadata(metadata: AgentMetadata, runtime: Pick<SessionRuntime, 'needsConnection'>): Promise<AgentMetadata> {
   // A backend that runs in the server process (replay) has no binary to find.
   if (!AGENT_BIN[metadata.id]) return metadata
   const binaryPath = await resolveAgentBinary(metadata.id)
   const scope = captureActingScope()
+  const needsConnection = scope ? await runtime.needsConnection(scope.identity.seat, metadata.id) : false
   const personKey = scope?.personKey
   const provider = metadata.id
   if (personKey && isInstanceProvider(provider)) {
@@ -236,13 +244,14 @@ export async function enrichAgentMetadata(metadata: AgentMetadata): Promise<Agen
       const { id, provider, displayName, enabled, customModels, hiddenModels, favoriteModels, modelOrder, modelGroups } = instance
       return { id, provider, displayName, enabled, customModels, hiddenModels, favoriteModels, modelOrder, modelGroups, binaryAvailable: !!customBinary }
     })
-    return agentForProject({ ...metadata, binaryPath: binaryPath ?? undefined, instancePreferences: { selected: snapshot.selected[provider] ?? provider, instances, projects: snapshot.projects } })
+    return agentForProject({ ...metadata, binaryPath: binaryPath ?? undefined, needsConnection, instancePreferences: { selected: snapshot.selected[provider] ?? provider, instances, projects: snapshot.projects } })
   }
   return {
     ...metadata,
-    available: !!binaryPath,
+    available: !!binaryPath && !needsConnection,
     binaryPath: binaryPath ?? undefined,
-    unavailableReason: binaryPath ? undefined : `${AGENT_BIN[metadata.id]} binary not found`,
+    needsConnection,
+    unavailableReason: !binaryPath ? `${AGENT_BIN[metadata.id]} binary not found` : needsConnection ? NOT_CONNECTED_REASON : undefined,
   }
 }
 
@@ -305,7 +314,7 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
         .getBackendIds()
         .map((id) => sessionRuntime.getMetadataFor(id))
         .filter((metadata): metadata is AgentMetadata => metadata !== undefined)
-        .map(enrichAgentMetadata),
+        .map((metadata) => enrichAgentMetadata(metadata, sessionRuntime)),
     )
     // A guest reads the agents for the composer's picker and nothing of the machine: no paths, no binaries (permissions.md).
     if (handlerCtx.principal.kind === 'guest') {

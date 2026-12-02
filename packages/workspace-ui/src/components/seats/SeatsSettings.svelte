@@ -34,8 +34,6 @@
   });
 
   const hasSeats = $derived(cloud || seatsStore.hasSeats.get(serverId) === true);
-  // A Solus Cloud account keeps Claude and Codex connections only; Antigravity signs in on the host.
-  const providers = $derived(cloud ? SEAT_PROVIDERS.filter((provider) => provider !== "antigravity") : SEAT_PROVIDERS);
 
   async function disconnect(provider: (typeof SEAT_PROVIDERS)[number]) {
     await seatsStore.disconnect(serverId, provider);
@@ -44,7 +42,7 @@
 </script>
 
 <SettingsSection label="Your seats" visible={hasSeats}>
-  {#each providers as provider (provider)}
+  {#each SEAT_PROVIDERS as provider (provider)}
     {@const status = seatsStore.statusFor(serverId, provider)}
     {@const action = seatAction(status)}
     <!-- Declared inside the loop: SettingsRow renders `body()` with no argument. -->

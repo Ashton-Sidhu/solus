@@ -163,12 +163,6 @@
       ? (session.drafts.sessionDrafts.get(leadingRef.params.draftId) ?? null)
       : null,
   );
-  // A session outside a Git repository has no project panel: no rail, no
-  // button, no shortcut (`offersProjectPanel`).
-  const leadingOffersProjectPanel = $derived(
-    enableProjectPanel &&
-      session.offersProjectPanel(leadingDraft?.id ?? session.activeTabId),
-  );
   // The user opened the rail in a column too narrow for it to open on its own.
   // Transient: a narrow column hides a persisted-open rail again next launch.
   let projectRailRevealed = $state(false);
@@ -235,7 +229,7 @@
   // display, so covering surfaces don't pay a Git/Task section rebuild on exit.
   let hasMountedProjectRail = $state(false);
   $effect(() => {
-    if (leadingOffersProjectPanel && locationChromeVisible) hasMountedProjectRail = true;
+    if (enableProjectPanel && locationChromeVisible) hasMountedProjectRail = true;
   });
   // The one band over the leading pane, whatever it holds — a transcript, an
   // empty session, or a draft. It floats over the content rather than sitting in
@@ -368,7 +362,7 @@
     const reveal = session.panelSectionReveal;
     if (!reveal || reveal.seq === handledPanelReveal) return;
     handledPanelReveal = reveal.seq;
-    if (!active || !leadingOffersProjectPanel || reveal.tabId === session.chatSurfaceTabId) return;
+    if (!active || reveal.tabId === session.chatSurfaceTabId) return;
     untrack(() => {
       const shown = isProjectRailOpen(
         isPrimaryProjectPanelOpen,
@@ -385,15 +379,14 @@
   // Plans, Settings) can host them inline in their own headers instead of in a
   // separate chrome strip. Settings owns the persisted project-panel flag;
   // this body owns the transient sidebar state and mirrors both here. When
-  // this body is inactive on mobile, or its session has no project panel,
-  // report the panels as open so those headers don't offer to expand chrome
-  // that isn't on screen.
+  // this body is inactive on mobile, report the panels as open so those
+  // headers don't offer to expand chrome that isn't on screen.
   frameChrome.toggleSidebar = toggleSidebar;
   // Full-page views never host a split chat, so this only ever means the lead.
   frameChrome.toggleProjectPanelFromFrame = () => toggleProjectPanel();
   $effect(() => {
     frameChrome.sidebarOpen = active ? sidebarShowsList : true;
-    frameChrome.projectPanelOpen = active && leadingOffersProjectPanel
+    frameChrome.projectPanelOpen = active
       ? !canExpandProjectRail(
           isPrimaryProjectPanelOpen,
           projectRailContainerWidth,
@@ -452,7 +445,7 @@
   useKeybinding("global.toggle-project-panel", () => toggleProjectPanel(), {
     enabled: () =>
       active &&
-      leadingOffersProjectPanel &&
+      enableProjectPanel &&
       !(session.chatSurfaceTabId && router.focusedPaneId !== leadingPane.id),
   });
   useKeybinding(
@@ -601,7 +594,7 @@
     secondaryVisible ? undefined : workspaceWidth,
   );
   const railOpen = $derived(
-    leadingOffersProjectPanel &&
+    enableProjectPanel &&
       locationChromeVisible &&
       isProjectRailOpen(
         isPrimaryProjectPanelOpen,
@@ -900,8 +893,7 @@
                         {workspaceWidth}
                         soleViewWorkspaceWidth={projectRailSoleViewWidth}
                         revealed={projectRailRevealed}
-                        minimized={secondaryMinimizesProjectPanel ||
-                          !leadingOffersProjectPanel}
+                        minimized={secondaryMinimizesProjectPanel}
                         onCollapse={() => toggleProjectPanel()}
                       />
                     {:catch}

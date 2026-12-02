@@ -192,7 +192,8 @@ function applyDescribedOpening(session: Session, described: Opening, workingDire
   session.title = sessionTitleOf(meta)
   session.titleCustom = !!meta.customTitle
   session.startedBy = meta.startedBy
-  session.parentSessionId = parentSessionIdOf(meta)
+  // A refresh keeps the parent the tab was opened under.
+  session.parentSessionId = parentSessionIdOf(meta) ?? session.parentSessionId
   session.organizationId = meta.organizationId ?? null
   Object.assign(session.run, run)
   adoptRecordCodebase(session, meta)
@@ -502,6 +503,8 @@ export class SessionOpening {
       intoTabId?: string
       /** False once the reader has moved on; the resume then stops before it opens a tab. */
       stillWanted?: () => boolean
+      /** The session the tab nests under when the host names none. */
+      parentSessionId?: string
     },
   ): Promise<string> {
     const openedAt = performance.now()
@@ -528,6 +531,8 @@ export class SessionOpening {
         selectedServerId,
       )
       if (openTabId) {
+        const openSession = this.workspace.sessionFor(openTabId)
+        if (openSession && !openSession.parentSessionId && opts?.parentSessionId) openSession.parentSessionId = opts.parentSessionId
         if (!background) {
           if (openTabId === this.workspace.activeTabId) this.workspace.revealConversation()
           else this.workspace.selectTab(openTabId, 'click')
@@ -657,7 +662,7 @@ export class SessionOpening {
       session.title = title
       session.titleCustom = !!meta.customTitle
       session.startedBy = meta.startedBy
-      session.parentSessionId = parentSessionIdOf(meta)
+      session.parentSessionId = parentSessionIdOf(meta) ?? opts?.parentSessionId
       session.organizationId = meta.organizationId ?? null
       if (shouldActivate) {
         if (this.workspace.settings.activeAgent !== provider) {
@@ -682,7 +687,7 @@ export class SessionOpening {
       session.title = title
       session.titleCustom = !!meta.customTitle
       session.startedBy = meta.startedBy
-      session.parentSessionId = parentSessionIdOf(meta)
+      session.parentSessionId = parentSessionIdOf(meta) ?? opts?.parentSessionId
       session.organizationId = meta.organizationId ?? null
 
       if (!background && !intoTabId) {

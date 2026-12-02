@@ -1,4 +1,4 @@
-import { BOOT_SPLASH_MARK_SIZE } from '../../../lib/boot-splash'
+import { BOOT_SPLASH_MARK_SIZE, LOADING_ARC_CLASS, LOADING_ARCS } from '../../../lib/boot-splash'
 
 /**
  * The Draw intro (docs/plans/one-page-onboarding.md decision 8). It starts as the
@@ -8,7 +8,8 @@ import { BOOT_SPLASH_MARK_SIZE } from '../../../lib/boot-splash'
  * 2. lockup: the mark settles beside "Solus", which slides in; the line follows (0.75 s);
  * 3. hold (0.6 s);
  * 4. leave: the mark rises into the page and the cover fades out (0.5 s).
- * Transform, opacity, and stroke-dashoffset only, and nothing repeats.
+ * Transform and opacity only, all made at the start with their delays, so the
+ * compositor runs it while the page mounts behind it. Nothing repeats.
  */
 export interface IntroParts {
   /** The cover over the onboarding page. */
@@ -33,22 +34,32 @@ export function loadingPlacement(mark: DOMRectReadOnly, cover: DOMRectReadOnly, 
 }
 
 /**
- * Where an arc finishes its drawing from. An arc with some stroke on screen goes on
- * from its own offset (one that erases draws back to whole); an arc that is not
- * on screen yet, or erased, draws on from its start.
+ * Where an arc finishes its drawing from. An arc turns under its clip
+ * (`LOADING_MARK`): `rotate(-sweep)` is empty, 0 is whole, and a positive turn
+ * erases. An arc with some stroke on screen goes on from its own turn (one that
+ * erases draws back to whole); an arc that is not on screen yet, or erased, draws
+ * on from its start.
  */
-export function arcFinishFrom(offset: number, opacity: number): { strokeDashoffset: string; opacity: string } | null {
-  if (opacity < 0.5) return { strokeDashoffset: '1', opacity: '1' }
-  if (Math.abs(offset) < 0.01) return null
-  return { strokeDashoffset: String(offset), opacity: '1' }
+export function arcFinishFrom(turnDeg: number, sweepDeg: number, opacity: number): { transform: string; opacity: string } | null {
+  if (opacity < 0.5) return { transform: `rotate(${-sweepDeg}deg)`, opacity: '1' }
+  if (Math.abs(turnDeg) < 0.01) return null
+  return { transform: `rotate(${turnDeg}deg)`, opacity: '1' }
 }
 
-function wait(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    const timer = setTimeout(resolve, ms)
-    signal.addEventListener('abort', () => { clearTimeout(timer); resolve() }, { once: true })
-  })
+/** The turn of a computed `transform` (`none` or a matrix), in degrees. */
+export function turnOf(transform: string): number {
+  const matrix = /^matrix\(([^,]+),\s*([^,]+)/.exec(transform)
+  if (!matrix) return 0
+  return (Math.atan2(Number.parseFloat(matrix[2]!), Number.parseFloat(matrix[1]!)) * 180) / Math.PI
 }
+
+// The phases, in ms from the start. Every animation is made at the start, each
+// with its delay, so the compositor runs the whole intro: the page behind mounts
+// on the main thread at the same time, and a phase that waited for the one before
+// would start late after each long task.
+const FINISH = 450
+const LOCKUP_AT = FINISH
+const LEAVE_AT = LOCKUP_AT + 750 + 600
 
 /**
  * Plays the intro on its parts. True when it ran to its end; false when `signal`
@@ -56,44 +67,38 @@ function wait(ms: number, signal: AbortSignal): Promise<void> {
  */
 export async function playIntro(parts: IntroParts, signal: AbortSignal): Promise<boolean> {
   const { cover, mark, word, line } = parts
-  const running: Animation[] = []
-  signal.addEventListener('abort', () => running.forEach((animation) => animation.cancel()), { once: true })
-  const run = async (animations: Animation[]): Promise<boolean> => {
-    running.push(...animations)
-    await Promise.all(animations.map((animation) => animation.finished)).catch(() => {})
-    return !signal.aborted
-  }
 
-  // Before the first frame: the mark where the loading screen showed it.
+  // The mark where the loading screen showed it.
   const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize)
   const placement = loadingPlacement(mark.getBoundingClientRect(), cover.getBoundingClientRect(), Number.parseFloat(BOOT_SPLASH_MARK_SIZE) * rem)
-  mark.style.transform = placement
 
-  // 1. Finish the drawing, each arc from where its cycle is, and stop the cycle.
-  const finishing: Animation[] = []
-  for (const path of mark.querySelectorAll<SVGPathElement>('path')) {
-    const style = getComputedStyle(path)
-    const from = arcFinishFrom(Number.parseFloat(style.strokeDashoffset), Number.parseFloat(style.opacity))
-    path.style.animation = 'none'
-    if (from) finishing.push(path.animate([from, { strokeDashoffset: '0', opacity: '1' }], { duration: 450, easing: 'ease-out', fill: 'forwards' }))
-  }
-  if (!(await run(finishing))) return false
+  // Where each arc is in its cycle. Read all before any cycle stops, so one style
+  // pass serves them.
+  const arcs = [...mark.querySelectorAll<HTMLElement>(`.${LOADING_ARC_CLASS}`)]
+  const finishFrom = arcs.map((arc, index) => {
+    const style = getComputedStyle(arc)
+    return arcFinishFrom(turnOf(style.transform), LOADING_ARCS[index]?.sweepDeg ?? 0, Number.parseFloat(style.opacity))
+  })
 
-  // 2. The lockup.
   const words = { opacity: 0, transform: 'translate3d(-0.5rem, 0, 0)' }
-  if (!(await run([
-    mark.animate([{ transform: placement }, { transform: 'none' }], { duration: 600, easing: SETTLE, fill: 'forwards' }),
-    word.animate([words, { opacity: 1, transform: 'none' }], { duration: 500, delay: 100, easing: SETTLE, fill: 'both' }),
-    line.animate([words, { opacity: 1, transform: 'none' }], { duration: 500, delay: 250, easing: SETTLE, fill: 'both' }),
-  ]))) return false
+  const animations: Animation[] = []
+  // 1. Finish the drawing, each arc from where its cycle is, and stop the cycle.
+  arcs.forEach((arc, index) => {
+    arc.style.animation = 'none'
+    const from = finishFrom[index]
+    if (from) animations.push(arc.animate([from, { transform: 'rotate(0deg)', opacity: '1' }], { duration: FINISH, easing: 'ease-out', fill: 'forwards' }))
+  })
+  animations.push(
+    // 2. The lockup.
+    mark.animate([{ transform: placement }, { transform: 'none' }], { duration: 600, delay: LOCKUP_AT, easing: SETTLE, fill: 'both' }),
+    word.animate([words, { opacity: 1, transform: 'none' }], { duration: 500, delay: LOCKUP_AT + 100, easing: SETTLE, fill: 'both' }),
+    line.animate([words, { opacity: 1, transform: 'none' }], { duration: 500, delay: LOCKUP_AT + 250, easing: SETTLE, fill: 'both' }),
+    // 3. Hold, then 4. into the page. Forwards only: before it starts, the lockup holds the mark.
+    mark.animate([{ transform: 'none', opacity: 1 }, { transform: 'translate3d(0, -12rem, 0) scale(0.64)', opacity: 0 }], { duration: 500, delay: LEAVE_AT, easing: LEAVE, fill: 'forwards' }),
+    cover.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 500, delay: LEAVE_AT, easing: 'ease-in', fill: 'forwards' }),
+  )
 
-  // 3. Hold.
-  await wait(600, signal)
-  if (signal.aborted) return false
-
-  // 4. Into the page.
-  return run([
-    mark.animate([{ transform: 'none', opacity: 1 }, { transform: 'translate3d(0, -12rem, 0) scale(0.64)', opacity: 0 }], { duration: 500, easing: LEAVE, fill: 'forwards' }),
-    cover.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 500, easing: 'ease-in', fill: 'forwards' }),
-  ])
+  signal.addEventListener('abort', () => animations.forEach((animation) => animation.cancel()), { once: true })
+  await Promise.all(animations.map((animation) => animation.finished)).catch(() => {})
+  return !signal.aborted
 }

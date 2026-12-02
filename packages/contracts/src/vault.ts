@@ -27,6 +27,17 @@ export const VAULT_CONNECT_PATH = '/v1/vault/connect'
 export const VAULT_SIGN_IN_START_PATH = '/oauth/vault/start'
 export const VAULT_SIGN_IN_CALLBACK_PATH = '/oauth/vault/callback'
 /**
+ * What the callback's page posts to its opener on the account origin when a Solus
+ * client opened the sign-in as a popup: `{ type, result }`, `result` being
+ * `connected`, `cancelled`, `expired`, `other-account`, or `failed`. The popup then closes.
+ */
+export const VAULT_SIGN_IN_MESSAGE_TYPE = 'solus:vault-sign-in'
+export const vaultSignInMessageSchema = z.object({
+  type: z.literal(VAULT_SIGN_IN_MESSAGE_TYPE),
+  result: z.enum(['connected', 'cancelled', 'expired', 'other-account', 'failed']),
+})
+export type VaultSignInMessage = z.infer<typeof vaultSignInMessageSchema>
+/**
  * The host worker's route (the hosts token): seat refs only. `GET ?organizationId=`
  * lists an organization's seats; `PUT` writes one member's back.
  */
@@ -38,7 +49,7 @@ export const vaultOAuthProviderSchema = z.enum(['github', 'google', 'atlassian']
 export type VaultOAuthProvider = z.infer<typeof vaultOAuthProviderSchema>
 export const vaultProviderSchema = z.enum(['github', 'google', 'atlassian', 'linear'])
 export type VaultProvider = z.infer<typeof vaultProviderSchema>
-export const seatProviderSchema = z.enum(['claude-code', 'codex'])
+export const seatProviderSchema = z.enum(['claude-code', 'codex', 'antigravity'])
 export type SeatProvider = z.infer<typeof seatProviderSchema>
 
 export const providerRefSchema = z.object({ kind: z.literal('provider'), provider: vaultProviderSchema }).strict()
@@ -136,7 +147,27 @@ export const cliLoginFileSchema = z.string().max(MAX_CLI_LOGIN_BYTES).refine((te
   }
 }, 'not_a_login_file')
 
-/** A CLI's whole login file, as the Claude Code or Codex CLI wrote it. */
+/**
+ * The files of an Antigravity Google sign-in, relative to the seat's profile
+ * (`GEMINI_HOME`; docs/plans/antigravity-provider.md §7): Solus's record of the
+ * sign-in, and where agy keeps it (on Linux `config/config.json` and the auth state;
+ * elsewhere the token file).
+ */
+export const ANTIGRAVITY_LOGIN_PATHS = [
+  'solus-sign-in.json',
+  'config/config.json',
+  'antigravity-acp/cache/acp-auth-state.json',
+  'antigravity-acp/acp_token.json',
+] as const
+export type AntigravityLoginPath = (typeof ANTIGRAVITY_LOGIN_PATHS)[number]
+
+/** An Antigravity seat's login file: agy keeps a sign-in in several files, so the vault keeps them together. */
+export const antigravityLoginBundleSchema = z.object({
+  files: z.array(z.object({ path: z.enum(ANTIGRAVITY_LOGIN_PATHS), content: z.string() }).strict()).min(1),
+}).strict()
+export type AntigravityLoginBundle = z.infer<typeof antigravityLoginBundleSchema>
+
+/** A CLI's whole login file, as the Claude Code or Codex CLI wrote it, or an Antigravity bundle. */
 export const cliLoginMaterialSchema = z.object({ kind: z.literal('cli-login'), file: cliLoginFileSchema }).strict()
 export type CliLoginMaterial = z.infer<typeof cliLoginMaterialSchema>
 
@@ -311,6 +342,34 @@ export type VaultSaveKeyRequest = z.infer<typeof vaultSaveKeyRequestSchema>
 /** `DELETE /v1/vault`. */
 export const vaultDisconnectRequestSchema = z.object({ ref: credentialRefSchema }).strict()
 export type VaultDisconnectRequest = z.infer<typeof vaultDisconnectRequestSchema>
+
+/**
+ * The person signs in one agent seat in their login sandbox (Solus Cloud plan
+ * cloud-agent-seats §3.2), from the website or a Solus client: a cookie or their own
+ * token. `POST <path>/<provider>` starts it; `POST <path>/<provider>/code` sends the
+ * code the provider's page showed; `GET <path>/<provider>` waits up to about 20 seconds
+ * for the sign-in to end and answers its state. `connected` comes after the login is
+ * in the vault, so a client shows the seat connected at once.
+ */
+export const VAULT_SEAT_SIGN_IN_PATH = '/v1/vault/seats/sign-in'
+
+/** Where to sign in: a device code to enter there, or a code to bring back. */
+export const seatSignInStartSchema = z.object({
+  verificationUrl: z.url(),
+  userCode: z.string().optional(),
+  requiresCodeInput: z.boolean(),
+})
+export type SeatSignInStart = z.infer<typeof seatSignInStartSchema>
+
+export const seatSignInStateSchema = z.discriminatedUnion('state', [
+  z.object({ state: z.literal('waiting') }),
+  z.object({ state: z.literal('connected') }),
+  z.object({ state: z.literal('failed'), message: z.string() }),
+])
+export type SeatSignInState = z.infer<typeof seatSignInStateSchema>
+
+export const seatSignInCodeRequestSchema = z.object({ code: z.string().min(1).max(4096) }).strict()
+export type SeatSignInCodeRequest = z.infer<typeof seatSignInCodeRequestSchema>
 
 // ── Host-worker routes: seat refs only ──────────────────────────────────────
 

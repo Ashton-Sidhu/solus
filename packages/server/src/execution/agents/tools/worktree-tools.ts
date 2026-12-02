@@ -19,7 +19,7 @@ export function setWorktreeMover(mover: WorktreeMover, sessionActor: (sessionId:
 
 const MOVE_CHECKOUT_DESC = [
   'Say where THIS session works next: a checkout of its repository, and the branch that checkout must be on. Solus works out the Git steps and binds the session there, so the diff, Git status, changed files, and branch follow. Use this, not `git worktree add`, `git switch` in another checkout, `cd`, or EnterWorktree, to start isolated work in a worktree or to leave one. Get the paths and branches from `checkout_status` first.',
-  'Call last in your turn. Your process stays in the old folder until the turn ends; the next turn starts in the new one with the conversation kept. `continue_with` starts that turn; without it, the session waits for the next message.',
+  'Call last in your turn. Your process stays in the old folder until the turn ends; the next turn starts in the new one with the conversation kept. Put the work that remains in `continue_with`: it starts that turn. Leave it out only when you must stop for the user\'s input; then the session waits for the next message.',
   'Git steps that change a checkout run when the turn ends, and the result lists them. A checkout they change must have no uncommitted changes, and no other session can work in it. A branch checked out in the worktree you leave is freed only with `remove_worktree`.',
 ].join('\n\n')
 
@@ -28,7 +28,7 @@ const moveCheckoutFields = {
   branch: z.string().min(1).optional().describe('The branch that checkout must be on: an existing branch, or a new one to make. Required for an existing checkout; pass the branch it is on to keep it. Optional only for "new_worktree": omitted, the naming settings name a new branch.'),
   base_branch: z.string().min(1).optional().describe('Only for a branch that does not exist yet: the branch it starts from. Default: the target branch.'),
   remove_worktree: z.boolean().optional().describe('Remove the worktree you leave when the turn ends. Its branch and commits stay. Default false.'),
-  continue_with: z.string().max(120_000).optional().describe('Work to resume in the new checkout next turn. Omitted: the session waits.'),
+  continue_with: z.string().max(120_000).optional().describe('The work that remains, which starts your next turn in the new checkout. Pass it unless you must stop for the user\'s input; omitted, the session waits.'),
 }
 
 // Strict: a field the tool does not know, such as a misspelled option, is refused, not dropped.

@@ -119,6 +119,9 @@ export function registerHistoryHandlers(server: SolusServer, deps: HistoryDeps):
     if (!record) return meta
     const execution = await readSessionExecution(record.organizationId, sessionId, '')
     const described: SessionMeta = { ...meta, organizationId: record.organizationId, publication: record.publication, execution: execution ?? undefined }
+    // The provider's metadata does not name who started the session; the record does. A client
+    // nests a session's tab under its starter when the session has no delegation here.
+    if (!described.startedBy && record.startedBy) described.startedBy = record.startedBy
     return described
   }
   const sessionInfoOf = async (handlerCtx: HandlerCtx, sessionId: string): Promise<SessionMeta | null> =>

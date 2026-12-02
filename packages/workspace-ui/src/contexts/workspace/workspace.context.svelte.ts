@@ -32,7 +32,6 @@ import { presenceStore } from '../presence/presence.store.svelte'
 import { seatProviderOf, seatsStore } from '../seats/seats.store.svelte'
 import { projectOptionsFor, projectScopeOptions, scopeForProject, type LogicalProject, type ProjectPageScope, type ProjectRef } from '../projects/project-catalog'
 import type { ListProjectOption } from '../../components/ui/list-page/list-page'
-import { offersProjectPanel } from '../../components/project-panel/lib/panel-offer'
 import { toasts } from '../../lib/toasts'
 import { RouterStore } from './routing/router.store.svelte'
 import { activeSurface, type OpenTarget, type PaneId } from './routing/location'
@@ -1099,14 +1098,6 @@ export class WorkspaceContext implements SurfaceContext {
     return this.goalSync.clear(sessionId)
   }
 
-  /** Whether this client shows a project panel for a tab or draft: it has one,
-   *  and the folder of the run is a Git repository or the session has a goal
-   *  (`offersProjectPanel`). */
-  offersProjectPanel(sourceId: string): boolean {
-    return this.shell.hasProjectPanel
-      && offersProjectPanel(this.environment.environmentFor(this.runFor(sourceId)), this.sessionFor(sourceId)?.goal)
-  }
-
   /** Show the goal wherever this client keeps it. The wide layout has a project
    *  panel section, so it opens that panel and expands the section. The mobile
    *  layout has no project panel, so the goal takes the secondary pane. */
@@ -1121,10 +1112,10 @@ export class WorkspaceContext implements SurfaceContext {
   }
 
   /** Show the servers the conversation's background row names: open the project
-   *  panel and expand its Running servers section. A session without the panel
+   *  panel and expand its Running servers section. A client without the panel
    *  has nothing to open. */
   revealRunningServers(tabId: string): void {
-    if (this.offersProjectPanel(tabId)) this.expandPanelSection(tabId, 'servers')
+    if (this.shell.hasProjectPanel) this.expandPanelSection(tabId, 'servers')
   }
 
   private expandPanelSection(tabId: string, section: 'goal' | 'servers'): void {

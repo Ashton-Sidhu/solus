@@ -2,6 +2,7 @@ import type { SeatConnectStartResult } from '@solus/contracts/seats'
 import type { SetupAgent } from '@solus/contracts/types'
 import type { ProviderRow } from '../../servers/lib/host-onboarding'
 import type { ProviderMarkId } from '../../insights/lib/provider'
+import type { CloudSeatSignIn } from '../../../contexts/seats/cloud-agent-seats.store.svelte'
 
 /**
  * What the Agents step shows at the end of one provider's row: a quiet status,
@@ -13,8 +14,21 @@ import type { ProviderMarkId } from '../../insights/lib/provider'
  * - `action`: a button (`row.run`).
  */
 export type AgentRowTrailing =
-  | { kind: 'ready' | 'synced' | 'waiting' | 'busy'; text: string }
+  /** `iconOnly`: the row shows the mark alone, and the text only to a screen reader. */
+  | { kind: 'ready' | 'synced' | 'waiting' | 'busy'; text: string; iconOnly?: boolean }
   | { kind: 'action'; text: string }
+
+/**
+ * One agent's row in the cloud flow, where it signs in on this page: a spinner while
+ * it checks or signs in, a check once the account has the login, and no words for
+ * either (the person watches the row change in place).
+ */
+export function cloudAgentTrailing(connected: boolean | null, signIn: CloudSeatSignIn | undefined): AgentRowTrailing {
+  if (signIn?.step === 'starting' || signIn?.step === 'waiting') return { kind: 'busy', text: 'Signing in', iconOnly: true }
+  if (connected === null) return { kind: 'busy', text: 'Checking', iconOnly: true }
+  if (connected) return { kind: 'synced', text: 'Connected', iconOnly: true }
+  return { kind: 'action', text: signIn?.step === 'failed' ? 'Try again' : 'Sign in' }
+}
 
 export interface AgentRowView {
   detail: string

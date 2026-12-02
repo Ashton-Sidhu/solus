@@ -13,7 +13,7 @@ import { linkComputerStore } from './link-computer.store.svelte'
 import { pageHostStore } from './page-host.store.svelte'
 import { agentHistoryStore } from './agent-history.store.svelte'
 import { cloudOnboardingStore as cloud } from './cloud-onboarding.store.svelte'
-import { defaultSize, machineStepProgress, machineTargets, newCloudHostRequest, reachability, usableHostGroups, type MachineTargets } from './lib/cloud-compute'
+import { cloudHostStartSteps, defaultSize, machineStepProgress, machineTargets, newCloudHostRequest, reachability, usableHostGroups, type HostStartStep, type MachineTargets } from './lib/cloud-compute'
 import {
   defaultCheckedProjects,
   footerFor,
@@ -123,6 +123,18 @@ class OnboardingStore {
       isBusy: !!cloud.hostBusy,
       hasError: !!cloud.hostError || !!cloud.linkError,
       isLinking: !!cloud.linkCode,
+    })
+  }
+
+  /** The steps of a cloud host that comes up after step 1 folded; null when none comes up. */
+  get machineStartSteps(): HostStartStep[] | null {
+    if (this.flow !== 'cloud') return null
+    const host = cloud.chosenHost
+    return cloudHostStartSteps({
+      host,
+      isCreating: cloud.hostBusy === 'creating',
+      wasCreated: !!host && host.id === cloud.createdServerId,
+      hasError: !!cloud.hostError,
     })
   }
 

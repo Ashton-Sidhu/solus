@@ -102,8 +102,8 @@ export type NestedStateMark =
   | { kind: 'glyph'; status: GlyphStatus }
   | { kind: 'dot'; mark: DotMarkName }
 
-/** The order the stack reads in: what wants the person first, then unread
- *  output, then work in flight. */
+/** The order the stack reads in: what wants the person first, then work in
+ *  flight. */
 const GLYPH_ORDER: GlyphStatus[] = ['error', 'approval', 'question', 'plan', 'limit']
 
 /**
@@ -114,23 +114,22 @@ const GLYPH_ORDER: GlyphStatus[] = ['error', 'approval', 'question', 'plan', 'li
  * the person or is still working. Work in flight is one mark for all the
  * sessions: Working while any of them runs, since no single activity is
  * true of all of them, else Starting while one connects.
+ *
+ * A session under the row that finished adds no mark. Its report goes to the
+ * session that started it, and the Finished check in the row's slot reads as
+ * the row's own turn finished, which it did not.
  */
-export function nestedStateMarks(
-  sessions: readonly Pick<{ attention: AttentionState; unread: boolean }, 'attention' | 'unread'>[],
-): NestedStateMark[] {
+export function nestedStateMarks(sessions: readonly { attention: AttentionState }[]): NestedStateMark[] {
   const glyphs = new Set<GlyphStatus>()
-  let unread = false
   let running = false
   let starting = false
   for (const session of sessions) {
     const status = sidebarStatusFor(session.attention)
     if (isGlyphStatus(status)) glyphs.add(status)
-    if (session.unread) unread = true
     if (status === 'running') running = true
     if (status === 'starting') starting = true
   }
   const marks: NestedStateMark[] = GLYPH_ORDER.filter((status) => glyphs.has(status)).map((status) => ({ kind: 'glyph', status }))
-  if (unread) marks.push({ kind: 'glyph', status: 'finished' })
   if (running) marks.push({ kind: 'dot', mark: 'working' })
   else if (starting) marks.push({ kind: 'dot', mark: 'starting' })
   return marks

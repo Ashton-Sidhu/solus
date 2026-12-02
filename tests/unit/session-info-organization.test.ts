@@ -71,6 +71,33 @@ test('a host names the organization of a session\'s record beside its provider m
   expect(unrecorded?.organizationId).toBeUndefined()
 })
 
+test('a session that a session on another host started names that session as its starter, so its tab nests under it', async () => {
+  // WHY: a client puts a session's tab under its parent from the session's
+  // delegation, else from its starter. A session that another host started
+  // has no delegation here. Its provider metadata does not carry the starter,
+  // so the host adds it from the record, or the tab shows as a row of its own.
+  await records.upsertOwnSessionRecord({
+    sessionId: 'remote-started', provider: 'claude-code', projectPath: '-repo', lastActivityAt: 1,
+    startedBy: { kind: 'session', hostLabel: 'Mac mini', sessionId: 'sender-on-mac' },
+  })
+  const server = new serverModule.SolusServer()
+  historyHandlers.registerHistoryHandlers(server, {
+    // SAFETY: the metadata reads under test touch only the provider history reader; the publisher is never called.
+    sessionRuntime: { history: {
+      getSessionInfo: async (sessionId: string) => providerMeta(sessionId),
+      describeSession: async (sessionId: string) => ({ lineage: null, meta: providerMeta(sessionId) }),
+    } } as never as SessionRuntime,
+    events: {} as HostEventPublisher,
+    agentIdFromContext: () => 'claude-code',
+    exchangeProgress: () => undefined,
+  })
+  const ctx = { clientId: 'ipc:owner', principal: LOCAL_OWNER }
+  const starter = { kind: 'session', hostLabel: 'Mac mini', sessionId: 'sender-on-mac' }
+
+  expect((await server.handle('getSessionInfo', ['remote-started'], ctx))?.startedBy).toEqual(starter)
+  expect((await server.handle('describeSession', ['remote-started'], ctx)).meta?.startedBy).toEqual(starter)
+})
+
 test('on a restarted host only an open joins the watch, for the requesting reader; a page read never does', async () => {
   const ctx = { clientId: 'phone-a', principal: LOCAL_OWNER }
   const request = { sessionId: 'saved', provider: 'codex' as const, turnLimit: 2, knownHistoryBlocks: [] }

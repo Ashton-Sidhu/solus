@@ -71,18 +71,25 @@ describe('sidebar session tree', () => {
 })
 
 describe('the marks a row stacks for the sessions it started', () => {
-  test('each state once, what wants the person first, then unread, then working', () => {
+  test('each state once, what wants the person first, then working', () => {
     // WHY: a folded drawer must not hide a session that asks a question or
-    // has finished unread. The stack is a summary, so a state appears once
-    // however many sessions share it.
+    // still works. The stack is a summary, so a state appears once however
+    // many sessions share it.
     expect(
       nestedStateMarks([
-        { attention: 'running', unread: false },
-        { attention: 'idle', unread: true },
-        { attention: 'running', unread: true },
-        { attention: 'awaiting', unread: false },
+        { attention: 'running' },
+        { attention: 'idle' },
+        { attention: 'running' },
+        { attention: 'awaiting' },
       ]),
-    ).toEqual([{ kind: 'glyph', status: 'question' }, { kind: 'glyph', status: 'finished' }, { kind: 'dot', mark: 'working' }])
+    ).toEqual([{ kind: 'glyph', status: 'question' }, { kind: 'dot', mark: 'working' }])
+  })
+
+  test('a session that finished does not make the row read as finished', () => {
+    // WHY: the stack takes the slot of a quiet row. A Finished check there
+    // says the row's own session completed when only a session it started did.
+    const finishedUnread = { attention: 'idle' as const, unread: true }
+    expect(nestedStateMarks([finishedUnread])).toEqual([])
   })
 
   test('tells Approval from Input, and a failure leads the stack', () => {
@@ -90,9 +97,9 @@ describe('the marks a row stacks for the sessions it started', () => {
     // folded drawer must say which one waits.
     expect(
       nestedStateMarks([
-        { attention: 'awaiting', unread: false },
-        { attention: 'approval', unread: false },
-        { attention: 'error', unread: false },
+        { attention: 'awaiting' },
+        { attention: 'approval' },
+        { attention: 'error' },
       ]),
     ).toEqual([{ kind: 'glyph', status: 'error' }, { kind: 'glyph', status: 'approval' }, { kind: 'glyph', status: 'question' }])
   })
@@ -100,17 +107,17 @@ describe('the marks a row stacks for the sessions it started', () => {
   test('work in flight is one dot mark: Working while one runs, else Starting', () => {
     // WHY: no single activity is true of several sessions, so the stack
     // shows the Working sweep; a session that only connects shows Starting.
-    expect(nestedStateMarks([{ attention: 'starting', unread: false }])).toEqual([{ kind: 'dot', mark: 'starting' }])
+    expect(nestedStateMarks([{ attention: 'starting' }])).toEqual([{ kind: 'dot', mark: 'starting' }])
     expect(
       nestedStateMarks([
-        { attention: 'starting', unread: false },
-        { attention: 'running', unread: false },
+        { attention: 'starting' },
+        { attention: 'running' },
       ]),
     ).toEqual([{ kind: 'dot', mark: 'working' }])
   })
 
   test('quiet sessions add no mark', () => {
-    expect(nestedStateMarks([{ attention: 'idle', unread: false }])).toEqual([])
+    expect(nestedStateMarks([{ attention: 'idle' }])).toEqual([])
   })
 
   test('a session that asks takes the slot from a row that waits on its agents', () => {
@@ -119,24 +126,24 @@ describe('the marks a row stacks for the sessions it started', () => {
     // that held all of its work, and read as busy when it waited on you.
     const delegating = { kind: 'dot', mark: 'delegating', elapsed: null } as const
     const asked = nestedStateMarks([
-      { attention: 'running', unread: false },
-      { attention: 'awaiting', unread: false },
+      { attention: 'running' },
+      { attention: 'awaiting' },
     ])
     expect(nestedRequestMark(delegating, asked)).toEqual({ kind: 'glyph', status: 'question' })
     // Unread output on the row is lower in rank than a request.
     expect(nestedRequestMark({ kind: 'glyph', status: 'finished' }, asked)).toEqual({ kind: 'glyph', status: 'question' })
     // An approval leads a question, as in the stack.
-    expect(nestedRequestMark(delegating, nestedStateMarks([{ attention: 'awaiting', unread: false }, { attention: 'approval', unread: false }])))
+    expect(nestedRequestMark(delegating, nestedStateMarks([{ attention: 'awaiting' }, { attention: 'approval' }])))
       .toEqual({ kind: 'glyph', status: 'approval' })
   })
 
   test('the row keeps its own request, and a child that failed or works takes nothing', () => {
     // WHY: the row's own question is the one to answer first. A failed or
     // working child is reported to its parent; there is nothing to answer.
-    const asked = nestedStateMarks([{ attention: 'awaiting', unread: false }])
+    const asked = nestedStateMarks([{ attention: 'awaiting' }])
     expect(nestedRequestMark({ kind: 'glyph', status: 'plan' }, asked)).toBeNull()
     const delegating = { kind: 'dot', mark: 'delegating', elapsed: null } as const
-    expect(nestedRequestMark(delegating, nestedStateMarks([{ attention: 'error', unread: false }, { attention: 'running', unread: false }]))).toBeNull()
+    expect(nestedRequestMark(delegating, nestedStateMarks([{ attention: 'error' }, { attention: 'running' }]))).toBeNull()
   })
 
 })

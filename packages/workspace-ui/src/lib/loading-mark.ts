@@ -12,7 +12,7 @@ let cycleStart: number | null = null
 function drawAnimations(root: Element): Animation[] {
   return root
     .getAnimations({ subtree: true })
-    .filter((animation) => animation instanceof CSSAnimation && animation.animationName === LOADING_DRAW_ANIMATION)
+    .filter((animation) => animation instanceof CSSAnimation && animation.animationName.startsWith(LOADING_DRAW_ANIMATION))
 }
 
 function startTimeOf(animations: Animation[]): number | null {

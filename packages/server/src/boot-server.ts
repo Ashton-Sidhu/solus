@@ -1538,7 +1538,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
         .getBackendIds()
         .map((id) => opts.sessionRuntime.getMetadataFor(id))
         .filter((metadata): metadata is AgentMetadata => metadata !== undefined)
-        .map(async (metadata) => agentTargetFromMetadata(await enrichAgentMetadata(metadata))),
+        .map(async (metadata) => agentTargetFromMetadata(await enrichAgentMetadata(metadata, opts.sessionRuntime))),
     ),
     getSessionInfo: (sessionId) => opts.sessionRuntime.history.sessionInfoOrRecord(sessionId),
     loadSessionTail: (provider, sessionId, projectPath, limit) => opts.sessionRuntime.history.loadSession(provider, sessionId, projectPath, limit),

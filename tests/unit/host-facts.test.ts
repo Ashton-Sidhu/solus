@@ -165,3 +165,26 @@ describe('HostFacts', () => {
     expect(watches).toBe(2)
   })
 })
+
+describe('a seat that changes', () => {
+  // WHY: on a host with seats an agent's `available` says whether this person has
+  // connected it. Connecting or disconnecting must reach the picker and the default
+  // agent on every client (desktop, web, and mobile read this one fact) without a
+  // reconnect.
+  test('reads the machine facts again, which say which agents the person can run', async () => {
+    let version = 0
+    const { facts, events } = makeFacts({ start: async () => machine(String(++version)) })
+    expect((await facts.when('machine')).version).toBe('1')
+    events.receive({ type: 'host.seatChanged', payload: { seat: { kind: 'host-login' }, provider: 'codex', state: 'connected' }, occurredAt: 1 })
+    await Promise.resolve()
+    expect((await facts.when('machine')).version).toBe('2')
+  })
+
+  test('reads nothing for a host whose machine facts nobody asked for', async () => {
+    let calls = 0
+    const { events } = makeFacts({ start: async () => { calls += 1; return machine('1') } })
+    events.receive({ type: 'host.seatChanged', payload: { seat: { kind: 'host-login' }, provider: 'codex', state: 'connected' }, occurredAt: 1 })
+    await Promise.resolve()
+    expect(calls).toBe(0)
+  })
+})

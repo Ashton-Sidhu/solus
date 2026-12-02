@@ -1,10 +1,13 @@
 import type { AgentId, AgentMetadata } from "@solus/contracts/types";
 import { isModelPickerAgentVisible } from "@solus/client-core/model-picker-agents";
+import { needsOnlyConnection } from "@solus/contracts/provider-instance-models";
 
 export interface AgentAvailabilityRow {
   id: AgentId;
   label: string;
   enabled: boolean;
+  /** Selectable, but the person must connect it before a turn runs (`needsOnlyConnection`). */
+  locked: boolean;
   reason: string;
 }
 
@@ -30,10 +33,14 @@ export function buildAgentAvailabilityRows(
   return Object.values(metadataByAgent)
     .filter((agent) => agent !== null)
     .filter((agent) => isModelPickerAgentVisible(agent.id, isDevelopment))
-    .map((agent) => ({
-      id: agent.id,
-      label: agent.label,
-      enabled: agent.available === true,
-      reason: agent.unavailableReason ?? `${agent.label} is not installed`,
-    }));
+    .map((agent) => {
+      const locked = needsOnlyConnection(agent);
+      return {
+        id: agent.id,
+        label: agent.label,
+        enabled: agent.available === true || locked,
+        locked,
+        reason: agent.unavailableReason ?? `${agent.label} is not installed`,
+      };
+    });
 }

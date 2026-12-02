@@ -62,3 +62,36 @@ export function seatAction(status: SeatStatus | undefined): 'connect' | 'reconne
       return 'connect'
   }
 }
+
+/** The account a seat signs in with, as the connect panel names it. */
+const SEAT_ACCOUNTS = {
+  'claude-code': 'Claude',
+  codex: 'ChatGPT',
+  antigravity: 'Google',
+} as const satisfies Record<SeatProvider, string>
+
+/** At most this many model names; the rest are counted. */
+const NAMED_MODELS = 4
+
+/**
+ * The connect panel's words (design E2). The models are the agent's own current
+ * ones: by family when each has its own first word (Opus, Sonnet), else whole.
+ */
+export function connectPanelCopy(provider: SeatProvider, agentLabel: string, modelLabels: readonly string[]): { title: string; detail: string; signIn: string } {
+  const label = agentLabel
+  const account = SEAT_ACCOUNTS[provider]
+  const families = modelLabels.map((model) => model.split(' ')[0] ?? model)
+  const names = new Set(families).size === families.length ? families : [...modelLabels]
+  const shown = names.slice(0, NAMED_MODELS)
+  const rest = names.length - shown.length
+  const what = shown.length === 0
+    ? label
+    : rest > 0
+      ? `${shown.join(', ')} and ${rest} more`
+      : shown.length === 1 ? shown[0] : `${shown.slice(0, -1).join(', ')} and ${shown.at(-1)}`
+  return {
+    title: `Connect ${label}`,
+    detail: `Sign in with your ${account} account to use ${what}. Your draft stays as it is.`,
+    signIn: `Sign in with ${account}`,
+  }
+}

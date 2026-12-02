@@ -11,6 +11,22 @@ the destination has no matching checkout, the draft stays on the current host.
 The model picker uses the provider list from the host you choose in **Run on**.
 If a provider is unavailable on that host, you cannot select its models.
 
+A provider is unavailable when its program is not on the host. On a host where
+each person runs turns on their own login (a cloud machine, or a host that an
+organization shares), a provider is also unavailable until you connect it: the
+picker shows "Not connected". The host gives this answer for the person who
+asks, with the same rule that refuses a turn, so desktop, web, and phone show
+the same state.
+
+A new chat starts on your default agent. When the host says that the default
+agent is unavailable, Solus moves the default to the first available agent, and
+moves each chat that has not started off an unavailable agent. A connection
+that you make or remove on the host later (`/login`, Settings, a disconnect)
+updates the picker and the default at once. On a cloud machine, an agent that
+you connect on your account's Connections page shows when you come back to
+Solus. Solus moves the default only on a fresh answer from
+the host, never on a cached one, and never back by itself.
+
 ## Rich text
 
 Paste or drop linked text into the chat composer to keep the link label and

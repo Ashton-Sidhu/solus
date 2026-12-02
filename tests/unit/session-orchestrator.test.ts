@@ -906,6 +906,30 @@ describe('session orchestration', () => {
   })
 })
 
+test('a session that a sender on another host started is recorded under that sender', async () => {
+  // WHY: the session lists of a host leave out a session with a parent, and
+  // show it in its parent's tree. A session started for a sender on another
+  // host has no delegation here, only its place; without the parent in its
+  // record it shows as a row of its own on this host.
+  const backend = new Backend()
+  const plane = new sessionRuntimeModule.SessionRuntime(new Map([['codex', backend]]))
+  plane.on('error', () => {})
+  try {
+    const started = await plane.dispatch.createSession({
+      sessionId: 'remote-child', prompt: 'Work for a sender on another host.', provider: 'codex', modelId: 'gpt-test',
+      reasoningEffort: 'medium', contextWindow: null, cwd: projectDir, codebaseId: null,
+      place: { parentSessionId: 'sender-on-a', rootSessionId: 'root-on-a', depth: 2 },
+    }, HOST_ACTOR)
+    expect(started.sessionId).toBe('remote-child')
+    const { getSessionRecord } = await import('@solus/server/data/sessions/session-records')
+    const { ANY_ORGANIZATION } = await import('@solus/server/admission/principal')
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(await getSessionRecord(ANY_ORGANIZATION, 'remote-child')).toMatchObject({ parentSessionId: 'sender-on-a', rootSessionId: 'root-on-a' })
+  } finally {
+    plane.shutdown()
+  }
+})
+
 test('an idle parent receives a child report while another child is still working', async () => {
   const { backend, plane, orchestrator } = await sessions({ secondTarget: true })
   try {

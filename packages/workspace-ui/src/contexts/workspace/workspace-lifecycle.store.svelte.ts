@@ -1,4 +1,4 @@
-import { agentForProject } from '@solus/contracts/provider-instance-models'
+import { agentForProject, needsOnlyConnection } from '@solus/contracts/provider-instance-models'
 import type { HistoryFindRequest, SessionHistoryPage, WireSessionLoadMessage } from '@solus/contracts/session-history'
 import { NEW_CHAT_DIRECTORY } from '@solus/contracts/chat'
 import { isSessionBusyStatus, type AgentId, type AgentMetadata, type IpcContext, type Message, type QueuedPromptSnapshot, type RunConfig, type Session, type StartInfo, type TurnSnapshot } from '@solus/contracts/types'
@@ -151,22 +151,32 @@ export class WorkspaceLifecycleStore {
    * into the work that has not begun. The seeded composer is built from the
    * saved preference before this payload lands, so on a host with only one
    * agent installed it would keep pointing at the other one and fail at the
-   * first prompt.
+   * first prompt. On a host with seats an agent the person has not connected is
+   * unavailable too (`AgentMetadata.needsConnection`): every agent is installed
+   * on a cloud machine, and its first turn would be refused.
    */
   private followAvailableAgent(agents: AgentMetadata[]): void {
     const isAvailable = (agentId: AgentId): boolean =>
       agents.some((agent) => agent.id === agentId && agent.available)
-    if (isAvailable(this.deps.settings.activeAgent)) return
-    const fallback = agents.find((agent) => agent.available)
-    if (!fallback) return
-    this.deps.config.followActiveSessionAgent(fallback.id)
+    const previous = this.deps.settings.activeAgent
+    if (!isAvailable(previous)) {
+      const fallback = agents.find((agent) => agent.available)
+      if (fallback) this.deps.config.followActiveSessionAgent(fallback.id)
+    }
+    const defaultMoved = this.deps.settings.activeAgent !== previous
     for (const run of this.deps.unstartedRuns()) {
       // A run with no provider reads the default at send, so the settings move
       // above already answers for it.
       if (!run.provider) continue
       const scoped = agents.map((agent) => agentForProject(agent, checkoutGit(run)?.repoRoot ?? checkoutPlace(run).path))
-      if (scoped.some((agent) => agent.id === run.provider && agent.available)) continue
-      const next = scoped.find((agent) => agent.available)
+      const current = scoped.find((agent) => agent.id === run.provider)
+      if (current?.available) continue
+      // An agent the person can connect stays where they chose it: the picker and
+      // the send button offer its connect. Only a run that followed the default
+      // moves with the default.
+      if (current && needsOnlyConnection(current) && !(defaultMoved && run.provider === previous)) continue
+      const next = scoped.find((agent) => agent.id === this.deps.settings.activeAgent && agent.available)
+        ?? scoped.find((agent) => agent.available)
       if (!next) continue
       run.provider = next.id
       run.modelConfig = this.deps.config.defaultModelConfigFor(next.id, run)
