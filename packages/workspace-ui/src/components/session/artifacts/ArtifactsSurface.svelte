@@ -220,6 +220,7 @@
       row.ref,
       row.provider ?? row.ref.provider,
       row.ref.serverId ?? serverId,
+      params.sessionId,
       {
         resume: (resumed, opts) => session.opening.resumeSession(resumed, opts),
         openInSplit: (openedTabId) => session.openTabAsSurface(openedTabId),

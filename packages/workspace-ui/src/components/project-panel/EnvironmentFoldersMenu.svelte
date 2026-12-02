@@ -231,10 +231,12 @@
   async function openChild(section: EnvironmentMenuSection, child: ChildSessionRow) {
     if (!section.serverId) return;
     try {
+      // A child session is one this session started.
       await openAgentSession(
-        { sessionId: child.id, cwd: child.cwd },
+        { sessionId: child.id, cwd: child.cwd, origin: "created" },
         child.provider,
         section.serverId,
+        sessionId ?? undefined,
         {
           resume: (resumed, opts) => session.opening.resumeSession(resumed, opts),
           openInSplit: (openedTabId) => session.openTabAsSurface(openedTabId),

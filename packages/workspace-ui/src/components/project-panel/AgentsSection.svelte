@@ -110,10 +110,12 @@
       return;
     }
     try {
+      // A row of the tree is a session this one started.
       await openAgentSession(
-        { sessionId: row.id, cwd: row.cwd },
+        { sessionId: row.id, cwd: row.cwd, origin: "created" },
         row.provider,
         runner,
+        sessionId,
         {
           resume: (resumed, opts) => session.opening.resumeSession(resumed, opts),
           openInSplit: (openedTabId) => session.openTabAsSurface(openedTabId),
