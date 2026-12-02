@@ -1,8 +1,9 @@
 import { isServerUpdateActive, type ServerUpdateOperation } from '@solus/contracts/server-update'
-import { SvelteMap, SvelteSet } from 'svelte/reactivity'
+import { createSubscriber, SvelteMap, SvelteSet } from 'svelte/reactivity'
 import { serverConnections } from '@solus/client-core/server-connections'
 import { subscribeAllHosts } from '@solus/client-core/host-events'
 import { hostCatalog } from '@solus/client-core/host-catalog'
+import { serverUpdateProgress } from '@solus/client-core/server-update-steps'
 import type { HostUpdateStatus } from '@solus/contracts/host-update-types'
 import type { SolusAPI } from '@solus/contracts/host-api'
 import type { SetupAgent } from '@solus/contracts/types'
@@ -48,6 +49,7 @@ export class HostUpdatesStore {
   private readonly outcomes = new SvelteMap<string, ManualOutcome>()
   private readonly loading = new Map<string, Promise<void>>()
   private readonly polls = new Map<string, ReturnType<typeof setTimeout>>()
+  private readonly observeReadiness = createSubscriber((update) => this.connections.onReadinessChange(update))
   private started = false
 
   start(): void {
@@ -172,6 +174,18 @@ export class HostUpdatesStore {
 
   hostUpdateFor(serverId: string): HostUpdateStatus | undefined {
     return this.statuses.get(this.connections.resolveId(serverId))
+  }
+
+  progressFor(serverId: string) {
+    serverId = this.connections.resolveId(serverId)
+    const operation = this.operations.get(serverId)
+    if (!isServerUpdateActive(operation)) return null
+    this.observeReadiness()
+    return serverUpdateProgress(
+      operation,
+      this.connections.readinessFor(serverId).readiness === 'ready',
+      this.statuses.get(serverId)?.currentVersion,
+    )
   }
 
   providerUpdatesFor(serverId: string) { return this.hostUpdateFor(serverId)?.providers ?? [] }

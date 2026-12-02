@@ -11,12 +11,11 @@
   import SettingsRow from '../settings/SettingsRow.svelte';
   import { updatesLock } from '../settings/policy/managed-setting.svelte';
   import { Button } from '../ui/button';
-  import { serverUpdateProgress } from '@solus/client-core/server-update-steps';
   import ServerUpdateTimeline from './ServerUpdateTimeline.svelte';
   let { host }: { host: ServerItem } = $props();
   const status = $derived(hostUpdatesStore.hostUpdateFor(host.id));
   const operation = $derived(hostUpdatesStore.operations.get(host.id));
-  const progress = $derived(serverUpdateProgress(operation, host.readiness === 'ready'));
+  const progress = $derived(hostUpdatesStore.progressFor(host.id));
   const updating = $derived(isServerUpdateActive(operation) || hostUpdater.isUpdating(host.id, 'solus'));
   const desktop = $derived(host.local && updatesStore.isAvailable);
   const command = $derived(desktop ? updateCommandFor(updatesStore.state) : null);

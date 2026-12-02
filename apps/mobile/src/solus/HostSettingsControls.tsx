@@ -47,7 +47,7 @@ function HostMaintenance({ id, label }: { id: string; label: string }) {
     !isCloud && !updateLock && solus.connections.may(id, "host.admin"),
   );
   const operation = state.data?.serverUpdate?.operation ?? null;
-  const updateProgress = serverUpdateProgress(operation, true);
+  const updateProgress = serverUpdateProgress(operation, true, state.data?.currentVersion);
   // A result is news only for an update this page saw run; an old one stays in the note.
   const seenRunning = useRef(new Set<string>());
   if (operation && updateProgress) seenRunning.current.add(operation.operationId);

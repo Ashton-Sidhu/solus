@@ -37,3 +37,12 @@ test('an update that ended has no steps: its result is shown instead', () => {
   for (const phase of ['succeeded', 'failed', 'cancelled'] as const) expect(serverUpdateProgress(operation(phase), true)).toBeNull()
   expect(serverUpdateProgress(null, true)).toBeNull()
 })
+test('the expected running version confirms the restart while the update result is pending', () => {
+  const restarting = operation('restarting')
+  expect(serverUpdateProgress(restarting, true, '0.0.0')?.current).toBe('Restarting')
+  expect(serverUpdateProgress(restarting, false, restarting.version)?.current).toBe('Reconnecting')
+  const confirming = serverUpdateProgress(restarting, true, restarting.version)
+  expect(confirming?.current).toBe(`Confirming ${restarting.version}`)
+  expect(confirming?.fraction).toBe(serverUpdateProgress(restarting, false)?.fraction)
+  expect(serverUpdateProgress(operation('failed'), true, restarting.version)).toBeNull()
+})

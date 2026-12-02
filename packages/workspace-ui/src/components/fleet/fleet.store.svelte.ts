@@ -1,5 +1,4 @@
 import { SvelteMap } from 'svelte/reactivity'
-import { serverUpdateProgress } from '@solus/client-core/server-update-steps'
 import type { HostDiskSpace } from '@solus/contracts/host-resources'
 import { serverConnections } from '@solus/client-core/server-connections'
 import { hostReadinessCopy } from '@solus/client-core/host-readiness'
@@ -75,7 +74,7 @@ class FleetStore {
       sessions,
       load: load ? { cpu: load.cpu, memory: load.memory, latencyMs: load.latencyMs, traffic: load.traffic } : null,
       hasUpdate: hostUpdatesStore.pendingCountFor(server.id) > 0,
-      update: serverUpdateProgress(hostUpdatesStore.operations.get(server.id), server.readiness === 'ready'),
+      update: hostUpdatesStore.progressFor(server.id),
     })
   }
 

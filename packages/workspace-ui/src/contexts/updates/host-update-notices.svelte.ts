@@ -3,7 +3,7 @@ import { isSessionBusyStatus } from '@solus/contracts/types'
 import { serverConnections } from '@solus/client-core/server-connections'
 import { updateCheckFailureText } from '@solus/client-core/host-update-text'
 import { providerOperationText } from '@solus/client-core/provider-update-text'
-import { serverUpdateProgress, serverUpdateStepLine } from '@solus/client-core/server-update-steps'
+import { serverUpdateStepLine } from '@solus/client-core/server-update-steps'
 import { hostUpdatesStore, type HostUpdateItem } from './host-updates.store.svelte'
 import { hostUpdater } from './host-updater.svelte'
 import { updateNoticeText, updateProgressText, updateSummaryText, type UpdateOutcome } from './host-update-text'
@@ -77,8 +77,8 @@ export function installHostUpdateNotices(session: ReturnType<typeof createAppCor
         const host = hostLabel(item.serverId)
         const providerUpdate = item.target === 'solus' ? undefined
           : hostUpdatesStore.providerUpdatesFor(item.serverId).find((provider) => provider.agent === item.target)?.update
-        const steps = outcome.phase === 'running'
-          ? serverUpdateProgress(outcome.operation, serversStore.readinessFor(item.serverId).readiness === 'ready')
+        const steps = outcome.phase === 'running' && outcome.operation
+          ? hostUpdatesStore.progressFor(item.serverId)
           : null
         const shown: UpdateOutcome = outcome.phase !== 'running' ? outcome
           : {

@@ -32,18 +32,25 @@ const STEPS = [
  * download (and verify), wait until no work runs, then restart on the new version.
  * Null when the update has ended: the caller shows its result instead.
  * `connected` is false while this client cannot reach the host, which is
- * normal during the restart.
+ * normal during the restart. The running version confirms that the new server
+ * answered while the supervisor still checks its startup.
  */
-export function serverUpdateProgress(operation: ServerUpdateOperation | null | undefined, connected: boolean): ServerUpdateProgress | null {
+export function serverUpdateProgress(
+  operation: ServerUpdateOperation | null | undefined,
+  connected: boolean,
+  currentVersion?: string,
+): ServerUpdateProgress | null {
   if (!operation || !isServerUpdateActive(operation)) return null
   const index = STEPS.findIndex((step) => step.phase === operation.phase)
   const steps = STEPS.map((step, at): ServerUpdateStep => ({ key: step.key, label: step.label, state: at < index ? 'done' : at === index ? 'current' : 'pending' }))
   const downloadPercent = operation.phase === 'downloading' && operation.progress !== undefined ? Math.round(operation.progress * 100) : null
-  const stepFraction = operation.phase === 'downloading' ? operation.progress ?? 0 : operation.phase === 'restarting' && !connected ? 0.5 : 0
+  const isConfirming = connected && operation.phase === 'restarting' && currentVersion === operation.version
+  const stepFraction = operation.phase === 'downloading' ? operation.progress ?? 0
+    : operation.phase === 'restarting' && (!connected || isConfirming) ? 0.5 : 0
   return {
     version: operation.version,
     steps,
-    current: currentText(operation, connected, downloadPercent),
+    current: isConfirming ? `Confirming ${operation.version}` : currentText(operation, connected, downloadPercent),
     fraction: Math.min(1, (index + stepFraction) / STEPS.length),
     downloadPercent,
   }

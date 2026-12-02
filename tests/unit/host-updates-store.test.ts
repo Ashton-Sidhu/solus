@@ -190,12 +190,14 @@ test('a missed update event cannot leave restart progress on the host map', asyn
     const operation = { operationId: 'op', version: '2.0.0', phase: 'restarting' } as const
     f.store.applyStatus('host', { ...installable(null), serverUpdate: { supported: true, reason: null, operation } })
     f.disconnect()
+    expect(f.store.progressFor('host')?.current).toBe('Reconnecting')
     let reads = 0
     f.read(async () => {
       reads += 1
       if (reads === 1) throw new Error('Status request timed out')
       return {
         ...installable(null),
+        currentVersion: operation.version,
         serverUpdate: { supported: true, reason: null, operation: { ...operation, phase: reads === 2 ? 'restarting' : 'succeeded' } },
       }
     })
@@ -205,17 +207,18 @@ test('a missed update event cannot leave restart progress on the host map', asyn
     f.reconnect()
     await f.store.load('host')
     expect(reads).toBe(1)
-    expect(f.store.operations.get('host')?.phase).toBe('restarting')
+    expect(f.store.progressFor('host')?.current).toBe('Restarting')
 
     jest.advanceTimersByTime(5_000)
     expect(reads).toBe(2)
     await f.store.load('host')
-    expect(f.store.operations.get('host')?.phase).toBe('restarting')
+    expect(f.store.progressFor('host')?.current).toBe('Confirming 2.0.0')
 
     jest.advanceTimersByTime(5_000)
     expect(reads).toBe(3)
     await f.store.load('host')
     expect(f.store.operations.get('host')?.phase).toBe('succeeded')
+    expect(f.store.progressFor('host')).toBeNull()
     jest.advanceTimersByTime(10_000)
     expect(reads).toBe(3)
   } finally {
