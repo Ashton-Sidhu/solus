@@ -399,6 +399,46 @@ describe('native host connections', () => {
     expect(transports[0]?.sessionToken).toBe('ta')
   })
 
+  test('a native reconnect waits for the preferred route before sending its credential', async () => {
+    const preferred = 'https://preferred.example.com'
+    const fallback = 'https://fallback.example.com'
+    const reply = Promise.withResolvers<void>()
+    const answer = healthFetch({ [preferred]: 'inst-a', [fallback]: 'inst-a' })
+    let delayPreferred = false
+    let fallbackChecks = 0
+    const { registry, connections, transports } = createHostWorld({
+      preferSavedRouteOrder: true,
+      fetch: (async (input, init) => {
+        const url = input instanceof Request ? input.url : String(input)
+        if (url.startsWith(fallback + '/')) fallbackChecks++
+        if (delayPreferred && url.startsWith(preferred + '/')) await reply.promise
+        return answer(input, init)
+      }) as typeof fetch,
+    })
+    await registry.load()
+    const identityKey = identityKeyFor('inst-a')
+    await registry.savePaired({ id: 'inst-a', label: 'A', url: preferred, identityKey }, 'ta')
+    registry.applyAdvertised('inst-a', { routes: [{ kind: 'public', url: fallback }], identityKey })
+    connections.connection('inst-a')
+    const transport = transports[0]!
+    await transport.whenDialed(1)
+    expect(transport.serverUrl).toBe(preferred)
+    await transport.accept()
+
+    delayPreferred = true
+    const firstChecks = fallbackChecks
+    transport.fail('dropped')
+    connections.retry('inst-a')
+    await flushPromises()
+    expect(transport.dials).toBe(1)
+    expect(fallbackChecks).toBeGreaterThan(firstChecks)
+    reply.resolve()
+    await transport.whenDialed(2)
+    expect(transport.serverUrl).toBe(preferred)
+    expect(transport.sessionToken).toBe('ta')
+    connections.disposeAll()
+  })
+
   test('a host that answers with another installation id is blocked, not used', async () => {
     // An https route needs no proof before the dial, so the check after it is what blocks the host.
     const { registry, connections, transports } = createHostWorld({ fetch: healthFetch({ 'https://a:1': 'someone-else' }) })

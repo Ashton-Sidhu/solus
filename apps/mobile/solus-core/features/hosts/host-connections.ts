@@ -44,6 +44,7 @@ export interface HostConnectionState extends HostReadinessState {
 
 export interface HostConnectionsDeps {
   registry: HostRegistry
+  preferSavedRouteOrder?: boolean
   createTransport(options: WsTransportOptions): HostTransport
   /** An access token for this host, kept until a minute before its end; `refused` names a kept one the host refused. */
   hostAccessToken(host: KnownHost, options?: { refused?: string }): Promise<string | null>
@@ -200,6 +201,7 @@ export class HostConnections {
         return routesForMachine(current?.routes ?? [], current?.uplink?.kind)
       },
       dialChoices: () => dialChoicesOf(this.deps.registry.host(host.id) ?? host),
+      preferSavedRouteOrder: this.deps.preferSavedRouteOrder,
       answersAsHost: (url, signal) => this.answersAsHost(host.id, url, signal),
       cloudUrl: () => this.deps.registry.host(host.id)?.uplink?.directoryUrl ?? null,
       fetchImpl: this.deps.fetch,

@@ -53,3 +53,14 @@ describe("PR attachments", () => {
     ]);
   });
 });
+
+it("uses the supplied label for an attachment in the pull request gallery", () => {
+  const media = splitPullRequestBody(
+    "[Startup trace](https://example.com/trace.png)",
+    markdownReferenceDefinitions,
+  );
+  const result = pullRequestDescriptionContent({ type: "root", children: [] }, media);
+  expect(result.attachments).toEqual([
+    { uri: "https://example.com/trace.png", kind: "image", caption: "Startup trace" },
+  ]);
+});

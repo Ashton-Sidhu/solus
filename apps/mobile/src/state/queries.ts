@@ -30,7 +30,7 @@ import {
   type ThreadSearchResultsState,
   type ThreadSearchScope,
 } from "@t3tools/client-runtime/state/thread-search";
-import { THREAD_SEARCH_QUERY_MAX_LENGTH } from "@t3tools/contracts";
+import { THREAD_SEARCH_QUERY_MAX_LENGTH, trimAsciiWhitespace } from "@t3tools/contracts";
 import { messageSearchTokens } from "@t3tools/shared/paletteSearch";
 import { useAtomValue } from "@effect/atom-react";
 import * as Cause from "effect/Cause";
@@ -295,7 +295,7 @@ export function useBranches(input: {
   readonly cwd: string | null;
   readonly query?: string | null;
 }) {
-  const query = input.query?.trim() ?? "";
+  const query = trimAsciiWhitespace(input.query ?? "");
   return useEnvironmentQuery(
     input.environmentId !== null && input.cwd !== null
       ? vcsEnvironment.listRefs({
@@ -312,7 +312,7 @@ export function useBranches(input: {
 
 export function usePaginatedBranches(target: VcsRefTarget) {
   const resolve = useMessages();
-  const query = target.query?.trim() ?? "";
+  const query = trimAsciiWhitespace(target.query ?? "");
   const scope = useVcsQueryScope(target.environmentId ?? "");
   const sourceKey =
     target.environmentId !== null && target.cwd !== null

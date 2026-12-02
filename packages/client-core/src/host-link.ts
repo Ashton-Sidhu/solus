@@ -55,6 +55,7 @@ export interface HostLinkOptions {
   fallbackRoutes?(): readonly HostRoute[]
   /** The person's choices about these routes (docs/plans/host-routes.md §12). */
   dialChoices?(): DialChoices
+  preferSavedRouteOrder?: boolean
   /** Whether a route answers `/health` as this host. Never rejects. */
   answersAsHost: RouteCheck
   /** The account origin that names the host, when this client has one. The connection check reads it. */
@@ -272,8 +273,8 @@ export class HostLink {
       return
     }
     void (async () => {
-      let route = await chooseRoute(dialable, this.options.answersAsHost, this.timers())
-      if (!route && fallback.length > 0) route = await chooseRoute(fallback, this.options.answersAsHost, this.timers())
+      let route = await chooseRoute(dialable, this.options.answersAsHost, this.routeChoiceOptions())
+      if (!route && fallback.length > 0) route = await chooseRoute(fallback, this.options.answersAsHost, this.routeChoiceOptions())
       if (this.isDestroyed) return
       // No route proved the host: none is dialed, so no credential goes to whatever answers there.
       if (!route && needsProof && dialable.every(routeNeedsProof)) {
@@ -296,7 +297,7 @@ export class HostLink {
   }
 
   private async returnToEarlierRoute(): Promise<void> {
-    const route = await earlierRouteBack(this.candidates(), this.transport.serverUrl, this.options.answersAsHost, this.timers())
+    const route = await earlierRouteBack(this.candidates(), this.transport.serverUrl, this.options.answersAsHost, this.routeChoiceOptions())
     if (!route || this.isDestroyed || this.readiness !== 'ready') return
     this.aimAt(route.url)
     this.supervisor.dialNow()
@@ -324,8 +325,12 @@ export class HostLink {
     this.options.onRouteChange?.(url)
   }
 
-  private timers() {
-    return { setTimeoutFn: this.options.setTimeoutFn, clearTimeoutFn: this.options.clearTimeoutFn }
+  private routeChoiceOptions() {
+    return {
+      setTimeoutFn: this.options.setTimeoutFn,
+      clearTimeoutFn: this.options.clearTimeoutFn,
+      preferSavedOrder: this.options.preferSavedRouteOrder,
+    }
   }
 }
 

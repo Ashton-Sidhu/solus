@@ -76,6 +76,7 @@ export interface PlatformAdapters {
   secrets: SecretStore
   fetch: typeof fetch
   readAddress?: AddressReader
+  preferSavedRouteOrder?: boolean
   /** A GET that keeps the system's error text, for the add-host check; `fetch` when absent. */
   nativeGet?: typeof fetch
   createTransport(options: WsTransportOptions): HostTransport
@@ -281,6 +282,7 @@ export class SolusApp {
     })
     this.connections = new HostConnections({
       registry: this.registry,
+      preferSavedRouteOrder: platform.preferSavedRouteOrder,
       createTransport: (options) => {
         const transport = platform.createTransport(options)
         // An agent on this host reads and changes the person's settings and agent profile through this phone (docs/settings.md).

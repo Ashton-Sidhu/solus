@@ -158,7 +158,11 @@ export function healthFetch(installationIds: Record<string, string>): typeof fet
   }) as typeof fetch
 }
 
-export function createHostWorld(options: { fetch?: typeof fetch; api?: () => FakeApi } = {}) {
+export function createHostWorld(options: {
+  fetch?: typeof fetch
+  api?: () => FakeApi
+  preferSavedRouteOrder?: boolean
+} = {}) {
   const storage = memoryKeyValueStore()
   const secrets = memorySecretStore()
   // The account directory the catalog reads; null is signed out. The person's host
@@ -177,6 +181,7 @@ export function createHostWorld(options: { fetch?: typeof fetch; api?: () => Fak
   const grantOptions: Array<{ refused?: string } | undefined> = []
   const connections = new HostConnections({
     registry,
+    preferSavedRouteOrder: options.preferSavedRouteOrder,
     createTransport: (transportOptions) => {
       const transport = new FakeTransport(transportOptions, options.api?.() ?? new FakeApi())
       transports.push(transport)

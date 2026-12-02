@@ -1285,3 +1285,48 @@ and passed with the new guard. Two other cases in the wider host Stop suite
 failed on both revisions. Mobile type checks reported the same 63
 diagnostics as captured main. Production Expo exported both Hermes bundles
 as `sh.solus.mobile`. This pass used fixtures and bundle exports.
+
+### Reconnect, links, and file previews
+
+Prepared against Solus main `b234d5142cd5b0edd97fb6a7a7eccd7fc6193c4b`.
+Tested the changes against public T3 main
+`ca36afaeb1d1045806910c549291b2e51b24cc88`. The full comparison base stays
+at `620cf4770d992d642f822a13dc2539c2605a3500`. The four source paths
+changed since `0353e276be35d8ab1a84d0d009db8c5bb7388cdd` are included.
+
+- Android phones and tablets give the preferred saved host route the full
+  health-check deadline (#46848). The Expo platform passes the preference
+  to Solus's shared `HostLink` and `chooseRoute`. Checks run together,
+  and a lower-priority route can take over when the preferred one fails
+  or reaches the deadline. The existing route proof still precedes any
+  credential. iOS, desktop, and web keep the short grace. Solus checks
+  again on wake and keeps its existing hold on a route whose health
+  endpoint answered but whose socket failed.
+- The shared link handler in chats and linked items rejects a late issue
+  or PR lookup after a newer tap (#47467). The Solus adapter also rejects
+  a reply after the account or connection scope changes. The registered
+  Issue and PullRequest routes keep their existing tracker and PR
+  queries. The PR gallery keeps an attachment's supplied label
+  (caption part of #44042), and the selected host still signs its media.
+- The shared CSV parser keeps commas in semicolon-delimited fields and
+  uses the completeness of the input (#45187). Checkout files,
+  attachments, and ZIP entries use the same parser. The mounted file
+  route still reads `readProjectFile`; the attachment and ZIP views read
+  their authorized asset. Git branch search keeps non-ASCII whitespace
+  (#46205). Both layouts use `usePaginatedBranches` and the selected
+  checkout's `worktreeBranches` snapshot. The checkout write and
+  confirmation are unchanged.
+- The session list and command palette match quoted phrases in titles
+  whose accents use decomposed characters (#47534).
+
+No dependency versions changed. The wider translation and runtime merge,
+host-side branch paging, cross-project moves, and linked-session contracts
+remain pending. Extensionless PR media still needs classification from a
+scoped content-type reply. Binary checkout text also still needs the
+authorized fallback documented above.
+
+Frozen installs, focused tests (207 cases on each platform configuration,
+62 shared cases, and nine host suites), and the production Hermes exports
+passed. Android and iOS both use `sh.solus.mobile`. The mobile type check
+reported the same 63 diagnostics as captured main. No device interaction
+was part of this pass.
