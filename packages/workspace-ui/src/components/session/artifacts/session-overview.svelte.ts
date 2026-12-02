@@ -217,7 +217,7 @@ export class SessionOverview {
     if (this.scopeSnapshot) return []
     return extractChangedFilePaths(turnMessages(session.messages, this.activity, this.scopeIndex), {
       projectPath: projectRoot(session.run) ?? undefined,
-      workingDirectory: workingPlace(session.run).path,
+      workingDirectory: workingPlace(session.run)?.path,
       sessionFolders: session.sessionFolders,
     })
   })

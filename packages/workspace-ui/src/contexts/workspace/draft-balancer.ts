@@ -1,7 +1,7 @@
 import { checkBalancedHost } from '@solus/client-core/host-balance'
 import { serverConnections } from '@solus/client-core/server-connections'
 import type { PersonalSettings } from '@solus/contracts/settings'
-import type { RunConfig, RunLocation } from '@solus/contracts/types'
+import type { Place, RunConfig, RunLocation } from '@solus/contracts/types'
 import { balanceCandidates, type BalanceCandidate } from '../../components/servers/lib/run-on-balance'
 import { serversStore } from '../connections/servers.store.svelte'
 import { projectsStore } from '../projects/projects.store.svelte'
@@ -40,7 +40,7 @@ export function draftBalanceCandidates(settings: BalanceSettings, run: RunConfig
   return balanceCandidates({
     run,
     servers: serversStore.executionServers,
-    checkouts: home.path !== '~' ? projectsStore.checkoutsOf(projectsStore.projectKeyFor(home.serverId, home.path)) : [],
+    checkouts: home && home.path !== '~' ? projectsStore.checkoutsOf(projectsStore.projectKeyFor(home.serverId, home.path)) : [],
     balancing: settings.hostBalancing,
     runsAgent: (serverId) => {
       const agents = serverConnections.connectionFor(serverId)?.facts.value('machine')?.agents
@@ -120,9 +120,8 @@ export class DraftBalancer {
       return
     }
     this.checks.delete(draft)
-    const before = previous.project
-    const after = projectHome(draft.run)
-    if (projectsStore.projectKeyFor(before.serverId, before.path) !== projectsStore.projectKeyFor(after.serverId, after.path)) await this.check(draft, draft.run.location)
+    const projectKey = (place: Place | null): string | null => place && projectsStore.projectKeyFor(place.serverId, place.path)
+    if (projectKey(previous.project) !== projectKey(projectHome(draft.run))) await this.check(draft, draft.run.location)
     else draft.balance = null
   }
 }

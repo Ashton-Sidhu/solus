@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
-import { checkoutGit, checkoutPlace, folderLocation, projectHome, runHost, workingPlace } from '@solus/workspace-ui/contexts/workspace/run-location'
+import { checkoutGit, checkoutPlace, folderLocation, homeHost, projectHome, runDirectoryName, runHost, workingPlace } from '@solus/workspace-ui/contexts/workspace/run-location'
 
 const transpiler = new Bun.Transpiler({ loader: 'ts' })
 const source = readFileSync(new URL('../../packages/workspace-ui/src/contexts/workspace/startup-transcript.ts', import.meta.url), 'utf8')
@@ -24,7 +24,7 @@ function fixture(options: { fork?: boolean; goneHost?: boolean } = {}) {
   const create = new Function('sessionHistoryReader', 'INITIAL_HISTORY_TURNS',
     'serverConnections', 'hostCatalog', 'loadPersistedTabs',
     'window', 'screen', 'performance', 'requestAnimationFrame', 'cancelAnimationFrame', 'document',
-    'afterPaint', 'setTimeout', 'clearTimeout', 'checkoutPlace', 'runHost', 'workingPlace',
+    'afterPaint', 'setTimeout', 'clearTimeout', 'checkoutPlace', 'runHost', 'workingPlace', 'runDirectoryName',
     `${executable}\nreturn startupTranscript;`)
   const api = create(
     { prefetch: (host: string, _serverId: string, request: { sessionId: string; projectPath: string; deferToolInputs: boolean }) => {
@@ -41,7 +41,7 @@ function fixture(options: { fork?: boolean; goneHost?: boolean } = {}) {
     () => Promise.resolve(),
     (callback: () => void) => { timeouts.set(++nextFrame, callback); return nextFrame },
     (timer: number) => timeouts.delete(timer),
-    checkoutPlace, runHost, workingPlace,
+    checkoutPlace, runHost, workingPlace, runDirectoryName,
   )
   return { api, requests, marks, expire() { for (const callback of timeouts.values()) callback() }, paint() {
     const pending = [...frames.values()]; frames.clear()
@@ -170,7 +170,7 @@ function restoreTab(options: {
   const execute = new Function('serverConnections', 'afterPaint', 'sessionHistoryReader', 'canReusePaintedPage',
     'loadRestoredSessionTranscript', 'seedCachedSessionTranscript',
     'replaceHydratedMessages', 'startupTranscript', 'INITIAL_HISTORY_TURNS', 'isSessionBusyStatus',
-    'runHost', 'checkoutPlace', 'checkoutGit', 'projectHome', 'fitTranscriptToWatch',
+    'runHost', 'checkoutPlace', 'checkoutGit', 'projectHome', 'runDirectoryName', 'homeHost', 'fitTranscriptToWatch',
     `${hydration}\nreturn hydrateTab;`)
   const hydrate = execute({ presenceOf: () => 'present' }, () => options.paintPending, {
       hasPrefetched: () => true,
@@ -180,7 +180,7 @@ function restoreTab(options: {
     async () => ({ messages: [{ content: 'ready' }], planIds: [] }),
     () => ({ page: null }),
     (target: { messages: Array<{ content: string }> }, messages: Array<{ content: string }>) => { target.messages.push(...messages); events.push('history') },
-    { markApplied() {} }, 200, () => false, runHost, checkoutPlace, checkoutGit, projectHome, async () => {})
+    { markApplied() {} }, 200, () => false, runHost, checkoutPlace, checkoutGit, projectHome, runDirectoryName, homeHost, async () => {})
   return { session, done: hydrate(context, { tabId: 'tab', agentSessionId: 'thread', provider: 'codex', location }) as Promise<boolean> }
 }
 
@@ -226,12 +226,12 @@ function loadMaterializeStartupTranscript(dependencies: {
   const source = readFileSync(new URL('../../packages/workspace-ui/src/contexts/workspace/startup-session.ts', import.meta.url), 'utf8')
   const compiled = transpiler.transformSync(source.replace(/^import .*\n/gm, '')).replaceAll('export ', '')
   return new Function('sessionHistoryReader', 'sessionHistoryCache', 'INITIAL_HISTORY_TURNS',
-    'materializeSessionTranscript', 'startupTranscript', 'checkoutGit', 'checkoutPlace', 'runHost',
+    'materializeSessionTranscript', 'startupTranscript', 'checkoutGit', 'checkoutPlace', 'runHost', 'runDirectoryName',
     `${compiled}\nreturn materializeStartupTranscript;`)(
       { peekPrefetched: (_api: unknown, request: unknown) => { dependencies.requested?.push(request); return dependencies.page } },
       { getSync: () => dependencies.cached ?? null },
       200, () => dependencies.transcript, { markApplied: (tabId: string) => dependencies.marks.push(tabId) },
-      checkoutGit, checkoutPlace, runHost,
+      checkoutGit, checkoutPlace, runHost, runDirectoryName,
     )
 }
 

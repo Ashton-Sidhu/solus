@@ -1,7 +1,7 @@
 import type { RunConfig, RunLocation } from '@solus/contracts/types'
 import type { ProjectRef } from '../../../contexts/projects/project-catalog'
-import { isChat, NEW_CHAT_DIRECTORY } from '@solus/contracts/chat'
-import { checkoutPlace, dispatchTo, openFolder, projectHome } from '../../../contexts/workspace/run-location'
+import { isChat } from '@solus/contracts/chat'
+import { checkoutPlace, dispatchTo, newChatLocation, openFolder, projectHome } from '../../../contexts/workspace/run-location'
 
 /**
  * What choosing a host in the Run on picker does for the run's project. The
@@ -34,7 +34,8 @@ export interface RunOnHostInput {
 
 export function runOnHostAction(input: RunOnHostInput): RunOnHostAction {
   if (input.hostId === input.selectedHostId) return { kind: 'current' }
-  if (isChat(checkoutPlace(input.run).path)) return { kind: 'chat' }
+  const place = checkoutPlace(input.run)
+  if (!place || isChat(place.path)) return { kind: 'chat' }
   const path = checkoutPathOn(input.run, input.hostId, input.checkouts)
   if (path) return { kind: 'checkout', path }
   return input.cloneRepoKey ? { kind: 'clone' } : { kind: 'choose-folder' }
@@ -51,7 +52,7 @@ export function runOnHostLocation(
     case 'current': return location
     case 'checkout': return openFolder(location, { serverId, path: action.path }, { keepProject: true })
     case 'clone': return cloneRepoKey ? dispatchTo(location, serverId, cloneRepoKey) : location
-    case 'chat': return openFolder(location, { serverId, path: NEW_CHAT_DIRECTORY })
+    case 'chat': return newChatLocation(serverId)
     case 'choose-folder': return openFolder(location, { serverId, path: '~' })
   }
 }
@@ -60,7 +61,7 @@ export function runOnHostLocation(
  *  remembers its own folder; any other host is named by the catalog. */
 export function checkoutPathOn(run: RunConfig, hostId: string, checkouts: readonly ProjectRef[]): string | null {
   const home = projectHome(run)
-  if (home.serverId === hostId && home.path !== '~') return home.path
+  if (home && home.serverId === hostId && home.path !== '~') return home.path
   return checkouts.find((checkout) => checkout.serverId === hostId)?.projectRoot ?? null
 }
 

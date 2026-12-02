@@ -3,7 +3,8 @@ import { runInputFromContext } from '@solus/server/execution/agents/run-input'
 import { IpcContextBuilder, type IpcContextBuilderDeps } from '@solus/workspace-ui/contexts/workspace/ipc-context'
 import type { RunConfig, StatusBarCtx } from '@solus/contracts/types'
 import { draftPluginCommandScope } from '@solus/workspace-ui/components/session-draft/lib/plugin-command-scope'
-import { checkoutGit, folderLocation } from '@solus/workspace-ui/contexts/workspace/run-location'
+import { checkoutGit, folderLocation, newChatLocation } from '@solus/workspace-ui/contexts/workspace/run-location'
+import { NEW_CHAT_DIRECTORY } from '@solus/contracts/chat'
 
 function statusBar(
   model: string,
@@ -151,6 +152,24 @@ describe('IPC context', () => {
     expect(builder.sessionCtx('draft-1').draftId).toBe('draft-1')
     // A tab that simply has no session yet is not a draft and mints no bucket.
     expect(builder.sessionCtx('tab-1').draftId).toBeUndefined()
+  })
+
+  // WHY: the host names a new chat's folder from its first prompt
+  // (docs/plans/new-chat-location.md). The client model has no path for it, so
+  // the context is the one place that writes the placeholder the host expects.
+  test('a new chat sends the placeholder its host resolves, and its environment is the run', () => {
+    const run = {
+      location: newChatLocation('host'), permissionMode: 'full-access', provider: null,
+      modelConfig: { modelId: null, reasoningEffort: 'high', contextWindow: null, fastMode: false },
+    }
+    const deps = {
+      sessionFor: () => undefined, runFor: () => run, hasDraft: () => true, defaultRunConfig: () => run,
+      statusBar: { ctx: statusBar('model', 'high'), ctxFor: () => statusBar('model', 'high'), ctxForRun: () => statusBar('model', 'high') },
+    } as unknown as IpcContextBuilderDeps
+    const builder = new IpcContextBuilder(deps)
+
+    expect(builder.sessionCtx('draft-1').workingDirectory).toBe(NEW_CHAT_DIRECTORY)
+    expect(builder.forEnvironment('draft-1', null, null).session.workingDirectory).toBe(NEW_CHAT_DIRECTORY)
   })
 
   test('an environment context carries its checkout without a tab', () => {

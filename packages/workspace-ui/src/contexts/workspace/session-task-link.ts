@@ -1,7 +1,7 @@
 import type { Issue } from '@solus/contracts/task-types'
 import { existingTaskId } from './session-draft.svelte'
 import type { WorkspaceContext } from './workspace.context.svelte'
-import { projectHome, projectRoot, runHost } from './run-location'
+import { homeHost, projectRoot, runHost } from './run-location'
 
 /** The workspace members these commands read or call, and no others. */
 type SessionTaskLinkWorkspace = Pick<WorkspaceContext, 'sessionFor' | 'issuesStore'>
@@ -27,7 +27,7 @@ export async function linkTabToTask(workspace: SessionTaskLinkWorkspace, tabId: 
   const model = workspace.issuesStore.get(task.id)
   const sessionId = session.id
   if (session.agentSessionId) {
-    const taskServerId = model.serverId ?? projectHome(session.run).serverId
+    const taskServerId = model.serverId ?? homeHost(session.run)
     // Where the agent ran, when that is not the task's own host.
     const execution = runHost(session.run) === taskServerId
       ? null

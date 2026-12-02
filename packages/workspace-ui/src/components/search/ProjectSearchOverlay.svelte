@@ -73,7 +73,7 @@
   // search mid-agent-turn for no reason. The working directory first, then the
   // session's other folders on its host.
   const searchRootsKey = $derived(
-    searchFolders(environment.cwd, otherSearchFoldersOfRun(targetSession?.run, targetSession, codebasesStore)).join("\0"),
+    searchFolders(environment.cwd ?? undefined, otherSearchFoldersOfRun(targetSession?.run, targetSession, codebasesStore)).join("\0"),
   );
   const scopeName = $derived(
     searchScopeName(

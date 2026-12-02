@@ -13,7 +13,7 @@ import type { TabRegistry } from './tab-registry.svelte'
 import type { SessionDraft } from './session-draft.svelte'
 import { toasts } from '../../lib/toasts'
 import type { HostApi } from '@solus/client-core/host-api'
-import { checkoutGit, checkoutPlace, chooseStart, isDispatch, openFolder, pendingClone, startsWorktree } from './run-location'
+import { checkoutGit, checkoutPlace, chooseStart, isDispatch, openFolder, pendingClone, startsWorktree, checkoutHost, checkoutRoot } from './run-location'
 
 /** What a destination command edits: the run a source owns, and the started
  *  session behind it when there is one. A draft resolves to a run with no
@@ -88,7 +88,8 @@ export interface SessionConfigControllerDeps {
    *  Where a destination command talks to, resolved from the run rather than a
    *  tab, so a draft on a remote host reaches that host with no session. */
   apiForRun(run: RunConfig | undefined): HostApi
-  refreshPluginCommands(dir: string, tabId?: string): void
+  /** A null directory is a new chat. */
+  refreshPluginCommands(dir: string | null, tabId?: string): void
   /** `run` names the host whose checkout the refs describe. */
   refreshGitRefs(run: RunConfig | undefined, projectRoot: string, ctx: IpcContext): void
   refreshGitState(opts: { sourceId?: string; cwd?: string; worktreeRequested?: boolean; force?: boolean }): Promise<GitRefreshResult>
@@ -223,7 +224,7 @@ export class SessionConfigController {
     this.deps.settings.setPersonal('activeAgent', agentId)
     this.globalDefaults.modelConfig = this.defaultModelConfigFor(agentId)
     this.deps.setPluginCommands({ global: [], project: [] })
-    this.deps.refreshPluginCommands(checkoutPlace(this.deps.defaultRunConfig()).path)
+    this.deps.refreshPluginCommands(checkoutPlace(this.deps.defaultRunConfig())?.path ?? null)
   }
 
   /** Keep the next-session defaults aligned with the session brought to the
@@ -254,7 +255,7 @@ export class SessionConfigController {
     draft.run.modelConfig = this.defaultModelConfigFor(agentId, draft.run)
     draft.run.sessionSkills = []
     this.deps.setPluginCommands({ global: [], project: [] })
-    this.deps.refreshPluginCommands(checkoutPlace(draft.run).path)
+    this.deps.refreshPluginCommands(checkoutPlace(draft.run)?.path ?? null)
     return true
   }
 
@@ -277,7 +278,7 @@ export class SessionConfigController {
     this.globalDefaults.modelConfig = this.defaultModelConfigFor(agentId)
     this.deps.setPluginCommands({ global: [], project: [] })
     if (!session) {
-      this.deps.refreshPluginCommands(checkoutPlace(this.deps.defaultRunConfig()).path)
+      this.deps.refreshPluginCommands(checkoutPlace(this.deps.defaultRunConfig())?.path ?? null)
       return
     }
 
@@ -293,7 +294,7 @@ export class SessionConfigController {
     session.run.provider = agentId
     session.run.sessionSkills = []
     session.pluginCommands = { global: [], project: [] }
-    this.deps.refreshPluginCommands(checkoutPlace(session.run).path, tabId ?? this.deps.registry.activeTabId)
+    this.deps.refreshPluginCommands(checkoutPlace(session.run)?.path ?? null, tabId ?? this.deps.registry.activeTabId)
   }
 
   /** A handoff the host refused leaves the original provider in place; say why. */
@@ -324,7 +325,7 @@ export class SessionConfigController {
     session.status = 'idle'
     session.currentTurnStartedAt = null
     session.rateLimitInfo = null
-    this.deps.refreshPluginCommands(checkoutPlace(session.run).path, targetTabId)
+    this.deps.refreshPluginCommands(checkoutPlace(session.run)?.path ?? null, targetTabId)
   }
 
   setPermissionMode(mode: PermissionMode, tabId?: string): void {
@@ -369,9 +370,9 @@ export class SessionConfigController {
     // moves through continueInWorktree instead; this guard also keeps the global
     // shortcut from changing where an existing conversation runs.
     if (owner.session?.agentSessionId) return
-    const before = checkoutPlace(owner.run).path
+    const before = checkoutPlace(owner.run)?.path ?? null
     owner.apply(chooseStart(owner.run.location, startsWorktree(owner.run) ? { kind: 'checkout' } : { kind: 'new-worktree' }))
-    const after = checkoutPlace(owner.run).path
+    const after = checkoutPlace(owner.run)?.path ?? null
     // Same rule as the worktree switch: plugin commands belong to a started
     // session, so a draft's re-anchor has no tab to refresh them against.
     if (after !== before && owner.session) this.deps.refreshPluginCommands(after, owner.id)
@@ -409,7 +410,7 @@ export class SessionConfigController {
     if (owner.session) api.resetSession(this.deps.ctx(owner.id))
     owner.apply(restored
       ? chooseStart(owner.run.location, { kind: 'worktree', path: worktreePath, branch: restored.branch ?? '', git: restored })
-      : openFolder(owner.run.location, { serverId: checkoutPlace(owner.run).serverId, path: projectRoot }, { keepProject: isDispatch(owner.run) }))
+      : openFolder(owner.run.location, { serverId: checkoutHost(owner.run), path: projectRoot }, { keepProject: isDispatch(owner.run) }))
     // Plugin commands and the reset scan belong to a started session; a draft
     // resolves its checkout through refreshGitRefs alone.
     if (owner.session) {
@@ -429,7 +430,7 @@ export class SessionConfigController {
       // With no pre-flight owner the branch still checks out on disk against the
       // conversation on screen — its run names the repo and the host to do it on.
       const contextRun = owner?.run ?? this.deps.registry.activeSession?.run ?? this.deps.defaultRunConfig()
-      const baseDir = checkoutGit(contextRun)?.repoRoot ?? checkoutPlace(contextRun).path
+      const baseDir = checkoutRoot(contextRun)
       if (!baseDir || baseDir === '~') {
         toasts.error("Couldn't switch branch", { description: "No active Git repository" })
         return false
@@ -494,7 +495,7 @@ export class SessionConfigController {
     owner.leaveTask()
     // A folder named without a host is on the host of the checkout the run
     // works from — for a clone not yet made, the one it copies.
-    owner.apply(openFolder(owner.run.location, { serverId: checkoutPlace(owner.run).serverId, path: dir }))
+    owner.apply(openFolder(owner.run.location, { serverId: checkoutHost(owner.run), path: dir }))
     // Detaching the provider thread and its plugin commands is session reset; a
     // draft has neither, and its move above already reads its checkout.
     if (!owner.session) {
@@ -528,14 +529,14 @@ export class SessionConfigController {
    *  The source is a tab or a draft: both are somewhere a session will start. */
   refreshSessionStartTarget(
     sourceId: string,
-    cwd: string,
+    cwd: string | null,
     worktreeRequested: boolean,
   ): Promise<void> {
     return this.trackSessionStartTargetResolution(
       sourceId,
       // Opening a source on a checkout another open session already runs in
       // takes that live status instead of reading it again.
-      this.deps.refreshGitState({ sourceId, cwd, worktreeRequested, force: false }),
+      this.deps.refreshGitState({ sourceId, cwd: cwd ?? undefined, worktreeRequested, force: false }),
     )
   }
 

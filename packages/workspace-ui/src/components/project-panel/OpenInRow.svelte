@@ -24,7 +24,7 @@
       return;
     }
     // The chosen editor opens every folder of the session that it can hold in one window.
-    const paths = target === openIn.target ? openIn.folders.paths : [openIn.workingFolder];
+    const paths = target === openIn.target ? openIn.folders.paths : openIn.workingFolder ? [openIn.workingFolder] : [];
     void openIn.open(target, paths);
   }
 

@@ -39,7 +39,7 @@ import { directReviewRequest } from '../../components/review/lib/direct-review-c
 import { resolveReviewAgent } from '../../lib/reviewAgent'
 import { attachmentUploads } from '../../components/input/lib/attachment-uploads.svelte'
 import type { WorkspaceContext } from './workspace.context.svelte'
-import { checkoutGit, checkoutPlace, isDispatch, openFolder, pendingClone, projectHome, runHost, worktreeBaseBranch } from './run-location'
+import { checkoutGit, homeHost, runDirectoryName, isDispatch, openFolder, pendingClone, projectHome, runHost, worktreeBaseBranch } from './run-location'
 
 /** The workspace members this controller reads or calls, and no others. */
 type PromptDispatchWorkspace = Pick<WorkspaceContext,
@@ -371,9 +371,10 @@ export class PromptDispatch {
       return isDispatch(session.run) ? this.attachTaskSnapshot(session, options) : options
     }
     if (!options.taskId) return options
-    const project = projectHome(session.run)
+    // A new chat has no project: its task is filed on the host it runs on.
+    const taskServerId = homeHost(session.run)
     try {
-      const { task, snapshot } = await this.workspace.issuesStore.prepareForSession(project.serverId, {
+      const { task, snapshot } = await this.workspace.issuesStore.prepareForSession(taskServerId, {
         issueId: options.taskId,
         includeSnapshot: isDispatch(session.run),
       })
@@ -383,7 +384,7 @@ export class PromptDispatch {
         try {
           await this.workspace.issuesStore.get(task.id).link({
             kind: 'pr',
-            targetScope: project.path,
+            targetScope: projectHome(session.run)?.path ?? runDirectoryName(session.run),
             targetKey: String(session.prReview.number),
             title: `#${session.prReview.number} ${session.prReview.title}`,
             automatic: true,
@@ -391,7 +392,7 @@ export class PromptDispatch {
           // The first snapshot was read in the binding transaction, before the
           // PR edge existed. A dispatched run must ship the linked version.
           if (snapshot) {
-            preparedSnapshot = await this.workspace.issuesStore.get(task.id).dispatchSnapshot(projectHome(session.run).serverId)
+            preparedSnapshot = await this.workspace.issuesStore.get(task.id).dispatchSnapshot(taskServerId)
           }
         } catch (error) {
           console.warn('[Solus] PR task link failed; the prompt will still send.', error)
@@ -417,7 +418,7 @@ export class PromptDispatch {
     try {
       const snapshot = await this.workspace.issuesStore
         .get(taskId)
-        .dispatchSnapshot(projectHome(session.run).serverId)
+        .dispatchSnapshot(homeHost(session.run))
       return snapshot ? { ...options, taskId, taskSnapshot: snapshot } : options
     } catch (error) {
       console.warn('[Solus] Task snapshot refresh failed; the packet stays stale this.workspace turn.', error)
@@ -462,7 +463,7 @@ export class PromptDispatch {
       return false
     }
 
-    const resolvedPath = projectPath || checkoutPlace(session.run).path
+    const resolvedPath = projectPath || runDirectoryName(session.run)
     if (
       !pendingClone(session.run)
       && runHost(session.run) !== LOCAL_SERVER_ID
@@ -544,7 +545,7 @@ export class PromptDispatch {
       ? (cutText(prompt, 80))
       : session.title
 
-    if (resolvedPath !== checkoutPlace(session.run).path) {
+    if (resolvedPath !== runDirectoryName(session.run)) {
       session.run.location = openFolder(session.run.location, { serverId: runHost(session.run), path: resolvedPath }, { keepProject: isDispatch(session.run) })
     }
     session.run.provider = session.run.provider ?? this.workspace.settings.activeAgent

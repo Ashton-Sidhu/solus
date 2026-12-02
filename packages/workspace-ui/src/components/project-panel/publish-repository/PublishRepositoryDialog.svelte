@@ -98,7 +98,7 @@ import Icon from "@iconify/svelte";
     if (result?.success) {
       toasts.success("Published to GitHub");
       await environmentStore
-        .refreshEnvironment(session, { sourceId, cwd, level: "details" })
+        .refreshEnvironment(session, { sourceId, cwd: cwd ?? undefined, level: "details" })
         .catch(() => null);
       onClose();
       return;

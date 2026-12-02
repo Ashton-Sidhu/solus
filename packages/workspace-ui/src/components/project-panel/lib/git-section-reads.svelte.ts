@@ -8,7 +8,8 @@ import type { GitReadiness } from './git-action-selection'
 interface GitSectionReads {
   readonly active: boolean
   readonly serverId: string
-  readonly cwd: string
+  /** Null for a new chat: it has no folder to read. */
+  readonly cwd: string | null
   readonly api: HostApi
   readonly readiness: GitReadiness
   context(): IpcContext

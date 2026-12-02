@@ -5,7 +5,7 @@ import type { ModelOptionsByProvider } from '@solus/contracts/settings'
 import { isChat } from '@solus/contracts/chat'
 import { restoredModelConfig } from './model-options'
 import type { ProjectLocation } from '../app/settings.context.svelte'
-import { checkoutPlace, codebaseOf, fileTasksOn, folderLocation, inheritedLocation, projectHome, projectRoot } from './run-location'
+import { checkoutPlace, codebaseOf, fileTasksOn, folderLocation, inheritedLocation, newChatLocation, projectHome, projectRoot, runHost } from './run-location'
 
 /**
  * The rules that operate on a `RunConfig` — where a session starts and what it
@@ -73,15 +73,16 @@ export function resolveNewRunConfig(
     ? inheritedLocation(source.location, { freshTask: true })
     : run.location
   const current = checkoutPlace({ location })
-  const serverId = target.serverId ?? current.serverId
+  const currentServerId = current?.serverId ?? runHost({ location })
+  const serverId = target.serverId ?? currentServerId
 
   if (target.workingDirectory !== undefined) {
     location = folderLocation({ serverId, path: target.workingDirectory }, { git: target.gitContext ?? null })
-  } else if (serverId !== current.serverId) {
+  } else if (serverId !== currentServerId) {
     // The old host's checkout describes a folder over there, not on this host.
-    location = folderLocation({ serverId, path: current.path }, { git: target.gitContext ?? null })
-  } else if (target.gitContext !== undefined) {
-    location = folderLocation(current, { git: target.gitContext ? { ...target.gitContext } : null, project: projectHome({ location }) })
+    location = current ? folderLocation({ serverId, path: current.path }, { git: target.gitContext ?? null }) : newChatLocation(serverId)
+  } else if (current && target.gitContext !== undefined) {
+    location = folderLocation(current, { git: target.gitContext ? { ...target.gitContext } : null, project: projectHome({ location }) ?? undefined })
   }
   if (target.taskServerId) location = fileTasksOn(location, target.taskServerId)
 
@@ -188,8 +189,9 @@ export function nextPermissionMode(mode: RunConfig['permissionMode']): RunConfig
  */
 export function startProjectOf(run: RunConfig): ProjectLocation | null {
   const directory = projectRoot(run)
-  if (!directory || isChat(directory)) return null
-  const { serverId } = projectHome(run)
+  const home = projectHome(run)
+  if (!directory || !home || isChat(directory)) return null
+  const { serverId } = home
   const codebaseId = codebaseOf(run)
   return codebaseId ? { serverId, directory, codebaseId } : { serverId, directory, noCodebase: true }
 }

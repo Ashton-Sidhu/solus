@@ -3,7 +3,7 @@ import { worktreeProjectRoot } from '@solus/contracts/types'
 import { isTaskFolderPath } from '@solus/contracts/codebases'
 import { sameHostPath } from '@solus/contracts/host-path'
 import type { StatusBarContext } from '../app/status-bar.context.svelte'
-import { checkoutGit, checkoutPlace, codebaseOf, isDispatch, pendingClone, projectHome, refusesCodebase, workingPlace, worktreeBaseBranch, worktreeRepositories } from './run-location'
+import { checkoutGit, codebaseOf, runDirectoryName, isDispatch, pendingClone, projectHome, refusesCodebase, workingPlace, worktreeBaseBranch, worktreeRepositories } from './run-location'
 import { dispatchRepository } from '../../components/servers/run-on'
 
 export interface IpcContextBuilderDeps {
@@ -51,7 +51,8 @@ export class IpcContextBuilder {
   private projectPathOfDirectory(sourceId: string, directory: string, base: SessionCtx): string {
     if (!isTaskFolderPath(directory)) return worktreeProjectRoot(directory)
     const run = this.deps.runFor(sourceId)
-    if (run && sameHostPath(workingPlace(run).path, directory)) return base.projectPath
+    const working = workingPlace(run)
+    if (working && sameHostPath(working.path, directory)) return base.projectPath
     const folder = this.deps.sessionFor(sourceId)?.sessionFolders.find((each) => sameHostPath(each.path, directory))
     return folder?.repositoryPath ?? directory
   }
@@ -65,9 +66,10 @@ export class IpcContextBuilder {
     return run ? this.deps.statusBar.ctxForRun(run) : this.deps.statusBar.ctx
   }
 
-  /** Context for project/environment operations that do not require a chat tab. */
-  forEnvironment(tabId: string, workingDirectory: string, gitContext: GitCheckout | null): IpcContext {
-    const context = this.forDirectory(tabId, workingDirectory, gitContext)
+  /** Context for project/environment operations that do not require a chat tab.
+   *  A null directory is a new chat: it has no folder, so the context is its run's own. */
+  forEnvironment(tabId: string, workingDirectory: string | null, gitContext: GitCheckout | null): IpcContext {
+    const context = workingDirectory === null ? this.forTab(tabId) : this.forDirectory(tabId, workingDirectory, gitContext)
     context.session.gitContext = gitContext ? { ...gitContext } : null
     return context
   }
@@ -110,7 +112,7 @@ export class IpcContextBuilder {
     const ownRun = this.deps.runFor(sourceId)
     const run = ownRun ?? this.deps.defaultRunConfig()
     const { modelConfig } = run
-    const workingDirectory = checkoutPlace(run).path
+    const workingDirectory = runDirectoryName(run)
     const gitContext = this.deps.checkoutForRun ? this.deps.checkoutForRun(run) : checkoutGit(run)
     const sessionExtras = session
       ? {
@@ -177,5 +179,5 @@ function codebaseFieldsOf(run: RunConfig): Pick<SessionCtx, 'codebaseId' | 'noCo
 
 function projectPathOf(run: RunConfig, workingDirectory: string, gitContext: GitCheckout | null): string {
   if (!isTaskFolderPath(workingDirectory)) return worktreeProjectRoot(workingDirectory)
-  return gitContext?.repoRoot ?? (isDispatch(run) ? workingDirectory : projectHome(run).path)
+  return gitContext?.repoRoot ?? (isDispatch(run) ? workingDirectory : projectHome(run)?.path ?? workingDirectory)
 }

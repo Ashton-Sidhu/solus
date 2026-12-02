@@ -28,7 +28,7 @@ import { restoredModelConfig } from './model-options'
 import { foldWorktreeOfferDecision } from '../../components/conversation/lib/worktree-offer'
 import { signInReturns } from '../../components/connections/sign-in-return.svelte'
 import { canDriveSession } from '../sharing/resource-roles'
-import { adoptGit, checkoutGit, checkoutPlace, chooseCodebase, landClone, pendingClone, projectHome, projectRoot, runHost, startsWorktree, workingPlace } from './run-location'
+import { adoptGit, checkoutGit, checkoutPlace, chooseCodebase, homeHost, runDirectoryName, landClone, pendingClone, projectRoot, runHost, startsWorktree, workingPlace } from './run-location'
 import { mcpAppLiveToolName } from '@solus/contracts/mcp-apps'
 
 type ThinkingSpan = { startedAt?: number; pendingMs: number; thoughts: string[] }
@@ -459,7 +459,7 @@ export class SessionEventReducer {
         // dispatch it is a different machine entirely. Keep the provisional
         // binding until the link is in the renderer store, so the sidebar never
         // projects this session as loose between the two states.
-        const taskServerId = projectHome(session.run).serverId
+        const taskServerId = homeHost(session.run)
         const pendingTaskId = existingTaskId(session.task)
         if (
           pendingTaskId
@@ -596,7 +596,7 @@ export class SessionEventReducer {
           // Incremental union from just this message — the full rescan runs at
           // task_complete to reconcile. Avoids re-parsing every historical body.
           this.deps.addChangedFilesFromMessage(sessionId, completedFileMsg)
-          this.deps.onTurnSettled(sessionId, checkoutPlace(session.run).path)
+          this.deps.onTurnSettled(sessionId, checkoutPlace(session.run)?.path ?? null)
         }
         session.currentActivity = 'Thinking...'
         break
@@ -637,7 +637,7 @@ export class SessionEventReducer {
         const next = event.paths.join('\n')
         if (prev !== next) {
           session.sessionChangedFiles.splice(0, session.sessionChangedFiles.length, ...event.paths)
-          this.deps.onTurnSettled(sessionId, checkoutPlace(session.run).path)
+          this.deps.onTurnSettled(sessionId, checkoutPlace(session.run)?.path ?? null)
         }
         break
       }
@@ -751,7 +751,7 @@ export class SessionEventReducer {
         if (this.settledTurnIds.get(session) === event.turnId) break
         this.settledTurnIds.set(session, event.turnId)
         session.currentTurnStartedAt = null
-        this.deps.onTurnSettled(sessionId, checkoutPlace(session.run).path)
+        this.deps.onTurnSettled(sessionId, checkoutPlace(session.run)?.path ?? null)
         this.deps.refreshTurnSnapshots(sessionId)
         this.deps.workStreamTracker.sweep(session)
         if (event.outcome === 'completed' || event.outcome === 'failed') {
@@ -864,7 +864,7 @@ export class SessionEventReducer {
         removeAssistantPlanDuplicate(session.messages, event.planContent)
 
         const toolUseId = event.planToolUseId || uuid()
-        const cwd = checkoutPlace(session.run).path
+        const cwd = runDirectoryName(session.run)
         const projectPath = encodePathAsFolder(cwd)
         const planId = this.deps.planStore.upsertFromStream({
           serverId: runHost(session.run),
@@ -926,13 +926,14 @@ export class SessionEventReducer {
         if (clonedPath) session.run.location = landClone(session.run.location, clonedPath)
         // A worktree the host made is where the session works now, so it no
         // longer asks for one.
-        session.run.location = adoptGit(session.run.location, workingPlace(session.run), event.gitContext, event.gitContext.worktreePath ? null : undefined)
+        const working = workingPlace(session.run)
+        if (working) session.run.location = adoptGit(session.run.location, working, event.gitContext, event.gitContext.worktreePath ? null : undefined)
         // A dispatched host can create its worktree after session_init. Copy
         // that session-owned fact to the task host's session stub. This does
         // not write or recreate any task relationship.
         if (session.agentSessionId && event.gitContext.branch) {
           const taskSessionId = session.id
-          const taskServerId = projectHome(session.run).serverId
+          const taskServerId = homeHost(session.run)
           // Only a driver of the session copies it; the host refuses a viewer.
           if (
             taskServerId

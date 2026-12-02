@@ -30,6 +30,12 @@ import { isChat, NEW_CHAT_DIRECTORY } from '@solus/contracts/chat'
  *
  * A location saved before the codebase fields existed has neither field. The
  * answers read a field that is not there as null.
+ *
+ * A new chat has a host and no folder (docs/plans/new-chat-location.md). Its
+ * checkout is `new-chat` and it has no project home, so every answer that
+ * gives a folder gives null for it. `folderLocation` and `savedLocation` turn
+ * the placeholder `NEW_CHAT_DIRECTORY` into a new chat; the host still gets
+ * the placeholder with the first prompt (`IpcContextBuilder.sessionCtx`).
  */
 
 type Located = Pick<RunConfig, 'location'>
@@ -50,42 +56,77 @@ export function runHost(run: Located | null | undefined): string | undefined {
 }
 
 /** Where the project lives: the host its tasks are filed on, and the folder the
- *  sidebar groups the session under. The path is `~` while it is not known. */
-export function projectHome(run: Located): Place
-export function projectHome(run: Located | null | undefined): Place | undefined
-export function projectHome(run: Located | null | undefined): Place | undefined {
-  return run?.location.project
+ *  sidebar groups the session under. The path is `~` while it is not known.
+ *  Null for a new chat, which has no project. */
+export function projectHome(run: Located | null | undefined): Place | null {
+  return run?.location.project ?? null
+}
+
+/** The host the project lives on: its tasks are filed there, and the sidebar
+ *  reads its folder there. A new chat has no project, so it is the run host. */
+export function homeHost(run: Located): string {
+  return run.location.project?.serverId ?? run.location.checkout.serverId
 }
 
 /** The project's folder, or null while the run names none. A chat answers its
  *  own folder; the caller decides whether a chat is a project. */
 export function projectRoot(run: Located | null | undefined): string | null {
-  const path = run?.location.project.path
+  const path = run?.location.project?.path
   return path && path !== '~' ? path : null
 }
 
 /**
  * The folder the run was pointed at, before any worktree inside it. A clone
  * does not exist until Send, so until then this is the checkout it copies: the
- * project home.
+ * project home. Null for a new chat: its host names its folder on Send.
  */
-export function checkoutPlace(run: Located): Place
-export function checkoutPlace(run: Located | null | undefined): Place | undefined
-export function checkoutPlace(run: Located | null | undefined): Place | undefined {
-  if (!run) return undefined
+export function checkoutPlace(run: Located | null | undefined): Place | null {
+  if (!run) return null
   const { checkout, project } = run.location
+  if (checkout.kind === 'new-chat') return null
   return checkout.kind === 'folder' ? { serverId: checkout.serverId, path: checkout.path } : project
 }
 
 /**
  * Where to read files and Git from now: a selected worktree, else the folder.
  * The host is always the one that holds the path. A clone reads from the
- * checkout it copies, which is where its branch list comes from.
+ * checkout it copies, which is where its branch list comes from. Null for a
+ * new chat: there is nothing to read until its host makes the folder.
  */
-export function workingPlace(run: Located): Place
-export function workingPlace(run: Located | null | undefined): Place | undefined
-export function workingPlace(run: Located | null | undefined): Place | undefined {
-  return run ? workingPlaceOf(run.location) : undefined
+export function workingPlace(run: Located | null | undefined): Place | null {
+  return run ? workingPlaceOf(run.location) : null
+}
+
+/**
+ * The name of the run's directory in a host request, a label, or a key: its
+ * folder, or `NEW_CHAT_DIRECTORY` for a new chat. The host resolves that name
+ * to the chat's own folder, and `isChat` knows it. It is never a folder to read
+ * from: a reader of files or Git reads `checkoutPlace` and handles a new chat.
+ */
+export function runDirectoryName(run: Located): string {
+  return checkoutPlace(run)?.path ?? NEW_CHAT_DIRECTORY
+}
+
+/** The repository root of the checkout as Git last named it, else its folder.
+ *  Null for a new chat. */
+export function checkoutRoot(run: Located): string | null {
+  return checkoutGit(run)?.repoRoot ?? checkoutPlace(run)?.path ?? null
+}
+
+/** The host that holds `checkoutPlace`: the run host, or for a clone not yet
+ *  made, the host of the checkout it copies. A new chat's is its run host. */
+export function checkoutHost(run: Located): string {
+  return checkoutPlace(run)?.serverId ?? runHost(run)
+}
+
+/** A chat: a new chat, or a session that works in a chat's own folder. */
+export function isChatRun(run: Located | null | undefined): boolean {
+  return isNewChat(run) || isChat(checkoutPlace(run)?.path)
+}
+
+/** A chat whose host has not made its folder yet. */
+export function isNewChat(run: Located | null | undefined): boolean {
+  return run?.location.checkout.kind === 'new-chat'
 }
 
 /** What Git last said about the folder, or null before it answers and for a clone. */
@@ -112,7 +153,8 @@ export function cloneBaseBranch(run: Located | null | undefined): string | null 
 
 /** The agent runs on one host while the project, and its tasks, live on another. */
 export function isDispatch(run: Located | null | undefined): boolean {
-  return !!run && run.location.checkout.serverId !== run.location.project.serverId
+  const project = run?.location.project
+  return !!run && !!project && run.location.checkout.serverId !== project.serverId
 }
 
 /** Whether the run branches a new worktree before the agent starts. An existing
@@ -127,6 +169,7 @@ export function worktreeBaseBranch(run: Located | null | undefined): string | nu
   const checkout = run?.location.checkout
   if (!checkout) return null
   if (checkout.kind === 'folder') return checkout.newWorktree?.baseBranch ?? null
+  if (checkout.kind === 'new-chat') return null
   return checkout.start.kind === 'new-worktree' ? checkout.start.baseBranch : null
 }
 
@@ -154,15 +197,25 @@ export function samePlace(a: Place, b: Place): boolean {
 
 // ── Building a location ──────────────────────────────────────────────────
 
+/** A chat whose host makes its folder when the session starts. It has no
+ *  project and no codebase. */
+export function newChatLocation(serverId: string): RunLocation {
+  return { checkout: { kind: 'new-chat', serverId }, project: null, codebaseId: null }
+}
+
 /**
  * A run that works in `place`. Without a project of its own the folder is its
  * own project, named by Git's root when Git has answered and by the folder (a
  * Solus worktree's root) when it has not.
+ *
+ * A path is often a value the host sent, so the placeholder of a new chat
+ * arrives here too: it gives a new chat, never a folder with that path.
  */
 export function folderLocation(
   place: Place,
   opts: { git?: GitCheckout | null; newWorktree?: NewWorktreeRequest | null; project?: Place } & Partial<CodebaseChoice> = {},
 ): RunLocation {
+  if (place.path === NEW_CHAT_DIRECTORY) return newChatLocation(place.serverId)
   const git = opts.git ?? null
   const newWorktree = opts.newWorktree ? { baseBranch: opts.newWorktree.baseBranch, repositories: opts.newWorktree.repositories ?? null } : null
   return {
@@ -182,10 +235,11 @@ export function folderLocation(
  * starts at the project root rather than in a worktree the user moved on from.
  */
 export function inheritedLocation(location: RunLocation, opts: { freshTask?: boolean } = {}): RunLocation {
-  const { checkout, project } = location
+  const { checkout } = location
+  const project = location.project ?? undefined
   const codebase = codebaseChoiceOf(location)
-  if (checkout.kind === 'clone') return folderLocation(project, { project, ...codebase })
-  if (isChat(checkout.path)) return folderLocation({ serverId: checkout.serverId, path: NEW_CHAT_DIRECTORY })
+  if (checkout.kind === 'new-chat' || (checkout.kind === 'folder' && isChat(checkout.path))) return newChatLocation(checkout.serverId)
+  if (checkout.kind === 'clone') return project ? folderLocation(project, { project, ...codebase }) : newChatLocation(checkout.serverId)
   if (opts.freshTask) {
     const root = checkout.git?.repoRoot ?? (checkout.path !== '~' ? checkout.path : null)
     if (root) return folderLocation({ serverId: checkout.serverId, path: root }, { project, ...codebase })
@@ -197,11 +251,19 @@ export function inheritedLocation(location: RunLocation, opts: { freshTask?: boo
 /** The same location with each host id passed through `remap`: a restored run
  *  names hosts by an id that may have changed since it was saved. */
 export function remapHosts(location: RunLocation, remap: (serverId: string) => string): RunLocation {
+  const { project } = location
   return {
     checkout: { ...location.checkout, serverId: remap(location.checkout.serverId) },
-    project: { ...location.project, serverId: remap(location.project.serverId) },
+    project: project && { ...project, serverId: remap(project.serverId) },
     ...codebaseChoiceOf(location),
   }
+}
+
+/** A location read back from saved state. A new chat saved before it had its
+ *  own kind is a folder with the placeholder path; it is a new chat again. */
+export function savedLocation(location: RunLocation): RunLocation {
+  const { checkout } = location
+  return checkout.kind === 'folder' && checkout.path === NEW_CHAT_DIRECTORY ? newChatLocation(checkout.serverId) : location
 }
 
 // ── Commands ─────────────────────────────────────────────────────────────
@@ -229,9 +291,10 @@ export function openFolder(
   const next = folderLocation(place, {
     git: opts.git,
     newWorktree: locationStartsWorktree(location) ? { baseBranch: null } : null,
-    project: opts.keepProject ? location.project : undefined,
+    project: opts.keepProject ? location.project ?? undefined : undefined,
   })
-  const keepsCodebase = opts.keepCodebase || samePlace(next.project, location.project)
+  if (next.checkout.kind === 'new-chat') return next
+  const keepsCodebase = opts.keepCodebase || (!!next.project && !!location.project && samePlace(next.project, location.project))
   return keepsCodebase ? { ...next, ...codebaseChoiceOf(location) } : next
 }
 
@@ -243,6 +306,8 @@ export function openFolder(
  */
 export function dispatchTo(location: RunLocation, serverId: string, repoKey: string): RunLocation {
   const { checkout } = location
+  // A new chat has no repository to copy.
+  if (checkout.kind === 'new-chat') return location
   const defaultBranch = checkout.kind === 'folder' ? checkout.git?.targetBranch ?? null : checkout.defaultBranch
   return {
     checkout: {
@@ -274,6 +339,7 @@ export type StartChoice =
  */
 export function chooseStart(location: RunLocation, choice: StartChoice): RunLocation {
   const { checkout } = location
+  if (checkout.kind === 'new-chat') return location
   return checkout.kind === 'clone'
     ? chooseCloneStart(location, checkout, choice)
     : { ...location, checkout: chooseFolderStart(checkout, choice) ?? checkout }
@@ -360,7 +426,7 @@ export function refuseCodebase(location: RunLocation, refuses = true): RunLocati
 export function usedCodebase(location: RunLocation): RunLocation {
   const { checkout } = location
   if (location.codebaseId || location.noCodebase) return location
-  if (checkout.kind === 'folder' && isChat(checkout.path)) return location
+  if (checkout.kind === 'new-chat' || (checkout.kind === 'folder' && isChat(checkout.path))) return location
   return refuseCodebase(location)
 }
 
@@ -395,17 +461,14 @@ export function adoptGit(
   request?: { baseBranch: string | null } | null,
 ): RunLocation {
   const { checkout, project } = location
-  if (checkout.kind !== 'folder' || !samePlace(place, workingPlaceOf(location))) return location
+  if (checkout.kind !== 'folder' || !project || !samePlace(place, folderWorkingPlace(checkout))) return location
   const newWorktree = request === undefined
     ? checkout.newWorktree
     : request && {
         baseBranch: request.baseBranch ?? (git ? null : checkout.newWorktree?.baseBranch ?? null),
         repositories: checkout.newWorktree?.repositories ?? null,
       }
-  // A folder that is its own project is named by Git's root once Git answers.
-  // A dispatch's project is the home checkout, which this answer does not describe.
-  const ownsProject = project.serverId === checkout.serverId
-  const nextProject = ownsProject && git?.repoRoot ? { serverId: project.serverId, path: git.repoRoot } : project
+  const nextProject = projectAfterGit(project, checkout, git)
   // An answer that changes nothing keeps the same location. Callers assign the
   // result to the run, and a new object wakes every effect that reads it.
   if (sameGitCheckout(checkout.git, git)
@@ -436,7 +499,8 @@ export function workInStandIn(location: RunLocation, standInPath: string): RunLo
 /** File the run's tasks on `serverId`, its folder unchanged: a task in the
  *  cloud workspace service runs on an execution host. */
 export function fileTasksOn(location: RunLocation, serverId: string): RunLocation {
-  return { ...location, project: { ...location.project, serverId } }
+  const { project } = location
+  return project ? { ...location, project: { ...project, serverId } } : location
 }
 
 /**
@@ -499,14 +563,27 @@ function withNewWorktree(checkout: FolderCheckout, root: string, baseBranch: str
   }
 }
 
-function workingPlaceOf(location: RunLocation): Place {
+function workingPlaceOf(location: RunLocation): Place | null {
   const { checkout, project } = location
+  if (checkout.kind === 'new-chat') return null
   if (checkout.kind === 'clone') return project
+  return folderWorkingPlace(checkout)
+}
+
+function folderWorkingPlace(checkout: FolderCheckout): Place {
   return { serverId: checkout.serverId, path: checkout.git?.worktreePath ?? checkout.path }
+}
+
+/** A folder that is its own project is named by Git's root once Git answers.
+ *  A dispatch's project is the home checkout, which this answer does not describe. */
+function projectAfterGit(project: Place, checkout: FolderCheckout, git: GitCheckout | null): Place {
+  const ownsProject = project.serverId === checkout.serverId
+  return ownsProject && git?.repoRoot ? { serverId: project.serverId, path: git.repoRoot } : project
 }
 
 function locationStartsWorktree(location: RunLocation): boolean {
   const { checkout } = location
+  if (checkout.kind === 'new-chat') return false
   return checkout.kind === 'folder' ? !!checkout.newWorktree : checkout.start.kind === 'new-worktree'
 }
 

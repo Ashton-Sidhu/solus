@@ -6,7 +6,7 @@ import type { WorksStore } from '../works/works.store.svelte'
 import { agentWorkHost } from '../works/agent-work-host'
 import { runtime } from '../app/runtime.svelte'
 import { artifactHasBody, isPreviewArtifactCall, partialArtifactHtml } from './streaming-artifact'
-import { checkoutPlace, runHost } from './run-location'
+import { runDirectoryName, runHost } from './run-location'
 
 /** A floor, not a target: a slower host may raise it. Each tick re-creates the
  *  iframe, so the reader watches the render arrive in steps rather than
@@ -48,7 +48,7 @@ export class WorkStreamTracker {
 
   beginWorkStream(session: Session, toolName: string | undefined, agentProvider: AgentId): void {
     if (!isCreateWorkTool(toolName)) return
-    const tempId = this.worksStore.addProvisional(agentProvider, checkoutPlace(session.run).path, runHost(session.run))
+    const tempId = this.worksStore.addProvisional(agentProvider, runDirectoryName(session.run), runHost(session.run))
     const msgId = nextMsgId()
     session.messages.push({
       id: msgId,

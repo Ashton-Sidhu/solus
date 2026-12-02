@@ -20,7 +20,8 @@
   const conversation = $derived(sessionId ? workspace.sessions.byId[sessionId]?.run : undefined);
   // Build choices belong to the host, not to this conversation.
   const runApp = $derived(runApps.for(serverId));
-  const conversationProjectPath = $derived(conversation && checkoutPlace(conversation).path !== '~' && !isChat(checkoutPlace(conversation).path) ? checkoutPlace(conversation).path : null);
+  const conversationFolder = $derived(checkoutPlace(conversation)?.path);
+  const conversationProjectPath = $derived(conversationFolder && conversationFolder !== '~' && !isChat(conversationFolder) ? conversationFolder : null);
   const view = $derived(runApp.view(devicesStore.runs(serverId), conversationProjectPath, (path) => devicesStore.branches.get(`${serverId}\u0000${path}`)?.defaultBranch ?? ''));
   const projectPath = $derived(view.projectPath);
   const branchKey = $derived(`${serverId}\u0000${projectPath}`);

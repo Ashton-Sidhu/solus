@@ -5,7 +5,7 @@ import type { StatusBarCtx, RunConfig, AgentId, AgentMetadata, ModelProfile, Mod
 import type { AgentContext } from './agent.context.svelte'
 import type { SettingsContext } from './settings.context.svelte'
 import type { WorkspaceContext } from '../workspace/workspace.context.svelte'
-import { checkoutPlace, checkoutGit } from '../workspace/run-location'
+import { checkoutGit, checkoutHost, runDirectoryName } from '../workspace/run-location'
 
 const DEFAULT_PROFILE: ModelProfile = { label: '', reasoningLevels: ['low', 'medium', 'high'], defaultReasoningEffort: 'high', supportsFastMode: false, contextWindows: [200000], defaultContextWindow: 200000 }
 
@@ -50,7 +50,8 @@ export class StatusBarContext {
   }
 
   private workingDirectory(run: RunConfig | undefined): string {
-    return checkoutPlace(run)?.path ?? checkoutPlace(this._session?.defaultRunConfig)?.path ?? '~'
+    const target = run ?? this._session?.defaultRunConfig
+    return target ? runDirectoryName(target) : '~'
   }
 
   private modelStatus(run: RunConfig | undefined, defaults: ModelConfig | undefined, provider: AgentId) {
@@ -71,7 +72,8 @@ export class StatusBarContext {
   }
 
   private metadataForRun(run: RunConfig | undefined, provider: AgentId): AgentMetadata | null | undefined {
-    const serverId = checkoutPlace(run)?.serverId ?? checkoutPlace(this._session?.defaultRunConfig)?.serverId
+    const target = run ?? this._session?.defaultRunConfig
+    const serverId = target ? checkoutHost(target) : undefined
     const metadata = serverId ? hosts.get(serverId).machineInfo?.agents.find((agent) => agent.id === provider) : undefined
     const effective = metadata ?? this._agent?.metadata[provider]
     return effective ? agentForProject(effective, checkoutGit(run)?.repoRoot ?? this.workingDirectory(run)) : effective

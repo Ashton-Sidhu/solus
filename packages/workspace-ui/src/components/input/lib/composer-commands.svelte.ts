@@ -29,7 +29,7 @@ import { uuid } from '@solus/contracts/uuid';
 import { attachmentUploads, uploadFileObjects } from './attachment-uploads.svelte';
 import type { AttachedIntegrationResource, IntegrationResource, IntegrationResourceTemplate } from '@solus/contracts/integration-types';
 import type { ArgumentField, ArgumentValue } from '@solus/client-core/integration-prompts';
-import { checkoutPlace, codebaseOf, runHost } from '../../../contexts/workspace/run-location';
+import { codebaseOf, runHost, runDirectoryName } from '../../../contexts/workspace/run-location';
 import { suggestionsStore } from '../../../contexts/sharing/suggestions.store.svelte';
 import { connectRequestStore } from '../../../contexts/connections/connect-request.store.svelte';
 import type { McpPromptComposer } from './mcp-prompt-composer.svelte';
@@ -551,7 +551,7 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
     const composerSourceId = targetTabId ?? draftId;
     const ctx = composerSourceId
       ? session.ctxFor(composerSourceId)
-      : session.ctxForDirectory(checkoutPlace(run)?.path ?? session.ctx.session.workingDirectory);
+      : session.ctxForDirectory(run ? runDirectoryName(run) : session.ctx.session.workingDirectory);
     try {
       const capabilities = await serverConnections.capabilitiesFor(serverId);
       if (capabilities.attachUpload !== true) {
@@ -594,7 +594,7 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
     const composerSourceId = targetTabId ?? draftId;
     const ctx = composerSourceId
       ? session.ctxFor(composerSourceId)
-      : session.ctxForDirectory(checkoutPlace(run)?.path ?? session.ctx.session.workingDirectory);
+      : session.ctxForDirectory(run ? runDirectoryName(run) : session.ctx.session.workingDirectory);
     resourceAttachments.attach({ api: session.apiForRun(run), ctx, serverId: runHost(run) ?? LOCAL_SERVER_ID, resource, attachments: prompt.attachments });
   }
 
@@ -656,7 +656,7 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
     const composerSourceId = targetTabId ?? draftId;
     const ctx = composerSourceId
       ? session.ctxFor(composerSourceId)
-      : session.ctxForDirectory(checkoutPlace(run)?.path ?? session.ctx.session.workingDirectory);
+      : session.ctxForDirectory(run ? runDirectoryName(run) : session.ctx.session.workingDirectory);
     const serverId = runHost(run) ?? LOCAL_SERVER_ID;
     // One image failing — too large, say — must not drop the rest of the paste,
     // so each is attached on its own and reports its own error.

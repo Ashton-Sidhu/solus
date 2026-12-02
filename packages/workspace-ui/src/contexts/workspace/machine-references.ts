@@ -4,7 +4,7 @@ import { hostCatalog } from '@solus/client-core/host-catalog'
 import { solusApiId } from '@solus/contracts/uplink'
 import type { ProjectLocation } from '../app/settings.context.svelte'
 import { LOCAL_ORGANIZATION_ID } from '../../lib/organization-filter'
-import { checkoutPlace, fileTasksOn, openFolder, projectHome, runHost } from './run-location'
+import { checkoutPlace, fileTasksOn, newChatLocation, openFolder, projectHome, runHost } from './run-location'
 /**
  * Whether a `gone` host is gone for good rather than not listed yet: the person's
  * host list and the account directory both answered this load (a client with no
@@ -104,7 +104,8 @@ export function reconcileMachineReferences(
     // A draft opened from a task keeps filing on the task's home unless that
     // host is gone too; otherwise the fallback folder is its own project.
     const home = projectHome(run)
-    const moved = openFolder(run.location, checkoutPlace(fallback))
-    moveTo(isGone(home.serverId) ? moved : fileTasksOn(moved, home.serverId))
+    const fallbackPlace = checkoutPlace(fallback)
+    const moved = fallbackPlace ? openFolder(run.location, fallbackPlace) : newChatLocation(runHost(fallback))
+    moveTo(!home || isGone(home.serverId) ? moved : fileTasksOn(moved, home.serverId))
   }
 }

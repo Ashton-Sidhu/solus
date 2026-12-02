@@ -38,7 +38,8 @@ export function trackBranchReviewGuides(
   $effect(() => {
     for (const sourceId of shownSources.keys()) {
       const environment = environmentStore.environmentFor(workspace.runFor(sourceId))
-      if (!environment.repoRoot || !environment.branch) continue
+      const { cwd } = environment
+      if (!cwd || !environment.repoRoot || !environment.branch) continue
       const probeKey = `${untrack(() => workspace.serverIdFor(sourceId))}::${environment.repoRoot}::${environment.branch}`
       if (probedGuides.has(probeKey)) continue
       probedGuides.add(probeKey)
@@ -48,7 +49,7 @@ export function trackBranchReviewGuides(
         void reviewGuideStore.load(
           workspace.apiFor(sourceId),
           workspace.serverIdFor(sourceId),
-          workspace.ctxForEnvironment(environment.cwd, environment.checkout, sourceId),
+          workspace.ctxForEnvironment(cwd, environment.checkout, sourceId),
           identity,
           'branch',
         )

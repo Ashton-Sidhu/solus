@@ -6,7 +6,7 @@ import { serverConnections } from '@solus/client-core/server-connections'
 import { hasHostCapability } from '@solus/client-core/host-capabilities'
 import type { WorkspaceContext } from './workspace.context.svelte'
 import { canDriveSession } from '../sharing/resource-roles'
-import { checkoutPlace, runHost } from './run-location'
+import { runDirectoryName, runHost } from './run-location'
 
 /** The workspace members this controller reads or calls, and no others. */
 type SessionMetadataWorkspace = Pick<WorkspaceContext,
@@ -190,7 +190,7 @@ export class SessionMetadata {
     this.regeneratingTitleSessionIds.add(session.id)
     try {
       const api = this.workspace.apiFor(tabId)
-      let workingDirectory = checkoutPlace(session.run).path
+      let workingDirectory = runDirectoryName(session.run)
       let openingPrompt = sessionTitleRegenerationInput(session.messages)
       if (!openingPrompt) {
         const indexedSession = await api.getSessionInfo(session.id)

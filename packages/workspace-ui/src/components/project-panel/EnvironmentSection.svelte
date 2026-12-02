@@ -29,11 +29,10 @@
   import * as DropdownMenu from "../ui/dropdown-menu";
   import MenuRow, { type ActionRowIcon } from "./MenuRow.svelte";
   import UsageMeters from "./UsageMeters.svelte";
-  import { isChat, NEW_CHAT_DIRECTORY } from "@solus/contracts/chat";
   import { isTaskFolderPath } from "@solus/contracts/codebases";
   import { worktreeProjectRoot } from "@solus/contracts/types";
   import { serverConnections } from "@solus/client-core/server-connections";
-  import { checkoutPlace, codebaseOf, projectRoot as runProjectRoot, runHost } from "../../contexts/workspace/run-location";
+  import { checkoutPlace, codebaseOf, projectRoot as runProjectRoot, runHost, isChatRun } from "../../contexts/workspace/run-location";
   import { projectRow } from "./lib/project-row";
   import {
     ENVIRONMENT_VIEWS,
@@ -68,7 +67,7 @@
   const session = getWorkspaceContext();
   const pullRequests = getPullRequestsContext();
   const sectionRun = $derived(session.runFor(sourceId));
-  const inChat = $derived(isChat(checkoutPlace(sectionRun)?.path));
+  const inChat = $derived(isChatRun(sectionRun));
   const env = $derived(environmentStore.environmentFor(sectionRun));
   const detailServerId = $derived(
     serverConnections.serverIdForApi(session.apiFor(sourceId)),
@@ -78,7 +77,7 @@
     env.checkout?.repoRoot ??
       checkoutPlace(sectionRun)?.path ??
       env.status?.repoRoot ??
-      worktreeProjectRoot(env.cwd),
+      (env.cwd ? worktreeProjectRoot(env.cwd) : null),
   );
 
   // The host this session was dispatched to, or a draft will dispatch to. It
@@ -186,7 +185,7 @@
   {#if !inChat && projectShown && projectRoot}
     <!-- Split row in the Git rows' language: the row opens the folder in
          Solus, the caret offers the other places that can show it. -->
-    {@const hasNoFolder = projectRoot === NEW_CHAT_DIRECTORY || !mayReadFiles}
+    {@const hasNoFolder = !mayReadFiles}
     {#snippet projectFavicon()}
       <ProjectFavicon projectKey={groupKeyFor(detailServerId, projectRoot)} {codebaseId} class="size-4" />
     {/snippet}

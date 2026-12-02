@@ -57,12 +57,15 @@ export class GitActions {
     private folder: SessionFolderPlace | null = null,
   ) {}
 
+  /** Where the actions work, or null for a new chat: it has no folder yet. */
   private target() {
     const environment = this.environmentStore.environmentIn(this.session.runFor(this.sourceId), this.folder)
+    const { cwd } = environment
+    if (cwd === null) return null
     return {
-      cwd: environment.cwd,
+      cwd,
       gitContext: environment.checkout,
-      ctx: this.session.ctxForEnvironment(environment.cwd, environment.checkout, this.sourceId),
+      ctx: this.session.ctxForEnvironment(cwd, environment.checkout, this.sourceId),
     }
   }
 
@@ -75,7 +78,7 @@ export class GitActions {
     options: { createFeatureBranch?: boolean; filePaths?: string[]; commitMessage?: string } = {},
   ): Promise<void> {
     const target = this.target()
-    if (this.running || !target.gitContext || !target.cwd || target.cwd === '~') return
+    if (this.running || !target?.gitContext || !target.cwd || target.cwd === '~') return
     const api = this.api()
     const actionId = globalThis.crypto?.randomUUID?.()
       ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`
@@ -175,7 +178,7 @@ export class GitActions {
 
   async discard(): Promise<void> {
     const target = this.target()
-    if (this.discarding || !target.gitContext) return
+    if (this.discarding || !target?.gitContext) return
     this.discarding = true
     try {
       const result = await this.api().gitDiscard(target.ctx)
@@ -205,7 +208,7 @@ export class GitActions {
 
   async sync(): Promise<void> {
     const target = this.target()
-    if (this.syncing || !target.gitContext) return
+    if (this.syncing || !target?.gitContext) return
     this.syncing = true
     this.synced = false
     this.syncError = null
@@ -243,7 +246,9 @@ export class GitActions {
   openTerminal(): void {
     const serverId = runHost(this.session.runFor(this.sourceId))
     if (!serverId) return
-    const ctx = this.target().ctx
+    const target = this.target()
+    if (!target) return
+    const { ctx } = target
     const cwd = ctx.session.gitContext?.worktreePath || ctx.session.workingDirectory || '~'
     void openWorkspaceTerminal({
       serverId,

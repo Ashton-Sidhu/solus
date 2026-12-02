@@ -131,7 +131,8 @@
 
   const menu = $derived(
     environmentMenu({
-      working: { path: env.cwd, name: projectName, state: env.repoRoot ? "git" : env.status === null ? "plain" : null },
+      // The section shows this menu only for a run with a folder, never for a new chat.
+      working: { path: env.cwd ?? "", name: projectName, state: env.repoRoot ? "git" : env.status === null ? "plain" : null },
       folders,
       draftMembers: sessionId ? [] : codebaseMembersOn(hostGroups, serverId),
       otherHosts,
@@ -203,7 +204,8 @@
     } else if (action === "open-in-file-manager") {
       void openInFileManager(section);
     } else if (action === "open-in-editor") {
-      if (editorId) void openIn.open(editorId, [section.place === "working" ? openIn.workingFolder : section.path]);
+      const path = section.place === "working" ? openIn.workingFolder : section.path;
+      if (editorId && path) void openIn.open(editorId, [path]);
     } else if (action === "open-terminal") {
       // The terminal opens at the folder of the section, on the host of the session.
       gitActionsFor(sourceId, session, environmentStore, pullRequests.projects, { path: section.path, repositoryPath: section.repositoryPath }).openTerminal();

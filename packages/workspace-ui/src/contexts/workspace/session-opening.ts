@@ -40,7 +40,7 @@ import type { SessionEnvironmentWorkspace } from '../git/session-environment.sto
 import type { WorkspaceContext, ForkTabOptions, CreateTabOptions } from './workspace.context.svelte'
 import type { OpenTarget } from './routing/location'
 import type { SessionDraft } from './session-draft.svelte'
-import { adoptGit, checkoutGit, checkoutPlace, chooseCodebase, chooseStart, codebaseOf, dispatchTo, folderLocation, projectHome, refusesCodebase, runHost, startsWorktree, workInStandIn, workingPlace } from './run-location'
+import { adoptGit, checkoutGit, checkoutPlace, chooseCodebase, chooseStart, codebaseOf, dispatchTo, folderLocation, newChatLocation, projectHome, refusesCodebase, runHost, startsWorktree, workInStandIn, workingPlace } from './run-location'
 
 /** The workspace members this controller reads or calls, and no others. */
 type SessionOpeningWorkspace = Pick<WorkspaceContext,
@@ -186,7 +186,8 @@ function applyDescribedOpening(session: Session, described: Opening, workingDire
   session.threadProvider = run.provider ?? session.threadProvider
   session.agentSessionId = described.activeProviderSessionId
   session.handoffPending = !!described.handoff && !described.activeProviderSessionId
-  if (workingPlace(session.run).path !== workingDirectory) {
+  const working = workingPlace(session.run)
+  if ((working?.path ?? NEW_CHAT_DIRECTORY) !== workingDirectory) {
     session.run.location = folderLocation({ serverId: runHost(session.run), path: workingDirectory })
   }
   session.title = sessionTitleOf(meta)
@@ -228,9 +229,12 @@ export class SessionOpening {
     const draft = this.workspace.drafts.openSessionDraft({ worktreeRequested: true }, projectRoot)
     // Always branch off the project root, even when the source was itself inside
     // a worktree whose checkout the draft would otherwise inherit.
-    draft.moveTo(folderLocation(checkoutPlace(draft.run), {
+    // A new chat has no repository to branch.
+    const place = checkoutPlace(draft.run)
+    if (!place) return
+    draft.moveTo(folderLocation(place, {
       newWorktree: { baseBranch: null },
-      project: projectHome(draft.run),
+      project: projectHome(draft.run) ?? undefined,
     }))
     // The move reads the checkout; wait for it as the old explicit read did.
     await this.workspace.config.pendingSessionStartTarget(draft.id)
@@ -360,7 +364,7 @@ export class SessionOpening {
 
       session.run.location = chooseStart(session.run.location, {
         kind: 'worktree',
-        path: result.gitContext.worktreePath ?? workingPlace(session.run).path,
+        path: result.gitContext.worktreePath ?? workingPlace(session.run)?.path ?? '',
         branch: result.gitContext.branch ?? '',
         git: result.gitContext,
       })
@@ -832,7 +836,8 @@ export class SessionOpening {
           if (taskFolder && standsInForPlainMember) restoredSession.run.location = workInStandIn(restoredSession.run.location, taskFolder.primaryPath)
           this.workspace.lifecycle.recomputeChangedFiles(tabId)
           const gitContext = gitCheckoutFromState(identity, worktreePath)
-          restoredSession.run.location = adoptGit(restoredSession.run.location, workingPlace(restoredSession.run), gitContext)
+          const restoredPlace = workingPlace(restoredSession.run)
+          if (restoredPlace) restoredSession.run.location = adoptGit(restoredSession.run.location, restoredPlace, gitContext)
           if (gitContext) restoredSession.readOnlyReason = null
           await this.workspace.environment.registerEnvironment(this.workspace, tabId, worktreePath ?? workingDirectory, gitContext)
           if (!currentResumeTarget()) return
@@ -840,7 +845,7 @@ export class SessionOpening {
           // The identity read above already answers whether a worktree is still
           // there: a checkout means it is, null means its branch is gone.
           if (worktreePath && !gitContext) {
-            restoredSession.run.location = adoptGit(restoredSession.run.location, workingPlace(restoredSession.run), null)
+            if (restoredPlace) restoredSession.run.location = adoptGit(restoredSession.run.location, restoredPlace, null)
             restoredSession.readOnlyReason = 'This session is read-only because its worktree no longer exists.'
           } else {
             environmentRefresh = this.workspace.environment.refreshEnvironment(this.workspace, { sourceId: tabId, level: 'full', force: false })
@@ -1011,15 +1016,15 @@ export class SessionOpening {
    *  picker: moving there is a dispatch the person confirms on Send. */
   moveToRunOnHost(run: RunConfig): void {
     const place = checkoutPlace(run)
-    const directory = checkoutGit(run)?.repoRoot ?? place.path
-    if (!directory || directory === '~') return
+    const directory = place && (checkoutGit(run)?.repoRoot ?? place.path)
     // A chat has no checkout to follow: any host that is up can run it.
-    if (isChat(directory)) {
+    if (!place || isChat(directory)) {
       const host = this.runOnHosts.find((candidate) => candidate.online)
       if (!host) return
-      run.location = folderLocation({ serverId: host.serverId, path: NEW_CHAT_DIRECTORY })
+      run.location = newChatLocation(host.serverId)
       return
     }
+    if (!directory || directory === '~') return
     const choice = chooseRunOnHost(
       projectsStore.checkoutsOf(projectsStore.projectKeyFor(place.serverId, directory)),
       this.runOnHosts,

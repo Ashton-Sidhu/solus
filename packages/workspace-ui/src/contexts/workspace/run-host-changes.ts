@@ -9,7 +9,7 @@ import { isHostOffline } from '../../components/input/lib/run-host-row'
 import { serversStore } from '../connections/servers.store.svelte'
 import { sessionListStore } from './session-list.store.svelte'
 import { RUNNER_NOT_HERE_READ_ONLY_REASON } from './machine-references'
-import { checkoutGit, checkoutPlace, openFolder, pendingClone, runHost, workingPlace } from './run-location'
+import { checkoutGit, checkoutPlace, newChatLocation, openFolder, pendingClone, runHost, workingPlace } from './run-location'
 
 /** What the run host changes read and call on the workspace. */
 export interface RunHostWorkspace extends RunOnWorkspace {
@@ -64,6 +64,7 @@ const registryDeps: RunHostDeps = {
     const clone = pendingClone({ location })
     if (clone) return clone.repoKey
     const folder = checkoutPlace({ location })
+    if (!folder) return null
     return repoKeyForPath(serversStore.projectIdentitiesFor(folder.serverId), checkoutGit({ location })?.repoRoot ?? folder.path)
   },
   repository: syncRepository,
@@ -261,7 +262,8 @@ export class RunHostChanges {
     const session = this.workspace.sessionFor(tabId)
     const runningServerId = session ? this.deps.runningServerFor(session.id) : null
     if (!session || !runningServerId || runningServerId === this.deps.resolveId(runHost(session.run))) return
-    this.change(tabId, openFolder(session.run.location, { serverId: runningServerId, path: workingPlace(session.run).path }, { keepProject: true }))
+    const working = workingPlace(session.run)
+    this.change(tabId, working ? openFolder(session.run.location, { serverId: runningServerId, path: working.path }, { keepProject: true }) : newChatLocation(runningServerId))
   }
 
   /** A status card of the run host changed: its sync card, or a turn's setup card with a `sync` step. */
@@ -299,7 +301,7 @@ export class RunHostChanges {
       return
     }
     if (!meta.cwd) return
-    if (workingPlace(session.run).path === meta.cwd) return
+    if (workingPlace(session.run)?.path === meta.cwd) return
     session.run.location = openFolder(session.run.location, { serverId: runHost(session.run), path: meta.cwd }, { keepProject: true })
     this.refreshRunEnvironment(tabId)
   }

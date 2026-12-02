@@ -4,7 +4,7 @@ import { materializeSessionTranscript } from './session-transcript'
 import { startupTranscript } from './startup-transcript'
 import type { PersistedTabs } from './tab-persistence'
 import type { WorkspaceContext } from './workspace.context.svelte'
-import { checkoutGit, checkoutPlace, runHost } from './run-location'
+import { checkoutGit, runDirectoryName, runHost } from './run-location'
 
 /** Seed the selected conversation during component setup, before its first
  * render. No metadata requests, live watch, or secondary store loads belong here. */
@@ -13,7 +13,7 @@ export function materializeStartupTranscript(ctx: WorkspaceContext, snapshot: Pe
   const saved = snapshot.tabs.find((tab) => tab.tabId === tabId)
   const session = ctx.sessionFor(tabId)
   if (!saved?.agentSessionId || !saved.provider || saved.pendingFork || !session) return
-  const displayCwd = checkoutPlace(session.run).path
+  const displayCwd = runDirectoryName(session.run)
   const loadPath = checkoutGit(saved)?.worktreePath || displayCwd
   const request = {
     sessionId: saved.sessionId || saved.agentSessionId,
