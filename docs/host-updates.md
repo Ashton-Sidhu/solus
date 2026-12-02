@@ -27,8 +27,11 @@ without one.
 
 While a host restarts, the clients cannot reach it. The step then reads
 **Reconnecting**, and the host map does not show the host as a problem.
-When the host reports the expected running version, the update step reads
-**Confirming** with that version until the supervisor reports the result.
+The update is done when the host answers on the version it installs. The
+supervisor reports its result while the new server starts, before clients
+reconnect, so a client does not wait for that report: `settledHostUpdate` in
+`packages/client-core/src/server-update-steps.ts` reads the running version,
+and every surface on desktop, web, and mobile uses it.
 
 Desktop and web read update status when the connection comes back. While an
 update is active and the host is connected, they read it again every five

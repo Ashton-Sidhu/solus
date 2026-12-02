@@ -3,7 +3,7 @@ import { createSubscriber, SvelteMap, SvelteSet } from 'svelte/reactivity'
 import { serverConnections } from '@solus/client-core/server-connections'
 import { subscribeAllHosts } from '@solus/client-core/host-events'
 import { hostCatalog } from '@solus/client-core/host-catalog'
-import { serverUpdateProgress } from '@solus/client-core/server-update-steps'
+import { serverUpdateProgress, settledHostUpdate } from '@solus/client-core/server-update-steps'
 import type { HostUpdateStatus } from '@solus/contracts/host-update-types'
 import type { SolusAPI } from '@solus/contracts/host-api'
 import type { SetupAgent } from '@solus/contracts/types'
@@ -78,6 +78,7 @@ export class HostUpdatesStore {
   }
 
   private saveStatus(serverId: string, status: HostUpdateStatus): void {
+    status = settledHostUpdate(status)
     if (this.connections.connectionFor(serverId)?.target.uplink?.hasManagedCompute) status = asCloudStatus(status)
     this.statuses.set(serverId, status)
     const operation = status.serverUpdate?.operation
@@ -181,11 +182,7 @@ export class HostUpdatesStore {
     const operation = this.operations.get(serverId)
     if (!isServerUpdateActive(operation)) return null
     this.observeReadiness()
-    return serverUpdateProgress(
-      operation,
-      this.connections.readinessFor(serverId).readiness === 'ready',
-      this.statuses.get(serverId)?.currentVersion,
-    )
+    return serverUpdateProgress(operation, this.connections.readinessFor(serverId).readiness === 'ready')
   }
 
   providerUpdatesFor(serverId: string) { return this.hostUpdateFor(serverId)?.providers ?? [] }

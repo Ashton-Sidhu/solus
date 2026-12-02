@@ -181,7 +181,7 @@ test('restart progress survives disconnect and settles only from the new host sn
   expect(f.store.hostUpdateFor('host')?.currentVersion).toBe('2.0.0')
 })
 
-test('a missed update event cannot leave restart progress on the host map', async () => {
+test('the first matching version clears update progress without a completion event', async () => {
   jest.useFakeTimers()
   try {
     const f = await fixture()
@@ -197,8 +197,8 @@ test('a missed update event cannot leave restart progress on the host map', asyn
       if (reads === 1) throw new Error('Status request timed out')
       return {
         ...installable(null),
-        currentVersion: operation.version,
-        serverUpdate: { supported: true, reason: null, operation: { ...operation, phase: reads === 2 ? 'restarting' : 'succeeded' } },
+        currentVersion: reads === 2 ? '1.0.0' : operation.version,
+        serverUpdate: { supported: true, reason: null, operation },
       }
     })
     jest.advanceTimersByTime(10_000)
@@ -212,12 +212,13 @@ test('a missed update event cannot leave restart progress on the host map', asyn
     jest.advanceTimersByTime(5_000)
     expect(reads).toBe(2)
     await f.store.load('host')
-    expect(f.store.progressFor('host')?.current).toBe('Confirming 2.0.0')
+    expect(f.store.progressFor('host')?.current).toBe('Restarting')
 
     jest.advanceTimersByTime(5_000)
     expect(reads).toBe(3)
     await f.store.load('host')
     expect(f.store.operations.get('host')?.phase).toBe('succeeded')
+    expect(f.store.hostUpdateFor('host')?.serverUpdate?.operation?.phase).toBe('succeeded')
     expect(f.store.progressFor('host')).toBeNull()
     jest.advanceTimersByTime(10_000)
     expect(reads).toBe(3)

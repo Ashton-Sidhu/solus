@@ -1,4 +1,5 @@
 import { isServerUpdateActive, type ServerUpdateOperation } from '@solus/contracts/server-update'
+import type { HostUpdateStatus } from '@solus/contracts/host-update-types'
 
 export type ServerUpdateStepState = 'done' | 'current' | 'pending'
 
@@ -28,29 +29,35 @@ const STEPS = [
 ] as const
 
 /**
+ * The host's answer as every client reads it. A host that answers on the version
+ * its update installs has finished that update, even when the supervisor's
+ * result has not reached this client: it is sent while the new server starts,
+ * before any client is connected again.
+ */
+export function settledHostUpdate(status: HostUpdateStatus): HostUpdateStatus {
+  const serverUpdate = status.serverUpdate
+  const operation = serverUpdate?.operation
+  if (!serverUpdate || !operation || !isServerUpdateActive(operation) || status.currentVersion !== operation.version) return status
+  return { ...status, serverUpdate: { ...serverUpdate, operation: { ...operation, phase: 'succeeded', progress: undefined } } }
+}
+
+/**
  * The steps of an update that runs, in the order the host supervisor does them:
  * download (and verify), wait until no work runs, then restart on the new version.
  * Null when the update has ended: the caller shows its result instead.
  * `connected` is false while this client cannot reach the host, which is
- * normal during the restart. The running version confirms that the new server
- * answered while the supervisor still checks its startup.
+ * normal during the restart.
  */
-export function serverUpdateProgress(
-  operation: ServerUpdateOperation | null | undefined,
-  connected: boolean,
-  currentVersion?: string,
-): ServerUpdateProgress | null {
+export function serverUpdateProgress(operation: ServerUpdateOperation | null | undefined, connected: boolean): ServerUpdateProgress | null {
   if (!operation || !isServerUpdateActive(operation)) return null
   const index = STEPS.findIndex((step) => step.phase === operation.phase)
   const steps = STEPS.map((step, at): ServerUpdateStep => ({ key: step.key, label: step.label, state: at < index ? 'done' : at === index ? 'current' : 'pending' }))
   const downloadPercent = operation.phase === 'downloading' && operation.progress !== undefined ? Math.round(operation.progress * 100) : null
-  const isConfirming = connected && operation.phase === 'restarting' && currentVersion === operation.version
-  const stepFraction = operation.phase === 'downloading' ? operation.progress ?? 0
-    : operation.phase === 'restarting' && (!connected || isConfirming) ? 0.5 : 0
+  const stepFraction = operation.phase === 'downloading' ? operation.progress ?? 0 : operation.phase === 'restarting' && !connected ? 0.5 : 0
   return {
     version: operation.version,
     steps,
-    current: isConfirming ? `Confirming ${operation.version}` : currentText(operation, connected, downloadPercent),
+    current: currentText(operation, connected, downloadPercent),
     fraction: Math.min(1, (index + stepFraction) / STEPS.length),
     downloadPercent,
   }

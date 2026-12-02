@@ -11,7 +11,7 @@ import {
   providerOperationText,
   providerUpdateManagementText,
 } from "@solus/client-core/provider-update-text";
-import { serverUpdateProgress, serverUpdateStepLine } from "@solus/client-core/server-update-steps";
+import { serverUpdateProgress, serverUpdateStepLine, settledHostUpdate } from "@solus/client-core/server-update-steps";
 import { isProviderUpdateActive, type ProviderUpdateStatus } from "@solus/contracts/host-update-types";
 import type { ProjectConfig } from "@solus/contracts/types";
 import { CODEBASE_NAMING_MODES } from "@solus/contracts/codebases";
@@ -36,7 +36,7 @@ import { ProjectCodebases } from "./ProjectCodebases";
 import { solus } from "./runtime";
 import { useHostSettingsRead } from "./use-host-settings-read";
 
-const loadUpdate = (api: HostApi) => api.hostUpdateStatus();
+const loadUpdate = (api: HostApi) => api.hostUpdateStatus().then(settledHostUpdate);
 function HostMaintenance({ id, label }: { id: string; label: string }) {
   const state = useHostSettingsRead(id, loadUpdate, "host.updateStatusChanged");
   const { run, busy } = useSettingsAction(state.refresh);
@@ -47,7 +47,7 @@ function HostMaintenance({ id, label }: { id: string; label: string }) {
     !isCloud && !updateLock && solus.connections.may(id, "host.admin"),
   );
   const operation = state.data?.serverUpdate?.operation ?? null;
-  const updateProgress = serverUpdateProgress(operation, true, state.data?.currentVersion);
+  const updateProgress = serverUpdateProgress(operation, true);
   // A result is news only for an update this page saw run; an old one stays in the note.
   const seenRunning = useRef(new Set<string>());
   if (operation && updateProgress) seenRunning.current.add(operation.operationId);

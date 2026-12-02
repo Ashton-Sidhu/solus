@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import type { ServerUpdateOperation } from '@solus/contracts/server-update'
-import { serverUpdateProgress, serverUpdateStepLine } from '@solus/client-core/server-update-steps'
+import type { HostUpdateStatus } from '@solus/contracts/host-update-types'
+import { serverUpdateProgress, serverUpdateStepLine, settledHostUpdate } from '@solus/client-core/server-update-steps'
 
 const operation = (phase: ServerUpdateOperation['phase'], progress?: number): ServerUpdateOperation =>
   ({ operationId: '00000000-0000-4000-8000-000000000001', version: '0.43.0', phase, progress })
@@ -37,12 +38,18 @@ test('an update that ended has no steps: its result is shown instead', () => {
   for (const phase of ['succeeded', 'failed', 'cancelled'] as const) expect(serverUpdateProgress(operation(phase), true)).toBeNull()
   expect(serverUpdateProgress(null, true)).toBeNull()
 })
-test('the expected running version confirms the restart while the update result is pending', () => {
+test('a host that answers on the version its update installs has finished that update', () => {
   const restarting = operation('restarting')
-  expect(serverUpdateProgress(restarting, true, '0.0.0')?.current).toBe('Restarting')
-  expect(serverUpdateProgress(restarting, false, restarting.version)?.current).toBe('Reconnecting')
-  const confirming = serverUpdateProgress(restarting, true, restarting.version)
-  expect(confirming?.current).toBe(`Confirming ${restarting.version}`)
-  expect(confirming?.fraction).toBe(serverUpdateProgress(restarting, false)?.fraction)
-  expect(serverUpdateProgress(operation('failed'), true, restarting.version)).toBeNull()
+  const status = (currentVersion: string, op: ServerUpdateOperation): HostUpdateStatus => ({
+    currentVersion, install: 'managed', remediation: null, releaseUrl: null, check: { kind: 'idle', reason: null }, providers: [],
+    serverUpdate: { supported: true, reason: null, operation: op },
+  })
+  // The supervisor's result was sent before this client reconnected: the running version alone ends the update.
+  const settled = settledHostUpdate(status(restarting.version, restarting))
+  expect(settled.serverUpdate?.operation?.phase).toBe('succeeded')
+  expect(serverUpdateProgress(settled.serverUpdate?.operation, true)).toBeNull()
+  // The old version still runs: the restart has not happened yet.
+  expect(settledHostUpdate(status('0.0.0', restarting)).serverUpdate?.operation?.phase).toBe('restarting')
+  // A result the host already reported stands, even on the expected version.
+  expect(settledHostUpdate(status(restarting.version, operation('failed'))).serverUpdate?.operation?.phase).toBe('failed')
 })
