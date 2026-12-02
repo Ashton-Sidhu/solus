@@ -1141,3 +1141,95 @@ on its host capture cards in the shared phone and tablet thread feed. It keeps
 the T3 draft attachment store and media player. The selected Solus host
 validates the capture and stages it in the thread's upload folder before the
 native composer stores the local preview and upload reference.
+
+## Public T3 Code partial import through 2026-12-02
+
+Compared public main `0353e276be35d8ab1a84d0d009db8c5bb7388cdd` with
+`620cf4770d992d642f822a13dc2539c2605a3500` over `SOURCE_PATHS`, including
+previous partial imports. Prepared the changes against Solus main
+`0c440095e60f4d5ebd0561bab8d37244636d258a`. The full import base stays at
+`620cf4770d992d642f822a13dc2539c2605a3500`. The full source merge preview
+reported 296 conflicts before resolving the selected changes. The preview
+excluded the combined workspace and app manifests and the lockfile.
+
+- Both workspace layouts use the registered `ThreadRouteScreen` for saved
+  sessions and drafts. Its `ThreadComposer` keeps the command menu closed
+  in Markdown code, including an open fence (#46750, #47161). Outside code,
+  the shared menu still uses the scoped file, pull request, and session
+  queries. Editing a queued prompt keeps its final skill as a chip (#47322).
+  `beginHostQueuedRunEdit` uses the shared `beginQueuedRunEdit`, and
+  `sessionQueueChange` still checks the revision and keeps the original
+  host files. A run that starts during an untouched edit clears the edit.
+- The thread, issue comment, and scheduled-task composers use T3's shared
+  dictation focus handoff (#47246). It moves screen reader focus to Finish
+  when recording opens and back to the microphone when it closes. The
+  recording controller and issue draft and post handlers still use their
+  current scope. The registered issue detail calls `issuesComment` and keeps
+  the draft and audience when the post fails.
+- `IncomingShareProvider` passes the Android item's file name to the
+  registered draft route when a share has both a photo and another file
+  (#47147). `useDraftShareImport` uses T3's existing draft import and retry
+  handlers. The selected host still stages the files through the existing
+  upload registry and admits the first prompt.
+- The native Markdown dependency is now T3's `1.2.0-t3.20` archive
+  (#46892). The shared selection-copy handler adds composer context
+  to the native clipboard while keeping rich text. A newer clipboard entry
+  takes precedence. The conversation feed also keeps a Codex follow-up
+  label as text (#47369), accepts leading plus signs and decimal points
+  in SVG dimensions (#47098), and uses the updated shell work-log parser
+  (#45342, #47493). File and attachment previews still use the selected
+  host's authorized `readProjectFile` and signed `assetCreateUrl` reads.
+- The thread Git menu keeps accented letters and vowel signs together
+  when it shortens a branch name (#47096). The shared picker still reads
+  `worktreeBranches` and checks the selected checkout before changing
+  branches. The registered session review uses the shared file visibility
+  hook without rebuilding the ordered file list on fold (#47128). The
+  updated Pierre parser keeps exact paths in mode-only diffs (#47084).
+  Review still loads the patch for the selected session or PR through the
+  existing scoped adapters. Thread list search and the command palette no
+  longer highlight ignored commit SHA substrings (#47507). Archive still
+  reads scoped snapshots and restores with `listActions.unarchiveThread`
+  and the personal archive operation.
+
+Solus resolutions:
+
+- The registered saved-session and draft model sheets use the existing
+  Solus model options store. They send the chosen effort to
+  `ConversationController.updateRun` for the next prompt and keep queued
+  choices with their edit revision. The shared picker now writes its own
+  model memory only at Save, and only for callers that restore from it
+  (#47229). The Solus picker has no separate device-wide write.
+- Android keeps the selected clipboard item from the paste event, the
+  Solus clipboard label, external link preservation, and the line-count
+  threshold for long text. The native Markdown archive remains unmodified.
+
+Remaining work:
+
+- The Stop confirmation in upstream `ThreadRouteScreen` (#45111) uses an
+  interruptible `RunId` and passes it to the host. The Solus route calls
+  `ConversationController.stop` through `useThreadScreenData`. The typed
+  `HostApi.stopSession(sessionId)` cannot reject a confirmation for a turn
+  that has already ended. It needs a target turn or setup revision before
+  the mobile route can use that confirmation.
+- The upstream project recovery and thread move (#47234) use
+  `threads.moveWorkspace` from the thread route. The Solus route has no
+  scoped operation to move a saved session to a different project with
+  its checkout, codebase membership, and permissions checked together.
+- `usePullRequestList` uses `prListProjects` results with counts on each
+  scoped row. It has no separate T3 line count cache to patch (#47381).
+  The mounted Android app connects through the Solus host registry, so
+  the T3 connection driver priority change (#46848) still needs a check
+  against the saved Solus routes. Earlier native dependency, connection,
+  queue attachment binding, and linked-session gaps remain as listed
+  above. The wider translation and workspace updates remain pending.
+
+The frozen root and mobile installs passed. Focused mobile tests passed
+255 cases per platform configuration and the shared package tests passed
+245 cases. Ten host test files passed on SQLite. The iOS composer harness
+passed. Fixtures covered saved and first reads, scope changes, refused
+host operations, and interrupted share and queue edits. The type check
+reported the same 63 mobile diagnostics as before the import and the
+same client-core `device-upstream.ts` error as clean captured main.
+Expo exported production Hermes bundles for iOS and Android and both
+identifiers are `sh.solus.mobile`. Device interaction and Android native
+compilation were outside this check.

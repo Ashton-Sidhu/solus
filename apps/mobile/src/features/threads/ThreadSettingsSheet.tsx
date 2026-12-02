@@ -633,6 +633,10 @@ function ThreadSettingsSessionProvider(
         return false;
       }
       void Haptics.selectionAsync();
+      if (props.restoreSelection && !props.isolateModelOptions) {
+        const { instanceId, model, options } = pendingModel.selection;
+        rememberModelOptions(instanceId, model, options ?? []);
+      }
       props.onSelectModel(pendingModel);
       if (pendingPrompt !== null && pendingPrompt !== props.prompt) {
         props.onPromptChange(pendingPrompt);
@@ -669,9 +673,6 @@ function ThreadSettingsSessionProvider(
       return;
     }
     if (pendingModel) {
-      if (!props.isolateModelOptions) {
-        rememberModelOptions(pendingModel.selection.instanceId, pendingModel.selection.model, next);
-      }
       setPendingModel({
         ...pendingModel,
         selection: { ...pendingModel.selection, options: next },
