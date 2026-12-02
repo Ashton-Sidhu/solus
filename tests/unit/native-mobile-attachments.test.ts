@@ -294,6 +294,46 @@ describe('native send while an attachment uploads', () => {
     [...controller.model.items.values()].flatMap((item) => (item.kind === 'user' ? [item.text] : []))
   const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve() }
 
+  test('editing a staged photo keeps the original through failure and sends the replacement after retry', async () => {
+    const { api, controller, uploads } = await uploadingConversation()
+    const attaching = controller.attach([photo])
+    await settle()
+    expect(uploads).toHaveLength(1)
+    uploads[0]!.resolve('/h/original.jpg')
+    await attaching
+    const original = controller.attachments[0]!
+    const edited = { ...photo, name: 'annotated.png', mimeType: 'image/png' }
+
+    const failing = controller.replaceDraftImage(original.id, edited, () => true)
+    void failing.catch(() => {})
+    await settle()
+    expect(uploads).toHaveLength(2)
+    expect(controller.attachments[0]).toBe(original)
+    uploads[1]!.reject(new Error('Upload interrupted'))
+    await expect(failing).rejects.toThrow("Upload interrupted")
+    expect(controller.attachments).toEqual([original])
+
+    let current = true
+    const stale = controller.replaceDraftImage(original.id, edited, () => current)
+    void stale.catch(() => {})
+    await settle()
+    expect(uploads).toHaveLength(3)
+    current = false
+    uploads[2]!.resolve('/h/annotated.png')
+    await expect(stale).rejects.toThrow("The draft changed")
+    expect(controller.attachments).toEqual([original])
+
+    const saving = controller.replaceDraftImage(original.id, edited, () => true)
+    await settle()
+    expect(uploads).toHaveLength(4)
+    uploads[3]!.resolve('/h/annotated.png')
+    await saving
+    expect(controller.attachments).toMatchObject([{ id: original.id, name: 'annotated.png', mimeType: 'image/png' }])
+    await controller.send('Check this')
+    const [, options] = api.callsOf('prompt')[0] as [IpcContext, PromptOptions]
+    expect(options.imageAttachmentRefs).toEqual([{ name: 'annotated.png', mimeType: 'image/png', hostPath: '/h/annotated.png' }])
+  })
+
   test('starts up to three uploads together and keeps the selection order when they land', async () => {
     const { controller, uploads } = await uploadingConversation()
     const files = ['first', 'second', 'third', 'fourth'].map(name => ({ ...photo, name: `${name}.jpg` }))

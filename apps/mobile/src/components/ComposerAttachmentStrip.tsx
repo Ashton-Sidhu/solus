@@ -38,11 +38,17 @@ import {
   useComposerAttachmentUploadState,
 } from "../state/composer-attachment-uploads";
 
+interface AnnotateImageAction {
+  canEdit(attachment: DraftComposerAttachment): boolean;
+  open(attachment: DraftComposerAttachment): void;
+}
+
 export interface ComposerAttachmentStripProps {
   readonly onRetryHostAttachment?: (attachmentId: string) => void;
   readonly environmentId?: EnvironmentId;
   readonly attachments: ReadonlyArray<DraftComposerAttachment>;
   readonly onRemove: (imageId: string) => void;
+  readonly annotateImage?: AnnotateImageAction;
   readonly onPressPreview?: (source: FilePreviewSource) => void;
   readonly onPressVideo?: (
     attachment: DraftComposerFileAttachment,
@@ -65,6 +71,7 @@ type ComposerAttachmentThumbnailProps = {
   readonly size: number;
   readonly borderRadius: number;
   readonly compact?: boolean;
+  readonly annotateImage?: AnnotateImageAction;
   readonly onPressPreview?: (source: FilePreviewSource) => void;
   readonly onPressVideo?: (
     attachment: DraftComposerFileAttachment,
@@ -147,9 +154,17 @@ export function ComposerAttachmentThumbnail(props: ComposerAttachmentThumbnailPr
   const percent = progress === undefined ? undefined : Math.floor(progress * 100);
   const isUploading =
     failure === undefined && (hostUploading || (upload !== undefined && upload.status !== "ready"));
+  const annotateImage = isUploading || failure ? undefined : props.annotateImage;
   return (
     <View style={{ width: props.size, height: props.size }}>
-      <ComposerAttachmentContent {...props} showsProgress={isUploading} />
+      <ComposerAttachmentContent {...props} annotateImage={annotateImage} showsProgress={isUploading} />
+      {annotateImage?.canEdit(props.attachment) && !props.compact ? (
+        <Pressable accessibilityRole="button" accessibilityLabel={gt("Annotate {name}", { name: props.attachment.name })}
+          hitSlop={8} onPress={() => annotateImage.open(props.attachment)}
+          className="absolute bottom-1 left-1 size-6 items-center justify-center rounded-full bg-black/70">
+          <SymbolView name="pencil" size={13} tintColor="#ffffff" />
+        </Pressable>
+      ) : null}
       {failure !== undefined ? (
         <View
           pointerEvents="none"
@@ -229,6 +244,7 @@ function ComposerImageAttachment(
   props: ComposerAttachmentThumbnailProps & {
     readonly attachment: DraftComposerImageAttachment;
     readonly showsProgress: boolean;
+    readonly originalAttachment: DraftComposerAttachment;
   },
 ) {
   const gt = useGT();
@@ -245,12 +261,20 @@ function ComposerImageAttachment(
     settledUri !== previewUri &&
     loadedDraftImage(attachment.id)?.uri !== previewUri;
   const sourceIdentifier = `draft-image:${attachment.id}`;
+  const annotate = props.annotateImage?.canEdit(props.originalAttachment)
+    ? () => props.annotateImage?.open(props.originalAttachment)
+    : undefined;
   return (
     <PresentationSource identifier={sourceIdentifier}>
       <Pressable
         accessibilityRole="imagebutton"
         accessibilityLabel={gt("Open {name}", { name: attachment.name })}
         disabled={!props.onPressPreview}
+        onLongPress={annotate}
+        accessibilityActions={annotate ? [{ name: "annotate", label: gt("Annotate") }] : undefined}
+        onAccessibilityAction={(event) => {
+          if (event.nativeEvent.actionName === "annotate") annotate?.();
+        }}
         onPress={() =>
           props.onPressPreview?.(
             withGallery(
@@ -299,6 +323,7 @@ function ComposerAttachmentContent(
     return (
       <ComposerImageAttachment
         {...props}
+        originalAttachment={attachment}
         attachment={
           attachment.type === "image"
             ? attachment
@@ -430,6 +455,7 @@ export function ComposerAttachmentStrip(props: ComposerAttachmentStripProps) {
                 attachment={attachment}
                 size={size}
                 borderRadius={radius}
+                annotateImage={props.annotateImage}
                 onPressPreview={props.onPressPreview}
                 onPressVideo={props.onPressVideo}
                 onPressDocument={attachment.uploadFailure === undefined ? props.onPressDocument : undefined}

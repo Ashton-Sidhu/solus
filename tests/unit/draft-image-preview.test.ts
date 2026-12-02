@@ -24,14 +24,19 @@ test('draft image annotation saves and closes in one click each', async () => {
     return path
   }
   try {
-    const button = component('<script>let { children, ref = $bindable(null), variant, size, ...props } = $props();</script><button type="button" bind:this={ref} {...props}>{@render children?.()}</button>', 'button')
+    const button = component('<script>let { children, ref = $bindable(null), variant, size, type = "button", ...props } = $props();</script><button {type} bind:this={ref} {...props}>{@render children?.()}</button>', 'button')
     const toggle = component('<script>let { children, pressed = $bindable(false), size, ...props } = $props();</script><button type="button" aria-pressed={pressed} onclick={() => (pressed = !pressed)} {...props}>{@render children?.()}</button>', 'toggle')
     const icon = component('<svg></svg>', 'icon')
     const drawing = join(directory, 'drawing.mjs')
     writeFileSync(drawing, `
       export class DraftImageDrawing {
         hasMarks = false;
-        start() { this.hasMarks = true; }
+        start(event, tool) { this.tool = tool; this.hasMarks = true; }
+        addLabel(point, text) {
+          if (!text.trim()) return;
+          this.hasMarks = true;
+          document.body.dataset.label = text;
+        }
         move() {}
         end() {}
         undo() { this.hasMarks = false; }
@@ -46,7 +51,7 @@ test('draft image annotation saves and closes in one click each', async () => {
         import Toggle from ${JSON.stringify(toggle)};
         import Icon from ${JSON.stringify(icon)};
         import { DraftImageDrawing } from ${JSON.stringify(drawing)};
-        const ChevronLeft = Icon, ChevronRight = Icon, Eraser = Icon, Pencil = Icon, Undo2 = Icon, X = Icon;
+        const ArrowUpRight = Icon, Type = Icon, ChevronLeft = Icon, ChevronRight = Icon, Eraser = Icon, Pencil = Icon, Undo2 = Icon, X = Icon;
       `)
     const preview = component(source, 'preview')
     const runner = join(directory, 'test.mjs')
@@ -63,7 +68,10 @@ test('draft image annotation saves and closes in one click each', async () => {
       const byLabel = (label) => document.querySelector('[aria-label="' + label + '"]');
       const byText = (text) => [...document.querySelectorAll('button')].find((el) => el.textContent.trim().startsWith(text));
       const loadImage = () => document.querySelector('img').dispatchEvent(new Event('load'));
-      const draw = () => document.querySelector('canvas').dispatchEvent(new Event('pointerdown', { bubbles: true }));
+      const draw = () => document.querySelector('canvas[aria-label]').dispatchEvent(
+        new dom.window.MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 10, clientY: 25 }),
+      );
+      const press = (element, key) => element.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
 
       async function open(props) {
         const calls = { saves: 0, closes: 0 };
@@ -106,6 +114,32 @@ test('draft image annotation saves and closes in one click each', async () => {
         assert.equal(byText('Done'), undefined);
         assert.ok(byText('Annotate'));
         assert.deepEqual(calls, { saves: 0, closes: 0 });
+        await unmount(app);
+      }
+
+      // The label input owns tool keys, Enter commits the label, and Escape cancels a pending label.
+      {
+        const { app, calls } = await open({});
+        byText('Annotate').click(); await settle();
+        press(document.querySelector('dialog'), 't'); await settle();
+        draw(); await settle();
+        const labelInput = byLabel('Image label');
+        assert.equal(document.activeElement, labelInput);
+        press(labelInput, 'a'); await settle();
+        assert.equal(byLabel('Text (T)').getAttribute('aria-pressed'), 'true');
+        press(labelInput, 'Enter'); await settle();
+        assert.equal(calls.saves, 0);
+        press(labelInput, 'Escape'); await settle();
+        assert.equal(byLabel('Image label'), null);
+        assert.equal(calls.closes, 0);
+        draw(); await settle();
+        const input = byLabel('Image label');
+        input.value = 'Check this';
+        input.dispatchEvent(new Event('input', { bubbles: true })); await settle();
+        input.form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); await settle();
+        assert.equal(document.body.dataset.label, 'Check this');
+        byText('Done').click(); await settle();
+        assert.deepEqual(calls, { saves: 1, closes: 1 });
         await unmount(app);
       }
 

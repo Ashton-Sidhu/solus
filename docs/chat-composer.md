@@ -58,16 +58,20 @@ previewed even when the Linux file picker supplies a generic or ambiguous
 file type. Desktop and web show MDX as source. Native mobile also offers a
 Markdown view.
 
-On desktop and web, open an image in your draft. The preview shows the image
-name and its position among the draft's images. Use the arrows or the Left and
-Right arrow keys to go to the other images. Select the pencil, **Draw on
-image**, under the image. The image stays in place, and a toolbar opens above
-it: **Draw** (D), **Erase** (E), a stroke color, **Undo** (Cmd/Ctrl+Z), and
-**Done** (Enter). Select **Done** to save the edited PNG to the draft. The
-preview then shows the edited image. Press Escape, select the pencil again, or
-select **×** to discard your marks and keep the original. When you have marks,
-the arrows are disabled. If the edit cannot be saved, the original stays in the
-draft and you can try again.
+On desktop and web, open an image in your draft and select **Annotate** (D).
+The toolbar has **Draw** (D), **Arrow** (A), **Text** (T), **Erase** (E), a
+color palette, and **Undo** (Cmd/Ctrl+Z). Drag to draw an arrow. To add a
+label, click its location, enter text, and press Enter. Press Escape while
+entering a label to discard that label.
+
+On mobile, select the pencil on an image tile or touch and hold the tile
+to open the editor. Drag to draw an arrow or tap the image to place a text
+label. Select **Add label** to keep the label.
+
+Select **Done** to replace the draft image with a PNG that includes the
+marks at the original pixel size. **Cancel** discards the marks. If the
+save fails, the draft keeps the original image and the editor keeps the
+marks so you can try again.
 
 In the desktop composer, select **Add → Attach folder…** when the session
 runs on this machine. The attachment shares the folder path with the agent.
