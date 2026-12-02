@@ -503,7 +503,8 @@ export class OpenProjectStore {
         cloneUrl,
         name: this.projectName ?? undefined,
         destination,
-        protocol: this.protocol,
+        // Let the host retry an inferred GitHub HTTPS clone over SSH.
+        protocol: !this.chosenProtocol && cloneUrl.startsWith('https://github.com/') ? undefined : this.protocol,
         clean: options.clean,
       })
       // The dialog was reopened (and possibly rebound) while this ran; the

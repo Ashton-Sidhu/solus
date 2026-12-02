@@ -645,17 +645,16 @@ export function registerSetupHandlers(server: SolusServer, deps: SetupHandlerDep
     const { cloneUrl, name, destination, protocol, clean, credential: rawCredential, partialClone } = setupCloneProjectSchema.parse(request)
     const credential = coerceDelegatedCredential(rawCredential)
     const parsed = validateCloneUrl(cloneUrl)
-    const selectedProtocol = coerceCloneProtocol(protocol)
     // A member clones from their own home: over HTTPS, with their own connection.
     const actsAsMember = !currentIdentity().isHost
-    const cloneUrls = credential || actsAsMember
-      ? [applyCloneProtocol(parsed.cloneUrl, 'https')]
-      : selectedProtocol
-      ? [applyCloneProtocol(parsed.cloneUrl, selectedProtocol)]
-      : [
-          applyCloneProtocol(parsed.cloneUrl, 'ssh'),
-          applyCloneProtocol(parsed.cloneUrl, 'https'),
-        ]
+    const selectedProtocol = credential || actsAsMember ? 'https' : protocol
+    // GitHub HTTPS URLs start with HTTPS in automatic mode. The existing
+    // SSH-first order still applies to the other automatic requests.
+    const githubHttpsFirst = !selectedProtocol
+      && /^https:\/\/github\.com(?::443)?\//i.test(parsed.cloneUrl)
+      && cloneRepoKey(parsed.cloneUrl) !== null
+    const firstProtocol = selectedProtocol ?? (githubHttpsFirst ? 'https' : 'ssh')
+    const retryProtocol = selectedProtocol ? null : (githubHttpsFirst ? 'ssh' : 'https')
     const step: SetupStreamStep = 'clone'
 
     return runExclusive(step, async () => {
@@ -678,13 +677,9 @@ export function registerSetupHandlers(server: SolusServer, deps: SetupHandlerDep
 
       const parent = dirname(targetPath)
       await mkdir(parent, { recursive: true })
-      let auth: CloneAuth | null = null
-      // A GitHub clone over HTTPS that had no token to offer: on a host that
-      // clones with the account's connection, that is the likely cause.
-      let githubAttemptWithoutToken = false
-
-      for (const [index, attemptUrl] of cloneUrls.entries()) {
-        const isHttps = attemptUrl.startsWith('https://')
+      const cloneWith = async (attemptProtocol: CloneProtocol): Promise<CloneAuth> => {
+        const attemptUrl = applyCloneProtocol(parsed.cloneUrl, attemptProtocol)
+        const isHttps = attemptProtocol === 'https'
         const attemptParts = parseCloneUrlParts(attemptUrl)
         const isGithubHttps = isHttps && attemptParts?.host.toLowerCase() === 'github.com'
         const token = credential ?? (
@@ -692,9 +687,8 @@ export function registerSetupHandlers(server: SolusServer, deps: SetupHandlerDep
             ? await safeLoadGithubToken(loadStoredGithubToken)
             : null
         )
-        if (isGithubHttps && !token) githubAttemptWithoutToken = true
         try {
-          auth = await attemptClone({
+          return await attemptClone({
             step,
             attemptUrl,
             parent,
@@ -705,34 +699,40 @@ export function registerSetupHandlers(server: SolusServer, deps: SetupHandlerDep
             spawnProcess,
             emitStatus,
             emitLog,
-            emitFailureStatus: index === cloneUrls.length - 1,
             progress,
           })
-          break
-        } catch (err) {
-          const hasFallback = index < cloneUrls.length - 1
-          if (!hasFallback) {
-            // Name only a partial checkout this clone created, so `clean` can
-            // never delete a folder the user already owned.
-            if (!targetExistedBeforeClone && existsSync(targetPath)) {
-              lastFailedCloneDestination = targetPath
-            }
-            if (githubAttemptWithoutToken && usesAccountIntegration()) throw new GithubConnectionRequiredError()
-            throw err
+        } catch (error) {
+          if (isGithubHttps && !githubHttpsFirst && !token && usesAccountIntegration()) {
+            throw new GithubConnectionRequiredError()
           }
-
-          try {
-            await prepareDestinationForCloneRetry(targetPath, targetExistedBeforeClone)
-          } catch (cleanupErr) {
-            const error = cleanupErr instanceof Error ? cleanupErr.message : String(cleanupErr)
-            emitStatus({ step, status: 'failed', error })
-            throw cleanupErr
-          }
-          emitLog({ step, line: 'SSH clone failed; trying HTTPS.' })
+          throw error
         }
       }
 
-      if (!auth) throw new Error('Clone failed without an authentication result.')
+      let auth: CloneAuth
+      try {
+        auth = await cloneWith(firstProtocol).catch(async (error: Error) => {
+          if (!retryProtocol || progress?.signal.aborted || (githubHttpsFirst && !isGithubHttpsAuthFailure(error))) throw error
+          await prepareDestinationForCloneRetry(targetPath, targetExistedBeforeClone, firstProtocol, retryProtocol)
+          emitLog({ step, line: `${firstProtocol.toUpperCase()} clone failed; trying ${retryProtocol.toUpperCase()}.` })
+          try {
+            return await cloneWith(retryProtocol)
+          } catch (retryError) {
+            if (!githubHttpsFirst) throw retryError
+            const detail = retryError instanceof Error ? retryError.message : String(retryError)
+            throw new Error(`HTTPS clone failed:\n${error.message}\n\nSSH clone failed:\n${detail}`)
+          }
+        })
+      } catch (error) {
+        // Name only a partial checkout this clone created, so `clean` can
+        // never delete a folder the user already owned.
+        if (!targetExistedBeforeClone && existsSync(targetPath)) {
+          lastFailedCloneDestination = targetPath
+        }
+        emitStatus({ step, status: 'failed', error: error instanceof Error ? error.message : String(error) })
+        throw error
+      }
+
       lastFailedCloneDestination = null
       return { path: targetPath, projectKey: await registerProject(targetPath), auth }
     })
@@ -892,10 +892,6 @@ function requireDispatchDevice(deviceId: string | undefined): string {
   return deviceId
 }
 
-function coerceCloneProtocol(value: CloneProtocol | undefined): CloneProtocol | undefined {
-  return value
-}
-
 function coerceDelegatedCredential(value: GithubDelegatedCredential | undefined): GithubDelegatedCredential | undefined {
   if (!value) return undefined
   const { accessToken, login } = value
@@ -985,6 +981,15 @@ async function safeLoadGithubToken(
   }
 }
 
+class SetupProcessExitError extends Error {}
+
+/** GitHub can return 404 for a private repo or a missing repo. Require a sign of rejected or missing credentials. */
+function isGithubHttpsAuthFailure(error: Error): boolean {
+  if (!(error instanceof SetupProcessExitError)) return false
+  return /^fatal: (?:Authentication failed for |could not read (?:Username|Password) for |unable to access .+: The requested URL returned error: 401$)/im.test(error.message)
+    || /^remote: (?:Invalid username or token\.|Password authentication is not supported for Git operations\.)/im.test(error.message)
+}
+
 async function attemptClone(opts: {
   step: SetupStreamStep
   attemptUrl: string
@@ -996,12 +1001,11 @@ async function attemptClone(opts: {
   spawnProcess: SpawnProcess
   emitStatus(event: SetupStatusEvent): void
   emitLog(event: SetupLogEvent): void
-  emitFailureStatus: boolean
   progress?: RepositoryProgress
 }): Promise<CloneAuth> {
   const {
     step, attemptUrl, parent, targetPath, isHttps, token, partialClone,
-    spawnProcess, emitStatus, emitLog, emitFailureStatus, progress,
+    spawnProcess, emitStatus, emitLog, progress,
   } = opts
   const cloneArgs = partialClone ? PARTIAL_CLONE_ARGS : []
   const auth = gitCommandAuth({ isHttps, token: token?.accessToken ?? null })
@@ -1021,7 +1025,7 @@ async function attemptClone(opts: {
     emitStatus,
     emitLog,
     cwd: parent,
-    emitFailureStatus,
+    emitFailureStatus: false,
     env: auth.env,
     progress,
   })
@@ -1038,10 +1042,15 @@ async function assertEmptyDestination(target: string): Promise<void> {
 }
 
 /**
- * SSH fallback may remove only a destination that this clone created. An
- * existing empty folder can be reused only if SSH left it empty.
+ * A retry may remove only a destination that this clone created. An existing
+ * empty folder can be reused only if the first attempt left it empty.
  */
-async function prepareDestinationForCloneRetry(target: string, existedBeforeClone: boolean): Promise<void> {
+async function prepareDestinationForCloneRetry(
+  target: string,
+  existedBeforeClone: boolean,
+  attempted: CloneProtocol,
+  next: CloneProtocol,
+): Promise<void> {
   if (!existsSync(target)) return
   if (!existedBeforeClone) {
     await rm(target, { recursive: true, force: true })
@@ -1050,7 +1059,7 @@ async function prepareDestinationForCloneRetry(target: string, existedBeforeClon
   const contents = await readdir(target)
   if (contents.length === 0) return
   throw new Error(
-    `SSH left files in ${target}. Solus didn’t remove them because the folder already existed; empty it before trying HTTPS.`,
+    `${attempted.toUpperCase()} left files in ${target}. The folder already existed. Empty it before trying ${next.toUpperCase()}.`,
   )
 }
 
@@ -1108,35 +1117,39 @@ async function runSetupProcess(opts: {
   child.stderr?.on('data', (chunk) => stderr.write(chunk))
 
   return await new Promise<SetupStepResult>((resolve, reject) => {
-    const finish = (status: 'done' | 'failed', error?: string) => {
+    const finish = (failure?: Error | { exitCode: number | null }) => {
       if (settled) return
       settled = true
       stdout.flush()
       stderr.flush()
+      let processError: Error | undefined
+      if (failure instanceof Error) {
+        processError = failure
+      } else if (failure) {
+        const detail = outputTail.length > 0 ? `:\n${outputTail.join('\n')}` : ''
+        processError = new SetupProcessExitError(`Exited with code ${failure.exitCode ?? 'unknown'}${detail}`)
+      }
+      const status = processError ? 'failed' : 'done'
+      const error = processError?.message
       if (status === 'done' || emitFailureStatus) {
         emitStatus(error ? { step, status, error } : { step, status })
       }
       const result: SetupStepResult = { step, status, error }
-      if (status === 'failed') reject(new Error(error ?? 'Setup step failed.'))
+      if (processError) reject(processError)
       else resolve(result)
     }
 
     child.once('error', (err) => {
-      finish('failed', err instanceof Error ? err.message : String(err))
+      finish(err instanceof Error ? err : new Error(String(err)))
     })
     child.once('close', (code, signal) => {
       if (signal) {
-        finish('failed', 'Setup step cancelled.')
-        return
-      }
-      if (code === 0) {
+        finish(new Error('Setup step cancelled.'))
+      } else if (code === 0) {
         const verificationError = verifySuccess?.()
-        if (verificationError) finish('failed', verificationError)
-        else finish('done')
-      }
-      else {
-        const detail = outputTail.length > 0 ? `:\n${outputTail.join('\n')}` : ''
-        finish('failed', `Exited with code ${code ?? 'unknown'}${detail}`)
+        finish(verificationError ? new Error(verificationError) : undefined)
+      } else {
+        finish({ exitCode: code })
       }
     })
   })
