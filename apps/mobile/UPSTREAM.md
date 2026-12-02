@@ -1141,3 +1141,14 @@ on its host capture cards in the shared phone and tablet thread feed. It keeps
 the T3 draft attachment store and media player. The selected Solus host
 validates the capture and stages it in the thread's upload folder before the
 native composer stores the local preview and upload reference.
+
+## Draft image annotations
+
+T3 Code [#45251](https://github.com/pingdotgg/t3code/pull/45251) adds
+arrows and text to its web image editor. The upstream phone and tablet
+composer has an image preview and no editor. For the requested Solus mobile
+support, the shared composer keeps tap-to-preview and adds an Annotate action
+on ready image tiles. The full-screen editor uses native controls and a
+local canvas to flatten marks at the draft image's original pixel size.
+The existing attachment preparation and host upload paths replace the
+image only after save succeeds. Cancel and failed saves keep the original.

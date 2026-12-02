@@ -221,6 +221,7 @@ import {
   releaseUnusedComposerAttachmentFiles,
   removeComposerDraftsForEnvironment,
   replaceComposerDraftAttachments,
+  replaceComposerDraftImage,
   resetComposerDraftsLoadState,
   restoreComposerDraftSnapshotState,
   restoreCloudComposerDrafts,
@@ -709,6 +710,41 @@ describe("mobile composer drafts", () => {
     expect(after.text).not.toContain("dropped.txt");
     expect(after.context?.records.map((record) => record.contextId)).toEqual([
       before.context?.records[0]?.contextId,
+    ]);
+  });
+
+  it("keeps the context chip bound to the flattened draft image", () => {
+    const key = "environment-1:annotate";
+    const original = {
+      type: "image" as const,
+      id: "image",
+      name: "capture.jpg",
+      mimeType: "image/jpeg",
+      sizeBytes: 123,
+      fileUri: "file:///capture.jpg",
+      previewUri: "file:///capture.jpg",
+    };
+    appendComposerDraftAttachments(key, [original], { appendReference: true });
+    const before = getComposerDraftSnapshot(key);
+    const edited = {
+      ...original,
+      id: "edited-image",
+      name: "capture.png",
+      mimeType: "image/png",
+      sizeBytes: 456,
+      fileUri: "file:///flattened/capture.png",
+      previewUri: "file:///flattened/capture.png",
+    };
+    expect(replaceComposerDraftImage(key, original, edited)).toBe(true);
+    expect(replaceComposerDraftImage(key, original, edited)).toBe(false);
+
+    const after = getComposerDraftSnapshot(key);
+    expect(after.attachments).toEqual([edited]);
+    expect(collectComposerContextReferences(after.text)).toMatchObject([
+      { contextId: before.context?.records[0]?.contextId, label: edited.name },
+    ]);
+    expect(after.context?.records).toMatchObject([
+      { attachmentId: edited.id, name: edited.name, mimeType: edited.mimeType, sizeBytes: edited.sizeBytes },
     ]);
   });
 

@@ -1,59 +1,134 @@
+export type DrawingTool = 'draw' | 'arrow' | 'text' | 'erase'
+
 interface Point {
   x: number
   y: number
 }
 
 interface Stroke {
+  kind: 'stroke'
   points: Point[]
   width: number
   color: string | null
 }
 
-/** The transparent canvas holds marks only. Erasing never affects the photo. */
-export class DraftImageDrawing {
-  private strokes: Stroke[] = []
-  private pointerId: number | null = null
+interface Arrow {
+  kind: 'arrow'
+  points: [Point, Point, Point, Point]
+  width: number
+  color: string
+}
 
-  constructor(private readonly canvas: HTMLCanvasElement) {}
+interface Label {
+  kind: 'label'
+  point: Point
+  text: string
+  size: number
+  width: number
+  color: string
+}
+
+type Mark = Stroke | Arrow | Label
+type Edit = Mark | { kind: 'remove'; mark: Arrow | Label }
+
+export class DraftImageDrawing {
+  private edits: Edit[] = []
+  private gesture: { pointerId: number; stroke: Stroke } | { pointerId: number; from: Point; color: string } | null = null
+
+  constructor(
+    private readonly canvas: HTMLCanvasElement,
+    private readonly preview: HTMLCanvasElement,
+  ) {}
 
   get hasMarks(): boolean {
-    return this.strokes.length > 0
+    return this.edits.length > 0
   }
 
-  start(event: PointerEvent, color: string | null): void {
-    if (this.pointerId !== null || event.button !== 0) return
+  get isDrawing(): boolean {
+    return this.gesture !== null
+  }
+
+  start(event: PointerEvent, tool: DrawingTool, color: string): void {
+    if (this.gesture || event.button !== 0 || tool === 'text') return
+    const point = this.point(event)
+    const scale = this.scale()
+    if (tool === 'erase') {
+      const hit = this.visibleMarks().findLast((mark) => this.hits(mark, point, 8 * scale))
+      if (hit?.kind === 'arrow' || hit?.kind === 'label') {
+        this.edits.push({ kind: 'remove', mark: hit })
+        this.repaint()
+        return
+      }
+    }
     this.canvas.setPointerCapture(event.pointerId)
-    this.pointerId = event.pointerId
-    const bounds = this.canvas.getBoundingClientRect()
-    const point = this.point(event, bounds)
-    const stroke = { color, width: (color ? 4 : 16) * this.canvas.width / bounds.width, points: [point] }
-    this.strokes.push(stroke)
-    this.paint(stroke, point, point)
+    if (tool === 'arrow') {
+      this.gesture = { pointerId: event.pointerId, from: point, color }
+      return
+    }
+    const stroke: Stroke = {
+      kind: 'stroke', color: tool === 'erase' ? null : color, width: (tool === 'erase' ? 16 : 4) * scale,
+      points: [point],
+    }
+    this.gesture = { pointerId: event.pointerId, stroke }
+    this.edits.push(stroke)
+    this.paintSegment(stroke, point, point)
   }
 
   move(event: PointerEvent): void {
-    if (this.pointerId !== event.pointerId) return
-    const stroke = this.strokes[this.strokes.length - 1]
-    const point = this.point(event, this.canvas.getBoundingClientRect())
-    this.paint(stroke, stroke.points[stroke.points.length - 1], point)
-    stroke.points.push(point)
+    const gesture = this.gesture
+    if (gesture?.pointerId !== event.pointerId) return
+    const point = this.point(event)
+    if ('stroke' in gesture) {
+      const { stroke } = gesture
+      this.paintSegment(stroke, stroke.points[stroke.points.length - 1], point)
+      stroke.points.push(point)
+    } else {
+      const context = this.clear(this.preview)
+      const arrow = this.arrow(gesture.from, point, gesture.color)
+      if (context && arrow) this.paintArrow(context, arrow)
+    }
   }
 
   end(event: PointerEvent): void {
-    if (this.pointerId === event.pointerId) this.pointerId = null
+    const gesture = this.gesture
+    if (gesture?.pointerId !== event.pointerId) return
+    if ('stroke' in gesture) {
+      if (event.type === 'pointerup') this.move(event)
+    } else {
+      this.clear(this.preview)
+      const context = this.canvas.getContext('2d')
+      const arrow = event.type === 'pointerup' && this.arrow(gesture.from, this.point(event), gesture.color)
+      if (context && arrow) {
+        this.edits.push(arrow)
+        this.paintArrow(context, arrow)
+      }
+    }
+    this.gesture = null
+  }
+
+  addLabel(event: Pick<PointerEvent, 'clientX' | 'clientY'>, value: string, color: string): void {
+    const context = this.canvas.getContext('2d')
+    const text = value.trim()
+    if (!context || !text) return
+    const size = 20 * this.scale()
+    const point = this.point(event)
+    const padding = Math.min(size * 0.2, this.canvas.width / 4, this.canvas.height / 4)
+    context.font = `600 ${size}px sans-serif`
+    const width = Math.min(context.measureText(text).width, this.canvas.width - padding * 2)
+    point.x = Math.max(padding, Math.min(point.x, this.canvas.width - width - padding))
+    point.y = Math.max(padding, Math.min(point.y, this.canvas.height - size - padding))
+    const label: Label = { kind: 'label', point, text, size, width, color }
+    this.edits.push(label)
+    this.paintLabel(context, label)
   }
 
   undo(): void {
-    this.pointerId = null
-    this.strokes.pop()
-    this.canvas.getContext('2d')?.clearRect(0, 0, this.canvas.width, this.canvas.height)
-    for (const stroke of this.strokes) {
-      let previous = stroke.points[0]
-      for (const point of stroke.points) {
-        this.paint(stroke, previous, point)
-        previous = point
-      }
-    }
+    const isArrowDraft = this.gesture && 'from' in this.gesture
+    this.gesture = null
+    this.clear(this.preview)
+    if (isArrowDraft) return
+    this.edits.pop()
+    this.repaint()
   }
 
   async flatten(image: HTMLImageElement): Promise<Blob> {
@@ -62,7 +137,7 @@ export class DraftImageDrawing {
     output.height = this.canvas.height
     const context = output.getContext('2d')
     if (!context) throw new Error('Could not edit this image.')
-    context.drawImage(image, 0, 0)
+    context.drawImage(image, 0, 0, output.width, output.height)
     context.drawImage(this.canvas, 0, 0)
     return new Promise((resolve, reject) => {
       output.toBlob((blob) => {
@@ -72,14 +147,105 @@ export class DraftImageDrawing {
     })
   }
 
-  private point(event: PointerEvent, bounds: DOMRect): Point {
-    return {
-      x: (event.clientX - bounds.left) * this.canvas.width / bounds.width,
-      y: (event.clientY - bounds.top) * this.canvas.height / bounds.height,
+  private clear(canvas: HTMLCanvasElement): CanvasRenderingContext2D | null {
+    const context = canvas.getContext('2d')
+    context?.clearRect(0, 0, canvas.width, canvas.height)
+    return context
+  }
+
+  private visibleMarks(): Mark[] {
+    const removed = new Set(this.edits.flatMap((edit) => edit.kind === 'remove' ? [edit.mark] : []))
+    return this.edits.filter((edit): edit is Mark => edit.kind !== 'remove' &&
+      (edit.kind === 'stroke' || !removed.has(edit)))
+  }
+
+  private repaint(): void {
+    const context = this.clear(this.canvas)
+    if (!context) return
+    for (const mark of this.visibleMarks()) {
+      if (mark.kind === 'label') this.paintLabel(context, mark)
+      else if (mark.kind === 'arrow') this.paintArrow(context, mark)
+      else {
+        let previous = mark.points[0]
+        for (const point of mark.points) {
+          this.paintSegment(mark, previous, point)
+          previous = point
+        }
+      }
     }
   }
 
-  private paint(stroke: Stroke, from: Point, to: Point): void {
+  private scale(): number {
+    return this.canvas.width / this.canvas.getBoundingClientRect().width
+  }
+
+  private point(event: Pick<PointerEvent, 'clientX' | 'clientY'>): Point {
+    const bounds = this.canvas.getBoundingClientRect()
+    return {
+      x: Math.max(0, Math.min(this.canvas.width, (event.clientX - bounds.left) * this.canvas.width / bounds.width)),
+      y: Math.max(0, Math.min(this.canvas.height, (event.clientY - bounds.top) * this.canvas.height / bounds.height)),
+    }
+  }
+
+  private arrow(from: Point, to: Point, color: string): Arrow | null {
+    const scale = this.scale()
+    const distance = Math.hypot(to.x - from.x, to.y - from.y)
+    if (distance < 6 * scale) return null
+    const angle = Math.atan2(to.y - from.y, to.x - from.x)
+    const length = Math.min(16 * scale, distance / 2)
+    const wing = (offset: number) => ({
+      x: to.x - length * Math.cos(angle + offset),
+      y: to.y - length * Math.sin(angle + offset),
+    })
+    return { kind: 'arrow', color, width: 4 * scale, points: [from, to, wing(-Math.PI / 6), wing(Math.PI / 6)] }
+  }
+
+  private arrowPath(context: CanvasRenderingContext2D, arrow: Arrow): void {
+    const [from, tip, left, right] = arrow.points
+    context.beginPath()
+    context.moveTo(from.x, from.y)
+    context.lineTo(tip.x, tip.y)
+    context.moveTo(left.x, left.y)
+    context.lineTo(tip.x, tip.y)
+    context.lineTo(right.x, right.y)
+  }
+
+  private hits(mark: Mark, point: Point, tolerance: number): boolean {
+    if (mark.kind === 'stroke') return false
+    if (mark.kind === 'label') {
+      return point.x >= mark.point.x - tolerance && point.x <= mark.point.x + mark.width + tolerance &&
+        point.y >= mark.point.y - tolerance && point.y <= mark.point.y + mark.size + tolerance
+    }
+    const context = this.canvas.getContext('2d')
+    if (!context) return false
+    this.arrowPath(context, mark)
+    context.lineWidth = mark.width + tolerance * 2
+    return context.isPointInStroke(point.x, point.y)
+  }
+
+  private paintArrow(context: CanvasRenderingContext2D, arrow: Arrow): void {
+    context.globalCompositeOperation = 'source-over'
+    context.lineCap = 'round'
+    context.lineJoin = 'round'
+    context.lineWidth = arrow.width
+    context.strokeStyle = arrow.color
+    this.arrowPath(context, arrow)
+    context.stroke()
+  }
+
+  private paintLabel(context: CanvasRenderingContext2D, label: Label): void {
+    context.globalCompositeOperation = 'source-over'
+    context.font = `600 ${label.size}px sans-serif`
+    context.textBaseline = 'top'
+    context.lineJoin = 'round'
+    context.lineWidth = label.size * 0.15
+    context.strokeStyle = label.color === '#000000' ? '#ffffff' : '#111111'
+    context.fillStyle = label.color
+    context.strokeText(label.text, label.point.x, label.point.y, label.width)
+    context.fillText(label.text, label.point.x, label.point.y, label.width)
+  }
+
+  private paintSegment(stroke: Stroke, from: Point, to: Point): void {
     const context = this.canvas.getContext('2d')
     if (!context) return
     context.globalCompositeOperation = stroke.color ? 'source-over' : 'destination-out'

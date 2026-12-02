@@ -1,3 +1,6 @@
+import { DraftImageEditor } from "./DraftImageEditor";
+import { useDraftImageEdit, type SaveHostDraftImage } from "./useDraftImageEdit";
+import { useHostQueryScope } from "../../state/host-query-scope";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import type { ComposerTextPaste } from "../../native/T3ComposerEditor.types";
@@ -184,6 +187,7 @@ export interface ThreadComposerProps {
   readonly onPickDraftFiles: () => Promise<void>;
   readonly onNativePasteImages: (uris: ReadonlyArray<string>, onPreviewReady: () => void) => Promise<boolean>;
   readonly onNativePasteText: (paste: ComposerTextPaste) => Promise<void>;
+  readonly onSaveHostDraftImage?: SaveHostDraftImage;
   readonly onRetryHostAttachment?: (attachmentId: string) => void;
   readonly onRemoveDraftImage: (imageId: string) => void;
   readonly onStopThread: () => void;
@@ -551,6 +555,22 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     }
   };
 
+  const imageEdit = useDraftImageEdit({
+    draftKey: composerDraftKey,
+    scope: useHostQueryScope(props.environmentId),
+    hostMedia: props.hostMedia,
+    saveHostImage: props.onSaveHostDraftImage,
+    onClose: closePreview,
+  });
+  const annotateImage = isSubmissionLocked ? undefined : {
+    canEdit: imageEdit.canEdit,
+    open: (attachment: Parameters<typeof imageEdit.open>[0]) => {
+      wasExpandedBeforePreviewRef.current = isFocused;
+      Keyboard.dismiss();
+      imageEdit.open(attachment);
+    },
+  };
+
   const onPressVideo = (attachment: DraftComposerFileAttachment, sourceIdentifier: string) => {
     wasExpandedBeforePreviewRef.current = isFocused;
     setPreviewFile(null);
@@ -570,6 +590,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     onEditorFocusChange?.(false);
   };
   const handleSend = async (followUp?: ActiveTurnComposerAction) => {
+    if (imageEdit.editorProps) return;
     if (isSubmissionLocked || sendBlockedReason !== null) return;
     // Wait for the image before sending the turn.
     if (nativeImageSubmit.deferSend(followUp)) return;
@@ -696,6 +717,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
             pendingImageUris={nativeImageSubmit.preparingImageUris}
             onRetryHostAttachment={isSubmissionLocked ? undefined : props.onRetryHostAttachment}
             onRemove={isSubmissionLocked ? () => undefined : props.onRemoveDraftImage}
+            annotateImage={annotateImage}
             onPressPreview={isSubmissionLocked ? undefined : onPressPreview}
             onPressVideo={isSubmissionLocked ? undefined : onPressVideo}
             onPressDocument={
@@ -1050,6 +1072,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                       borderRadius={8}
                       compact
                       onRetryHostAttachment={isSubmissionLocked ? undefined : props.onRetryHostAttachment}
+                      annotateImage={annotateImage}
                       onPressPreview={isSubmissionLocked ? undefined : onPressPreview}
                       onPressVideo={isSubmissionLocked ? undefined : onPressVideo}
                     />
@@ -1194,6 +1217,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
 
       <VideoPreviewModal source={previewVideo} onRequestClose={closePreview} />
       <FilePreviewModal source={previewFile} onRequestClose={closePreview} />
+      {imageEdit.editorProps ? <DraftImageEditor key={composerDraftKey} {...imageEdit.editorProps} /> : null}
     </Animated.View>
   );
 };

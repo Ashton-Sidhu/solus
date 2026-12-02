@@ -64,6 +64,7 @@ import { sessionFeed } from "./session-feed";
 import { scopedThreadKey } from "../lib/scopedEntities";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Alert } from "react-native";
+import { File } from "expo-file-system";
 import { KeyboardController } from "react-native-keyboard-controller";
 import { useNavigation } from "@react-navigation/native";
 import { CommandId, EnvironmentId, MessageId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
@@ -692,6 +693,27 @@ export function useThreadScreenData({
     }, "Could not paste images", onPreviewReady),
     onNativePasteText: async (paste) =>
       setComposerDraftText(composerKey, getComposerDraftSnapshot(composerKey).text + paste.text),
+    onSaveHostDraftImage: controller.mayDrive ? async (original, replacement, editorIsCurrent) => {
+      const isCurrent = () => editorIsCurrent() && connectionScope === hostQueryScope(hostId) &&
+        composerKey === currentDraftKey() && activeComposer.current === composerKey && controller.mayDrive;
+      const [file] = await takeComposerMedia([replacement], isCurrent);
+      if (!file) throw new Error("The draft changed. Open the image again to edit it.");
+      try {
+        if (edit) {
+          const [uploaded] = await controller.uploadPickedFiles([file]);
+          if (!isCurrent() || !uploaded) throw new Error("The draft changed. Open the image again to edit it.");
+          setEditUploads((files) => files.map((item) =>
+            item.id === original.id ? { ...uploaded, id: item.id, previewUri: file.uri } : item,
+          ));
+        } else {
+          await controller.replaceDraftImage(original.id, file, isCurrent);
+        }
+      } catch (error) {
+        const cache = new File(file.uri);
+        if (cache.exists) cache.delete();
+        throw error;
+      }
+    } : undefined,
     onRetryHostAttachment: (id: string) => { void controller.retryAttachment(id); },
     onRemoveDraftImage: (id) => {
       if (edit) {

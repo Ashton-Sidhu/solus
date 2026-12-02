@@ -1327,6 +1327,39 @@ export class ConversationController {
         !this.uploads.some((upload) => upload.id === id) && !this.failedUploads.has(id))))
   }
 
+  /** Upload first. A failed save leaves the original ready for the next turn. */
+  async replaceDraftImage(id: string, file: PickedFile, isCurrent: () => boolean): Promise<void> {
+    const io = this.deps.attachmentIo
+    const original = this.attachments.find((attachment) => attachment.id === id && attachment.kind === 'image')
+    const checkAccess = this.attachmentAccessCheck()
+    const checkCurrent = () => {
+      checkAccess()
+      if (!isCurrent() || !original || !this.attachments.includes(original)) {
+        throw new Error('The draft changed. Open the image again to edit it.')
+      }
+    }
+    checkCurrent()
+    if (!io) throw new Error('File uploads are unavailable.')
+    const problem = attachmentSizeProblem([file])
+    if (problem) throw new Error(problem)
+    const capabilities = this.deps.connection.facts.value('capabilities')
+    const uploaded = await uploadAttachment(file, {
+      api: this.deps.connection.api, ctx: this.uploadContext(),
+      serverUrl: this.deps.connection.transport.serverUrl, hostId: this.hostId, io,
+      checkAccess: checkCurrent, stage: true, uuid: this.deps.uuid,
+      streamImages: hasHostCapability(capabilities, 'attachStreamUpload') && hasHostCapability(capabilities, 'attachUpload'),
+    })
+    try {
+      checkCurrent()
+    } catch (error) {
+      void uploaded.pending?.discard().catch(() => {})
+      throw error
+    }
+    this.attachments = this.attachments.map((attachment) => attachment === original ? { ...uploaded, id } : attachment)
+    void original?.pending?.discard().catch(() => {})
+    this.flush(true)
+  }
+
   async retryAttachment(id: string): Promise<void> {
     const failed = this.failedUploads.get(id)
     if (!failed || !this.mayDrive || this.closed) return

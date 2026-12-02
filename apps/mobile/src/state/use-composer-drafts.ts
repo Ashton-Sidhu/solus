@@ -54,7 +54,7 @@ import {
   registerComposerAttachmentUnusedHandler,
   retainComposerAttachmentFileForPreview,
 } from "../lib/composerAttachmentPreviewRetention";
-import type { DraftComposerAttachment, FileBackedComposerAttachment } from "../lib/composerImages";
+import type { DraftComposerAttachment, DraftComposerImageAttachment, FileBackedComposerAttachment } from "../lib/composerImages";
 import { SerializedAsyncQueue } from "../lib/serialized-async-queue";
 import { appAtomRegistry } from "./atom-registry";
 import {
@@ -1556,6 +1556,37 @@ export function replaceComposerDraftAttachments(
   scheduleUnusedComposerAttachmentCleanup(
     previousAttachments.filter((attachment) => !retainedIds.has(attachment.id)),
   );
+}
+
+/** Keep the chip and attachment position. A new file ID prevents reuse of the old upload. */
+export function replaceComposerDraftImage(
+  draftKey: string,
+  original: DraftComposerAttachment,
+  replacement: DraftComposerImageAttachment,
+): boolean {
+  if (!getComposerDraftSnapshot(draftKey).attachments.includes(original)) return false;
+  updateComposerDrafts((current) => {
+    const draft = normalizeDraft(current[draftKey]);
+    const changed = new Map<ComposerContextId, ReturnType<typeof attachmentContextRecord>>();
+    const records = draft.context?.records.map((record) => {
+      if (!("attachmentId" in record) || record.attachmentId !== original.id) return record;
+      const next = attachmentContextRecord(replacement, record.contextId);
+      changed.set(record.contextId, next);
+      return next;
+    });
+    const text = changed.size === 0 ? draft.text : replaceComposerContextReferences(draft.text, (ref) => {
+      const record = changed.get(ref.contextId);
+      return record ? formatComposerContextReference(record) : ref.source;
+    });
+    return withComposerDraft(current, draftKey, {
+      ...draft,
+      text,
+      context: records && draft.context ? { ...draft.context, records } : draft.context,
+      attachments: draft.attachments.map((attachment) => attachment === original ? replacement : attachment),
+    });
+  });
+  scheduleUnusedComposerAttachmentCleanup([original]);
+  return true;
 }
 
 export function removeComposerDraftAttachment(draftKey: string, imageId: string): void {

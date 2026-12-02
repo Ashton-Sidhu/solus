@@ -1,3 +1,4 @@
+import type { SaveHostDraftImage } from "./useDraftImageEdit";
 import type { ProviderStartup } from "@solus/contracts/provider-startup";
 import { ChildThreadApprovals } from "./ChildThreadApprovals";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
@@ -327,6 +328,7 @@ export interface ThreadDetailScreenProps {
   readonly onPickDraftFiles: () => Promise<void>;
   readonly onNativePasteImages: (uris: ReadonlyArray<string>, onPreviewReady: () => void) => Promise<boolean>;
   readonly onNativePasteText: (paste: ComposerTextPaste) => Promise<void>;
+  readonly onSaveHostDraftImage?: SaveHostDraftImage;
   readonly onRetryHostAttachment?: (attachmentId: string) => void;
   readonly onRemoveDraftImage: (imageId: string) => void;
   readonly onStopBackgroundWork?: () => void;
@@ -2123,6 +2125,7 @@ function ThreadDetailBody(
                         onPickDraftFiles={props.onPickDraftFiles}
                         onNativePasteImages={props.onNativePasteImages}
                         onNativePasteText={props.onNativePasteText}
+                        onSaveHostDraftImage={props.onSaveHostDraftImage}
                         onRetryHostAttachment={props.onRetryHostAttachment}
                         onRemoveDraftImage={props.onRemoveDraftImage}
                         onStopThread={props.onStopThread}

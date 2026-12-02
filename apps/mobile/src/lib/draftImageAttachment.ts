@@ -1,0 +1,39 @@
+import { File, Paths } from "expo-file-system";
+import { PROVIDER_SEND_TURN_MAX_IMAGE_BYTES } from "@t3tools/contracts";
+import { msg } from "gt-react-native";
+import { m } from "../i18n/messages";
+import { estimateBase64ByteSize } from "./base64";
+import { ownedComposerImageAttachment, persistComposerAttachmentFile } from "./composerImages";
+import { resolveOwnedComposerAttachmentFileUri } from "./composerAttachmentFiles";
+import { uuidv4 } from "./uuid";
+
+export function canReadDraftImage(uri: string): boolean {
+  return /^(?:file:|content:|data:image\/)/i.test(uri);
+}
+
+export async function readDraftImage(uri: string, mimeType: string): Promise<string> {
+  if (/^data:image\/[\w.+-]+;base64,/i.test(uri)) return uri;
+  if (!/^(file|content):/i.test(uri)) throw new Error("Could not load the image.");
+  const localUri = resolveOwnedComposerAttachmentFileUri(uri, Paths.document.uri) ?? uri;
+  return `data:${mimeType};base64,${await new File(localUri).base64()}`;
+}
+
+export async function prepareEditedDraftImage(name: string, base64: string) {
+  const size = estimateBase64ByteSize(base64);
+  if (!base64.startsWith("iVBORw0KGgo") || !size) {
+    throw new Error(m(msg("Could not save the edited image.")));
+  }
+  const pngName = `${name.replace(/\.[^.]+$/, "")}.png`;
+  const temporary = new File(Paths.cache, `draft-image-${uuidv4()}.png`);
+  try {
+    if (size > PROVIDER_SEND_TURN_MAX_IMAGE_BYTES) {
+      throw new Error(m(msg("The edited image exceeds the 10 MB attachment limit.")));
+    }
+    temporary.create();
+    await temporary.write(base64, { encoding: "base64" });
+    const fileUri = await persistComposerAttachmentFile(temporary.uri, pngName, PROVIDER_SEND_TURN_MAX_IMAGE_BYTES);
+    return await ownedComposerImageAttachment({ fileUri, name: pngName, mimeType: "image/png" });
+  } finally {
+    if (temporary.exists) temporary.delete();
+  }
+}
