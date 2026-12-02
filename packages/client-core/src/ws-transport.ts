@@ -21,7 +21,7 @@ import { refreshHostSession } from './host-http'
 import type { DialError } from './host-diagnostics'
 import type { DialOutcome } from './host-supervisor'
 import { type HandshakeCredential, type SocketHandshake } from '@solus/contracts/uplink'
-import type { EventResume, RefusedFrame, RpcResultFrame, WelcomeFrame } from '@solus/contracts/host-socket'
+import { HOST_SOCKET_CLOSE, type EventResume, type RefusedFrame, type RpcResultFrame, type WelcomeFrame } from '@solus/contracts/host-socket'
 
 /** WebSocket transport shared by the browser client, the Electron renderer,
  *  and the native mobile client. It holds no DOM behavior: the browser
@@ -344,7 +344,7 @@ export class WsTransport {
       closed: (close) => {
         if (this.socket !== socket) return
         this.socket = null
-        if (close.welcomed) this.handleDrop(close.reason || String(close.code))
+        if (close.welcomed) this.handleDrop(close.reason || String(close.code), close.code === HOST_SOCKET_CLOSE.restarting)
         else this.handleDialError(close)
       },
       result: (result) => { if (this.socket === socket) this.handleResult(result) },
@@ -543,7 +543,8 @@ export class WsTransport {
     else this.pendingHostEvents.push(event)
   }
 
-  private handleDrop(reason: string): void {
+  /** The welcomed socket ended. `isRestart`: the host closed it to be replaced (`HOST_SOCKET_CLOSE.restarting`). */
+  private handleDrop(reason: string, isRestart = false): void {
     this.dialError = { message: reason, code: null, at: Date.now() }
     this.cancelPresentation()
     this.connectedGeneration += 1
@@ -553,7 +554,7 @@ export class WsTransport {
     this.requeueSentRequests()
     if (this.destroyed || this.blocked) return
     this.setStatus('reconnecting')
-    this.opts.onDialOutcome?.({ kind: 'dropped' })
+    this.opts.onDialOutcome?.({ kind: 'dropped', isRestart })
   }
 
   /** The socket did not open, or closed before the host answered the hello. */

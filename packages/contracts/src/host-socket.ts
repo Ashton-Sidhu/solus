@@ -27,8 +27,14 @@ const TEXT_FRAME_PART_UNITS = 16 * 1024
 /** Starts every part of a text frame but the last. No JSON object starts with a record separator. */
 export const TEXT_FRAME_PART_MARK = '\u001e'
 
-/** Close codes the host uses. 4000-4999 are free for applications (RFC 6455 §7.4.2). */
+/** Close codes the host uses: the registered `Service Restart`, and its own in 4000-4999, which are free for applications (RFC 6455 §7.4.2). */
 export const HOST_SOCKET_CLOSE = {
+  /**
+   * The host is stopping to be replaced (a Solus Cloud release): another process
+   * answers soon. The client dials again at once and keeps the host ready while it
+   * does (`HostSupervisor`), so a planned restart is not seen.
+   */
+  restarting: 1012,
   /** The host refused the hello; the `refused` frame before it says why. */
   refused: 4001,
   /** The host ended an admitted socket: its grant ended, or the host revoked it. */

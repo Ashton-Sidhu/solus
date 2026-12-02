@@ -16,7 +16,8 @@ import { UNREACHABLE_AFTER_MS, type LinkReadiness, type RefusedReason } from './
 /** How one dial ended — the only inputs the readiness machine accepts. */
 export type DialOutcome =
   | { kind: 'accepted'; recovered: boolean }
-  | { kind: 'dropped' }
+  /** `isRestart`: the host closed the socket to be replaced (`HOST_SOCKET_CLOSE.restarting`). */
+  | { kind: 'dropped'; isRestart?: boolean }
   | { kind: 'dial-failed' }
   | { kind: 'auth-blocked' }
   | { kind: 'identity-mismatch' }
@@ -34,6 +35,8 @@ export interface SupervisedTransport {
 const BASE_DELAY_MS = 1_000
 const MAX_DELAY_MS = 30_000
 const JITTER_FACTOR = 0.5
+/** A host that closed for a restart is dialed again within this, spread so its clients do not all dial at once. */
+export const RESTART_DIAL_JITTER_MS = 500
 
 export function ladderDelayMs(attempt: number, random: () => number = Math.random): number {
   const base = Math.min(MAX_DELAY_MS, BASE_DELAY_MS * 2 ** Math.max(0, attempt - 1))
@@ -59,6 +62,10 @@ export interface HostSupervisorOptions {
  * `checking` (never ready yet) or `reconnecting` for the grace, then
  * `unreachable`. The ladder keeps dialing while unreachable: it is a reading,
  * not a stop. A user retry restarts the grace.
+ *
+ * A host that closed a ready socket for a restart stays `ready` for the grace
+ * while it is dialed again at once: calls wait in the transport's queue, and no
+ * session loss is announced. Past the grace it is `unreachable`, as any drop.
  */
 export class HostSupervisor {
   readiness: LinkReadiness = 'checking'
@@ -74,6 +81,8 @@ export class HostSupervisor {
   sessionGeneration = 0
 
   private hasConnected = false
+  /** The host closed a ready socket for a restart, and has not answered since. */
+  private isHostRestarting = false
   private dialInFlight = false
   private started = false
   /** When the current grace began; null while ready. */
@@ -104,7 +113,8 @@ export class HostSupervisor {
     this.attempt = 0
     this.started = true
     this.clearRetryTimer()
-    this.beginGrace()
+    // A restart keeps the grace of its drop: a dial now does not hide the host longer.
+    if (!this.isHostRestarting) this.beginGrace()
     this.setReadiness(this.waitingReadiness())
     this.dial()
   }
@@ -115,6 +125,7 @@ export class HostSupervisor {
     switch (outcome.kind) {
       case 'accepted': {
         this.dialInFlight = false
+        this.isHostRestarting = false
         this.clearRetryTimer()
         this.clearGraceTimer()
         this.downSince = null
@@ -130,20 +141,16 @@ export class HostSupervisor {
         return
       }
       case 'dropped':
-      case 'dial-failed': {
+      case 'dial-failed':
         this.dialInFlight = false
-        if (this.readiness === 'ready') {
-          this.lastSeenAt = this.now()
-          this.beginGrace()
-        }
-        this.options.onSessionChange?.('lost')
-        this.scheduleNextDial()
+        if (outcome.kind === 'dropped' && outcome.isRestart && this.readiness === 'ready') this.awaitRestart()
+        else this.handleDown()
         return
-      }
       case 'auth-blocked':
       case 'identity-mismatch': {
         this.dialInFlight = false
         if (this.readiness === 'ready') this.lastSeenAt = this.now()
+        this.isHostRestarting = false
         this.refusedReason = outcome.kind === 'auth-blocked' ? 'auth' : 'identity-mismatch'
         this.options.onSessionChange?.('lost')
         this.clearRetryTimer()
@@ -160,7 +167,7 @@ export class HostSupervisor {
    *  otherwise only pulls the already-scheduled dial forward. */
   handleWakeSignal(signal: 'resume' | 'activation'): void {
     if (this.destroyed || this.refusedReason) return
-    if (this.readiness === 'ready') {
+    if (this.readiness === 'ready' && !this.isHostRestarting) {
       void this.options.transport.probe().catch(() => {
         // A failed probe is fresh evidence the network changed: dial anew.
         if (!this.destroyed && !this.refusedReason) this.dialNow()
@@ -193,10 +200,41 @@ export class HostSupervisor {
     this.options.transport.start()
   }
 
+  /** A socket dropped or a dial failed. Inside a restart the host stays ready, and its session is not yet lost. */
+  private handleDown(): void {
+    if (!this.isHostRestarting) {
+      if (this.readiness === 'ready') {
+        this.lastSeenAt = this.now()
+        this.beginGrace()
+      }
+      this.options.onSessionChange?.('lost')
+    }
+    this.scheduleNextDial()
+  }
+
+  /**
+   * The host closed a ready socket to be replaced: it stays ready, and is dialed
+   * again after a short jitter. The grace starts now; the ladder takes over if
+   * that dial fails.
+   */
+  private awaitRestart(): void {
+    this.isHostRestarting = true
+    this.lastSeenAt = this.now()
+    this.beginGrace()
+    this.clearRetryTimer()
+    const setTimeoutFn = this.options.setTimeoutFn ?? setTimeout
+    this.retryTimer = setTimeoutFn(() => {
+      this.retryTimer = null
+      if (this.destroyed || this.refusedReason) return
+      this.dial()
+    }, Math.round((this.options.random ?? Math.random)() * RESTART_DIAL_JITTER_MS))
+  }
+
   private scheduleNextDial(): void {
     if (this.retryTimer) return
     this.attempt += 1
-    this.setReadiness(this.isPastGrace() ? 'unreachable' : this.waitingReadiness())
+    if (this.isPastGrace()) this.endGrace()
+    else this.setReadiness(this.waitingReadiness())
     const setTimeoutFn = this.options.setTimeoutFn ?? setTimeout
     this.retryTimer = setTimeoutFn(() => {
       this.retryTimer = null
@@ -206,6 +244,7 @@ export class HostSupervisor {
   }
 
   private waitingReadiness(): LinkReadiness {
+    if (this.isHostRestarting) return 'ready'
     return this.hasConnected ? 'reconnecting' : 'checking'
   }
 
@@ -216,8 +255,17 @@ export class HostSupervisor {
     this.graceTimer = setTimeoutFn(() => {
       this.graceTimer = null
       if (this.destroyed) return
-      if (this.readiness === 'checking' || this.readiness === 'reconnecting') this.setReadiness('unreachable')
+      if (this.readiness === 'checking' || this.readiness === 'reconnecting' || this.isHostRestarting) this.endGrace()
     }, UNREACHABLE_AFTER_MS)
+  }
+
+  /** The grace ended with the host still down. A restart that took this long is a lost session too. */
+  private endGrace(): void {
+    if (this.isHostRestarting) {
+      this.isHostRestarting = false
+      this.options.onSessionChange?.('lost')
+    }
+    this.setReadiness('unreachable')
   }
 
   private isPastGrace(): boolean {
