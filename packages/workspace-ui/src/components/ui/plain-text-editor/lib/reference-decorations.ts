@@ -85,7 +85,7 @@ function appendTokenIcon(parent: HTMLElement, token: ReferenceToken): void {
   const icon = document.createElement("span");
   icon.className = "solus-token__icon";
   if (token.kind === "file") {
-    icon.innerHTML = resolveFileIcon(token.path).svg;
+    icon.innerHTML = resolveFileIcon(token.projectFolder ? `${token.path}/` : token.path).svg;
   } else if (token.kind !== "slash") {
     const iconName =
       token.kind === "login" ? "person" :

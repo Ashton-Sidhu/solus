@@ -100,7 +100,7 @@ function referenceIn(source: string): ReferenceToken | null {
  *  (`parseHTML` in `fileRefExtension`, `slashRefExtension`, `reference-node`). */
 function documentChip(copied: Document, token: ReferenceToken): Node {
   const readable = referenceCopyText(token);
-  if (token.kind === "file" || token.kind === "slash") {
+  if ((token.kind === "file" && !token.projectFolder) || token.kind === "slash") {
     const chip = copied.createElement("span");
     if (token.kind === "file") {
       chip.setAttribute("data-file-ref", token.path);

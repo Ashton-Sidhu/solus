@@ -1,10 +1,12 @@
 import { describe, expect, test } from 'bun:test'
-import type { Session } from '@solus/contracts/types'
+import type { ProjectEntry, Session } from '@solus/contracts/types'
 import {
   autocompleteSessionChangedFiles,
   resolveAutocompleteScope,
+  projectReferenceScope,
+  otherProjects,
 } from '@solus/workspace-ui/components/editor/autocomplete-scope'
-import { folderLocation } from '@solus/workspace-ui/contexts/workspace/run-location'
+import { dispatchTo, folderLocation, newChatLocation } from '@solus/workspace-ui/contexts/workspace/run-location'
 
 function workspace(sessions: Record<string, Partial<Session>>) {
   return {
@@ -145,4 +147,34 @@ describe('autocomplete scope', () => {
       autocompleteSessionChangedFiles({ 'session-1': currentSession }, 'tab-1'),
     ).toEqual([])
   })
+})
+
+test('a draft that copies a checkout looks for project references on its run host', () => {
+  const location = folderLocation({ serverId: 'source', path: '/code/app' })
+  expect(projectReferenceScope({ location })).toEqual({
+    serverId: 'source',
+    excludedPaths: ['/code/app'],
+  })
+  const clone = dispatchTo(location, 'runner', 'github.com/acme/app')
+  expect(projectReferenceScope({ location: clone })).toEqual({
+    serverId: 'runner',
+    excludedPaths: [],
+  })
+})
+
+test('projectless drafts use their run host and omit placeholders and the current folder', () => {
+  expect(projectReferenceScope({ location: newChatLocation('remote') })).toEqual({
+    serverId: 'remote',
+    excludedPaths: [],
+  })
+
+  const project = (path: string): ProjectEntry => ({
+    path, key: path, folderName: path, addedAt: '', lastUsedAt: '', repositoryKey: null,
+  })
+  expect(otherProjects([
+    project('C:/code/current'),
+    project('C:/code/other project'),
+    project('/data/solus-chats/scratch'),
+    project('~'),
+  ], ['c:/code/CURRENT/']).map(({ path }) => path)).toEqual(['C:/code/other project'])
 })

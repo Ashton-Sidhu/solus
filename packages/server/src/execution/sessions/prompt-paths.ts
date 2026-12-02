@@ -34,7 +34,8 @@ const QUOTED = /(@?)(["'`])((?:~\/|\/)[^"'`\n]*)\2/g
 /**
  * A path with no quotes: it starts the text or follows a space, a bracket, an
  * `@` (a mention), `=`, `:` or `,`. A `/` in the middle of a word (`src/a.ts`,
- * `https://host/a`) does not start a path.
+ * `https://host/a`) does not start a path. A composer project link encodes
+ * its root so the reference adds context without requesting attachment.
  */
 const BARE = /(^|[\s([<@=:,])((?:~\/|\/)[^\s"'`<>()[\]{}|*?]+)/g
 

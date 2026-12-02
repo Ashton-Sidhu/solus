@@ -1,6 +1,6 @@
 # What session searches read
 
-The `@` menu finds files. The `#` menu finds plans, docs, pull requests,
+The `@` menu finds files, projects, and MCP resources. The `#` menu finds plans, docs, pull requests,
 sessions, issues, automations, and hosts. Find files and Find in files search
 the files of a session. This page tells which folders and which host each one
 searches.
@@ -39,6 +39,13 @@ and merges the matches by fff's score (`packages/server/src/files/file-search.ts
 - A match in the working directory writes a path relative to it. A match in a
   different folder writes its absolute path, and its row shows
   `<folder>/<path in it>` (`FileMatch.label`).
+
+## `@` projects
+
+Type `@` and part of a project name to see up to five other projects on the run
+host. This applies to drafts and started sessions. Select a project to insert
+a reference to its absolute folder path. The reference adds context to the
+prompt. The session keeps its current workspace and file permissions.
 
 ## Find files and Find in files
 
@@ -83,7 +90,8 @@ directory's.
 
 ## Mobile
 
-The mobile `@` menu calls the same `searchFiles(query, roots)` through the
+The mobile `@` menu offers projects from the same run host as the draft or
+session. It calls the same `searchFiles(query, roots)` through the
 `searchFiles` adapter in `apps/mobile/src/solus/checkout-files.ts`, with the
 same folders: a started session's granted folders, or a draft's codebase roots
 on its host (`apps/mobile/src/solus/composer-folders.ts`;

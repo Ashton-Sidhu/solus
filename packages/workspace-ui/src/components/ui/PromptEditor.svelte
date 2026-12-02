@@ -9,6 +9,7 @@
     AgentId,
     PlanReference,
     PluginCommandsResult,
+    RunConfig,
     SessionReference,
     WorkReference,
   } from "@solus/contracts/types";
@@ -20,7 +21,9 @@
   import { UnifiedAutocompleteController } from "../editor/autocomplete.svelte";
   import { fleetStore } from "../fleet/fleet.store.svelte";
   import type { AutocompleteEditor } from "../editor/autocomplete-editor";
-  import { resolveAutocompleteScope } from "../editor/autocomplete-scope";
+  import { otherProjects, projectReferenceScope, resolveAutocompleteScope } from "../editor/autocomplete-scope";
+  import { projectMenuItem } from "../editor/unified-autocomplete/rows";
+  import { projectsStore } from "../../contexts/projects/projects.store.svelte";
   import { createReferenceNavigation } from "../editor/reference-navigation";
 
   import type { ComposerPaste } from "../input/lib/composer-clipboard";
@@ -43,6 +46,8 @@
     tabId?: string;
     /** Host selected for a run that may not have a tab yet. */
     serverId?: string;
+    /** The chat composer’s run for project lookup, which can differ from the file search host. */
+    projectReferenceRun?: RunConfig;
     /** Session whose changed files appear under "Open in this session". */
     sessionId?: string;
     /** Notified whenever the editor's plan/work/session references change. */
@@ -113,6 +118,7 @@
     otherFolders = [],
     tabId,
     serverId,
+    projectReferenceRun,
     sessionId,
     onRefsChange,
     onEmptyChange,
@@ -150,6 +156,11 @@
   const autocompleteScope = $derived(
     resolveAutocompleteScope(session, workingDirectory, tabId, serverId),
   );
+  const projectItems = $derived.by(() => {
+    if (!projectReferenceRun) return [];
+    const { serverId, excludedPaths } = projectReferenceScope(projectReferenceRun);
+    return otherProjects(projectsStore.projectsFor(serverId), excludedPaths).map(projectMenuItem);
+  });
   const referenceNavigation = createReferenceNavigation(session, {
     workingDirectory: () => workingDirectory,
     tabId: () => tabId,
@@ -183,6 +194,7 @@
     readOnly: () => readOnly,
     tabId: () => autocompleteScope.tabId,
     serverId: () => autocompleteScope.serverId,
+    projectItems: () => projectItems,
     sessionId: () => sessionId,
     workingDirectory: () => autocompleteScope.workingDirectory,
     codebaseId: () => codebaseOf(session.runFor(autocompleteScope.tabId)),

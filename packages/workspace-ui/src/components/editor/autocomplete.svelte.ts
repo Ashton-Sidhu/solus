@@ -1,7 +1,7 @@
 // Unified reference-autocomplete state machine, decoupled from any editor host.
 //
 // Three trigger characters and one index behind them: `/` is verbs, `@` is
-// files, `#` is every other noun in the workspace — plans, docs, pull requests,
+// files and projects, `#` is every other noun in the workspace — plans, docs, pull requests,
 // sessions, tasks, automations. Kind is a level you drill into, never a menu you
 // pick first, and drilling writes `#automations/` into the composer text rather
 // than into state, so undo, caret movement and selection work for free.
@@ -78,6 +78,8 @@ export interface AutocompleteDeps {
   /** Session whose changed files belong in "Open in this session". A draft or
    *  detached editor has no session and therefore no session-file group. */
   sessionId?: () => string | undefined;
+  /** Projects on the composer’s run host, ready to insert as folder references. */
+  projectItems?: () => MenuItem[];
   workingDirectory: () => string | undefined;
   /** The codebase of the composer's session: its MCP prompts and resources list in place of the project's. */
   codebaseId?: () => string | null | undefined;
@@ -360,6 +362,7 @@ export class UnifiedAutocompleteController {
       commands: this.#commandItems,
       mcpPrompts: this.#mcpPromptItems,
       openFiles: this.#openFileItems,
+      projects: trigger.char === "@" && trigger.query.trim() ? this.deps.projectItems?.() : undefined,
       worktreeFiles: this.#worktreeFileItems,
       worktreeFileCount: this.#fileTotal,
       mcpResources: this.#resourceItems,
@@ -431,6 +434,7 @@ export class UnifiedAutocompleteController {
       return atMenuFooter(
         this.#fileTotal,
         this.selectableRows.filter((row) => row.type === "item" && row.item.resource).length,
+        this.selectableRows.filter((row) => row.key.startsWith("projects:")).length,
       );
     const total = KINDS.reduce(
       (sum, kind) => sum + this.#byKind[kind.key].length,

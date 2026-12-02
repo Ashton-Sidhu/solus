@@ -1,8 +1,10 @@
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   matchComposerEnvironmentItems,
+  matchComposerProjectItems,
+  type ComposerProjectCandidate,
   matchComposerThreadItems,
   type ComposerThreadCandidate,
 } from "./composerThreadItems.ts";
@@ -197,4 +199,36 @@ describe("matchComposerEnvironmentItems", () => {
       }).map((item) => item.machine),
     ).toEqual(["cloud"]);
   });
+});
+
+it("offers another project as a folder on the composer host", () => {
+  const project: ComposerProjectCandidate = {
+    id: ProjectId.make("shared"),
+    environmentId,
+    title: "Shared Library",
+    workspaceRoot: "/work/Shared Code",
+  };
+  const current = { ...project, id: ProjectId.make("current") };
+  const projects = [
+    project,
+    current,
+    { ...project, environmentId: EnvironmentId.make("other") },
+    { ...project, id: ProjectId.make("archived"), archivedAt: "2026-10-01T00:00:00.000Z" },
+    { ...project, id: ProjectId.make("scratch"), isScratch: true as const },
+    { ...project, id: ProjectId.make("~"), workspaceRoot: "~" },
+  ];
+  const matches = (query: string) =>
+    matchComposerProjectItems({ projects, environmentId, currentProjectId: current.id, query });
+  expect(matches(" LIBRARY ")).toEqual([
+    {
+      id: "project:env-composer:shared",
+      type: "path",
+      path: "/work/Shared Code",
+      label: "Shared Library",
+      description: "/work/Shared Code",
+    },
+  ]);
+  expect(matches("shared code")).toEqual(matches("library"));
+  expect(matches("")).toEqual([]);
+  expect(matches("missing")).toEqual([]);
 });

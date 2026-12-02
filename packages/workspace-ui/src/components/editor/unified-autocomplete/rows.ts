@@ -7,6 +7,8 @@
  * the menu shows. Every zero-result state still produces a row, so no query,
  * however typed, can produce an empty popover.
  */
+import { hostPathBaseName } from "@solus/contracts/host-path";
+import type { ProjectEntry } from "@solus/contracts/types";
 import type { User } from "@solus/contracts/user";
 import type { IntegrationResource, IntegrationResourceTemplate } from "@solus/contracts/integration-types";
 import type { SlashCommand } from "../../input/slash-commands";
@@ -106,6 +108,7 @@ export interface RowInput {
   mcpPrompts?: MenuItem[];
   /** `@` channel, split into the two bands. */
   openFiles: MenuItem[];
+  projects?: MenuItem[];
   worktreeFiles: MenuItem[];
   /** Total files searchable, for the band's count hint. */
   worktreeFileCount: number | null;
@@ -135,6 +138,7 @@ const MAX_DRILLED = 8;
 const MAX_RECENT = 4;
 const MAX_LINKED = 5;
 const MAX_RESOURCES = 5;
+const MAX_PROJECTS = 5;
 
 function formatCount(n: number): string {
   return n.toLocaleString("en-US");
@@ -218,6 +222,20 @@ export function fileMenuItem(path: string, isDir: boolean, directoryPath?: strin
     monoMeta: true,
     token: { kind: "file", path, name },
     directoryPath,
+  };
+}
+
+/** A project row inserts a folder link and leaves the file search roots alone. */
+export function projectMenuItem({ folderName, path }: Pick<ProjectEntry, "folderName" | "path">): MenuItem {
+  return {
+    id: `project:${path}`,
+    title: folderName,
+    meta: path,
+    when: "",
+    icon: GLYPH.folder,
+    mono: false,
+    monoMeta: true,
+    token: { kind: "file", path, name: hostPathBaseName(path) || folderName, projectFolder: true },
   };
 }
 
@@ -306,6 +324,14 @@ function fileRows(input: RowInput): MenuRow[] {
       hint: "",
     });
     rows.push(...open.map((match) => itemRow(match, false, "open")));
+  }
+  const projectQuery = query.trim();
+  const projects = projectQuery ? rank(input.projects ?? [], projectQuery) : [];
+  if (projects.length > 0) {
+    rows.push(
+      { type: "label", key: "projects", label: "Projects", hint: bandHint(projects.length, MAX_PROJECTS) },
+      ...projects.slice(0, MAX_PROJECTS).map((match) => itemRow(match, false, "projects")),
+    );
   }
   if (worktree.length > 0) {
     rows.push({

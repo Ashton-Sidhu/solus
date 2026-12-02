@@ -944,6 +944,7 @@
         provider={activeProvider}
         tabId={targetTabId}
         serverId={run ? checkoutHost(run) : undefined}
+        projectReferenceRun={run}
         sessionId={sessionId ?? undefined}
         workingDirectory={composerCwd}
         otherFolders={composerFolders}

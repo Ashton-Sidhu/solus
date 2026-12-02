@@ -22,10 +22,14 @@ import {
   type PullRequestReference,
 } from "@solus/contracts/providers";
 
+import { hostPathBaseName } from "@solus/contracts/host-path";
+import { projectFolderMarkdown, projectFolderPath } from "@solus/contracts/project-folder-reference";
+
 export interface FileReferenceToken {
   kind: "file";
   path: string;
   name: string;
+  projectFolder?: true;
 }
 
 export interface PlanReferenceToken extends PlanReference {
@@ -117,7 +121,7 @@ export interface ReferenceParseOptions {
 }
 
 const CUSTOM_REFERENCE_RE =
-  /\[((?:\\.|[^\]\\\n])*)\]\(((?:plan|work|pr|session|task|automation|person|host):\/\/[^)\s]*)\)/g;
+  /\[((?:\\.|[^\]\\\n])*)\]\(((?:(?:plan|work|pr|session|task|automation|person|host):\/\/|%2F|%5C%5C|[A-Za-z]%3A)[^)\s]*)\)/g;
 // `@"my file.ts"` is the form for a path with whitespace — the same quoting the
 // Claude Code CLI uses — so the token does not end at the first space.
 const FILE_REFERENCE_RE = /(^|\s)@(?:"([^"\n]+)"|([^\s"]\S*))/g;
@@ -239,8 +243,10 @@ function parseCustomReference(label: string, href: string): ReferenceToken | nul
   return null;
 }
 
-/** A mention's and a host's label and href are read by the contract every side shares. */
+/** Read project folders, mentions, and hosts through their shared contracts. */
 function parseLinkReference(label: string, href: string): ReferenceToken | null {
+  const folder = projectFolderPath(href);
+  if (folder) return { kind: "file", path: folder, name: hostPathBaseName(folder) || folder, projectFolder: true };
   if (href.startsWith("host:")) {
     const host = parseHostHref(href, label);
     return host ? { kind: "host", ...host } : null;
@@ -292,8 +298,8 @@ export function referenceCopyText(token: ReferenceToken): string {
   }
 }
 
-/** The link a linked reference opens (`task://…`), or null for a file, a
- *  command, or a login, which are not links. */
+/** The link a linked reference opens (`task://…`), or null for a plain
+ *  file mention, a command, or a login. */
 export function referenceHref(token: ReferenceToken): string | null {
   return serializeReferenceToken(token).match(/\]\(([^()\s]+)\)$/)?.[1] ?? null;
 }
@@ -301,7 +307,7 @@ export function referenceHref(token: ReferenceToken): string | null {
 export function serializeReferenceToken(token: ReferenceToken): string {
   switch (token.kind) {
     case "file":
-      return fileReferenceText(token.path);
+      return token.projectFolder ? projectFolderMarkdown(token.path) : fileReferenceText(token.path);
     case "slash":
       return token.command;
     case "plan": {
