@@ -4,7 +4,7 @@ import type { IssueAssigneeCandidate, IssueCommentAudience, IssueEpic, IssueUpda
 import { adfToMarkdown, markdownToAdf } from '../../../atlassian/adf'
 import { createLogger } from '../../../logger'
 import { storedAssetPath } from '../../assets/asset-paths'
-import { publishedAssetUrl, recordAssetPublication } from '../asset-publications'
+import { publishedAssetUrl, recordAssetPublication } from '../../receipts/operation-receipts'
 import { jiraStatusCategory } from '../status-category'
 import { assetReferencesIn, withPublishedAssets, type AssetReference } from '../task-assets'
 import {

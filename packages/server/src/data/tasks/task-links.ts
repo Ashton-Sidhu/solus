@@ -70,7 +70,7 @@ const taskLinkRowSchema = z.object({
   url: z.string().nullable(),
   author: z.string().nullable(),
   origin_session_id: z.string().nullable(),
-  via_session_id: z.string().nullable(),
+  owner_session_id: z.string().nullable(),
   created_at: z.number(),
   pinned: z.number(),
   pr_state: pullRequestStateSchema.nullable(),
@@ -213,7 +213,7 @@ function linkFromRow(row: TaskLinkRow, live: Map<string, { title: string | null;
   if (record?.status !== null && record?.status !== undefined) link.liveStatus = record.status
   if (row.url !== null) link.url = row.url
   if (row.origin_session_id !== null) link.originSessionId = row.origin_session_id
-  if (row.via_session_id !== null) link.ownerSessionId = row.via_session_id
+  if (row.owner_session_id !== null) link.ownerSessionId = row.owner_session_id
   if (row.pinned === 1) link.pinned = true
   if (row.pr_state === 'missing') link.missing = true
   return link
@@ -280,7 +280,7 @@ export async function writeTaskLink(
   await db.run(sql`
     INSERT INTO ${resourceLinks}(
       organization_id, source_kind, source_id, target_kind, target_scope, target_key, relation, title, url, source, status,
-      pinned, via_session_id, origin_session_id, repository, number, authority_key, keeps_session, author, created_by, created_at
+      pinned, owner_session_id, origin_session_id, repository, number, authority_key, keeps_session, author, created_by, created_at
     ) VALUES (
       ${organizationId}, 'issue', ${taskId}, ${input.kind}, ${targetScope}, ${targetKey}, ${facts.relation}, ${title}, ${facts.url},
       ${facts.source}, 'active',
@@ -314,7 +314,7 @@ export async function writeTaskLink(
  */
 export async function claimSessionOutputLink(db: Db, organizationId: string, taskId: string, target: IssueLinkTarget): Promise<boolean> {
   return (await db.run(sql`
-    UPDATE ${resourceLinks} SET relation = 'reference', via_session_id = NULL
+    UPDATE ${resourceLinks} SET relation = 'reference', owner_session_id = NULL
     WHERE ${edgeClause(taskEdge(taskId, target))} AND resource_links.organization_id = ${organizationId} AND resource_links.relation = 'output'
   `)).changes > 0
 }
@@ -324,7 +324,7 @@ export async function claimSessionOutputLink(db: Db, organizationId: string, tas
 export async function deleteSessionOutputLinks(db: Db, organizationId: string, taskId: string, sessionId: string): Promise<boolean> {
   return (await db.run(sql`
     DELETE FROM ${resourceLinks} WHERE ${sourceClause('issue', taskId)} AND resource_links.organization_id = ${organizationId}
-      AND resource_links.relation = 'output' AND resource_links.via_session_id = ${sessionId}
+      AND resource_links.relation = 'output' AND resource_links.owner_session_id = ${sessionId}
   `)).changes > 0
 }
 
@@ -394,7 +394,7 @@ export async function deleteTaskLink(
 export async function readTaskLinks(db: Db, scope: RecordScope, taskId: string): Promise<IssueLink[]> {
   const rows = taskLinkRowSchema.array().parse(await db.all(sql`
     SELECT resource_links.source_id AS issue_id, resource_links.target_kind AS kind, resource_links.target_scope, resource_links.target_key,
-      resource_links.title, resource_links.url, resource_links.author, resource_links.origin_session_id, resource_links.via_session_id,
+      resource_links.title, resource_links.url, resource_links.author, resource_links.origin_session_id, resource_links.owner_session_id,
       resource_links.created_at, resource_links.pinned, o.state AS pr_state, o.title AS pr_title
     FROM ${resourceLinks} ${OBSERVATION_JOIN}
     WHERE ${TASK_LINK} AND resource_links.source_id = ${taskId} AND ${scopeClause(scope, sql`resource_links.organization_id`)}

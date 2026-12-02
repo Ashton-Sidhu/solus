@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
-import { HostSupervisor, ladderDelayMs } from '@solus/client-core/host-supervisor'
+import { HostSupervisor, ladderDelayMs, RESTART_DIAL_JITTER_MS } from '@solus/client-core/host-supervisor'
+import type { HostSessionChange } from '@solus/client-core/host-facts'
 import { UNREACHABLE_AFTER_MS, type LinkReadiness } from '@solus/client-core/host-readiness'
 
 interface FakeTimer { at: number; run: () => void; cleared: boolean }
@@ -9,6 +10,7 @@ function harness() {
   let now = 1_000
   const dials: number[] = []
   const readings: LinkReadiness[] = []
+  const sessionChanges: HostSessionChange[] = []
   const unreachableCalls: boolean[] = []
   const timers: FakeTimer[] = []
   const supervisor = new HostSupervisor({
@@ -18,6 +20,7 @@ function harness() {
       setUnreachable: (unreachable) => unreachableCalls.push(unreachable),
     },
     onReadinessChange: (readiness) => readings.push(readiness),
+    onSessionChange: (change) => sessionChanges.push(change),
     setTimeoutFn: ((handler: () => void, delay: number) => {
       const timer: FakeTimer = { at: now + delay, run: handler, cleared: false }
       timers.push(timer)
@@ -38,7 +41,7 @@ function harness() {
     }
     now = until
   }
-  return { supervisor, dials, readings, unreachableCalls, advance, now: () => now }
+  return { supervisor, dials, readings, sessionChanges, unreachableCalls, advance, now: () => now }
 }
 
 describe('host supervisor', () => {
@@ -92,6 +95,68 @@ describe('host supervisor', () => {
     // Unreachable is a reading, not a stop: dials go on and do not flicker it.
     expect(dials.length).toBeGreaterThan(dialsAtUnreachable)
     expect(supervisor.readiness).toBe('unreachable')
+  })
+
+  test('a host that closes for a restart stays ready and is dialed again within the jitter', () => {
+    // WHY: a Solus Cloud release replaces its process. Inside the grace the person
+    // must see nothing: no reconnecting state, no inert composer, no facts cleared.
+    const { supervisor, dials, readings, sessionChanges, unreachableCalls, advance } = harness()
+    supervisor.start()
+    supervisor.report({ kind: 'accepted', recovered: false })
+    readings.length = 0
+    sessionChanges.length = 0
+    const dialsBefore = dials.length
+    supervisor.report({ kind: 'dropped', isRestart: true })
+    expect(supervisor.readiness).toBe('ready')
+    expect(supervisor.away).toBe(false)
+    // The harness's random is 0.5: half the jitter, far sooner than the ladder's first second.
+    advance(RESTART_DIAL_JITTER_MS / 2 - 1)
+    expect(dials.length).toBe(dialsBefore)
+    advance(1)
+    expect(dials.length).toBe(dialsBefore + 1)
+    supervisor.report({ kind: 'accepted', recovered: false })
+    advance(UNREACHABLE_AFTER_MS * 2)
+    expect(supervisor.readiness).toBe('ready')
+    expect(readings).toEqual([])
+    expect(unreachableCalls).toEqual([])
+    // The new process is a fresh session: facts reload, and were never cleared.
+    expect(sessionChanges).toEqual(['fresh'])
+  })
+
+  test('a restart whose dials fail stays ready for the grace, then is unreachable as any drop', () => {
+    // WHY: the planned path hides only what fits in the grace. A host that does not
+    // come back shows its state at the same time an unplanned drop would.
+    const { supervisor, readings, sessionChanges, unreachableCalls, advance, now } = harness()
+    supervisor.start()
+    supervisor.report({ kind: 'accepted', recovered: false })
+    readings.length = 0
+    sessionChanges.length = 0
+    const droppedAt = now()
+    supervisor.report({ kind: 'dropped', isRestart: true })
+    advance(RESTART_DIAL_JITTER_MS)
+    supervisor.report({ kind: 'dial-failed' })
+    advance(1_000)
+    supervisor.report({ kind: 'dial-failed' })
+    // A wake inside the gap dials; it does not restart the grace or show the dial.
+    supervisor.handleWakeSignal('resume')
+    supervisor.report({ kind: 'dial-failed' })
+    expect(supervisor.readiness).toBe('ready')
+    expect(readings).toEqual([])
+    expect(sessionChanges).toEqual([])
+    advance(droppedAt + UNREACHABLE_AFTER_MS - now() - 1)
+    expect(supervisor.readiness).toBe('ready')
+    advance(1)
+    expect(supervisor.readiness).toBe('unreachable')
+    expect(supervisor.away).toBe(true)
+    expect(supervisor.lastSeenAt).toBe(droppedAt)
+    expect(readings).toEqual(['unreachable'])
+    expect(unreachableCalls).toEqual([true])
+    expect(sessionChanges).toEqual(['lost'])
+    // From here it is an ordinary unreachable host: the next answer makes it ready.
+    supervisor.report({ kind: 'dial-failed' })
+    advance(30_000)
+    supervisor.report({ kind: 'accepted', recovered: false })
+    expect(supervisor.readiness).toBe('ready')
   })
 
   test('a drop shorter than the grace never reads unreachable', () => {

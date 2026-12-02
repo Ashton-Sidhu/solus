@@ -1,4 +1,4 @@
-/** One choice of the User filter, for a listing of many people's turns. */
+/** One choice of the Member filter, for an organization's listing. */
 export interface TurnUserChoice {
   id: string
   label: string

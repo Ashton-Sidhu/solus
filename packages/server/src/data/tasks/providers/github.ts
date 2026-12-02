@@ -6,7 +6,7 @@ import {
   resolveUploadTarget,
   uploadGithubAsset,
 } from '../../../providers/github/asset-upload'
-import { publishedAssetUrl, recordAssetPublication } from '../asset-publications'
+import { publishedAssetUrl, recordAssetPublication } from '../../receipts/operation-receipts'
 import { readGithubIssues, readRepositoryPlanningStatuses, rememberPlanningStatuses, writePlanningStatus } from './github-planning-status'
 import { githubIssueMetadata } from './github-issue-metadata'
 import { assetReferencesIn, withPublishedAssets, type AssetReference } from '../task-assets'

@@ -132,7 +132,7 @@ Every client must show the provider. Desktop and web share the Svelte workspace 
 - **Marks and labels:** `ui/ProviderMark.svelte`, `servers/ProviderLogo.svelte`, `pickers/SessionChip.svelte`, `insights/lib/provider.ts`, `lib/agentAvailability.ts`, `settings/ProviderInstancesSettings.svelte` (the Settings → Providers tab), and `settings/McpFoundSourceLogo.svelte` (its MCP file in Settings → MCP).
 - **Subagents:** `conversation/lib/subagent-group.ts` (`subagentBackend`) maps a subagent's type to the provider.
 - **Slash menu:** an agent's reported commands come through `PluginCommandsResult.builtin` (`editor/autocomplete.svelte.ts`).
-- **Insights:** add a column to the volume query in `server/src/data/insights/turn-page.ts`, the field in `MetricsTurnVolumeBucket` (`contracts/src/observability-types.ts`), the band in `insights/VolumeChart.svelte` and `insights/lib/volume.ts`, and a colour in `workspace.css`. The cloud console has the same query in `solus-cloud/src/lib/server/observability.ts`.
+- **Insights:** add a column to the volume query in `server/src/data/insights/turn-page.ts`, the field in `MetricsTurnVolumeBucket` (`contracts/src/observability-types.ts`), the band in `insights/VolumeChart.svelte` and `insights/lib/volume.ts`, and a colour in `workspace.css`. The organization scope's chart (`solus-cloud/src/lib/server/observability.ts`) counts only turns and failed turns, so it needs no change.
 - **Mobile:** the T3 frontend in `apps/mobile/` often knows the provider already. Add the provider to the Solus lists in `apps/mobile/solus-core/` (§2). Follow `apps/mobile/AGENTS.md` before you change mobile logic.
 
 ## 8. Docs and tests

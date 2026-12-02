@@ -6,7 +6,9 @@
     FoldHorizontal as NarrowIcon,
     UnfoldHorizontal as WidenIcon,
   } from "@lucide/svelte";
-  import { getSettingsContext, getSurfaceContext, hasSurfaceContext, runtime } from "../../contexts";
+  import { getSettingsContext } from "../../contexts/app/settings.context.svelte";
+  import { getSurfaceContext, hasSurfaceContext } from "../../contexts/app/surface-context.svelte";
+  import { runtime } from "../../contexts/app/runtime.svelte";
   import { requestInputFocus } from "../../lib/inputFocus";
   import * as TooltipUI from "@solus/workspace-ui/components/ui/tooltip";
   import { APP_DATA_CHANGED_MESSAGE, answerAppCall, appCallMessageSchema, appResultMessage, type AppFrameDesktop } from "@solus/client-core/app-calls";

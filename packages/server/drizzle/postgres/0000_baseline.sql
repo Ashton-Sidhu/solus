@@ -104,6 +104,7 @@ CREATE TABLE "app_versions" (
 	"descriptor" text NOT NULL,
 	"has_backend" boolean NOT NULL,
 	"has_ui" boolean NOT NULL,
+	"icon_hash" text,
 	"state" text NOT NULL,
 	"error" text,
 	"build_log" text,
@@ -161,6 +162,7 @@ CREATE TABLE "apps" (
 	"active_version" integer,
 	"stopped" boolean DEFAULT false NOT NULL,
 	"agent_access" boolean DEFAULT true NOT NULL,
+	"operation_agent_settings" text DEFAULT '{}' NOT NULL,
 	"repository" text NOT NULL,
 	"latest_revision" text,
 	"project" text,
@@ -170,14 +172,15 @@ CREATE TABLE "apps" (
 	"updated_at" bigint NOT NULL
 );
 --> statement-breakpoint
-CREATE TABLE "asset_publications" (
-	"asset_id" text NOT NULL,
-	"provider" text NOT NULL,
-	"target_key" text NOT NULL,
-	"remote_url" text NOT NULL,
-	"created_at" bigint NOT NULL,
+CREATE TABLE "codebases" (
+	"id" text PRIMARY KEY NOT NULL,
 	"organization_id" text DEFAULT 'local' NOT NULL,
-	CONSTRAINT "asset_publications_asset_id_provider_target_key_pk" PRIMARY KEY("asset_id","provider","target_key")
+	"created_by" text NOT NULL,
+	"name" text NOT NULL,
+	"roots" text DEFAULT '[]' NOT NULL,
+	"updated_at" bigint NOT NULL,
+	"deleted_at" bigint,
+	"badge" text
 );
 --> statement-breakpoint
 CREATE TABLE "comment_threads" (
@@ -269,6 +272,61 @@ CREATE TABLE "insight_spans" (
 	CONSTRAINT "insight_spans_organization_id_host_id_span_id_pk" PRIMARY KEY("organization_id","host_id","span_id")
 );
 --> statement-breakpoint
+CREATE TABLE "issue_source_access" (
+	"user_id" text NOT NULL,
+	"source_key" text NOT NULL,
+	"checked_at" bigint,
+	"health" text DEFAULT 'ok' NOT NULL,
+	"message" text,
+	CONSTRAINT "issue_source_access_user_id_source_key_pk" PRIMARY KEY("user_id","source_key")
+);
+--> statement-breakpoint
+CREATE TABLE "issue_source_items" (
+	"source_key" text NOT NULL,
+	"issue_id" text NOT NULL,
+	"column_id" text,
+	"item_id" text,
+	"position" integer DEFAULT 0 NOT NULL,
+	CONSTRAINT "issue_source_items_source_key_issue_id_pk" PRIMARY KEY("source_key","issue_id")
+);
+--> statement-breakpoint
+CREATE TABLE "issue_sources" (
+	"source_key" text PRIMARY KEY NOT NULL,
+	"source" text NOT NULL,
+	"label" text NOT NULL,
+	"columns" text DEFAULT '[]' NOT NULL,
+	"write_state" text,
+	"fetched_at" bigint,
+	"truncated" integer DEFAULT 0 NOT NULL,
+	"next_cursor" text
+);
+--> statement-breakpoint
+CREATE TABLE "issues" (
+	"id" text PRIMARY KEY NOT NULL,
+	"provider" text NOT NULL,
+	"kind" text NOT NULL,
+	"reference" text,
+	"url" text,
+	"title" text NOT NULL,
+	"body" text DEFAULT '' NOT NULL,
+	"state_name" text NOT NULL,
+	"state_category" text NOT NULL,
+	"state_id" text,
+	"category" text NOT NULL,
+	"assignees" text DEFAULT '[]' NOT NULL,
+	"labels" text DEFAULT '[]' NOT NULL,
+	"priority" text,
+	"due_date" text,
+	"epic" text,
+	"writable_fields" text DEFAULT '[]' NOT NULL,
+	"home" text NOT NULL,
+	"created_at" bigint,
+	"updated_at" bigint NOT NULL,
+	"fetched_at" bigint NOT NULL,
+	"detail_fetched_at" bigint,
+	"comment_position" integer DEFAULT 0 NOT NULL
+);
+--> statement-breakpoint
 CREATE TABLE "notifications" (
 	"id" text PRIMARY KEY NOT NULL,
 	"organization_id" text NOT NULL,
@@ -296,6 +354,16 @@ CREATE TABLE "operation_receipts" (
 	CONSTRAINT "operation_receipts_scope_namespace_key_pk" PRIMARY KEY("scope","namespace","key")
 );
 --> statement-breakpoint
+CREATE TABLE "personal_documents" (
+	"organization_id" text DEFAULT 'local' NOT NULL,
+	"person_key" text NOT NULL,
+	"kind" text NOT NULL,
+	"content" text DEFAULT '{}' NOT NULL,
+	"account_revision" integer,
+	"updated_at" bigint NOT NULL,
+	CONSTRAINT "personal_documents_organization_id_person_key_kind_pk" PRIMARY KEY("organization_id","person_key","kind")
+);
+--> statement-breakpoint
 CREATE TABLE "personal_resource_state" (
 	"organization_id" text DEFAULT 'local' NOT NULL,
 	"resource_kind" text NOT NULL,
@@ -307,6 +375,9 @@ CREATE TABLE "personal_resource_state" (
 	"snooze_note" text,
 	"viewed_at" bigint,
 	"pinned_at" bigint,
+	"pin_order_key" text,
+	"active_order_key" text,
+	"opened_at" bigint,
 	CONSTRAINT "personal_resource_state_organization_id_resource_kind_resource_id_created_by_pk" PRIMARY KEY("organization_id","resource_kind","resource_id","created_by")
 );
 --> statement-breakpoint
@@ -315,7 +386,6 @@ CREATE TABLE "plan_annotations" (
 	"plan_tool_use_id" text NOT NULL,
 	"status" text,
 	"title" text,
-	"bookmarked" integer,
 	"bookmarked_at" bigint,
 	"project_path" text,
 	"cwd" text,
@@ -358,7 +428,7 @@ CREATE TABLE "resource_links" (
 	"source" text DEFAULT 'manual' NOT NULL,
 	"status" text DEFAULT 'active' NOT NULL,
 	"pinned" integer DEFAULT 0 NOT NULL,
-	"via_session_id" text,
+	"owner_session_id" text,
 	"origin_session_id" text,
 	"authority_key" text,
 	"repository" text,
@@ -409,18 +479,41 @@ CREATE TABLE "session_records" (
 	"is_worktree" integer DEFAULT 0 NOT NULL,
 	"branch" text,
 	"project_root" text,
-	"delegation_message_id" text,
+	"delegation_exchange_id" text,
 	"delegation_depth" integer,
-	"delegation_intent" text,
 	"delegation_created_at" bigint,
 	"place" text,
 	"started_by" text,
 	"settled_at" bigint,
+	"auto_settle_disabled_at" bigint,
 	"settled_by" text,
-	"unsettled_at" bigint,
-	"last_prompt_at" bigint,
+	"active_since" bigint,
 	"execution_preferences" text,
-	"lead_started_at" bigint
+	"codebase_id" text,
+	"attached_folders" text DEFAULT '[]' NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE "session_artifact_copies" (
+	"session_id" text PRIMARY KEY NOT NULL,
+	"organization_id" text DEFAULT 'local' NOT NULL,
+	"artifacts" text NOT NULL,
+	"updated_at" bigint NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE "session_digests" (
+	"session_id" text PRIMARY KEY NOT NULL,
+	"organization_id" text DEFAULT 'local' NOT NULL,
+	"digest" text NOT NULL,
+	"updated_at" bigint NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE "session_executions" (
+	"session_id" text NOT NULL,
+	"tool_id" text NOT NULL,
+	"organization_id" text NOT NULL,
+	"revision" integer NOT NULL,
+	"execution" text NOT NULL,
+	CONSTRAINT "session_executions_session_id_tool_id_pk" PRIMARY KEY("session_id","tool_id")
 );
 --> statement-breakpoint
 CREATE TABLE "session_repositories" (
@@ -433,7 +526,6 @@ CREATE TABLE "session_repositories" (
 	"synced_turn" integer DEFAULT 0 NOT NULL,
 	"last_run_host_id" text,
 	"running_host_id" text,
-	"running_since" bigint,
 	"title" text,
 	"provider" text,
 	"model" text,
@@ -454,62 +546,18 @@ CREATE TABLE "session_transcripts" (
 	CONSTRAINT "session_transcripts_session_id_position_organization_id_pk" PRIMARY KEY("session_id","position","organization_id")
 );
 --> statement-breakpoint
-CREATE TABLE "task_source_access" (
-	"user_id" text NOT NULL,
-	"source_key" text NOT NULL,
-	"checked_at" bigint,
-	"health" text DEFAULT 'ok' NOT NULL,
-	"message" text,
-	CONSTRAINT "task_source_access_user_id_source_key_pk" PRIMARY KEY("user_id","source_key")
-);
---> statement-breakpoint
-CREATE TABLE "task_source_items" (
-	"source_key" text NOT NULL,
-	"task_id" text NOT NULL,
-	"column_id" text,
-	"item_id" text,
-	"position" integer DEFAULT 0 NOT NULL,
-	CONSTRAINT "task_source_items_source_key_task_id_pk" PRIMARY KEY("source_key","task_id")
-);
---> statement-breakpoint
-CREATE TABLE "task_sources" (
-	"source_key" text PRIMARY KEY NOT NULL,
-	"source" text NOT NULL,
-	"label" text NOT NULL,
-	"columns" text DEFAULT '[]' NOT NULL,
-	"write_state" text,
-	"fetched_at" bigint,
-	"truncated" integer DEFAULT 0 NOT NULL,
-	"next_cursor" text
-);
---> statement-breakpoint
-CREATE TABLE "tasks" (
-	"id" text PRIMARY KEY NOT NULL,
-	"provider" text NOT NULL,
-	"kind" text NOT NULL,
-	"reference" text,
-	"url" text,
-	"title" text NOT NULL,
-	"body" text DEFAULT '' NOT NULL,
-	"state_name" text NOT NULL,
-	"state_category" text NOT NULL,
-	"state_id" text,
-	"category" text NOT NULL,
-	"assignees" text DEFAULT '[]' NOT NULL,
-	"assignee" text,
-	"assignee_avatar_url" text,
-	"labels" text DEFAULT '[]' NOT NULL,
-	"priority" text,
-	"due_date" text,
-	"epic" text,
-	"writable_fields" text DEFAULT '[]' NOT NULL,
-	"home" text NOT NULL,
-	"created_at" bigint,
+CREATE TABLE "session_turn_diffs" (
+	"organization_id" text NOT NULL,
+	"session_id" text NOT NULL,
+	"turn_index" integer NOT NULL,
+	"runner_host_id" text NOT NULL,
+	"ended_at" bigint NOT NULL,
+	"files_changed" integer NOT NULL,
+	"additions" integer NOT NULL,
+	"deletions" integer NOT NULL,
+	"patch" text,
 	"updated_at" bigint NOT NULL,
-	"fetched_at" bigint NOT NULL,
-	"detail_fetched_at" bigint,
-	"last_read_at" bigint,
-	"comment_position" integer DEFAULT 0 NOT NULL
+	CONSTRAINT "session_turn_diffs_session_id_turn_index_organization_id_pk" PRIMARY KEY("session_id","turn_index","organization_id")
 );
 --> statement-breakpoint
 CREATE TABLE "webhook_deliveries" (
@@ -536,6 +584,7 @@ CREATE TABLE "webhooks" (
 	"verification" text NOT NULL,
 	"replay_key" text,
 	"actions" text NOT NULL,
+	"addresses" text,
 	"author" text NOT NULL,
 	"copied_url_hash" text,
 	"lost_count" integer DEFAULT 0 NOT NULL,
@@ -624,7 +673,7 @@ CREATE TABLE "works" (
 	"content" text,
 	"created_at" bigint,
 	"updated_at" bigint,
-	"meta" text,
+	"mirrored_doc" text,
 	"organization_id" text DEFAULT 'local' NOT NULL,
 	"content_version" integer DEFAULT 1 NOT NULL,
 	"content_hash" text NOT NULL,
@@ -677,7 +726,7 @@ CREATE INDEX "app_workflow_runs_by_state" ON "app_workflow_runs" USING btree ("s
 CREATE UNIQUE INDEX "apps_by_slug" ON "apps" USING btree ("slug");--> statement-breakpoint
 CREATE INDEX "apps_by_creator" ON "apps" USING btree ("organization_id","created_by");--> statement-breakpoint
 CREATE INDEX "comment_threads_position" ON "comment_threads" USING btree ("organization_id","subject_kind","subject_id","subject_part","position","thread_id");--> statement-breakpoint
-CREATE INDEX "comment_threads_task_order" ON "comment_threads" USING btree ("organization_id","subject_kind","subject_id","subject_part","created_at","thread_id") WHERE subject_kind = 'task';--> statement-breakpoint
+CREATE INDEX "comment_threads_issue_order" ON "comment_threads" USING btree ("organization_id","subject_kind","subject_id","subject_part","created_at","thread_id") WHERE subject_kind = 'issue';--> statement-breakpoint
 CREATE INDEX "comment_threads_pending" ON "comment_threads" USING btree ("organization_id","subject_kind","subject_id","subject_part","created_at","thread_id") WHERE delivery_state = 'pending';--> statement-breakpoint
 CREATE UNIQUE INDEX "comment_threads_external" ON "comment_threads" USING btree ("organization_id","subject_kind","subject_id","subject_part","external_scope","external_id") WHERE external_id IS NOT NULL;--> statement-breakpoint
 CREATE INDEX "indexed_plans_by_project" ON "indexed_plans" USING btree ("provider","project_root","timestamp" desc);--> statement-breakpoint
@@ -692,16 +741,18 @@ CREATE INDEX "insight_turns_session_page" ON "insight_spans" USING btree ("organ
 CREATE INDEX "insight_turns_provider_page" ON "insight_spans" USING btree ("organization_id","provider","started_at" desc,"host_id" desc,"trace_id" desc) WHERE kind = 'turn' AND span_id = trace_id;--> statement-breakpoint
 CREATE INDEX "insight_spans_trace_idx" ON "insight_spans" USING btree ("organization_id","host_id","trace_id");--> statement-breakpoint
 CREATE INDEX "insight_spans_time_idx" ON "insight_spans" USING btree ("started_at");--> statement-breakpoint
+CREATE INDEX "issue_source_items_issue" ON "issue_source_items" USING btree ("issue_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "notifications_event" ON "notifications" USING btree ("organization_id","user_id","event_id");--> statement-breakpoint
 CREATE INDEX "notifications_for_user" ON "notifications" USING btree ("user_id","created_at","id");--> statement-breakpoint
 CREATE INDEX "notifications_by_resource" ON "notifications" USING btree ("organization_id","resource_key");--> statement-breakpoint
 CREATE INDEX "operation_receipts_expiry" ON "operation_receipts" USING btree ("expires_at","scope","namespace","key") WHERE expires_at IS NOT NULL;--> statement-breakpoint
 CREATE INDEX "personal_resource_state_by_person" ON "personal_resource_state" USING btree ("created_by","resource_kind","resource_id");--> statement-breakpoint
 CREATE INDEX "personal_resource_state_snoozed" ON "personal_resource_state" USING btree ("created_by","resource_kind","snoozed_until") WHERE snoozed_until IS NOT NULL;--> statement-breakpoint
+CREATE INDEX "personal_resource_state_opened" ON "personal_resource_state" USING btree ("organization_id","created_by","opened_at") WHERE opened_at IS NOT NULL;--> statement-breakpoint
 CREATE UNIQUE INDEX "resource_links_edge" ON "resource_links" USING btree ("organization_id","source_kind","source_id","target_kind","target_scope","target_key");--> statement-breakpoint
 CREATE INDEX "resource_links_by_source" ON "resource_links" USING btree ("source_kind","source_id","target_kind");--> statement-breakpoint
 CREATE INDEX "resource_links_by_target" ON "resource_links" USING btree ("target_kind","target_key","target_scope");--> statement-breakpoint
-CREATE UNIQUE INDEX "resource_links_working_owner" ON "resource_links" USING btree ("organization_id","target_key") WHERE source_kind = 'task' AND target_kind = 'session' AND relation = 'works-on' AND status = 'active';--> statement-breakpoint
+CREATE UNIQUE INDEX "resource_links_working_owner" ON "resource_links" USING btree ("organization_id","target_key") WHERE source_kind = 'issue' AND target_kind = 'session' AND relation = 'works-on' AND status = 'active';--> statement-breakpoint
 CREATE INDEX "resource_links_open_session" ON "resource_links" USING btree ("source_id","organization_id") WHERE keeps_session = 1;--> statement-breakpoint
 CREATE UNIQUE INDEX "resource_links_watch" ON "resource_links" USING btree ("watch_id") WHERE watch_id IS NOT NULL;--> statement-breakpoint
 CREATE INDEX "resource_links_by_pull_request" ON "resource_links" USING btree ("repository","number") WHERE repository IS NOT NULL;--> statement-breakpoint
@@ -715,7 +766,6 @@ CREATE INDEX "session_by_project_path" ON "session_records" USING btree ("projec
 CREATE INDEX "session_by_place" ON "session_records" USING btree ("place","last_activity_at");--> statement-breakpoint
 CREATE INDEX "session_repositories_owner" ON "session_repositories" USING btree ("owner_user_id","last_activity_at" desc);--> statement-breakpoint
 CREATE INDEX "session_transcripts_search_pending" ON "session_transcripts" USING btree ("session_id") WHERE search_text = '';--> statement-breakpoint
-CREATE INDEX "task_source_items_task" ON "task_source_items" USING btree ("task_id");--> statement-breakpoint
 CREATE INDEX "webhook_deliveries_by_webhook" ON "webhook_deliveries" USING btree ("webhook_id","arrived_at","id");--> statement-breakpoint
 CREATE INDEX "webhooks_by_creator" ON "webhooks" USING btree ("organization_id","created_by");--> statement-breakpoint
 CREATE INDEX "webhooks_by_project" ON "webhooks" USING btree ("project");--> statement-breakpoint

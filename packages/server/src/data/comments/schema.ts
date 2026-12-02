@@ -26,11 +26,11 @@ const ORGANIZATION = text({ notNull: true, default: 'local' })
 
 export const commentThreads = defineTable('comment_threads', {
   organization_id: ORGANIZATION,
-  /** `task`, `work`, or `plan`. */
+  /** `issue`, `work`, or `plan`. */
   subject_kind: text({ notNull: true }),
-  /** The task id, the work id, or the plan's session id. */
+  /** The issue key, the work id, or the plan's session id. */
   subject_id: text({ notNull: true }),
-  /** The plan's `plan_tool_use_id`; `''` on a task or a work. */
+  /** The plan's `plan_tool_use_id`; `''` on an issue or a work. */
   subject_part: text({ notNull: true, default: '' }),
   thread_id: text({ notNull: true }),
   body: text({ notNull: true }),

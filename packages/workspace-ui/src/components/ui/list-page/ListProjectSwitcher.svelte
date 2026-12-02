@@ -9,7 +9,7 @@
   import { menuRowVariants } from "../menu/menu-row";
   import { cn } from "../../../lib/tw";
   import ProjectFavicon from "../ProjectFavicon.svelte";
-  import { CHATS_GROUP_KEY } from "../../../contexts";
+  import { CHATS_GROUP_KEY } from "../../../contexts/projects/projects.store.svelte";
   import { abbreviateHome } from "../../../lib/paths";
   import { openAddProjectPicker } from "./add-project";
   import type { ListProjectOption } from "./list-page";

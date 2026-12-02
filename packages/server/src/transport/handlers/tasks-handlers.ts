@@ -135,7 +135,7 @@ export function registerTasksHandlers(server: SolusServer, deps: { attachmentsOn
     const read = taskReadOptionsSchema.parse(options ?? { section: 'details' })
     const taskId = z.string().min(1).max(512).parse(id)
     if (read.section === 'provider') return inspectTask(taskId, read.cursor, read.timelineOnly)
-    if (read.cached) return taskDetails(recordScopeOf(ctx.principal), taskId)
+    if (read.cached) return taskDetails(recordScopeOf(ctx.principal), taskId, readerOf(ctx).personKey)
     return getTask(recordScopeOf(ctx.principal), taskId, readerOf(ctx).personKey, { providerMetadata: true })
   })
 
@@ -159,9 +159,9 @@ export function registerTasksHandlers(server: SolusServer, deps: { attachmentsOn
     return deleteTask(id)
   })
 
-  server.register('issuesMarkRead', (args) => {
+  server.register('issuesMarkRead', (args, ctx) => {
     const [id, read] = args
-    return markTaskRead(id, read)
+    return markTaskRead(id, readerOf(ctx).personKey, read)
   })
 
   server.register('issuesComment', (args, ctx) => {

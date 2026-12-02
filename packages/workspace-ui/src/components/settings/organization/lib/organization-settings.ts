@@ -1,5 +1,5 @@
 import type { PolicyApiResult } from '@solus/contracts/host-api'
-import type { OrganizationHostRules, OrganizationSettingsResponse } from '@solus/contracts/policy-api'
+import type { InsightsVisibility, OrganizationHostRules, OrganizationSettingsResponse } from '@solus/contracts/policy-api'
 
 /** An owner changes the organization's settings; a member reads them. Solus Cloud checks it again on each write. */
 export function canManageOrganization(settings: Pick<OrganizationSettingsResponse, 'role'>): boolean {
@@ -40,8 +40,14 @@ export function organizationSettingsMessage(result: PolicyApiResult<unknown>): s
 }
 
 /** The Solus console page for one organization, for what Solus does not change itself. */
-export type OrganizationConsolePage = 'members' | 'invite' | 'audit' | 'observability' | 'leave' | 'delete'
+export type OrganizationConsolePage = 'members' | 'invite' | 'audit' | 'leave' | 'delete'
 
 export function organizationConsoleUrl(consoleUrl: string, organizationId: string, page: OrganizationConsolePage): string {
   return new URL(`/organizations/${encodeURIComponent(organizationId)}/${page}`, consoleUrl).toString()
 }
+
+/** Which turns members see in Insights, as Settings → Organization offers it (docs/insights-visibility.md). */
+export const INSIGHTS_VISIBILITY_CHOICES = [
+  { value: 'own', label: 'Members see their own turns' },
+  { value: 'teams', label: "Members also see their teams' turns" },
+] as const satisfies ReadonlyArray<{ value: InsightsVisibility; label: string }>

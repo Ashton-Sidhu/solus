@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { parseLocation, parseRoute, serializeLocation, serializeRoute } from '@solus/workspace-ui/contexts/workspace/routing/codec'
 import { makePane, type Location } from '@solus/workspace-ui/contexts/workspace/routing/location'
+import { organizationInsightsPagePath } from '@solus/contracts/organization-insights'
 import {
   CHAT_ROUTE,
   ROUTES,
@@ -26,6 +27,9 @@ const SAMPLES: RouteRef[] = [
   { name: 'insights', params: {} },
   { name: 'insights', params: { traceId: 'tr_9f2a41' } },
   { name: 'insights', params: { traceId: 'tr_9f2a41', spanId: 'sp_11' } },
+  { name: 'insights', params: { organizationId: 'org_7' } },
+  { name: 'insights', params: { organizationId: 'org_7', hostId: 'h_studio', traceId: 'tr_9f2a41' } },
+  { name: 'insights', params: { organizationId: 'org_7', hostId: 'h_studio', traceId: 'tr_9f2a41', spanId: 'sp_11' } },
   { name: 'reviewMode', params: {} as Record<string, never> },
   { name: 'settings', params: { tab: 'voice' } },
   { name: 'settings', params: { tab: 'chat' } },
@@ -131,6 +135,18 @@ describe('the location grammar', () => {
     })
     expect(serializeRoute({ name: 'review', params: { sourceTabId: 'tab_a' } }))
       .toBe('/review/tab_a/diff/branch')
+  })
+
+  test('the console Observability link opens Insights in the organization scope', () => {
+    // Solus Cloud redirects /organizations/<id>/observability here; a change to this path breaks that link.
+    expect(parseRoute('/insights/org/org_7')).toEqual({ name: 'insights', params: { organizationId: 'org_7' } })
+    expect(serializeRoute({ name: 'insights', params: { organizationId: 'org_7', hostId: 'h_1', traceId: 'abc123' } }))
+      .toBe('/insights/org/org_7/h_1/abc123')
+    // A half-named organization turn opens the organization's list, not another host's trace.
+    expect(parseRoute('/insights/org/org_7/h_1')).toEqual({ name: 'insights', params: { organizationId: 'org_7' } })
+    expect(parseRoute('/insights/org')).toEqual({ name: 'insights', params: {} })
+    // The phone's link and the console's redirect build the same path from the contract.
+    expect(organizationInsightsPagePath('org_7')).toBe(serializeRoute({ name: 'insights', params: { organizationId: 'org_7' } }))
   })
 
   test('a destination alone is just a path', () => {

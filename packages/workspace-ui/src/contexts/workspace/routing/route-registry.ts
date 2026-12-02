@@ -130,8 +130,11 @@ export interface RouteParams {
    *  turn's detail panel beside the list — the trace id is the turn's identity,
    *  so the waterfall is deep-linkable and survives the list that led to it. A
    *  span id lands the waterfall on that span's detail — how an event-listing
-   *  row drills into its own span. */
-  insights: { traceId?: string; spanId?: string; sessionId?: string }
+   *  row drills into its own span. An organization id is the Organization
+   *  scope: that organization's turns from Solus Cloud, for its owners; its
+   *  open turn is named by its host and trace, since a trace id is unique only
+   *  on the host that recorded it. */
+  insights: { traceId?: string; spanId?: string; sessionId?: string; organizationId?: string; hostId?: string }
   reviewMode: Record<string, never>
   /** `webhooks` is the Webhooks page's view (its filters and the open webhook),
    *  as query text, so a link opens the same view (docs/plans/webhooks.md §4).
@@ -361,22 +364,33 @@ export const ROUTES: RouteTable = {
   // A turn opens as a panel beside the list, PRs-style: the params name the
   // open turn, so the page and the turn are one destination and one surface.
   // `session/<id>` opens a session's own page instead: every turn of one
-  // session on one axis. The word is reserved; a trace id is a hex hash and
-  // never reads "session".
+  // session on one axis. `org/<id>` is the Organization scope, and
+  // `org/<id>/<host>/<trace>[/<span>]` one of its turns. The words are reserved; a trace
+  // id is a hex hash and never reads "session" or "org".
   insights: {
     parse: (s) => {
       if (!s) return {}
-      const [traceId, spanId] = s.split('/')
+      const [traceId, spanId, ...rest] = s.split('/')
       if (!traceId) return {}
       if (traceId === 'session') return spanId ? { sessionId: spanId } : {}
+      if (traceId === 'org') {
+        if (!spanId) return {}
+        const [hostId, orgTraceId, orgSpanId] = rest
+        if (!hostId || !orgTraceId) return { organizationId: spanId }
+        return orgSpanId
+          ? { organizationId: spanId, hostId, traceId: orgTraceId, spanId: orgSpanId }
+          : { organizationId: spanId, hostId, traceId: orgTraceId }
+      }
       return spanId ? { traceId, spanId } : { traceId }
     },
     serialize: (p) =>
-      p.sessionId
-        ? `session/${p.sessionId}`
-        : p.traceId
-          ? (p.spanId ? `${p.traceId}/${p.spanId}` : p.traceId)
-          : '',
+      p.organizationId
+        ? `org/${p.organizationId}${p.hostId && p.traceId ? `/${p.hostId}/${p.traceId}${p.spanId ? `/${p.spanId}` : ''}` : ''}`
+        : p.sessionId
+          ? `session/${p.sessionId}`
+          : p.traceId
+            ? (p.spanId ? `${p.traceId}/${p.spanId}` : p.traceId)
+            : '',
     // A page from the sidebar, a surface beside the conversation it measures.
     placement: 'either',
     // One console: opening a turn or a session in it updates the surface in place.

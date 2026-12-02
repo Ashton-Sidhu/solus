@@ -25,6 +25,7 @@ import { taskWriteError } from './providers/failures'
 import { taskAdapters } from './providers/registry'
 import type { ProviderTask, ProviderTaskDetails, TaskHome } from './providers/types'
 import { issueSourceItems, issues } from './schema'
+import { personalResourceState } from '../personal-state/schema'
 import { assetReferencesIn } from './task-assets'
 import { notifyTaskAssignments } from './task-assignment'
 import { taskAttachments } from './task-attachments'
@@ -92,9 +93,9 @@ async function writableTask(taskId: string): Promise<{ task: Issue; home: TaskHo
   return { task, home }
 }
 
-/** The host's copy of a task with its comments and its attachments in `scope`. */
-export async function taskDetails(scope: RecordScope, taskId: string): Promise<IssueDetails> {
-  const task = await loadTask(taskId)
+/** The host's copy of a task with its comments and its attachments in `scope`, with the read time of `personKey`. */
+export async function taskDetails(scope: RecordScope, taskId: string, personKey: string | null = null): Promise<IssueDetails> {
+  const task = await loadTask(taskId, database(), personKey)
   if (!task) throw new Error(`Task ${taskId} not found.`)
   const home = task.providerId === 'jira' ? await taskHomeOf(taskId) : null
   return {
@@ -127,7 +128,7 @@ export async function getTask(
         log.warn('task_assignment_notify_failed', { taskId, error: error instanceof Error ? error.message : String(error) })
       })
     }
-    const details = await taskDetails(scope, taskId)
+    const details = await taskDetails(scope, taskId, personKey ?? null)
     return {
       ...details,
       ...(answer.providerMetadata && { providerMetadata: answer.providerMetadata }),
@@ -136,7 +137,7 @@ export async function getTask(
   } catch (error) {
     if (!before) throw taskWriteError(error)
     log.warn('task_read_from_cache', { taskId, error: error instanceof Error ? error.message : String(error) })
-    return { ...await taskDetails(scope, taskId), fromCache: true }
+    return { ...await taskDetails(scope, taskId, personKey ?? null), fromCache: true }
   }
 }
 
@@ -388,15 +389,20 @@ export async function deleteTask(taskId: string): Promise<boolean> {
     await deleteActivityFor({ kind: 'issue', id: taskId }, db)
     // A notification about a task is the reader's own, in Local (`notifyTaskAssignments`).
     await removeNotificationsFor(db, LOCAL_ORGANIZATION_ID, { kind: 'issue', issueId: taskId })
+    await db.run(sql`DELETE FROM ${personalResourceState} WHERE resource_kind = 'issue' AND resource_id = ${taskId}`)
   })
   emitChanged()
   return true
 }
 
-/** Mark the host's copy of a task read or not read. */
-export async function markTaskRead(taskId: string, read: boolean): Promise<Issue> {
-  await database().run(sql`UPDATE ${issues} SET last_read_at = ${read ? Date.now() : null} WHERE id = ${taskId}`)
-  const task = await loadTask(taskId)
+/** Mark a task read or not read for one person: their own row, so nobody else's read state changes. */
+export async function markTaskRead(taskId: string, personKey: string, read: boolean): Promise<Issue> {
+  await database().run(sql`
+    INSERT INTO ${personalResourceState} (organization_id, resource_kind, resource_id, created_by, viewed_at)
+    VALUES (${LOCAL_ORGANIZATION_ID}, 'issue', ${taskId}, ${personKey}, ${read ? Date.now() : null})
+    ON CONFLICT (organization_id, resource_kind, resource_id, created_by) DO UPDATE SET viewed_at = excluded.viewed_at
+  `)
+  const task = await loadTask(taskId, database(), personKey)
   if (!task) throw new Error(`Task ${taskId} not found.`)
   emitChanged(taskId)
   return task

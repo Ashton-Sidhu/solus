@@ -73,6 +73,7 @@ import type { DocDestination, DocProviderId, DocProviderStatus, PlanPublishReque
 import type { GoogleAuthStatus } from './google-auth'
 import type { HostConfigPatch, HostConfigSnapshot, TypeSafeKeyStatus } from './host-config'
 import type { AccountSettingsPatchRequest, AccountSettingsResponse, ExecutionPreferences, HostPersonalSettings, PersonalSettingsPatch, PersonalSettingsPatchResult } from './settings'
+import type { OrganizationInsightsFilter, OrganizationInsightsPage, OrganizationInsightsPageRequest, OrganizationInsightsSummary, OrganizationInsightsTrace, OrganizationInsightsTraceRequest } from './organization-insights'
 import type { HostPoliciesResponse, HostPolicyAssignRequest, HostPolicyCreateRequest, HostPolicySummary, OrganizationPolicyResponse, OrganizationSettingsPatchRequest, OrganizationSettingsResponse, PolicyHost, PolicyWriteRequest } from './policy-api'
 import type { PolicySet } from './policy'
 
@@ -1741,6 +1742,13 @@ export type PolicyApiResult<Value> =
   | { kind: 'forbidden' }
   | SettingsRequestFailure
 
+/** A read of an organization's Insights (`organization-insights.ts`). */
+export type OrganizationInsightsResult<Value> =
+  | { kind: 'ok'; value: Value }
+  /** 403 or 404: not a member of the organization, or a turn the caller may not see. */
+  | { kind: 'forbidden' }
+  | SettingsRequestFailure
+
 /** A key chord a focused browser page gives to Solus. `mod` is already resolved
  *  to Command or Control for this platform, so main matches it as written. */
 export interface GuestShortcut {
@@ -1867,6 +1875,10 @@ export interface NativeSolusAPI {
   /** An organization's name, members, and host rules: members read them, owners change them (Settings → Organization). */
   organizationSettingsGet(organizationId: string): Promise<PolicyApiResult<OrganizationSettingsResponse>>
   organizationSettingsPatch(organizationId: string, request: OrganizationSettingsPatchRequest): Promise<PolicyApiResult<OrganizationSettingsResponse>>
+  /** An organization's Insights, for its owners (`organization-insights.ts`), on behalf of the signed-in account. */
+  organizationInsightsSummary(organizationId: string, filter: OrganizationInsightsFilter): Promise<OrganizationInsightsResult<OrganizationInsightsSummary>>
+  organizationInsightsTurns(organizationId: string, request: OrganizationInsightsPageRequest): Promise<OrganizationInsightsResult<OrganizationInsightsPage>>
+  organizationInsightsTrace(organizationId: string, request: OrganizationInsightsTraceRequest): Promise<OrganizationInsightsResult<OrganizationInsightsTrace>>
   /** The desktop update status. Owned by the main process, which runs the
    *  checks and holds the auto-download setting. `docs/plans/desktop-updates.md`. */
   updateStatus(): Promise<DesktopUpdateStatus>

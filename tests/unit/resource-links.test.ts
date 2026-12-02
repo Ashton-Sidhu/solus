@@ -83,7 +83,7 @@ afterAll(() => {
 
 const edgeRow = z.object({
   source_kind: z.string(), source_id: z.string(), target_kind: z.string(), target_scope: z.string(), target_key: z.string(),
-  relation: z.string(), status: z.string(), source: z.string(), title: z.string(), pinned: z.number(), via_session_id: z.string().nullable(),
+  relation: z.string(), status: z.string(), source: z.string(), title: z.string(), pinned: z.number(), owner_session_id: z.string().nullable(),
   repository: z.string().nullable(), number: z.number().nullable(), authority_key: z.string().nullable(), keeps_session: z.number(),
   watch_id: z.string().nullable(), watch_started_at: z.number().nullable(), watch_user_id: z.string().nullable(), watch_state: z.string().nullable(),
   created_by: z.string(), created_at: z.number(),
@@ -206,7 +206,7 @@ describe('outputs follow their session', () => {
     expect((await edges(sql`target_kind = 'work'`)).map((edge) => edge.target_key).sort()).toEqual(['claim', 'follow'])
     // A deliberate link of an output makes it the task's own.
     await task.link({ kind: 'work', targetKey: 'claim' }, PERSON)
-    expect((await edges(sql`target_key = 'claim'`))[0]).toMatchObject({ relation: 'reference', via_session_id: null })
+    expect((await edges(sql`target_key = 'claim'`))[0]).toMatchObject({ relation: 'reference', owner_session_id: null })
     await sessionPrs.linkSessionPullRequest('s1', { url: url(1), source: 'manual', by: PERSON })
 
     await task.unlinkSession('s1', PERSON)

@@ -1,7 +1,7 @@
 <script lang="ts" generics="TData extends RowData">
   import type { RowData, SvelteTable } from '@tanstack/svelte-table'
   import { ChevronDown as CaretDownIcon, SlidersHorizontal as SlidersHorizontalIcon } from "@lucide/svelte";
-  import { Button } from '../../ui/button'
+  import InsightsPill from '../InsightsPill.svelte'
   import * as DropdownMenu from '../../ui/dropdown-menu'
   import type { InsightsTableFeatures } from './data-table-features'
 
@@ -16,16 +16,11 @@
 <DropdownMenu.Root>
   <DropdownMenu.Trigger>
     {#snippet child({ props })}
-      <Button
-        {...props}
-        variant="ghost"
-        size="sm"
-        class="h-6.5 shrink-0 gap-2 rounded-full bg-background pr-2.5 pl-3 text-insights-chrome text-foreground shadow-[0_0_0_0.5px_color-mix(in_oklch,var(--foreground)_5%,transparent),0_2px_10px_color-mix(in_oklch,var(--foreground)_7%,transparent)] transition-[background-color,scale] hover:bg-[var(--wash-1)] active:scale-[0.96] aria-expanded:bg-[var(--wash-1)] pointer-coarse:tap-area"
-      >
+      <InsightsPill {...props}>
         <SlidersHorizontalIcon class="size-4" strokeWidth={1.5} aria-hidden="true" />
         <span class="hidden sm:inline">Columns</span>
         <CaretDownIcon class="size-3.5 text-muted-foreground" strokeWidth={1.5} aria-hidden="true" />
-      </Button>
+      </InsightsPill>
     {/snippet}
   </DropdownMenu.Trigger>
   <DropdownMenu.Content align="end" class="min-w-44">

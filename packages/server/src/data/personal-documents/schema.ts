@@ -14,9 +14,7 @@ export const personalDocuments = defineTable('personal_documents', {
   kind: text({ notNull: true }),
   /** The document as JSON: only the keys this host knew when it wrote the row. */
   content: json({ notNull: true, default: '{}' }),
-  /** `host`: the person wrote it through a client of this host. `account`: the host pulled it from their account. */
-  source: text({ notNull: true }),
-  /** The account revision of a copy from the account; null for a copy the host keeps. */
+  /** The account revision of a copy the host pulled from the person's account; null for a copy the person wrote through a client of this host. */
   account_revision: integer(),
   /** Epoch milliseconds of the last change on this host. */
   updated_at: bigint({ notNull: true }),

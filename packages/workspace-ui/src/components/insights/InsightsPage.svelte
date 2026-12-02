@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { ChevronDown as CaretDownIcon } from "@lucide/svelte";
   import { onDestroy, tick, untrack } from "svelte";
   import { fly } from "svelte/transition";
   import { serverConnections } from "@solus/client-core/server-connections";
@@ -34,6 +33,7 @@
     eventPoints,
     eventsWithinSelection,
     resultRendering,
+    type ResultRendering,
     toEventTable,
   } from "./lib/result-shape";
   import { labelForKind } from "./lib/span-palette";
@@ -61,18 +61,23 @@
     type TimeSelection,
   } from "./lib/volume";
   import { insightsStore, type QueryForm, type QueryRunRecord } from "./insights.store.svelte";
-  import * as DropdownMenu from "../ui/dropdown-menu";
+  import { organizationInsightsStore as organization } from "./organization-insights.store.svelte";
+  import InsightsScopeMenu from "./InsightsScopeMenu.svelte";
+  import {
+    ORGANIZATION_QUESTIONS,
+    organizationHostChoices,
+    organizationMemberChoices,
+  } from "./lib/organization-insights";
   import EventList from "./EventList.svelte";
   import InsightsRail from "./InsightsRail.svelte";
   import InsightsRailToolbar from "./InsightsRailToolbar.svelte";
   import InsightsCondensedCrumbs from "./InsightsCondensedCrumbs.svelte";
   import InsightsResultSkeleton from "./InsightsResultSkeleton.svelte";
   import QueryConsole from "./QueryConsole.svelte";
-  import ResultRankingChart from "./ResultRankingChart.svelte";
   import ResultTable from "./ResultTable.svelte";
   import SaveQueryDialog from "./SaveQueryDialog.svelte";
   import SchemaSheet from "./SchemaSheet.svelte";
-  import ResultTrendChart from "./ResultTrendChart.svelte";
+  import QueryResultChart from "./QueryResultChart.svelte";
   import TurnDetailPanel from "./TurnDetailPanel.svelte";
   import TurnDetailSkeleton from "./TurnDetailSkeleton.svelte";
   import { lastCompleteTurn } from "./lib/session-summary";
@@ -95,6 +100,12 @@
    *
    * `metrics.db` is host-local — each host records its own runs — so the page
    * follows the Run on host and clears rather than mixing two machines' spans.
+   *
+   * Signed in, the scope in the crumb can name an organization instead
+   * (docs/user/insights.md): the same chart, list, and turn, read from Solus
+   * Cloud through the organization store, which answers in the shapes these
+   * components read. Its questions are fixed, so the query bar keeps the range
+   * and the questions Solus Cloud answers, and the list adds Member.
    */
   let { params, paneId }: RouteSurfaceProps<"insights"> = $props();
 
@@ -116,16 +127,43 @@
   // (docs/plans/insights-across-hosts.md); each row names the host it ran on.
   const hostLabel = (turn: { hostId: string | null; hostname: string | null }): string =>
     turnHostLabel(turn, serversStore.servers, store.serverId);
-  const hostChoices = $derived(turnHostChoices(store.turnListingSummary?.hosts ?? [], hostLabel));
+  const machineName = $derived(serversStore.servers.find((server) => server.id === serverId)?.label ?? "This machine");
 
-  let selection = $state<TimeSelection | null>(null);
+  // ── The scope ──
+  // Null is this machine. Each value below reads the store of the scope on screen.
+  const organizationId = $derived(params.organizationId ?? null);
+  const isOrganization = $derived(organizationId !== null);
+  const listingSummary = $derived(isOrganization ? organization.summary : store.turnListingSummary);
+  const hostChoices = $derived(
+    isOrganization ? organizationHostChoices(organization.summary) : turnHostChoices(store.turnListingSummary?.hosts ?? [], hostLabel),
+  );
+  const range = $derived(isOrganization ? organization.range : store.range);
+
+  $effect(() => {
+    if (open) untrack(() => void organization.loadOrganizations());
+  });
+  $effect(() => {
+    const id = organizationId;
+    if (id && open) untrack(() => void organization.open(id));
+  });
+  // An organization's open turn is read here and handed to the panel.
+  $effect(() => {
+    const host = params.hostId;
+    const trace = params.traceId;
+    if (organizationId && host && trace) untrack(() => void organization.readTrace(host, trace));
+  });
+
+  let machineSelection = $state<TimeSelection | null>(null);
+  const selection = $derived(isOrganization ? organization.selection : machineSelection);
   /** The measure the reader charted, where they overrode the one the answer's
    *  own shape picked. Ephemeral: it names a column of the result on screen,
    *  and means nothing once a different question has been asked. */
   let measure = $state<string | undefined>(undefined);
-  let statusFilter = $state<TurnStatusFilter | null>(null);
+  let machineStatusFilter = $state<TurnStatusFilter | null>(null);
+  const statusFilter = $derived(isOrganization ? organization.statusFilter : machineStatusFilter);
   let grouped = $state(false);
-  let sort = $state<TurnSort>({ key: "startedAt", dir: "desc" });
+  let machineSort = $state<TurnSort>({ key: "startedAt", dir: "desc" });
+  const sort = $derived(isOrganization ? organization.sort : machineSort);
   let schemaRevision = $state(0);
   let loaded = $state(false);
   let schemaOpen = $state(false);
@@ -156,7 +194,7 @@
   // does re-ask it, because the histogram is re-read on the same entry and the
   // two must describe the same window.
   $effect(() => {
-    if (!open || loaded) return;
+    if (!open || loaded || isOrganization) return;
     loaded = true;
     // The page opens on its question. A turn opened by a link hides the console.
     if (!panelOpen && !runtime.shouldSuppressFocus) void tick().then(() => queryConsole?.focusQuery());
@@ -172,7 +210,7 @@
 
   // The listing follows turns as they start and end while the page is open.
   $effect(() => {
-    if (!open) return;
+    if (!open || isOrganization) return;
     return store.watchTurns();
   });
 
@@ -184,10 +222,12 @@
     if (!workspace.router.at("insights")) store.reset();
   });
 
-  const rows = $derived(toTurnRows(store.result));
-  const pagedTurns = $derived(store.hasPagedTurnListing);
-  /** Which of the five renderings this answer uses. */
-  const rendering = $derived(resultRendering(store.result, store.schema, measure));
+  const rows = $derived(isOrganization ? (organization.page?.rows ?? []) : toTurnRows(store.result));
+  const pagedTurns = $derived(isOrganization || store.hasPagedTurnListing);
+  /** Which of the five renderings this answer uses; an organization's is always its turns. */
+  const rendering = $derived<ResultRendering>(
+    isOrganization ? { rendering: "turns" } : resultRendering(store.result, store.schema, measure),
+  );
   const eventTable = $derived(
     rendering.rendering === "events" && store.result
       ? toEventTable(store.result)
@@ -197,7 +237,7 @@
    *  field: the host runs it on a paged listing; an answer that arrived whole
    *  is searched here. */
   let localTurnSearch = $state("");
-  const turnSearch = $derived(pagedTurns ? store.turnSearch : localTurnSearch);
+  const turnSearch = $derived(isOrganization ? organization.search : pagedTurns ? store.turnSearch : localTurnSearch);
   const visibleRows = $derived(
     pagedTurns ? rows : searchTurns(withinSelection(rows, selection), localTurnSearch),
   );
@@ -227,24 +267,28 @@
         : [],
   );
   const chartPoints = $derived(
-    answerPoints.length > 0 ? answerPoints : turnPoints(store.volumeRows),
+    answerPoints.length > 0 ? answerPoints : turnPoints(isOrganization ? rows : store.volumeRows),
   );
   const chartCountLabel = $derived(
     answerPoints.length > 0 && rendering.rendering === "events"
       ? labelForKind(rendering.kind) || rendering.view.replace(/_/g, " ")
       : "Turns",
   );
-  const chartWindow = $derived(volumeWindow(chartPoints, store.windowFrom, store.windowTo));
+  const chartWindow = $derived(
+    isOrganization
+      ? volumeWindow(chartPoints, organization.window.from, organization.window.to)
+      : volumeWindow(chartPoints, store.windowFrom, store.windowTo),
+  );
   const chartHeading = $derived(
     chartWindow.coversRange
-      ? rangeHeading(store.range, chartCountLabel)
+      ? rangeHeading(range, chartCountLabel)
       : `${chartCountLabel} in this result`,
   );
 
   // A selection names instants in a histogram the answer no longer has; kept,
   // it would narrow the next listing from a control nobody can see.
   $effect(() => {
-    if (!showVolume) selection = null;
+    if (!showVolume) machineSelection = null;
   });
 
   const presets = $derived(presetsFor(store.form, store.range));
@@ -268,7 +312,11 @@
   /** The chart and listing are one answer. While the next answer is compiling
    *  or running, replace both with their shared skeleton instead of briefly
    *  deriving a chart from the old result under the new query state. */
-  const awaitingAnswer = $derived(store.running || store.bootstrapping);
+  const awaitingAnswer = $derived(
+    isOrganization ? organization.status === "loading" && !organization.summary : store.running || store.bootstrapping,
+  );
+  /** What stopped the answer: the query's error, or why Solus Cloud did not answer. */
+  const answerError = $derived(isOrganization ? organization.errorMessage : store.error);
 
   const emptyHint = $derived(
     selection
@@ -277,7 +325,9 @@
         ? "Clear or change the search."
       : statusFilter
         ? "Loosen the status filter."
-        : "Metrics start when a version that records them runs; there is no backfill.",
+        : isOrganization
+          ? "No turns you can see in this window."
+          : "Metrics start when a version that records them runs; there is no backfill.",
   );
 
   const sources: SqlEditorSources = {
@@ -324,30 +374,44 @@
   /** A brush selection names instants inside the old window; keeping it across
    *  a range change would filter the new answer to a window it does not cover. */
   function changeRange(next: TimeRange): void {
-    selection = null;
+    if (isOrganization) return void organization.setRange(next);
+    machineSelection = null;
     void store.setRange(next);
   }
 
   function changeSelection(next: TimeSelection | null): void {
-    selection = next;
+    if (isOrganization) return void organization.setSelection(next);
+    machineSelection = next;
     if (pagedTurns) void store.setTurnSelection(next);
   }
 
   function changeTurnSort(next: TurnSort): void {
-    sort = next;
+    if (isOrganization) return void organization.setSort(next);
+    machineSort = next;
     if (pagedTurns) {
       void store.setTurnSort({ field: TURN_SORT_FIELDS[next.key], dir: next.dir });
     }
   }
 
   function changeTurnSearch(next: string): void {
-    if (pagedTurns) store.setTurnSearch(next);
+    if (isOrganization) organization.setSearch(next);
+    else if (pagedTurns) store.setTurnSearch(next);
     else localTurnSearch = next;
   }
 
   function changeTurnStatus(next: TurnStatusFilter | null): void {
-    statusFilter = next;
+    if (isOrganization) return void organization.setStatusFilter(next);
+    machineStatusFilter = next;
     if (pagedTurns) void store.setTurnStatus(next);
+  }
+
+  function changeTurnHost(hostId: string | null | undefined): void {
+    if (isOrganization) void organization.setHost(hostId ?? null);
+    else void store.setTurnHost(hostId);
+  }
+
+  function refresh(): void {
+    void (isOrganization ? organization.refresh() : store.refresh());
   }
 
   async function saveCurrent(name: string): Promise<void> {
@@ -363,9 +427,9 @@
   /** The session id a span carries is Solus's own, so an open conversation is
    *  focused rather than opened a second time. A closed one is resumed from its
    *  indexed record: a span stores the session id, not its agent backend, and
-   *  loading a Claude transcript through Codex returns an empty conversation. */
-  /** A session opens on the host its turn ran on: a pulled turn's session is
-   *  on another host, reachable only while this client is connected to it. */
+   *  loading a Claude transcript through Codex returns an empty conversation.
+   *  It opens on the host its turn ran on: a pulled turn's session is on another
+   *  host, reachable only while this client is connected to it. */
   async function openSession(sessionId: string): Promise<void> {
     const pulledHostId = store.volumeRows.find((row) => row.sessionId === sessionId)?.hostId ?? null;
     const sessionServerId = pulledHostId ? turnHostServerId(pulledHostId, serversStore.servers) : serverId;
@@ -449,7 +513,7 @@
   const railCondensed = $derived(railFold.condensed);
 
   const railStatusCounts = $derived(
-    (pagedTurns ? store.turnListingSummary?.statusCounts : undefined) ?? countByStatus(visibleRows),
+    (pagedTurns ? listingSummary?.statusCounts : undefined) ?? countByStatus(visibleRows),
   );
 
   /** The rows the rail shows and the panel's stepper walks — the current
@@ -457,7 +521,8 @@
   const railItems = $derived(
     rendering.rendering === "events" && eventTable
       ? railItemsFromEvents(eventTable.columns, visibleEventRows, rendering.kind)
-      : railItemsFromTurns(railTurns),
+      : // An organization's sessions are on the hosts that ran them, which the rail does not open.
+        railItemsFromTurns(railTurns).map((item) => (isOrganization ? { ...item, sessionId: null } : item)),
   );
   const railIndex = $derived(railIndexOf(railItems, openTraceId, openSpanId));
   /** What the current answer lists — the breadcrumb crumb and the rail heading
@@ -471,12 +536,29 @@
   );
 
   function openRailItem(item: RailItem): void {
-    workspace.openInsightsTurn(item.traceId, item.spanId ?? undefined);
+    const row = isOrganization ? rows.find((candidate) => candidate.traceId === item.traceId) : null;
+    if (row) openTurn(row);
+    else workspace.openInsightsTurn(item.traceId, item.spanId ?? undefined);
   }
 
   function openTurn(row: TurnRow): void {
-    workspace.openInsightsTurn(row.traceId);
+    if (organizationId && row.hostId) workspace.openOrganizationInsightsTurn(organizationId, row.hostId, row.traceId);
+    else workspace.openInsightsTurn(row.traceId);
   }
+
+  /** An organization's turn as the panel reads it; null on this machine. */
+  const organizationTurn = $derived.by(() => {
+    const id = organizationId;
+    const host = params.hostId;
+    const trace = params.traceId;
+    if (!id || !host || !trace) return null;
+    return {
+      read: organization.traceFor(host, trace),
+      rows,
+      onOpenTurn: (traceId: string) => workspace.openOrganizationInsightsTurn(id, host, traceId),
+      onOpenSpan: (spanId: string) => workspace.openOrganizationInsightsTurn(id, host, trace, spanId),
+    };
+  });
 
   /** An event row's drill path: the turn's waterfall, landed on this span. */
   function openSpan(traceId: string, spanId: string | null): void {
@@ -492,7 +574,8 @@
 
   function closePanel(): void {
     panelFullScreenChoice = false;
-    workspace.openInsights();
+    if (organizationId) workspace.openOrganizationInsights(organizationId);
+    else workspace.openInsights();
   }
 
   function closePage(): void {
@@ -528,64 +611,18 @@
     },
     { enabled: () => open },
   );
-  useKeybinding("insights.natural-language", () => (store.form = "nl"), { enabled: () => open });
-  useKeybinding("insights.sql", () => (store.form = "sql"), { enabled: () => open });
-  useKeybinding("insights.refresh", () => void store.refresh(), { enabled: () => open });
+  // Ask, SQL, and the schema read this machine's metrics only.
+  useKeybinding("insights.natural-language", () => (store.form = "nl"), { enabled: () => open && !isOrganization });
+  useKeybinding("insights.sql", () => (store.form = "sql"), { enabled: () => open && !isOrganization });
+  useKeybinding("insights.refresh", refresh, { enabled: () => open });
   useKeybinding(
     "insights.schema",
     () => {
       schemaOpen = !schemaOpen;
     },
-    { enabled: () => open },
+    { enabled: () => open && !isOrganization },
   );
 </script>
-
-<!-- A result carries several measures and the chart draws one. Which one it
-     drew is the heading, and the heading is the control that changes it — the
-     answer names itself rather than hiding the choice in a toolbar. The pick
-     is by column name, so re-running the same question keeps it and asking a
-     different one silently falls back to that answer's own preference. -->
-{#snippet measureHeading(current: string, measures: string[], detail: string, chartId: string)}
-  <header class="flex items-baseline gap-2">
-    <h2 class="text-insights-summary font-semibold">
-      {#if measures.length > 1}
-        <DropdownMenu.Root>
-          <DropdownMenu.Trigger
-            class="-mx-1 flex cursor-pointer items-center gap-1 rounded-md px-1 transition-colors hover:bg-[var(--wash-1)]"
-            title="Chart another measure"
-          >
-            {current}
-            <CaretDownIcon size={10} weight="bold" class="opacity-50" />
-          </DropdownMenu.Trigger>
-          <DropdownMenu.Content align="start" class="w-max min-w-40 max-w-[calc(100vw-2rem)] overflow-x-auto">
-            {#each measures as name (name)}
-              <DropdownMenu.Item class="whitespace-nowrap" onSelect={() => (measure = name)}>
-                <span class:font-semibold={name === current}>{name}</span>
-              </DropdownMenu.Item>
-            {/each}
-          </DropdownMenu.Content>
-        </DropdownMenu.Root>
-      {:else}
-        {current}
-      {/if}
-    </h2>
-    <span class="text-insights-summary text-muted-foreground">{detail}</span>
-    <button
-      type="button"
-      class="ml-auto flex size-6 shrink-0 cursor-pointer items-center justify-center self-center rounded-md text-insights-summary text-muted-foreground transition-[background-color,color,scale] hover:bg-[var(--wash-1)] hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring active:scale-[0.96] pointer-coarse:tap-area"
-      aria-label={queryChartExpanded ? "Collapse chart" : "Expand chart"}
-      aria-controls={chartId}
-      aria-expanded={queryChartExpanded}
-      title={queryChartExpanded ? "Collapse chart" : "Expand chart"}
-      onclick={() => (queryChartExpanded = !queryChartExpanded)}
-    >
-      <CaretDownIcon
-        class="size-[1em] transition-transform {queryChartExpanded ? 'rotate-180' : ''}"
-        aria-hidden="true"
-      />
-    </button>
-  </header>
-{/snippet}
 
 <svelte:window
   onpointerdown={railFold.pressStarted}
@@ -627,13 +664,24 @@
     onStatusFilterChange={changeTurnStatus}
     counts={railStatusCounts}
     hostChoices={pagedTurns ? hostChoices : []}
-    hostFilter={store.turnHost}
-    onHostFilterChange={(hostId) => void store.setTurnHost(hostId)}
+    hostFilter={isOrganization ? (organization.hostId ?? undefined) : store.turnHost}
+    onHostFilterChange={changeTurnHost}
   />
 {/snippet}
 
 <!-- The console owns the question's controls — the range lives on it. The head
-     keeps only the way back to the default question. -->
+     keeps the scope (after "Insights") and the way back to the default question,
+     which only this machine's console has. -->
+{#snippet scopeMenu()}
+  <InsightsScopeMenu
+    organizations={organization.organizations ?? []}
+    currentOrganizationId={organizationId}
+    {machineName}
+    onMachine={() => workspace.openInsights()}
+    onOrganization={(id) => workspace.openOrganizationInsights(id)}
+  />
+{/snippet}
+
 {#snippet resetAction()}
   <button
     type="button"
@@ -664,8 +712,9 @@
   >
     <PageCrumbLine
       page="insights"
+      scope={scopeMenu}
       trailingCrumb={listLabel}
-      actions={resetAction}
+      actions={isOrganization ? undefined : resetAction}
       onClose={closePage}
     />
   </header>
@@ -697,7 +746,7 @@
       onSqlChange={(value) => store.setUserSql(value)}
       onRun={run}
       running={store.running}
-      range={store.range}
+      {range}
       onRangeChange={changeRange}
       {resultNote}
       {schemaRevision}
@@ -712,15 +761,17 @@
       onDeleteSaved={(id) => void store.deleteSaved(id)}
       onSaveCurrent={() => (saveQueryOpen = true)}
       onHistory={applyHistory}
+      organizationQuestions={isOrganization ? ORGANIZATION_QUESTIONS : null}
+      onOrganizationQuestion={(question) => void organization.setSort(question.sort)}
     />
 
-    {#if store.error}
+    {#if answerError}
       <p
         class="shrink-0 rounded-lg px-3 py-2 text-insights-chrome leading-relaxed"
         style="background:color-mix(in oklch, var(--failure) 8%, transparent);color:var(--failure)"
         role="alert"
       >
-        {store.error}
+        {answerError}
       </p>
     {/if}
 
@@ -730,8 +781,8 @@
       {#if showVolume}
         <VolumeChart
           points={chartPoints}
-          aggregateBuckets={pagedTurns ? store.turnListingSummary?.volume : undefined}
-          aggregateStats={pagedTurns ? store.turnListingSummary?.stats : undefined}
+          aggregateBuckets={pagedTurns ? listingSummary?.volume : undefined}
+          aggregateStats={pagedTurns ? listingSummary?.stats : undefined}
           heading={chartHeading}
           countLabel={chartCountLabel}
           from={chartWindow.from}
@@ -742,6 +793,9 @@
       {/if}
 
       {#if rendering.rendering === "turns" || !store.result}
+        <!-- One list per scope: the Member column is an organization's, so the
+             columns are set up again when the scope changes. -->
+        {#key organizationId}
         <TurnList
           rows={visibleRows}
           {sort}
@@ -752,27 +806,36 @@
           onGroupedChange={(next) => (grouped = next)}
           selectedTraceId={openTraceId}
           onOpenTurn={openTurn}
-          onOpenSession={(sessionId) => void openSession(sessionId)}
-          sessionName={(sessionId) => store.sessionName(sessionId)}
-          flags={store.turnFlags}
+          onOpenSession={isOrganization ? undefined : (sessionId) => void openSession(sessionId)}
+          sessionName={isOrganization ? undefined : (sessionId) => store.sessionName(sessionId)}
+          flags={isOrganization ? undefined : store.turnFlags}
           {emptyHint}
-          totalRows={pagedTurns ? store.turnListingSummary?.totalRows : undefined}
-          pageIndex={pagedTurns ? store.turnPageIndex : undefined}
-          pageSize={pagedTurns ? store.turnPageSize : undefined}
-          onPageChange={pagedTurns ? (page) => void store.setTurnPage(page) : undefined}
-          onPageSizeChange={pagedTurns ? (size) => void store.setTurnPageSize(size) : undefined}
-          rowsLoading={pagedTurns && store.turnRowsLoading}
-          fullStatusCounts={pagedTurns ? store.turnListingSummary?.statusCounts : undefined}
-          fullP95DurationMs={pagedTurns ? store.turnListingSummary?.stats.p95DurationMs : undefined}
+          totalRows={pagedTurns ? listingSummary?.totalRows : undefined}
+          pageIndex={isOrganization ? organization.pageIndex : pagedTurns ? store.turnPageIndex : undefined}
+          pageSize={isOrganization ? organization.pageSize : pagedTurns ? store.turnPageSize : undefined}
+          onPageChange={isOrganization ? (page) => void organization.setPage(page) : pagedTurns ? (page) => void store.setTurnPage(page) : undefined}
+          onPageSizeChange={isOrganization
+            ? (size) => void organization.setPageSize(size)
+            : pagedTurns
+              ? (size) => void store.setTurnPageSize(size)
+              : undefined}
+          rowsLoading={isOrganization ? organization.pageLoading : pagedTurns && store.turnRowsLoading}
+          fullStatusCounts={pagedTurns ? listingSummary?.statusCounts : undefined}
+          fullP95DurationMs={pagedTurns ? listingSummary?.stats.p95DurationMs : undefined}
           search={turnSearch}
           onSearchChange={changeTurnSearch}
           {hostLabel}
           hostChoices={pagedTurns ? hostChoices : []}
-          hostFilter={store.turnHost}
-          onHostFilterChange={(hostId) => void store.setTurnHost(hostId)}
-          pulling={pagedTurns && (store.insightPull?.pulling ?? false)}
-          pullError={store.insightPull?.error ?? null}
+          hostFilter={isOrganization ? (organization.hostId ?? undefined) : store.turnHost}
+          onHostFilterChange={changeTurnHost}
+          showUser={isOrganization}
+          userChoices={isOrganization ? organizationMemberChoices(organization.summary) : []}
+          userFilter={organization.userId}
+          onUserFilterChange={isOrganization ? (userId) => void organization.setMember(userId ?? null) : undefined}
+          pulling={!isOrganization && pagedTurns && (store.insightPull?.pulling ?? false)}
+          pullError={isOrganization ? null : (store.insightPull?.error ?? null)}
         />
+        {/key}
       {:else if rendering.rendering === "events" && eventTable}
         <EventList
           table={eventTable}
@@ -782,48 +845,13 @@
           onOpenSpan={openSpan}
           {emptyHint}
         />
-      {:else if rendering.rendering === "trend"}
-        <section
-          class="flex shrink-0 flex-col gap-1.5 rounded-xl bg-card px-4 py-3 shadow-[shadow:var(--insights-card-shadow)]"
-          aria-label="Trend"
-        >
-          {@render measureHeading(
-            rendering.trend.valueColumn,
-            rendering.trend.measures,
-            `by ${rendering.trend.timeColumn}${
-              rendering.trend.seriesColumn ? `, per ${rendering.trend.seriesColumn}` : ""
-            }`,
-            `query-trend-chart-${paneId}`,
-          )}
-          <div id={`query-trend-chart-${paneId}`} hidden={!queryChartExpanded}>
-            <ResultTrendChart
-              lines={rendering.trend.lines}
-              mark={rendering.trend.mark}
-              valueFormat={rendering.trend.valueFormat}
-              hiddenSeries={rendering.trend.hiddenSeries}
-            />
-          </div>
-        </section>
-        <ResultTable result={store.result} />
-      {:else if rendering.rendering === "ranking"}
-        <section
-          class="flex shrink-0 flex-col gap-2 rounded-xl bg-card px-4 py-3 shadow-[shadow:var(--insights-card-shadow)]"
-          aria-label="Ranking"
-        >
-          {@render measureHeading(
-            rendering.ranking.valueColumn,
-            rendering.ranking.measures,
-            `by ${rendering.ranking.dimensionColumn}`,
-            `query-ranking-chart-${paneId}`,
-          )}
-          <div id={`query-ranking-chart-${paneId}`} hidden={!queryChartExpanded}>
-            <ResultRankingChart
-              bars={rendering.ranking.bars}
-              valueFormat={rendering.ranking.valueFormat}
-              hiddenBars={rendering.ranking.hiddenBars}
-            />
-          </div>
-        </section>
+      {:else if rendering.rendering === "trend" || rendering.rendering === "ranking"}
+        <QueryResultChart
+          {rendering}
+          chartId={`query-${rendering.rendering}-chart-${paneId}`}
+          bind:expanded={queryChartExpanded}
+          onMeasureChange={(name) => (measure = name)}
+        />
         <ResultTable result={store.result} />
       {:else}
         <ResultTable result={store.result} />
@@ -841,8 +869,8 @@
         chromeHead
         contentOwnsScroll
         page="insights"
-        onRefresh={() => void store.refresh()}
-        refreshing={store.running}
+        onRefresh={refresh}
+        refreshing={isOrganization ? organization.status === "loading" : store.running}
         onClose={closePage}
         filters={listsTurns ? railFilters : undefined}
         toolbarFilters
@@ -856,7 +884,7 @@
           selectedIndex={railIndex}
           onOpenItem={openRailItem}
           onOpenSession={(sessionId) => void openSession(sessionId)}
-          flags={store.turnFlags}
+          flags={isOrganization ? undefined : store.turnFlags}
           {emptyHint}
           bind:scrollTop={railScrollTop}
         />
@@ -886,6 +914,7 @@
           position={railIndex + 1}
           total={railItems.length}
           onStep={stepPanel}
+          organization={organizationTurn}
         />
       {:else}
         <TurnDetailSkeleton />

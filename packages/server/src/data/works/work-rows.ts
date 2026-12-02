@@ -20,9 +20,6 @@ import { agentIdSchema } from '@solus/contracts/types'
  */
 
 export const workTypeSchema = z.enum(['doc', 'slides', 'artifact'])
-const workExtraSchema = z.object({
-  mirroredDoc: workExternalLinkSchema.optional(),
-})
 const memberSessionIdsSchema = z.array(z.string())
 
 export const revisionReasonSchema: z.ZodType<WorkRevisionReason> = z.enum(['baseline', 'checkpoint', 'agent', 'upstream', 'review', 'restore'])
@@ -40,7 +37,7 @@ export const workRowSchema = z.object({
   content: z.string().nullable(),
   created_at: z.number(),
   updated_at: z.number(),
-  meta: z.string().nullable(),
+  mirrored_doc: z.string().nullable(),
   content_version: z.number(),
   content_hash: z.string(),
   content_author: z.string().nullable(),
@@ -83,7 +80,7 @@ export function memberSessionIdsColumn(engine: Db['engine']): SQL {
     : sql`(SELECT json_group_array(source_id) FROM (SELECT member.source_id ${members} ORDER BY member.created_at, member.source_id)) AS member_session_ids`
 }
 
-const WORK_META_COLUMN_LIST = sql`id, organization_id, title, preview, type, session_id, agent_provider, cwd, pinned, created_at, updated_at, meta, content_version, content_hash, content_author, previous_revision_id`
+const WORK_META_COLUMN_LIST = sql`id, organization_id, title, preview, type, session_id, agent_provider, cwd, pinned, created_at, updated_at, mirrored_doc, content_version, content_hash, content_author, previous_revision_id`
 /** A work row without its body: what a list reads (plan 029 P2). */
 export function workMetaColumns(engine: Db['engine']): SQL {
   return sql`${WORK_META_COLUMN_LIST}, ${memberSessionIdsColumn(engine)}`
@@ -109,18 +106,14 @@ export function authorJson(author: Attribution | null): string | null {
 }
 
 
-/** The fields that ride the `meta` JSON column: everything without a column of
- * its own. Named, so a record passed as its meta cannot store its body here.
- * Membership is not one of them: it is the session's edge (`resource_links`). */
-export function metaJson(meta: WorkMeta): string {
-  const extra: z.infer<typeof workExtraSchema> = { mirroredDoc: meta.mirroredDoc }
-  return JSON.stringify(extra)
+/** The `mirrored_doc` column: the upstream doc link as JSON, or null for a work with none. */
+export function mirroredDocJson(meta: WorkMeta): string | null {
+  return meta.mirroredDoc ? JSON.stringify(meta.mirroredDoc) : null
 }
 
 export function metaFromRow(row: WorkMetaRow): WorkMeta {
-  const extra = row.meta ? workExtraSchema.parse(JSON.parse(row.meta)) : {}
   return {
-    ...extra,
+    ...(row.mirrored_doc && { mirroredDoc: workExternalLinkSchema.parse(JSON.parse(row.mirrored_doc)) }),
     sessionIds: row.member_session_ids ? memberSessionIdsSchema.parse(JSON.parse(row.member_session_ids)) : [],
     organizationId: row.organization_id,
     title: row.title ?? '',
@@ -186,12 +179,12 @@ export async function insertWorkRow(db: Db, organizationId: string, ownerKey: st
   await db.run(sql`
     INSERT INTO ${works} (
       id, title, preview, type, session_id, agent_provider, cwd,
-      pinned, content, created_at, updated_at, meta, organization_id,
+      pinned, content, created_at, updated_at, mirrored_doc, organization_id,
       content_version, content_hash, content_author, previous_revision_id, created_by
     ) VALUES (
       ${id}, ${meta.title}, ${meta.preview}, ${meta.type}, ${meta.sessionId ?? null},
       ${meta.agentProvider}, ${meta.cwd}, ${meta.pinned === undefined ? null : meta.pinned ? 1 : 0},
-      NULL, ${epochMs(meta.createdAt)}, ${epochMs(meta.updatedAt)}, ${metaJson(meta)}, ${organizationId},
+      NULL, ${epochMs(meta.createdAt)}, ${epochMs(meta.updatedAt)}, ${mirroredDocJson(meta)}, ${organizationId},
       ${body.contentVersion}, ${body.contentHash}, ${authorJson(body.contentAuthor)}, ${previousRevisionId}, ${ownerKey}
     )
   `)

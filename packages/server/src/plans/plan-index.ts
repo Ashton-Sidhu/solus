@@ -30,7 +30,6 @@ const indexedPlanRowSchema = z.object({
   session_available: z.number(),
   annotation_status: planStatusSchema.nullable(),
   annotation_title: z.string().nullable(),
-  bookmarked: z.number().nullable(),
   bookmarked_at: z.number().nullable(),
   comment_count: z.coerce.number(),
 })
@@ -201,7 +200,7 @@ function rowsToDescriptors(rows: IndexedPlanRow[]): PlanDescriptor[] {
       excerpt: latest.excerpt,
       status: effectiveStatus(latest),
       commentCount: latest.comment_count,
-      bookmarked: group.some((row) => row.bookmarked === 1),
+      bookmarked: group.some((row) => row.bookmarked_at !== null),
       bookmarkedAt: group.reduce<number | undefined>(
         (value, row) => row.bookmarked_at === null ? value : Math.max(value ?? 0, row.bookmarked_at),
         undefined,
@@ -233,7 +232,7 @@ export async function listIndexedPlans(
       indexed_plans.content, indexed_plans.derived_status, indexed_plans.session_available,
       plan_annotations.status AS annotation_status,
       plan_annotations.title AS annotation_title,
-      plan_annotations.bookmarked, plan_annotations.bookmarked_at,
+      plan_annotations.bookmarked_at,
       (
         SELECT COUNT(*) FROM ${commentThreads}
         WHERE comment_threads.organization_id = indexed_plans.organization_id

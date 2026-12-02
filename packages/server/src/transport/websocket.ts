@@ -52,6 +52,8 @@ const PAGE_GONE_CLOSE_CODE = 1001
 const MAX_REPLAY_EVENTS = 5_000
 /** A socket that does not say `hello` in this time is closed. The credential can come from a slow account plane. */
 const HELLO_TIMEOUT_MS = 30_000
+/** How long a socket closed for a restart may take to answer the close before it is cut. */
+const RESTART_CLOSE_TIMEOUT_MS = 1_000
 export const FRAME_COMPRESSION_OPTIONS = { threshold: 1024 } as const
 
 interface WsRequest {
@@ -66,7 +68,12 @@ interface WsResponse {
 }
 
 interface WebSocketTransport {
-  close: () => void
+  /**
+   * Ends every socket and stops taking upgrades. `isRestarting`: another process
+   * answers soon, so each open socket gets the restart close (`HOST_SOCKET_CLOSE.restarting`)
+   * and its client dials again at once; without it, sockets are cut.
+   */
+  close: (options?: { isRestarting?: boolean }) => void
   sessions: Map<string, ClientSession>
   /** Lets a second listener (the tunnel's proxied port) hand its `/ws` upgrades to the same socket server. */
   handleUpgrade: (request: IncomingMessage, socket: Duplex, head: Buffer) => void
@@ -517,7 +524,7 @@ export function attachWebSocketTransport(
       })
       return answer.parse(reply)
     },
-    close: () => {
+    close: ({ isRestarting = false } = {}) => {
       if (closing) return
       closing = true
       clearInterval(heartbeat)
@@ -540,12 +547,25 @@ export function attachWebSocketTransport(
       eventLogs.clear()
       clientSockets.clear()
       sessions.clear()
-      for (const connection of connections) connection.ws.terminate()
+      for (const connection of connections) {
+        if (isRestarting && connection.ws.readyState === WebSocket.OPEN) closeForRestart(connection.ws)
+        else connection.ws.terminate()
+      }
       connections.clear()
       wss.close()
     },
     sessions,
   }
+}
+
+/**
+ * Says the host is restarting, then cuts the socket if its client does not answer
+ * the close in time: an upgraded socket would otherwise hold the HTTP server open.
+ */
+function closeForRestart(ws: WebSocket): void {
+  ws.close(HOST_SOCKET_CLOSE.restarting, 'service restart')
+  const cut = setTimeout(() => ws.terminate(), RESTART_CLOSE_TIMEOUT_MS)
+  ws.once('close', () => clearTimeout(cut))
 }
 
 /** How long one socket lives: the RPC that moves its end, and the stop for its timer. */

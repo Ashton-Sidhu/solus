@@ -109,7 +109,7 @@ beforeEach(async () => {
   upload.forgetUploadTarget('solus', 'site')
   // Publications are durable by design, so each test starts from none rather
   // than inheriting what an earlier one uploaded.
-  await (await import('@solus/server/db/database')).getDatabase().run(sql`DELETE FROM ${(await import('@solus/server/data/tasks/schema')).assetPublications}`)
+  await (await import('@solus/server/db/database')).getDatabase().run(sql`DELETE FROM ${(await import('@solus/server/data/receipts/schema')).operationReceipts} WHERE namespace = 'asset-publication'`)
 })
 
 afterEach(async () => {

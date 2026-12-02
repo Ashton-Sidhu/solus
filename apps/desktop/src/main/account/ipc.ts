@@ -19,7 +19,8 @@ import { AccountSession } from './account-session'
 import { DeviceCloudAddress } from './cloud-address'
 import { hostDisplayName } from '@solus/server/platform/host-display-name'
 import { loopbackAuthorizer } from './loopback-authorizer'
-import { desktopSettingsRequests } from './settings-client'
+import { desktopOrganizationInsightsRequests, desktopSettingsRequests } from './settings-client'
+import { organizationInsightsFilterSchema, organizationInsightsPageRequestSchema, organizationInsightsTraceRequestSchema } from '@solus/contracts/organization-insights'
 import {
   createManagedHost,
   deleteManagedHost,
@@ -77,6 +78,9 @@ export const ACCOUNT_CHANNELS = {
   hostPolicyUnassign: 'solus:host-policy-unassign',
   organizationSettingsGet: 'solus:organization-settings-get',
   organizationSettingsPatch: 'solus:organization-settings-patch',
+  organizationInsightsSummary: 'solus:organization-insights-summary',
+  organizationInsightsTurns: 'solus:organization-insights-turns',
+  organizationInsightsTrace: 'solus:organization-insights-trace',
 } as const
 
 /** A renderer request that fails its schema never reaches the website. */
@@ -269,6 +273,23 @@ export function registerAccountIpc(broadcast: (channel: string, payload: Account
     const organizationId = organizationIdSchema.safeParse(rawOrganizationId)
     const request = organizationSettingsPatchRequestSchema.safeParse(rawRequest)
     return organizationId.success && request.success ? settings.organizationSettingsPatch(organizationId.data, request.data) : INVALID_REQUEST
+  })
+  // An organization's Insights, for its owners: each id and filter decoded here.
+  const insights = desktopOrganizationInsightsRequests(session)
+  ipcMain.handle(ACCOUNT_CHANNELS.organizationInsightsSummary, (_event, rawOrganizationId, rawRequest) => {
+    const organizationId = organizationIdSchema.safeParse(rawOrganizationId)
+    const filter = organizationInsightsFilterSchema.safeParse(rawRequest)
+    return organizationId.success && filter.success ? insights.organizationInsightsSummary(organizationId.data, filter.data) : INVALID_REQUEST
+  })
+  ipcMain.handle(ACCOUNT_CHANNELS.organizationInsightsTurns, (_event, rawOrganizationId, rawRequest) => {
+    const organizationId = organizationIdSchema.safeParse(rawOrganizationId)
+    const request = organizationInsightsPageRequestSchema.safeParse(rawRequest)
+    return organizationId.success && request.success ? insights.organizationInsightsTurns(organizationId.data, request.data) : INVALID_REQUEST
+  })
+  ipcMain.handle(ACCOUNT_CHANNELS.organizationInsightsTrace, (_event, rawOrganizationId, rawRequest) => {
+    const organizationId = organizationIdSchema.safeParse(rawOrganizationId)
+    const request = organizationInsightsTraceRequestSchema.safeParse(rawRequest)
+    return organizationId.success && request.success ? insights.organizationInsightsTrace(organizationId.data, request.data) : INVALID_REQUEST
   })
 
   // The keychain is not reliably readable before `ready`, and this module is

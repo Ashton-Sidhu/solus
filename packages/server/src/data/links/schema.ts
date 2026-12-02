@@ -2,7 +2,7 @@ import { bigint, defineTable, integer, json, text } from '../../db/schema/define
 
 /**
  * The relationships between records (plans/029-fresh-database-baseline.md §5.1):
- * one row per edge from a task or a session to another record. One table
+ * one row per edge from an issue or a session to another record. One table
  * replaces `task_links`, `task_session_links`, `session_links`,
  * `session_pull_requests` with its watches, and the JSON membership in
  * `works.meta.sessionIds`.
@@ -17,14 +17,14 @@ import { bigint, defineTable, integer, json, text } from '../../db/schema/define
  * `number` or neither).
  *
  * Relations, one name per concept:
- * - `works-on`      task → session: the session works on the task (one active owner per session).
- * - `reference`     task → session: a relationship, not the task's work; task → work, plan, or
+ * - `works-on`      issue → session: the session works on the issue (one active owner per session).
+ * - `reference`     issue → session: a relationship, not the issue's work; issue → work, plan, or
  *                   automation: a deliberate link; session → file or automation.
- * - `output`        task → work, plan, or automation: on the task because its working session
- *                   `via_session_id` made the item (docs/plans/session-outputs.md).
+ * - `output`        issue → work, plan, or automation: on the issue because its working session
+ *                   `owner_session_id` made the item (docs/plans/session-outputs.md).
  * - `member`        session → work: the work is one of the session's artifacts. The session that
  *                   made the work stays `works.session_id` and needs no edge for access.
- * - `pull-request`  task → pr, session → pr. A session edge can be `dismissed`: the tombstone that
+ * - `pull-request`  issue → pr, session → pr. A session edge can be `dismissed`: the tombstone that
  *                   keeps PR sync from linking the branch's pull request again.
  */
 export const resourceLinks = defineTable('resource_links', {
@@ -45,11 +45,11 @@ export const resourceLinks = defineTable('resource_links', {
    *  also `branch` (found on the session's branch) and `created` (opened from the session). */
   source: text({ notNull: true, default: 'manual' }),
   /** `active`; `dismissed`, a removed pull request kept as a tombstone; `historical`, a
-   *  `works-on` edge of a task that moved to its organization. */
+   *  `works-on` edge of an issue that moved to its organization. */
   status: text({ notNull: true, default: 'active' }),
   pinned: integer({ notNull: true, default: 0 }),
-  /** An `output` edge: the task's session that made the item. Null on a deliberate link. */
-  via_session_id: text(),
+  /** An `output` edge: the issue's session that made the item (`IssueLink.ownerSessionId`). Null on a deliberate link. */
+  owner_session_id: text(),
   origin_session_id: text(),
   /** The observation the edge reads its pull request from, with `repository` and `number`
    *  (`pull_request_observations`); null until PR sync first answers. */

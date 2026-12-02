@@ -67,7 +67,12 @@ export interface SolusApiService {
   readonly routes: readonly { method: string; path: string }[]
   /** Attaches `/ws` (polling and upgrade) to the server that calls `requestListener`. Once only, before it accepts traffic. */
   attachLiveTransport(http: HttpServer): void
-  /** Idempotent. Disconnects every live client; the record database stays open for requests in flight. */
+  /**
+   * Idempotent. Disconnects every live client with the restart close
+   * (`HOST_SOCKET_CLOSE.restarting`): the service stops only to be replaced, so
+   * clients dial again at once and do not show the drop. The record database
+   * stays open for requests in flight.
+   */
   closeLiveTransport(): void
   /** Idempotent. Ends live connections and subscriptions, then closes the record database. */
   close(): Promise<void>
@@ -237,7 +242,7 @@ async function createSolusApiServiceAsHost(options: SolusApiServiceOptions): Pro
   const closeLiveTransport = () => {
     if (liveClosed) return
     liveClosed = true
-    socket?.close()
+    socket?.close({ isRestarting: true })
   }
   let closing: Promise<void> | null = null
   return {

@@ -18,7 +18,7 @@ import {
   type WebhookVerificationFailure,
 } from '@solus/contracts/webhooks'
 import type { Attribution } from '@solus/contracts/user'
-import type { HostAddressSource } from '@solus/contracts/host-addresses'
+import { HOST_ADDRESS_SOURCES, type HostAddressSource } from '@solus/contracts/host-addresses'
 import { getDatabase, type Db } from '../../db/database'
 import { attributionJson, parseStoredAttribution, hostAttribution } from '../stored-attribution'
 import { deleteWebhookReceipts } from '../receipts/operation-receipts'
@@ -69,7 +69,7 @@ const webhookRowSchema = z.object({
   verification: z.string(),
   replay_key: z.string().nullable(),
   actions: z.string(),
-  addresses: z.string(),
+  addresses: z.string().nullable(),
   author: z.string(),
   copied_url_hash: z.string().nullable(),
   lost_count: z.coerce.number(),
@@ -89,7 +89,7 @@ function recordFromRow(row: z.infer<typeof webhookRowSchema>): WebhookRecord {
     verification: webhookVerificationSchema.parse(JSON.parse(row.verification)),
     replayKey: row.replay_key,
     actions: z.array(webhookActionSchema).parse(JSON.parse(row.actions)),
-    addresses: webhookAddressesSchema.parse(JSON.parse(row.addresses)),
+    addresses: row.addresses === null ? [...HOST_ADDRESS_SOURCES] : webhookAddressesSchema.parse(JSON.parse(row.addresses)),
     createdBy: parseStoredAttribution(row.author) ?? hostAttribution(),
     copiedUrlHash: row.copied_url_hash,
     lostCount: row.lost_count,
@@ -99,12 +99,21 @@ function recordFromRow(row: z.infer<typeof webhookRowSchema>): WebhookRecord {
   }
 }
 
+/**
+ * The `addresses` column: null when the webhook takes requests at every host
+ * address, so an address source a later version adds reaches it too; else the
+ * chosen list.
+ */
+function addressesJson(addresses: readonly HostAddressSource[]): string | null {
+  return HOST_ADDRESS_SOURCES.every((source) => addresses.includes(source)) ? null : JSON.stringify(addresses)
+}
+
 export async function insertWebhook(record: WebhookRecord, db: Db = getDatabase()): Promise<void> {
   await db.run(sql`
     INSERT INTO ${webhooks} (id, organization_id, created_by, name, enabled, project, verification, replay_key, actions, addresses, author, copied_url_hash, lost_count, lost_at, created_at, updated_at)
     VALUES (
       ${record.id}, ${record.organizationId}, ${record.ownerKey}, ${record.name}, ${flag(db, record.enabled)}, ${record.project},
-      ${JSON.stringify(record.verification)}, ${record.replayKey}, ${JSON.stringify(record.actions)}, ${JSON.stringify(record.addresses)}, ${attributionJson(record.createdBy)},
+      ${JSON.stringify(record.verification)}, ${record.replayKey}, ${JSON.stringify(record.actions)}, ${addressesJson(record.addresses)}, ${attributionJson(record.createdBy)},
       ${record.copiedUrlHash}, ${record.lostCount}, ${record.lostAt}, ${record.createdAt}, ${record.updatedAt}
     )
   `)
@@ -120,7 +129,7 @@ export async function saveWebhook(record: WebhookRecord, db: Db = getDatabase())
       verification = ${JSON.stringify(record.verification)},
       replay_key = ${record.replayKey},
       actions = ${JSON.stringify(record.actions)},
-      addresses = ${JSON.stringify(record.addresses)},
+      addresses = ${addressesJson(record.addresses)},
       copied_url_hash = ${record.copiedUrlHash},
       updated_at = ${record.updatedAt}
     WHERE id = ${record.id}

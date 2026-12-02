@@ -27,7 +27,7 @@
   import type { PaneEntry } from "../../contexts/workspace/routing/location";
   import { ROUTES, type RouteRef } from "../../contexts/workspace/routing/route-registry";
   import type { PaneSurfaceProps } from "./lib/pane-surface";
-  import { getWorkspaceContext } from "../../contexts";
+  import { getWorkspaceContext } from "../../contexts/workspace/workspace.context.svelte";
   // Eager, unlike every surface below: these are what cover an async boundary,
   // so they cannot sit behind one themselves.
   import ConversationPaneSkeleton from "../conversation/ConversationPaneSkeleton.svelte";

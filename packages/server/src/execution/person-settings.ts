@@ -9,7 +9,6 @@ import {
   type PersonalSettingsDocument,
   type PersonalSettingsPatch,
   type PersonalSettingsPatchResult,
-  type PersonalSettingsSource,
 } from '@solus/contracts/settings'
 import { MANAGED_SESSION_SETTING_KEYS } from '@solus/contracts/policy'
 import { hostPolicies } from '../host/policy/host-policy-store'
@@ -48,7 +47,7 @@ const SCOPE = LOCAL_ORGANIZATION_ID
 
 interface Copy {
   settings: PersonalSettingsDocument
-  source: PersonalSettingsSource
+  /** The account revision of a copy pulled from the account; null for the person's own copy on this host. */
   accountRevision: number | null
   updatedAt: number
 }
@@ -116,7 +115,7 @@ export async function loadPersonSettings(): Promise<void> {
     const { settings, ignored } = knownPersonalSettings(parseContent(row.content))
     // A key that an older or a newer version stored: left out, the others stay.
     if (ignored.length) log.info('person_settings_stored_keys_ignored', { keys: ignored })
-    copies.set(row.personKey, { settings, source: row.source, accountRevision: row.accountRevision, updatedAt: row.updatedAt })
+    copies.set(row.personKey, { settings, accountRevision: row.accountRevision, updatedAt: row.updatedAt })
   }
 }
 
@@ -149,7 +148,7 @@ function snapshotOf(personKey: string): HostPersonalSettings {
   const copy = copies.get(personKey)
   return {
     settings: structuredClone(copy?.settings ?? {}),
-    source: copy?.source ?? 'host',
+    source: copy?.accountRevision != null ? 'account' : 'host',
     followsAccount: account?.userFor(personKey) != null,
     accountRevision: copy?.accountRevision ?? null,
     updatedAt: copy?.updatedAt ?? null,
@@ -164,7 +163,6 @@ function store(personKey: string, copy: Copy): Promise<void> {
     personKey,
     kind: 'settings',
     content: JSON.stringify(copy.settings),
-    source: copy.source,
     accountRevision: copy.accountRevision,
     updatedAt: copy.updatedAt,
   }))
@@ -199,7 +197,7 @@ export async function patchActingPersonalSettings(sent: PersonalSettingsPatch | 
   const settings = structuredClone(copies.get(personKey)?.settings ?? {})
   for (const key of reset) delete settings[key]
   Object.assign(settings, set)
-  await store(personKey, { settings, source: 'host', accountRevision: null, updatedAt: now() })
+  await store(personKey, { settings, accountRevision: null, updatedAt: now() })
   // Only key names are logged: the values are the person's.
   if (ignored.length) log.info('person_settings_keys_ignored', { keys: [...new Set(ignored)].sort(), source: 'client' })
   return { settings: snapshotOf(personKey), ignored: [...new Set(ignored)].sort() }
@@ -218,7 +216,6 @@ export async function setActingSettingsSync(sent: boolean | undefined): Promise<
     personKey,
     kind: 'settings-sync',
     content: JSON.stringify({ syncSettings }),
-    source: 'host',
     accountRevision: null,
     updatedAt: now(),
   })
@@ -260,9 +257,9 @@ export async function pullPersonSettings(personKey: string): Promise<void> {
   const { settings, ignored } = knownPersonalSettings(answer.data.settings)
   if (ignored.length) log.info('person_settings_keys_ignored', { keys: ignored, source: 'account' })
   const held = copies.get(personKey)
-  if (held?.source === 'account' && held.accountRevision === answer.data.revision && JSON.stringify(held.settings) === JSON.stringify(settings)) return
+  if (held?.accountRevision === answer.data.revision && JSON.stringify(held.settings) === JSON.stringify(settings)) return
   log.info('person_settings_pulled', { revision: answer.data.revision })
-  await store(personKey, { settings, source: 'account', accountRevision: answer.data.revision, updatedAt: now() })
+  await store(personKey, { settings, accountRevision: answer.data.revision, updatedAt: now() })
 }
 
 /**
@@ -303,7 +300,7 @@ export async function personSettingsWritten(): Promise<void> {
 
 /** For tests: a person's copy in memory only, as if their client had written it. */
 export function setPersonSettingsForTests(personKey: string, settings: PersonalSettingsDocument): void {
-  copies.set(personKey, { settings: structuredClone(settings), source: 'host', accountRevision: null, updatedAt: now() })
+  copies.set(personKey, { settings: structuredClone(settings), accountRevision: null, updatedAt: now() })
 }
 
 /** For tests: forget every copy in memory (a restart), and set the clock. */

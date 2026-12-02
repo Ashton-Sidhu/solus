@@ -106,6 +106,15 @@ export const organizationHostRulesSchema = z.object({
 })
 export type OrganizationHostRules = z.infer<typeof organizationHostRulesSchema>
 
+/**
+ * Which turns a member sees in the organization's Insights (docs/insights-visibility.md):
+ * `own`, the turns they ran; `teams`, also the turns of everyone in the teams they
+ * belong to. Owners and admins see every turn either way.
+ */
+export const INSIGHTS_VISIBILITIES = ['own', 'teams'] as const
+export const insightsVisibilitySchema = z.enum(INSIGHTS_VISIBILITIES)
+export type InsightsVisibility = z.infer<typeof insightsVisibilitySchema>
+
 /** `GET /v1/orgs/:organizationId/settings`: members only. */
 export const organizationSettingsResponseSchema = z.object({
   organizationId: z.string().min(1),
@@ -118,6 +127,9 @@ export const organizationSettingsResponseSchema = z.object({
   hostRules: organizationHostRulesSchema,
   /** A host rules write names it, so a save from another owner is never overwritten unseen. */
   hostRulesRevision: z.number().int().nonnegative(),
+  insightsVisibility: insightsVisibilitySchema,
+  /** The caller is an owner or an admin, so they may change `insightsVisibility`. */
+  administers: z.boolean(),
 })
 export type OrganizationSettingsResponse = z.infer<typeof organizationSettingsResponseSchema>
 
@@ -125,18 +137,20 @@ export type OrganizationSettingsResponse = z.infer<typeof organizationSettingsRe
 export const MAX_ORGANIZATION_NAME_LENGTH = 80
 
 /**
- * `PATCH /v1/orgs/:organizationId/settings`: owners only. A rename, new host rules
- * against the revision that was read, or both. The answer is the settings after the write;
- * a 409 carries the current settings as its `document`.
+ * `PATCH /v1/orgs/:organizationId/settings`: a rename, new host rules against the
+ * revision that was read (owners), the Insights visibility (owners and admins), or
+ * more than one. The answer is the settings after the write; a 409 carries the
+ * current settings as its `document`.
  */
 export const organizationSettingsPatchRequestSchema = z
   .object({
     name: z.string().trim().min(1).max(MAX_ORGANIZATION_NAME_LENGTH).optional(),
     hostRules: organizationHostRulesSchema.optional(),
     expectedRevision: z.number().int().nonnegative().optional(),
+    insightsVisibility: insightsVisibilitySchema.optional(),
   })
   .strict()
-  .refine((request) => request.name !== undefined || request.hostRules !== undefined, { message: 'nothing to change' })
+  .refine((request) => request.name !== undefined || request.hostRules !== undefined || request.insightsVisibility !== undefined, { message: 'nothing to change' })
   .refine((request) => request.hostRules === undefined || request.expectedRevision !== undefined, { message: 'host rules need the revision they were read at', path: ['expectedRevision'] })
 export type OrganizationSettingsPatchRequest = z.infer<typeof organizationSettingsPatchRequestSchema>
 

@@ -6,12 +6,9 @@
   } from "@lucide/svelte";
   import { serverConnections } from "@solus/client-core/server-connections";
   import { isChat } from "@solus/contracts/chat";
-  import {
-    CHATS_GROUP_KEY,
-    codebasesStore,
-    getSurfaceContext,
-    projectsStore,
-  } from "../../contexts";
+  import { CHATS_GROUP_KEY, projectsStore } from "../../contexts/projects/projects.store.svelte";
+  import { codebasesStore } from "../../contexts/codebases/codebases.store.svelte";
+  import { getSurfaceContext } from "../../contexts/app/surface-context.svelte";
   import { projectFaviconResolver } from "../../lib/project-favicon";
   import { hostPathBaseName, isAbsoluteHostPath } from "@solus/contracts/host-path";
   import { projectBadgeColors, projectInitials } from "@solus/contracts/project-badge";

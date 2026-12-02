@@ -184,7 +184,7 @@ Known limits:
 
 The `delegation_intent` column is dropped from `transcript_index` and
 `session_records` (SQLite `0020_drop_delegation_intent`, Postgres
-`0014_drop_delegation_intent`). The delegation of the session contract, the
+`0014_drop_delegation_intent`, now part of the Postgres baseline). The delegation of the session contract, the
 runner protocol, and the Solus API schema have no `intent`.
 
 A reader of the transcript mirror (`transcript-reads.ts`) keeps only the

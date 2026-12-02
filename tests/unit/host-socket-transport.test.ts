@@ -7,8 +7,9 @@ import type { Doors } from '@solus/server/admission/doors'
 import { dialTestSocket, handshake } from './helpers/socket-handshake'
 import { SOCKET_CONNECT_TIMEOUT_MS, WsTransport, type ConnectionStatus, type GrantSource } from '@solus/client-core/ws-transport'
 import { withBrowserCapabilities } from '@solus/client-core/ws-browser-api'
-import { UNREACHABLE_AFTER_MS } from '@solus/client-core/host-readiness'
-import { HostSupervisor } from '@solus/client-core/host-supervisor'
+import { UNREACHABLE_AFTER_MS, type LinkReadiness } from '@solus/client-core/host-readiness'
+import { HostSupervisor, type DialOutcome } from '@solus/client-core/host-supervisor'
+import type { HostSessionChange } from '@solus/client-core/host-facts'
 import type { SolusAPI } from '../../src/preload'
 import type { IpcContext } from '@solus/contracts/types'
 import { MAX_VOICE_SAMPLES } from '@solus/contracts/voice-audio'
@@ -699,6 +700,63 @@ describe('the host socket protocol', () => {
     expect(statuses).toEqual(['connecting', 'connected', 'reconnecting', 'connected'])
     expect(dropErrors).toEqual(['test drop'])
     expect(client.lastDialError).toBeNull()
+  })
+
+  test('a host that stops for a restart closes each socket with the restart code; a plain stop cuts them', async () => {
+    // WHY: the code is how a client tells a release from a lost host. Only the
+    // planned stop may promise that another process answers soon.
+    const restarting = await createHarness(false)
+    const planned = await rawSocket(restarting.url)
+    restarting.transport.close({ isRestarting: true })
+    expect(await planned.closed).toBe(HOST_SOCKET_CLOSE.restarting)
+
+    const stopping = await createHarness(false)
+    const unplanned = await rawSocket(stopping.url)
+    stopping.transport.close()
+    expect(await unplanned.closed).toBe(1006)
+  })
+
+  test('a client of a host that restarts stays ready and sends a call made in the gap to the next process', async () => {
+    // WHY: a Solus Cloud release must be invisible: the host never reads
+    // reconnecting, and a prompt sent while the socket is down is queued, not refused.
+    const harness = await createHarness(false)
+    harness.server.register('connectionsGetServerInfo', async () => ({ installationId: 'server-1' }))
+    const readings: LinkReadiness[] = []
+    const sessionChanges: HostSessionChange[] = []
+    const outcomes: DialOutcome[] = []
+    const client = new WsTransport({ serverUrl: harness.url })
+    const supervisor = new HostSupervisor({
+      transport: client,
+      onReadinessChange: (readiness) => readings.push(readiness),
+      onSessionChange: (change) => sessionChanges.push(change),
+    })
+    cleanups.push(() => supervisor.destroy())
+    cleanups.push(() => client.destroy())
+    // SAFETY: buildSolusApi installs every RPC method declared by SolusAPI.
+    const api = client.buildSolusApi() as SolusAPI
+    let callInGap: Promise<unknown> | null = null
+    client.attachDialOutcomeReporter((outcome) => {
+      outcomes.push(outcome)
+      supervisor.report(outcome)
+      if (outcome.kind === 'dropped') callInGap = api.connectionsGetServerInfo()
+    })
+    supervisor.start()
+    await waitFor(() => supervisor.readiness === 'ready')
+    readings.length = 0
+    sessionChanges.length = 0
+
+    // The old process says it is restarting; its replacement already listens.
+    harness.transport.close({ isRestarting: true })
+    const replacement = attachWebSocketTransport(harness.http, harness.server, { clientEvents: new ClientEventRegistry(), requireAuth: false, doors: testDoors })
+    cleanups.push(() => replacement.close())
+    await waitFor(() => replacement.sessions.size === 1)
+
+    expect(outcomes.map((outcome) => outcome.kind)).toEqual(['accepted', 'dropped', 'accepted'])
+    expect(outcomes[1]).toEqual({ kind: 'dropped', isRestart: true })
+    expect(await callInGap).toEqual({ installationId: 'server-1' })
+    expect(readings).toEqual([])
+    expect(supervisor.readiness).toBe('ready')
+    expect(sessionChanges).toEqual(['fresh'])
   })
 
   test('a browser frame arrives as one binary frame with its header', async () => {

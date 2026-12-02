@@ -13,6 +13,7 @@ import {
 import type { EnvironmentId } from "@t3tools/contracts";
 import { cloudHostSettingsUrl } from "@solus/client-core/known-host";
 import { AGENT_AUTO_UPDATES_LABEL } from "@solus/client-core/provider-update-text";
+import { organizationInsightsPagePath } from "@solus/contracts/organization-insights";
 import { parseVoiceDictionary } from "@solus/contracts/voice-dictionary";
 import {
   PROVIDERS,
@@ -219,6 +220,11 @@ export function SolusAccount() {
   const homeHostId = useListened(solus.personal.changes, solus.personal.homeHostId);
   const directory = useSolusWorkspace();
   const homeHostLabel = homeHostId ? directory.hostsById[homeHostId]?.environmentLabel ?? null : null;
+  // Insights has no phone screen: each organization's opens on the web, where Solus
+  // Cloud shows each member the turns they may see (docs/insights-visibility.md).
+  const accountDirectory = useListened(solus.account.changes, () => solus.account.directory);
+  const insightsOrganizations =
+    account.kind === "signed-in" && accountDirectory.kind === "loaded" ? accountDirectory.organizations : [];
   const run = (action: Promise<void>) =>
     void action.catch((reason) => Alert.alert("Solus account", String(reason)));
   return (
@@ -261,6 +267,24 @@ export function SolusAccount() {
           disabled={account.kind !== "signed-out" && account.kind !== "signed-in"}
         />
       </SettingsSection>
+      {account.kind === "signed-in" && insightsOrganizations.length > 0 ? (
+        <SettingsSection title="Insights">
+          {insightsOrganizations.map((organization) => (
+            <SettingsRow
+              key={organization.organizationId}
+              label={organization.name}
+              icon="chart.bar.xaxis"
+              onPress={() =>
+                void tryOpenExternalUrl(
+                  new URL(organizationInsightsPagePath(organization.organizationId), account.origin).toString(),
+                ).then((opened) => {
+                  if (!opened) Alert.alert("Could not open Insights in your browser");
+                })
+              }
+            />
+          ))}
+        </SettingsSection>
+      ) : null}
       <SettingsSection title="Settings sync">
         <AppText className="px-4 py-3 text-foreground">
           {account.kind === "signed-in"

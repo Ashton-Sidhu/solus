@@ -2100,6 +2100,16 @@ export class WorkspaceContext implements SurfaceContext {
     this.showInsights(spanId ? { traceId, spanId } : { traceId }, via)
   }
 
+  /** Insights in an organization's scope: every member's turns, for an owner. */
+  openOrganizationInsights(organizationId: string, via: Via = 'click'): void {
+    this.showInsights({ organizationId }, via)
+  }
+
+  /** One turn of an organization, by the host that recorded it and its trace; a span lands its waterfall there. */
+  openOrganizationInsightsTurn(organizationId: string, hostId: string, traceId: string, spanId?: string, via: Via = 'click'): void {
+    this.showInsights(spanId ? { organizationId, hostId, traceId, spanId } : { organizationId, hostId, traceId }, via)
+  }
+
   /** A session in Insights: the page opens its last complete turn. */
   openInsightsSession(sessionId: string, via: Via = 'click', target?: OpenTarget): void {
     this.showInsights({ sessionId }, via, target)

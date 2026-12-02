@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm'
 import { z } from 'zod'
-import { PERSONAL_DOCUMENT_KINDS, type PersonalDocumentKind, type PersonalSettingsSource } from '@solus/contracts/settings'
+import { PERSONAL_DOCUMENT_KINDS, type PersonalDocumentKind } from '@solus/contracts/settings'
 import { afterDatabaseCommit, getDatabase } from '../../db/database'
 import { personalDocuments } from './schema'
 
@@ -16,7 +16,7 @@ export interface PersonalDocumentRow {
   kind: PersonalDocumentKind
   /** The document as JSON. */
   content: string
-  source: PersonalSettingsSource
+  /** The account revision of a copy pulled from the account; null for a copy the person wrote on this host. */
   accountRevision: number | null
   updatedAt: number
 }
@@ -25,14 +25,12 @@ const rowSchema = z.object({
   person_key: z.string(),
   kind: z.enum(PERSONAL_DOCUMENT_KINDS),
   content: z.string(),
-  source: z.enum(['host', 'account']),
   account_revision: z.coerce.number().nullable(),
   updated_at: z.coerce.number(),
 }).transform((row): PersonalDocumentRow => ({
   personKey: row.person_key,
   kind: row.kind,
   content: row.content,
-  source: row.source,
   accountRevision: row.account_revision,
   updatedAt: row.updated_at,
 }))
@@ -52,7 +50,7 @@ export function onPersonalDocumentChanged(listener: (change: PersonalDocumentCha
   return () => { changeListeners.delete(listener) }
 }
 
-const COLUMNS = sql`person_key, kind, content, source, account_revision, updated_at`
+const COLUMNS = sql`person_key, kind, content, account_revision, updated_at`
 
 /** Every person's document of one kind in `scope`. */
 export async function listPersonalDocuments(scope: string, kind: PersonalDocumentKind): Promise<PersonalDocumentRow[]> {
@@ -74,11 +72,10 @@ export async function readPersonalDocument(scope: string, personKey: string, kin
 /** Stores one person's document of one kind in `scope`, in place of the one it had. */
 export async function writePersonalDocument(scope: string, row: PersonalDocumentRow): Promise<void> {
   await getDatabase().run(sql`
-    INSERT INTO ${personalDocuments} (organization_id, person_key, kind, content, source, account_revision, updated_at)
-    VALUES (${scope}, ${row.personKey}, ${row.kind}, ${row.content}, ${row.source}, ${row.accountRevision}, ${row.updatedAt})
+    INSERT INTO ${personalDocuments} (organization_id, person_key, kind, content, account_revision, updated_at)
+    VALUES (${scope}, ${row.personKey}, ${row.kind}, ${row.content}, ${row.accountRevision}, ${row.updatedAt})
     ON CONFLICT (organization_id, person_key, kind) DO UPDATE SET
       content = excluded.content,
-      source = excluded.source,
       account_revision = excluded.account_revision,
       updated_at = excluded.updated_at
   `)

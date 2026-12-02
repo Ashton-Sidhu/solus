@@ -35,7 +35,7 @@ import {
   insertRevision,
   isoTime,
   metaFromRow,
-  metaJson,
+  mirroredDocJson,
   revisionRow,
   revisionSummaryRowSchema,
   revisionSummaryFromRow,
@@ -119,7 +119,7 @@ async function writeMeta(db: Db, id: string, meta: WorkMeta): Promise<void> {
       cwd = ${meta.cwd},
       pinned = ${meta.pinned === undefined ? null : meta.pinned ? 1 : 0},
       updated_at = ${Date.parse(meta.updatedAt)},
-      meta = ${metaJson(meta)}
+      mirrored_doc = ${mirroredDocJson(meta)}
     WHERE id = ${id}
   `)
 }
@@ -298,7 +298,7 @@ export class Work implements WorkRecord {
       const committed = await workRow(db, this.#organizationId, this.id)
       if (!committed) throw new Error(`Work not found: ${this.id}`)
       this.hydrate(committed)
-      if (committed.updated_at !== row.updated_at || committed.content_version !== row.content_version || committed.meta !== row.meta || committed.pinned !== row.pinned) {
+      if (committed.updated_at !== row.updated_at || committed.content_version !== row.content_version || committed.mirrored_doc !== row.mirrored_doc || committed.pinned !== row.pinned) {
         await (await storageForWork(db, this.#organizationId, this.id)).changed(db, this.#organizationId, this.id, false)
         emitWorkChanged({ workId: this.id, version: this.updatedAt, contentVersion: this.contentVersion })
       }
@@ -354,9 +354,7 @@ export class Work implements WorkRecord {
       if (!metaFromRow(row).mirroredDoc) throw new Error('Only a linked work takes its body from upstream.')
       checkPreconditions(row, input)
       await changeBody(db, row, { content: input.content, title: input.title, author: { kind: 'upstream', provider: input.link.provider } }, 'upstream')
-      const written = await workRow(db, this.#organizationId, this.id)
-      if (!written) throw new Error(`Work not found: ${this.id}`)
-      await db.run(sql`UPDATE ${works} SET meta = ${metaJson({ ...metaFromRow(written), mirroredDoc: input.link })} WHERE id = ${row.id}`)
+      await db.run(sql`UPDATE ${works} SET mirrored_doc = ${JSON.stringify(input.link)} WHERE id = ${row.id}`)
     })
   }
 
@@ -472,10 +470,7 @@ export class Work implements WorkRecord {
    */
   async setMirroredDoc(link: WorkExternalLink | null): Promise<this> {
     return this.mutate(async (db, row) => {
-      const meta = metaFromRow(row)
-      if (link) meta.mirroredDoc = link
-      else delete meta.mirroredDoc
-      await db.run(sql`UPDATE ${works} SET meta = ${metaJson(meta)} WHERE id = ${row.id}`)
+      await db.run(sql`UPDATE ${works} SET mirrored_doc = ${link ? JSON.stringify(link) : null} WHERE id = ${row.id}`)
     })
   }
 

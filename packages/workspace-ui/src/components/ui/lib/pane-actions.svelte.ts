@@ -1,4 +1,4 @@
-import { getSurfaceContext } from '../../../contexts'
+import { getSurfaceContext } from '../../../contexts/app/surface-context.svelte'
 import type { PaneId } from '../../../contexts/workspace/routing/location'
 
 /**

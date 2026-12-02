@@ -8,6 +8,8 @@ import { parseIssueKey, issueKey } from '@solus/contracts/task-sources'
 import { issueSourceAccess, issueSourceItems, issueSources, issues } from './schema'
 import { commentThreads } from '../comments/schema'
 import { resourceLinks } from '../links/schema'
+import { personalResourceState } from '../personal-state/schema'
+import { LOCAL_ORGANIZATION_ID } from '../../host/machine-kind'
 import { scopeClause } from '../scope'
 import { recordTaskChange } from './task-revisions'
 import { taskCategory } from './status-category'
@@ -58,6 +60,8 @@ export const taskHomeSchema: z.ZodType<TaskHome> = z.union([
 ])
 export const taskColumnsSchema: z.ZodType<IssueColumn[]> = z.array(z.object({ id: z.string(), name: z.string(), category: categorySchema }))
 
+const assigneesSchema = z.array(z.object({ login: z.string(), avatarUrl: z.string().optional() }))
+
 const taskRowSchema = z.object({
   id: z.string(),
   provider: z.enum(['github', 'jira', 'linear']),
@@ -71,8 +75,6 @@ const taskRowSchema = z.object({
   state_id: z.string().nullable(),
   category: categorySchema,
   assignees: z.string(),
-  assignee: z.string().nullable(),
-  assignee_avatar_url: z.string().nullable(),
   labels: z.string(),
   priority: prioritySchema.nullable(),
   due_date: z.string().nullable(),
@@ -81,6 +83,7 @@ const taskRowSchema = z.object({
   home: z.string(),
   created_at: z.coerce.number().nullable(),
   updated_at: z.coerce.number(),
+  /** The reader's own last read (`readerReadColumn`); null when unread for them or when the read names no reader. */
   last_read_at: z.coerce.number().nullable(),
   /** The URL of the task's newest pull request link (`TASK_PR_URL`); null with none. */
   pr_url: z.string().nullable(),
@@ -155,17 +158,18 @@ function taskSummaryFromRow(row: TaskSummaryRow, placements: IssuePlacement[]): 
     },
     category: row.category,
     placements,
-    assignees: jsonValue(row.assignees, z.array(z.object({ login: z.string(), avatarUrl: z.string().optional() }))) ?? [],
+    assignees: jsonValue(row.assignees, assigneesSchema) ?? [],
     labels: jsonValue(row.labels, z.array(z.string())) ?? [],
     writableFields: jsonValue(row.writable_fields, z.array(fieldSchema)) ?? [],
     updatedAt: row.updated_at,
   }
   if (row.reference !== null) task.reference = row.reference
-  if (row.assignee !== null) {
-    task.assignee = row.assignee
-    if (!task.assignees?.length) task.assignees = [{ login: row.assignee, avatarUrl: row.assignee_avatar_url ?? undefined }]
+  // The first assignee is the one a single-assignee field shows (Jira has only one).
+  const first = task.assignees?.[0]
+  if (first) {
+    task.assignee = first.login
+    if (first.avatarUrl !== undefined) task.assigneeAvatarUrl = first.avatarUrl
   }
-  if (row.assignee_avatar_url !== null) task.assigneeAvatarUrl = row.assignee_avatar_url
   if (row.due_date !== null) task.dueDate = row.due_date
   if (row.priority !== null) task.priority = row.priority
   if (row.pr_url !== null) task.pr = { url: row.pr_url, number: parseGitHubPullRequestUrl(row.pr_url)?.number ?? 0 }
@@ -189,10 +193,22 @@ const TASK_PR_URL = sql`(SELECT resource_links.url FROM ${resourceLinks}
 function columnsOf(names: readonly string[]): SQL {
   return sql.join(names.map((name) => sql`${sql.identifier('issues')}.${sql.identifier(name)}`), sql`, `)
 }
-const TASK_COLUMNS = taskRowSchema.keyof().options.filter((name) => name !== 'pr_url')
-const TASK_SELECT = sql`SELECT ${columnsOf(TASK_COLUMNS)}, ${TASK_PR_URL} FROM ${issues}`
+/**
+ * When the reader last read the task: their own `personal_resource_state` row
+ * of kind `issue`, in Local as every attachment of a task. One primary key seek
+ * per row. A read that names no reader has none.
+ */
+function readerReadColumn(personKey: string | null): SQL {
+  if (personKey === null) return sql`NULL AS last_read_at`
+  return sql`(SELECT personal_resource_state.viewed_at FROM ${personalResourceState}
+    WHERE personal_resource_state.organization_id = ${LOCAL_ORGANIZATION_ID} AND personal_resource_state.resource_kind = 'issue'
+      AND personal_resource_state.resource_id = issues.id AND personal_resource_state.created_by = ${personKey}) AS last_read_at`
+}
+
+const TASK_COLUMNS = taskRowSchema.keyof().options.filter((name) => name !== 'pr_url' && name !== 'last_read_at')
+const taskSelect = (personKey: string | null) => sql`SELECT ${columnsOf(TASK_COLUMNS)}, ${TASK_PR_URL}, ${readerReadColumn(personKey)} FROM ${issues}`
 /** A list never shows a body or an epic, so the list statement selects neither. */
-const TASK_SUMMARY_SELECT = sql`SELECT ${columnsOf(TASK_COLUMNS.filter((name) => name !== 'body' && name !== 'epic'))}, ${TASK_PR_URL} FROM ${issues}`
+const taskSummarySelect = (personKey: string | null) => sql`SELECT ${columnsOf(TASK_COLUMNS.filter((name) => name !== 'body' && name !== 'epic'))}, ${TASK_PR_URL}, ${readerReadColumn(personKey)} FROM ${issues}`
 
 const placementRowSchema = z.object({ issue_id: z.string(), source_key: z.string(), column_id: z.string().nullable() })
 
@@ -219,9 +235,9 @@ async function placementsOf(db: Db, taskIds: readonly string[], personKey?: stri
   return placements
 }
 
-/** The host's copy of a task, or null when the host never read it. */
-export async function loadTask(id: string, db: Db = database()): Promise<Issue | null> {
-  const row = taskRowSchema.nullish().parse(await db.get(sql`${TASK_SELECT} WHERE issues.id = ${id}`))
+/** The host's copy of a task, or null when the host never read it. `personKey` is the reader whose read time it carries. */
+export async function loadTask(id: string, db: Db = database(), personKey: string | null = null): Promise<Issue | null> {
+  const row = taskRowSchema.nullish().parse(await db.get(sql`${taskSelect(personKey)} WHERE issues.id = ${id}`))
   if (!row) return null
   return taskFromRow(row, (await placementsOf(db, [id])).get(id) ?? [])
 }
@@ -258,7 +274,7 @@ export async function listTasks(reader: TaskReader, taskIds?: readonly string[])
     ? sql`issues.id IN (${sql.join(taskIds.map((taskId) => sql`${taskId}`), sql`, `)}) AND `
     : sql``
   const rows = taskSummaryRowSchema.array().parse(await db.all(sql`
-    ${TASK_SUMMARY_SELECT}
+    ${taskSummarySelect(reader.personKey)}
     WHERE ${named}(
       EXISTS (SELECT 1 FROM ${issueSourceItems} JOIN ${issueSourceAccess} ON issue_source_access.source_key = issue_source_items.source_key
         WHERE issue_source_items.issue_id = issues.id AND issue_source_access.user_id = ${reader.personKey} AND issue_source_access.checked_at IS NOT NULL)
@@ -275,7 +291,7 @@ export async function loadTaskSummaries(taskIds: readonly string[]): Promise<Iss
   if (!taskIds.length) return []
   const db = database()
   const rows = taskSummaryRowSchema.array().parse(await db.all(sql`
-    ${TASK_SUMMARY_SELECT} WHERE issues.id IN (${sql.join(taskIds.map((taskId) => sql`${taskId}`), sql`, `)})
+    ${taskSummarySelect(null)} WHERE issues.id IN (${sql.join(taskIds.map((taskId) => sql`${taskId}`), sql`, `)})
   `))
   const placements = await placementsOf(db, rows.map((row) => row.id))
   return rows.map((row) => taskSummaryFromRow(row, placements.get(row.id) ?? []))
@@ -304,7 +320,6 @@ const storedFactsRowSchema = z.object({
   state_category: z.string(),
   state_id: z.string().nullable(),
   assignees: z.string(),
-  assignee: z.string().nullable(),
   labels: z.string(),
   priority: z.string().nullable(),
   due_date: z.string().nullable(),
@@ -328,7 +343,7 @@ function assigneesJsonOf(task: ProviderTask): string {
 export async function upsertProviderTask(db: Db, task: ProviderTask, now: number): Promise<TaskUpsert> {
   const id = issueKey(task.ref)
   const existing = storedFactsRowSchema.nullish().parse(await db.get(sql`
-    SELECT epic, title, body, state_name, state_category, state_id, assignees, assignee, labels, priority, due_date, reference, updated_at
+    SELECT epic, title, body, state_name, state_category, state_id, assignees, labels, priority, due_date, reference, updated_at
     FROM ${issues} WHERE id = ${id}
   `))
   let epic = task.epic ?? null
@@ -340,35 +355,35 @@ export async function upsertProviderTask(db: Db, task: ProviderTask, now: number
   await db.run(sql`
     INSERT INTO ${issues}(
       id, provider, kind, reference, url, title, body, state_name, state_category, state_id, category,
-      assignees, assignee, assignee_avatar_url, labels, priority, due_date, epic, writable_fields, home,
+      assignees, labels, priority, due_date, epic, writable_fields, home,
       created_at, updated_at, fetched_at
     ) VALUES (
       ${id}, ${task.ref.provider}, ${task.kind}, ${task.reference ?? null}, ${task.url}, ${task.title}, ${task.body},
       ${task.state.name}, ${task.state.category}, ${stateId}, ${taskCategory(task.state.category, [])},
-      ${assignees}, ${task.assignee ?? null}, ${task.assigneeAvatarUrl ?? null}, ${labels}, ${task.priority ?? null}, ${task.dueDate ?? null},
+      ${assignees}, ${labels}, ${task.priority ?? null}, ${task.dueDate ?? null},
       ${epic ? JSON.stringify(epic) : null}, ${JSON.stringify(task.writableFields)}, ${JSON.stringify(task.home)},
       ${task.createdAt ?? null}, ${task.updatedAt}, ${now}
     )
     ON CONFLICT(id) DO UPDATE SET
       kind = excluded.kind, reference = excluded.reference, url = excluded.url, title = excluded.title, body = excluded.body,
       state_name = excluded.state_name, state_category = excluded.state_category, state_id = excluded.state_id,
-      assignees = excluded.assignees, assignee = excluded.assignee, assignee_avatar_url = excluded.assignee_avatar_url, labels = excluded.labels,
+      assignees = excluded.assignees, labels = excluded.labels,
       priority = excluded.priority, due_date = excluded.due_date, epic = excluded.epic,
       writable_fields = excluded.writable_fields, home = excluded.home,
       created_at = COALESCE(excluded.created_at, issues.created_at), updated_at = excluded.updated_at, fetched_at = excluded.fetched_at
   `)
   if (!existing) return { changed: true, previousAssignee: undefined }
   const changed = listFactsOf(existing) !== JSON.stringify([
-    task.title, task.body, task.state.name, task.state.category, stateId, assignees, task.assignee ?? null, labels,
+    task.title, task.body, task.state.name, task.state.category, stateId, assignees, labels,
     task.priority ?? null, task.dueDate ?? null, task.reference ?? null, task.updatedAt,
   ])
-  return { changed, previousAssignee: existing.assignee }
+  return { changed, previousAssignee: jsonValue(existing.assignees, assigneesSchema)?.[0]?.login ?? null }
 }
 
 /** The facts of a stored task that a list or a page shows, as one comparable text. */
 function listFactsOf(stored: z.infer<typeof storedFactsRowSchema>): string {
   return JSON.stringify([
-    stored.title, stored.body, stored.state_name, stored.state_category, stored.state_id, stored.assignees, stored.assignee, stored.labels,
+    stored.title, stored.body, stored.state_name, stored.state_category, stored.state_id, stored.assignees, stored.labels,
     stored.priority, stored.due_date, stored.reference, stored.updated_at,
   ])
 }

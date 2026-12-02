@@ -9,8 +9,6 @@ import { bigint, defineTable, integer, json, text } from '../../db/schema/define
  * `activity`) have an organization and key on the task key.
  */
 
-const ORGANIZATION = text({ notNull: true, default: 'local' })
-
 /** The host's copy of a task. The provider is the truth; the next read replaces the row. */
 export const issues = defineTable('issues', {
   /** The task key (`issueKey`): `github:<nodeId>` or `jira:<cloudId>:<issueId>`. */
@@ -30,9 +28,8 @@ export const issues = defineTable('issues', {
   state_id: text(),
   /** `Task.category`: from the state and the columns of the task (`taskCategory`). */
   category: text({ notNull: true }),
+  /** `{ login, avatarUrl? }[]`. The first is the task's single assignee (`Issue.assignee`). */
   assignees: json({ notNull: true, default: '[]' }),
-  assignee: text(),
-  assignee_avatar_url: text(),
   labels: json({ notNull: true, default: '[]' }),
   priority: text(),
   due_date: text(),
@@ -49,7 +46,6 @@ export const issues = defineTable('issues', {
   fetched_at: bigint({ notNull: true }),
   /** When the host last read the task with its comments. Null = never. */
   detail_fetched_at: bigint(),
-  last_read_at: bigint(),
   /** The position the task's next comment thread takes (`comment_threads.position`), advanced in the inserting transaction. */
   comment_position: integer({ notNull: true, default: 0 }),
 })
@@ -106,21 +102,11 @@ export const issueSourceAccess = defineTable('issue_source_access', {
   primaryKey: ['user_id', 'source_key'],
 })
 
-export const assetPublications = defineTable('asset_publications', {
-  asset_id: text({ notNull: true }),
-  provider: text({ notNull: true }),
-  target_key: text({ notNull: true }),
-  remote_url: text({ notNull: true }),
-  created_at: bigint({ notNull: true }),
-  organization_id: ORGANIZATION,
-}, {
-  primaryKey: ['asset_id', 'provider', 'target_key'],
-})
+// Where an asset was uploaded is an operation receipt (`asset-publication`, data/receipts/operation-receipts.ts).
 
 export const ISSUE_TABLES = [
   issues,
   issueSources,
   issueSourceItems,
   issueSourceAccess,
-  assetPublications,
 ]

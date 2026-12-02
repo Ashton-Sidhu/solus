@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tokenClassName } from "../editor/tokenStyle";
   import FileIcon from "./file-icon/FileIcon.svelte";
-  import { getSurfaceContext, hasSurfaceContext } from "../../contexts";
+  import { getSurfaceContext, hasSurfaceContext } from "../../contexts/app/surface-context.svelte";
   import { fileDrag } from "../../lib/file-drag";
   import { getMarkdownImageContext } from "../conversation/lib/markdown-image";
   import { requestFilePreview } from "../../lib/filePreview";
