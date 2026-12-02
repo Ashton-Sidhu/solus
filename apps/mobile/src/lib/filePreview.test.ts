@@ -73,6 +73,7 @@ vi.mock("expo-audio", () => ({
   setAudioModeAsync: audio.setAudioMode,
   setIsAudioActiveAsync: audio.setActive,
 }));
+vi.mock("./rootNavigation", () => ({ rootNavigationRef: { isReady: () => false } }));
 vi.mock("@react-navigation/native", () => ({
   useIsFocused: () => true,
   useNavigation: () => ({ navigate: audio.navigate }),
@@ -244,6 +245,8 @@ vi.mock("react-native-reanimated", () => {
     FadeIn: transition,
     FadeInDown: transition,
     FadeInUp: transition,
+    useAnimatedRef: () => ({ current: null }),
+    useSharedValue: (value: number) => ({ value }),
   };
 });
 vi.mock("react-native-safe-area-context", () => ({
@@ -330,7 +333,9 @@ vi.mock("../features/threads/thread-work-log", () => ({ THREAD_DISCLOSURE_TRANSI
 vi.mock("../features/threads/CollapsibleUserMessageBody", () => ({
   CollapsibleUserMessageBody: (props: { children: ReactNode }) => props.children,
 }));
-vi.mock("../features/threads/HtmlRenderWebView", () => ({}));
+vi.mock("../features/threads/HtmlRenderWebView", () => ({
+  ThreadHtmlPreviewsReady: ({ children }: { children: ReactNode }) => children,
+}));
 vi.mock("../features/threads/McpAppWebView", () => ({}));
 vi.mock("../features/layout/AdaptiveWorkspaceLayout", () => ({
   useWorkspacePaneState: () => ({ fileInspector: { supported: false } }),

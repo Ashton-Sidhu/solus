@@ -10,6 +10,10 @@ import {
   type ThreadContextRecord,
 } from "@t3tools/contracts";
 
+import type { Nodes } from "mdast";
+import remarkParse from "remark-parse";
+import { unified } from "unified";
+
 import { expandAssistantCitationsForProvider } from "./assistantCitations.ts";
 import { replaceThreadLinks, threadLinkCandidates } from "./threadLinks.ts";
 
@@ -153,6 +157,57 @@ export interface ComposerContextReferenceOccurrence {
   source: string;
   start: number;
   end: number;
+}
+
+const markdownParser = unified().use(remarkParse);
+const FENCE_OPENER = /^(?:`{3,}|~{3,})/;
+const FENCE_CLOSER = /^[ \t>]*(`{3,}|~{3,})[ \t]*$/;
+
+// Parsed rather than matched: a fence ends with its list item or blockquote, and a four-space
+// indent is not one. An unclosed fence still suppresses completion while the user types.
+function codeRanges(markdown: string) {
+  const ranges: Array<{ start: number; end: number }> = [];
+  if (!markdown.includes("`") && !markdown.includes("~~~")) return ranges;
+  // Remark omits the leading BOM from its offsets.
+  const sourceOffset = markdown.startsWith("\uFEFF") ? 1 : 0;
+  const visit = (node: Nodes) => {
+    if (node.type === "code" || node.type === "inlineCode") {
+      const parserStart = node.position?.start.offset;
+      const parserEnd = node.position?.end.offset;
+      if (parserStart === undefined || parserEnd === undefined) return;
+      const start = parserStart + sourceOffset;
+      const end = parserEnd + sourceOffset;
+      if (node.type === "inlineCode") {
+        ranges.push({ start, end });
+        return;
+      }
+      const source = markdown.slice(start, end);
+      const opener = FENCE_OPENER.exec(source)?.[0];
+      const lastLineStart = Math.max(source.lastIndexOf("\n"), source.lastIndexOf("\r")) + 1;
+      const closer = FENCE_CLOSER.exec(source.slice(lastLineStart))?.[1];
+      if (
+        opener !== undefined &&
+        lastLineStart > 0 &&
+        closer !== undefined &&
+        closer[0] === opener[0] &&
+        closer.length >= opener.length
+      ) {
+        ranges.push({ start, end });
+      } else if (opener !== undefined) {
+        // Include the end offset: the caret sits there while typing in the fence.
+        ranges.push({ start, end: end + 1 });
+      }
+    } else if ("children" in node) {
+      for (const child of node.children) visit(child);
+    }
+  };
+  visit(markdownParser.parse(markdown));
+  return ranges;
+}
+
+/** Completion stays out of Markdown code, as the web editor's code check does for its rich text. */
+export function isInsideMarkdownCode(markdown: string, cursor: number): boolean {
+  return codeRanges(markdown).some(({ start, end }) => start < cursor && cursor < end);
 }
 
 export function collectComposerContextReferences(

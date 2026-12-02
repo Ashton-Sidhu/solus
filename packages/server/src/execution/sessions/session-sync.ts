@@ -117,7 +117,7 @@ export class SessionSync {
   /** The last sync of each session, which the next one waits for. */
   private readonly tails = new Map<string, Promise<unknown>>()
   /** The syncs that `prepare` started, so Stop can end them. */
-  private readonly warmups = new Map<string, AbortController>()
+  private readonly warmups = new Map<string, { id: string; controller: AbortController }>()
 
   constructor(private readonly rt: SessionRuntime, private readonly deps: SessionSyncDeps) {}
 
@@ -150,17 +150,21 @@ export class SessionSync {
     const { sessionId } = request
     if (!this.isBehind(sessionId, request)) return { state: 'current', head: this.localHead(sessionId) }
     if (!this.warmups.has(sessionId)) {
-      const controller = new AbortController()
-      this.warmups.set(sessionId, controller)
-      void this.sync(request, actor, deviceId, controller.signal, this.warmupCard(sessionId, request.sourceHostId))
-        .finally(() => { if (this.warmups.get(sessionId) === controller) this.warmups.delete(sessionId) })
+      const warmup = { id: crypto.randomUUID(), controller: new AbortController() }
+      this.warmups.set(sessionId, warmup)
+      void this.sync(request, actor, deviceId, warmup.controller.signal, this.warmupCard(sessionId, request.sourceHostId))
+        .finally(() => { if (this.warmups.get(sessionId) === warmup) this.warmups.delete(sessionId) })
     }
     return { state: 'started' }
   }
 
+  stopTarget(sessionId: string): string | undefined {
+    return this.warmups.get(sessionId)?.id
+  }
+
   /** Stop a sync that `prepare` started. False when none runs. */
   stopWarmup(sessionId: string): boolean {
-    const controller = this.warmups.get(sessionId)
+    const controller = this.warmups.get(sessionId)?.controller
     if (!controller) return false
     controller.abort(new Error('Interrupted'))
     return true

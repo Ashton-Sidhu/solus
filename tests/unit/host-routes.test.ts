@@ -100,6 +100,28 @@ describe('chooseRoute', () => {
     expect(timers.pendingCount()).toBe(0)
   })
 
+  test('saved order gives the earlier route its full check deadline', async () => {
+    const timers = manualTimers()
+    const { check, answer } = scriptedCheck()
+    const choice = chooseRoute([lan, tunnel], check, { ...timers, preferSavedOrder: true })
+    answer(tunnel.url, true)
+    await flush()
+    timers.advance(EARLIER_ROUTE_GRACE_MS + 1)
+    answer(lan.url, true)
+    expect(await choice).toEqual(lan)
+  })
+
+  test('saved order still falls back when the preferred route never answers', async () => {
+    const timers = manualTimers()
+    const { check, answer } = scriptedCheck()
+    const choice = chooseRoute([staleLan, tunnel], check, { ...timers, preferSavedOrder: true })
+    answer(tunnel.url, true)
+    await flush()
+    timers.advance(ROUTE_CHECK_TIMEOUT_MS)
+    expect(await choice).toEqual(tunnel)
+    expect(timers.pendingCount()).toBe(0)
+  })
+
   test('a route that answers as another host is never chosen', async () => {
     const timers = manualTimers()
     const { check, answer } = scriptedCheck()

@@ -822,6 +822,10 @@ export class SessionRuntime extends EventEmitter {
     return !!task && await this.backendFor(task.backendId).stopBackgroundTask?.(task.threadId, task.taskId) === true
   }
 
+  stopTarget(sessionId: string): string | null {
+    return this.sessionSync?.stopTarget(sessionId) ?? this.turns.stoppable(sessionId)?.id ?? null
+  }
+
   /**
    * Interrupt a session. Covers every phase — a queue waiting its turn, a worktree still being
    * prepared, a live provider turn, and a run that has not reached session_init.
@@ -831,7 +835,8 @@ export class SessionRuntime extends EventEmitter {
    * for it, and theirs. An agent's stop and a host stop (a plan accepted)
    * stop only this session.
    */
-  stopSession(sessionId: string, actor: Actor, agent?: AgentVia): boolean {
+  stopSession(sessionId: string, actor: Actor, agent?: AgentVia, expectedTurnId?: string): boolean {
+    if (expectedTurnId !== undefined && this.stopTarget(sessionId) !== expectedTurnId) return false
     if (this.sessionSync?.stopWarmup(sessionId)) return true
     // Read first: stopping the parent settles the messages that name its children.
     const children = actor.user && !agent ? this.orchestration?.childrenAtWork(sessionId) ?? [] : []

@@ -24,9 +24,22 @@ import type { ModelOption } from "../../lib/modelOptions";
 import {
   buildComposerModelItems,
   buildComposerSlashCommandItems,
+  detectComposerMenuTrigger,
   resolveComposerCommandSelection,
   resolveComposerMenuSelection,
 } from "./use-composer-command-menu";
+
+describe("detectComposerMenuTrigger", () => {
+  it.each(["@", "#", "$"])("keeps %s completion out of an unclosed code block", (prefix) => {
+    const draft = "```sh\n" + prefix + "test";
+    expect(detectComposerMenuTrigger(draft, draft.length)).toBeNull();
+  });
+
+  it("allows completion after a closed code block", () => {
+    const draft = "```sh\necho test\n```\n@test";
+    expect(detectComposerMenuTrigger(draft, draft.length)).not.toBeNull();
+  });
+});
 
 describe("resolveComposerMenuSelection", () => {
   it("prefers the caret an insertion placed in the current draft text", () => {

@@ -6,6 +6,8 @@ describe("commandProgramName", () => {
   it.each([
     ["/bin/bash --rcfile /tmp/config -c 'git status'", "git"],
     ['bash -lc -- "printf ok"', "printf"],
+    ["bash -c - '-e'", "-e"],
+    ["bash -co pipefail 'git status'", "git"],
     ['bash -euo pipefail -c "ls -la"', "ls"],
     ['bash +x +o history -c "ls -la"', "ls"],
     // fish runs `--` itself as the script; "printf ok" is a positional argument
@@ -24,6 +26,7 @@ describe("commandProgramName", () => {
   it.each([
     ["sudo -u root pnpm test", "pnpm"],
     ["zsh script.sh -c 'git status'", "zsh"],
+    ["bash - -c 'git status'", "bash"],
     ["my-shell -c 'git status'", "my-shell"],
     ["$HOME/.bun/bin/bun test", "bun"],
   ])("preserves ordinary programs and actual shell launches: %s", (command, program) => {

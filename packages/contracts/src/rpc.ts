@@ -127,6 +127,7 @@ export const RPC_INVOKE_METHODS = [
   'sessionContinuationDismiss',
   'retry',
   'stopSession',
+  'stopSessionTurn',
   'stopBackgroundTasks',
   'stopSessionSubagent',
   'continueSetupLocally',

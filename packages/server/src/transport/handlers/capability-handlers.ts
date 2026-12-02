@@ -26,6 +26,7 @@ export function registerCapabilityHandlers(
       sessionDirectoryOpen: server.hasHandler('sessionDirectoryOpen') && server.hasHandler('solusApiRequest'),
       sessionShell: server.hasHandler('sessionShellOpen') && server.hasHandler('solusApiRequest'),
       sessionComposer: { sideChatCommands: false },
+      stopSessionTurn: server.hasHandler('stopSessionTurn'),
       attachUpload: server.hasHandler('attachUpload'),
       attachStreamUpload: server.hasHandler('attachUploadToken'),
       assetUrls: server.hasHandler('assetCreateUrl'),

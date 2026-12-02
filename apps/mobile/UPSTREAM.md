@@ -1161,3 +1161,192 @@ on ready image tiles. The full-screen editor uses native controls and a
 local canvas to flatten marks at the draft image's original pixel size.
 The existing attachment preparation and host upload paths replace the
 image only after save succeeds. Cancel and failed saves keep the original.
+
+## Public T3 Code partial import through 2026-12-02
+
+Compared public main `0353e276be35d8ab1a84d0d009db8c5bb7388cdd` with
+`620cf4770d992d642f822a13dc2539c2605a3500` over `SOURCE_PATHS`, including
+previous partial imports. Prepared the changes against Solus main
+`0c440095e60f4d5ebd0561bab8d37244636d258a`. The full import base stays at
+`620cf4770d992d642f822a13dc2539c2605a3500`. The full source merge preview
+reported 296 conflicts before resolving the selected changes. The preview
+excluded the combined workspace and app manifests and the lockfile.
+
+- Both workspace layouts use the registered `ThreadRouteScreen` for saved
+  sessions and drafts. Its `ThreadComposer` keeps the command menu closed
+  in Markdown code, including an open fence (#46750, #47161). Outside code,
+  the shared menu still uses the scoped file, pull request, and session
+  queries. Editing a queued prompt keeps its final skill as a chip (#47322).
+  `beginHostQueuedRunEdit` uses the shared `beginQueuedRunEdit`, and
+  `sessionQueueChange` still checks the revision and keeps the original
+  host files. A run that starts during an untouched edit clears the edit.
+- The thread, issue comment, and scheduled-task composers use T3's shared
+  dictation focus handoff (#47246). It moves screen reader focus to Finish
+  when recording opens and back to the microphone when it closes. The
+  recording controller and issue draft and post handlers still use their
+  current scope. The registered issue detail calls `issuesComment` and keeps
+  the draft and audience when the post fails.
+- `IncomingShareProvider` passes the Android item's file name to the
+  registered draft route when a share has both a photo and another file
+  (#47147). `useDraftShareImport` uses T3's existing draft import and retry
+  handlers. The selected host still stages the files through the existing
+  upload registry and admits the first prompt.
+- The native Markdown dependency is now T3's `1.2.0-t3.20` archive
+  (#46892). The shared selection-copy handler adds composer context
+  to the native clipboard while keeping rich text. A newer clipboard entry
+  takes precedence. The conversation feed also keeps a Codex follow-up
+  label as text (#47369), accepts leading plus signs and decimal points
+  in SVG dimensions (#47098), and uses the updated shell work-log parser
+  (#45342, #47493). File and attachment previews still use the selected
+  host's authorized `readProjectFile` and signed `assetCreateUrl` reads.
+- The thread Git menu keeps accented letters and vowel signs together
+  when it shortens a branch name (#47096). The shared picker still reads
+  `worktreeBranches` and checks the selected checkout before changing
+  branches. The registered session review uses the shared file visibility
+  hook without rebuilding the ordered file list on fold (#47128). The
+  updated Pierre parser keeps exact paths in mode-only diffs (#47084).
+  Review still loads the patch for the selected session or PR through the
+  existing scoped adapters. Thread list search and the command palette no
+  longer highlight ignored commit SHA substrings (#47507). Archive still
+  reads scoped snapshots and restores with `listActions.unarchiveThread`
+  and the personal archive operation.
+
+Solus resolutions:
+
+- The registered saved-session and draft model sheets use the existing
+  Solus model options store. They send the chosen effort to
+  `ConversationController.updateRun` for the next prompt and keep queued
+  choices with their edit revision. The shared picker now writes its own
+  model memory only at Save, and only for callers that restore from it
+  (#47229). The Solus picker has no separate device-wide write.
+- Android keeps the selected clipboard item from the paste event, the
+  Solus clipboard label, external link preservation, and the line-count
+  threshold for long text. The native Markdown archive remains unmodified.
+
+Remaining work:
+
+- The Stop confirmation in upstream `ThreadRouteScreen` (#45111) uses an
+  interruptible `RunId` and passes it to the host. The Solus route calls
+  `ConversationController.stop` through `useThreadScreenData`. The typed
+  `HostApi.stopSession(sessionId)` cannot reject a confirmation for a turn
+  that has already ended. It needs a target turn or setup revision before
+  the mobile route can use that confirmation.
+- The upstream project recovery and thread move (#47234) use
+  `threads.moveWorkspace` from the thread route. The Solus route has no
+  scoped operation to move a saved session to a different project with
+  its checkout, codebase membership, and permissions checked together.
+- `usePullRequestList` uses `prListProjects` results with counts on each
+  scoped row. It has no separate T3 line count cache to patch (#47381).
+  The mounted Android app connects through the Solus host registry, so
+  the T3 connection driver priority change (#46848) still needs a check
+  against the saved Solus routes. Earlier native dependency, connection,
+  queue attachment binding, and linked-session gaps remain as listed
+  above. The wider translation and workspace updates remain pending.
+
+The frozen root and mobile installs passed. Focused mobile tests passed
+255 cases per platform configuration and the shared package tests passed
+245 cases. Ten host test files passed on SQLite. The iOS composer harness
+passed. Fixtures covered saved and first reads, scope changes, refused
+host operations, and interrupted share and queue edits. The type check
+reported the same 63 mobile diagnostics as before the import and the
+same client-core `device-upstream.ts` error as clean captured main.
+Expo exported production Hermes bundles for iOS and Android and both
+identifiers are `sh.solus.mobile`. Device interaction and Android native
+compilation were outside this check.
+
+### Second pass on the same mobile source
+
+Prepared against Solus main `4fd6f60be53033d71d42c46a41d4a74431875ad7`.
+Public T3 main was `c2710378c804ce166eb45f1f43b4b654fd7a8b7f`.
+The source paths are identical to the tested revision
+`0353e276be35d8ab1a84d0d009db8c5bb7388cdd`. The full comparison base stays at
+`620cf4770d992d642f822a13dc2539c2605a3500`.
+
+- The registered phone and tablet thread route now confirms Stop once
+  per target (#45111). The Solus host advertises `stopSessionTurn`, which
+  names the current turn or host warm-up and stops it only if that target
+  stays current. It uses the same session access and `drive.prompt`
+  permission as Stop. A stale confirmation cannot stop the next turn or
+  cancel its PR watches. The mobile sheet drops confirmations if the
+  account, connection, or active page changes. Older hosts keep their
+  existing Stop path. Desktop and web keep their current Stop controls.
+- The shared transcript displays answered choices by label (#46704) and
+  shows recognizable file names in folded agent message headings (#45981).
+  A completed response fork still calls `forkSessionFromResponse` under
+  the selected host scope. The upstream page guard (#46932) prevents a
+  delayed fork from displacing a conversation the user opened. The shared
+  workspace selection starts opening the fork when the user is still there.
+- The PR list and registered author search sheet use the shared filter
+  parser and filter change handler (#43968, #47460). A menu author can
+  replace typed `author:`, and typed and selected labels both apply.
+  The existing scopes, codebase filter, paging, and `prListProjects`
+  operation still supply the rows. The issue list keeps its scoped result
+  and recognizes a selected issue URL without an explicit host (#46261).
+- Review comments keep their line ranges across diff hunks (#47431).
+  The registered review uses T3's shared diff excerpt parser and the
+  existing Solus prompt format. The selected host still supplies the
+  authorized diff. The native file preview uses the shared extension
+  lookup, so uppercase extensions retain syntax highlighting (#46844).
+- Solus test fixtures now supply the root navigation and native view
+  mocks needed by the existing file preview tests.
+
+A wider merge candidate combined incompatible runtime and screen types.
+It produced 431 mobile diagnostics against 63 on captured main. The
+translation major upgrade, wider runtime changes, cross-project move, and
+other adapter gaps listed above remain pending. A session move still needs
+a typed host operation equivalent to `threads.moveWorkspace` in
+`ThreadRouteScreen`. The response fork RPC still chooses the saved title
+on the host and does not take the localized default title from #46840.
+
+Frozen root and mobile installs passed. Focused mobile tests passed 217
+cases in each platform configuration, plus 34 shared package cases and nine
+host test files on SQLite. The stale Stop regression failed on captured main
+and passed with the new guard. Two other cases in the wider host Stop suite
+failed on both revisions. Mobile type checks reported the same 63
+diagnostics as captured main. Production Expo exported both Hermes bundles
+as `sh.solus.mobile`. This pass used fixtures and bundle exports.
+
+### Reconnect, links, and file previews
+
+Prepared against Solus main `b234d5142cd5b0edd97fb6a7a7eccd7fc6193c4b`.
+Tested the changes against public T3 main
+`ca36afaeb1d1045806910c549291b2e51b24cc88`. The full comparison base stays
+at `620cf4770d992d642f822a13dc2539c2605a3500`. The four source paths
+changed since `0353e276be35d8ab1a84d0d009db8c5bb7388cdd` are included.
+
+- Android phones and tablets give the preferred saved host route the full
+  health-check deadline (#46848). The Expo platform passes the preference
+  to Solus's shared `HostLink` and `chooseRoute`. Checks run together,
+  and a lower-priority route can take over when the preferred one fails
+  or reaches the deadline. The existing route proof still precedes any
+  credential. iOS, desktop, and web keep the short grace. Solus checks
+  again on wake and keeps its existing hold on a route whose health
+  endpoint answered but whose socket failed.
+- The shared link handler in chats and linked items rejects a late issue
+  or PR lookup after a newer tap (#47467). The Solus adapter also rejects
+  a reply after the account or connection scope changes. The registered
+  Issue and PullRequest routes keep their existing tracker and PR
+  queries. The PR gallery keeps an attachment's supplied label
+  (caption part of #44042), and the selected host still signs its media.
+- The shared CSV parser keeps commas in semicolon-delimited fields and
+  uses the completeness of the input (#45187). Checkout files,
+  attachments, and ZIP entries use the same parser. The mounted file
+  route still reads `readProjectFile`; the attachment and ZIP views read
+  their authorized asset. Git branch search keeps non-ASCII whitespace
+  (#46205). Both layouts use `usePaginatedBranches` and the selected
+  checkout's `worktreeBranches` snapshot. The checkout write and
+  confirmation are unchanged.
+- The session list and command palette match quoted phrases in titles
+  whose accents use decomposed characters (#47534).
+
+No dependency versions changed. The wider translation and runtime merge,
+host-side branch paging, cross-project moves, and linked-session contracts
+remain pending. Extensionless PR media still needs classification from a
+scoped content-type reply. Binary checkout text also still needs the
+authorized fallback documented above.
+
+Frozen installs, focused tests (207 cases on each platform configuration,
+62 shared cases, and nine host suites), and the production Hermes exports
+passed. Android and iOS both use `sh.solus.mobile`. The mobile type check
+reported the same 63 diagnostics as captured main. No device interaction
+was part of this pass.

@@ -255,7 +255,9 @@ export const ROUTE_HOLD_BACK_MS = 300_000
 /** Whether `url` answers `/health` as the host the client saved. Never rejects. */
 export type RouteCheck = (url: string, signal: AbortSignal) => Promise<boolean>
 
-interface RouteChoiceTimers {
+interface RouteChoiceOptions {
+  /** Give earlier routes the full health deadline before using a later one. */
+  preferSavedOrder?: boolean
   setTimeoutFn?: typeof setTimeout
   clearTimeoutFn?: typeof clearTimeout
 }
@@ -266,22 +268,21 @@ interface RouteChoiceTimers {
  * check run in parallel, not a ticket timeout before the next route is tried, and a
  * stale address is never sent a token. The first route in order wins as soon as it
  * answers as this host. A later route that answers waits a short grace for the
- * earlier ones, and then the first that answered wins, so a silent route at the
- * head of the list never blocks one that works.
+ * earlier ones, and then the first that answered wins. With saved priority,
+ * that wait lasts until the shared check deadline.
  *
  * `routes` are already dialable and in order (`dialableRoutes`). Null when none
  * answers as this host.
  */
-export function chooseRoute(routes: readonly HostRoute[], check: RouteCheck, timers: RouteChoiceTimers = {}): Promise<HostRoute | null> {
-  const setTimeoutFn = timers.setTimeoutFn ?? setTimeout
-  const clearTimeoutFn = timers.clearTimeoutFn ?? clearTimeout
+export function chooseRoute(routes: readonly HostRoute[], check: RouteCheck, options: RouteChoiceOptions = {}): Promise<HostRoute | null> {
+  const setTimeoutFn = options.setTimeoutFn ?? setTimeout
+  const clearTimeoutFn = options.clearTimeoutFn ?? clearTimeout
   if (routes.length === 0) return Promise.resolve(null)
   return new Promise((resolve) => {
     const controller = new AbortController()
     const answers: (boolean | undefined)[] = routes.map(() => undefined)
     let graceTimer: ReturnType<typeof setTimeout> | null = null
     let settled = false
-    const timeout = setTimeoutFn(() => controller.abort(), ROUTE_CHECK_TIMEOUT_MS)
     const settle = (route: HostRoute | null) => {
       if (settled) return
       settled = true
@@ -290,16 +291,19 @@ export function chooseRoute(routes: readonly HostRoute[], check: RouteCheck, tim
       controller.abort()
       resolve(route)
     }
+    const settleBestAnswer = () => settle(routes[answers.indexOf(true)] ?? null)
+    const timeout = setTimeoutFn(settleBestAnswer, ROUTE_CHECK_TIMEOUT_MS)
     const decide = () => {
       const best = answers.findIndex((answer) => answer !== false)
       if (best === -1) settle(null)
       else if (answers[best]) settle(routes[best]!)
-      else if (!graceTimer && answers.includes(true)) {
-        graceTimer = setTimeoutFn(() => settle(routes[answers.indexOf(true)] ?? null), EARLIER_ROUTE_GRACE_MS)
+      else if (!options.preferSavedOrder && !graceTimer && answers.includes(true)) {
+        graceTimer = setTimeoutFn(settleBestAnswer, EARLIER_ROUTE_GRACE_MS)
       }
     }
     routes.forEach((route, index) => {
       void check(route.url, controller.signal).catch(() => false).then((answer) => {
+        if (settled) return
         answers[index] = answer
         decide()
       })
@@ -308,7 +312,7 @@ export function chooseRoute(routes: readonly HostRoute[], check: RouteCheck, tim
 }
 
 /** A route earlier than `currentUrl` that answers as this host, for a connection on a later route. */
-export async function earlierRouteBack(routes: readonly HostRoute[], currentUrl: string, check: RouteCheck, timers: RouteChoiceTimers = {}): Promise<HostRoute | null> {
+export async function earlierRouteBack(routes: readonly HostRoute[], currentUrl: string, check: RouteCheck, options: RouteChoiceOptions = {}): Promise<HostRoute | null> {
   const current = routes.findIndex((route) => route.url === currentUrl)
-  return current > 0 ? chooseRoute(routes.slice(0, current), check, timers) : null
+  return current > 0 ? chooseRoute(routes.slice(0, current), check, options) : null
 }

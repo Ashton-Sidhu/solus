@@ -106,3 +106,19 @@ it("serves search and remaining branch pages from one host read of the checkout"
     registry.dispose();
   }
 });
+
+it("keeps non-ASCII whitespace when searching the selected checkout's refs", async () => {
+  const registry = AtomRegistry.make();
+  calls.worktreeBranches.mockResolvedValueOnce([
+    { name: "topic", isDefault: false, remoteOnly: false },
+    { name: "topic\u00a0", isDefault: false, remoteOnly: false },
+  ]);
+  try {
+    expect(await executeAtomQuery(registry, listCheckoutRefs({
+      environmentId: EnvironmentId.make("mac"),
+      input: { cwd: "/repo", query: "\u00a0" },
+    }))).toMatchObject({ value: { refs: [{ name: "topic\u00a0" }], totalCount: 1 } });
+  } finally {
+    registry.dispose();
+  }
+});

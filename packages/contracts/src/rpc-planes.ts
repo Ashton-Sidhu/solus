@@ -41,6 +41,7 @@ export const RPC_PLANES = {
   sessionContinuationDismiss: 'execution',
   retry: 'execution',
   stopSession: 'execution',
+  stopSessionTurn: 'execution',
   stopBackgroundTasks: 'execution',
   stopSessionSubagent: 'execution',
   continueSetupLocally: 'execution',

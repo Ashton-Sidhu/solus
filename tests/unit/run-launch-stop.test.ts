@@ -324,7 +324,8 @@ describe('Stop once the provider runs', () => {
     })
     void stopped.done.catch(() => {})
     void stopped.agentSessionId.catch(() => {})
-    expect(plane.stopSession(sessionId, HOST_ACTOR)).toBe(true)
+    const confirmedTurnId = plane.turns.stoppable(sessionId)!.id
+    expect(plane.stopSession(sessionId, HOST_ACTOR, undefined, confirmedTurnId)).toBe(true)
     const stoppedRun = backend.handles[0]!
     stoppedRun.sessionId = sessionId
 
@@ -337,6 +338,9 @@ describe('Stop once the provider runs', () => {
     const nextTurn = plane.turns.current(sessionId)!
     const startedAt = statuses.length
 
+    // A late confirmation can neither interrupt the next turn nor change its status.
+    expect(plane.stopSession(sessionId, HOST_ACTOR, undefined, confirmedTurnId)).toBe(false)
+    expect(nextTurn.signal.aborted).toBe(false)
     backend.emit('exit', null, null, 'SIGINT', stoppedRun)
 
     expect(plane.activeSessions.has(sessionId)).toBe(true)

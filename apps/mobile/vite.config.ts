@@ -4,6 +4,7 @@ import { defineConfig, normalizePath } from "vite-plus";
 import "vite-plus/test/config";
 
 const reactTests = [
+  "src/solus/use-request-turn-stop.test.tsx",
   "src/solus/ConversationCards.test.tsx",
   "src/features/home/first-layout-items.test.tsx",
   "src/features/threads/CloudMachineCard.test.tsx",

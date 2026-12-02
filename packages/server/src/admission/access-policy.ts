@@ -142,6 +142,7 @@ export const RESOURCE_LOCATORS = {
   readSessionExchanges: sessionIdAt(0),
   promptHeadlessSession: sessionFieldAt(0, 'sessionId'),
   stopSession: sessionIdAt(0),
+  stopSessionTurn: sessionIdAt(0),
   stopBackgroundTasks: sessionIdAt(0),
   continueSetupLocally: sessionIdAt(0),
   resetSession: ctxAt(0),

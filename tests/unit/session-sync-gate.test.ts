@@ -162,7 +162,10 @@ test('a warm-up sync is shared by a second prepare and Stop ends it', async () =
   })
   const request = { sessionId: 'two', knownHead: 'b'.repeat(40), sourceHostId: 'source' }
   expect(sync.prepare(request, HOST_ACTOR)).toEqual({ state: 'started' })
+  const stopTarget = sync.stopTarget('two')
+  expect(stopTarget).toBeString()
   expect(sync.prepare(request, HOST_ACTOR)).toEqual({ state: 'started' })
+  expect(sync.stopTarget('two')).toBe(stopTarget)
   await started
   expect(fetches).toBe(1)
   expect(sync.stopWarmup('two')).toBe(true)

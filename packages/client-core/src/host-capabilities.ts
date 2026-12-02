@@ -34,6 +34,7 @@ const hostCapabilitiesSchema = z.object({
   name: z.string().optional().catch(undefined),
   sessionDirectoryOpen: tolerantBoolean,
   sessionShell: tolerantBoolean,
+  stopSessionTurn: tolerantBoolean,
   attachUpload: tolerantBoolean,
   attachStreamUpload: tolerantBoolean,
   browserRecording: tolerantBoolean,

@@ -1,9 +1,10 @@
 import { projectContext } from "@solus-mobile/features/conversation/lib/ipc-context";
-import type {
-  EnvironmentId,
-  VcsListRefsInput,
-  VcsListRefsResult,
-  VcsRef,
+import {
+  trimAsciiWhitespace,
+  type EnvironmentId,
+  type VcsListRefsInput,
+  type VcsListRefsResult,
+  type VcsRef,
 } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { mobileHost } from "../state/mobile-host";
@@ -78,7 +79,7 @@ const pages = Atom.family((key: string) => {
   );
   return Atom.map(source, (result) =>
     AsyncResult.map(result, ({ refs, isRepo, hasPrimaryRemote }): VcsListRefsResult => {
-      const query = input.query?.trim().toLowerCase();
+      const query = trimAsciiWhitespace(input.query ?? "").toLowerCase();
       const matching = refs.filter(
         (ref) =>
           (input.refKind !== "local" || !ref.isRemote) &&

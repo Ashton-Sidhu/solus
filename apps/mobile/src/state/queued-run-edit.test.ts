@@ -116,6 +116,21 @@ describe("resolveQueuedEditPayload", () => {
 });
 
 describe("beginQueuedRunEdit", () => {
+  it("keeps the final skill as a chip when a queued prompt is reopened", () => {
+    const threadKey = "env-exit:trailing-skill";
+    const original = { ...edit([]), originalText: "use $ui-taste" };
+    const runs = Atom.make<ReadonlyArray<{ readonly id: RunId; readonly status: string }> | null>(
+      [{ id: original.runId, status: "queued" }],
+    );
+    beginQueuedRunEdit(threadKey, original, runs);
+    expect(getComposerDraftSnapshot(queuedEditDraftKey(threadKey, original.runId)).text).toBe(
+      "use $ui-taste ",
+    );
+    appAtomRegistry.set(runs, [{ id: original.runId, status: "running" }]);
+    expect(getQueuedRunEdit(threadKey)).toBeNull();
+    expect(appAtomRegistry.get(threadComposerErrorsAtom)[threadKey]?.message).toBeUndefined();
+  });
+
   it.each(["", "Ultrathink:\n"])(
     "opens attachment-only edits without the placeholder and treats them as untouched (%j)",
     (prefix) => {
