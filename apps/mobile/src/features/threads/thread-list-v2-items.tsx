@@ -67,6 +67,7 @@ import {
 import { useThreadPr } from "../../state/use-thread-pr";
 import { useSwipeRowDormant } from "../home/swipe-row-activation";
 import { ThreadSwipeable } from "../home/thread-swipe-actions";
+import { useCanMoveSessionWorkspace } from "../../solus/session-workspace";
 import { buildThreadTitleRegenerationMenuItems } from "./thread-title-regeneration-menu";
 import { canTurnThreadIntoProject, turnThreadIntoProject } from "./turnThreadIntoProject";
 import { threadCanArchive } from "../home/threadArchive";
@@ -826,6 +827,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   const handleRename = useCallback(() => onRenameThread(thread), [onRenameThread, thread]);
   const canOperateThread = props.canOperateThread;
   const canShareWithGuest = useCanShareWithGuest(thread.environmentId, thread.id);
+  const canMoveSession = useCanMoveSessionWorkspace(thread.environmentId, thread.id) && thread.archivedAt === null;
   const canContinueOnHost = useCanContinueOnHost(thread.environmentId, thread.id);
   // As in the header and the palette: no new continuation while one is under way.
   const continueBlock = useOpenContinueBlock(thread.environmentId, thread.id);
@@ -1013,6 +1015,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       ...(canShareWithGuest
         ? [{ id: "share-guest", title: gt("Share with guest"), image: "person.badge.plus" }]
         : []),
+      ...(canMoveSession ? [{ id: "move-session", title: gt("Move to project…"), image: "folder" }] : []),
       ...(canContinueOnHost
         ? [
             {
@@ -1103,6 +1106,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   }, [
     autoSettleMenuItems,
     canContinueOnHost,
+    canMoveSession,
     continueBlock,
     canShareWithGuest,
     canUnsettle,
@@ -1154,6 +1158,9 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
           environmentId: thread.environmentId,
           threadId: thread.id,
         });
+      }
+      if (nativeEvent.event === "move-session" && canMoveSession) {
+        navigation.navigate("ThreadWorkspace", { environmentId: thread.environmentId, threadId: thread.id });
       }
       if (nativeEvent.event === "continue-on-host" && continueBlock === null) {
         navigation.navigate("NewTaskEnvironment", {

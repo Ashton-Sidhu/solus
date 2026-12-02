@@ -176,6 +176,7 @@ export const RESOURCE_LOCATORS = {
   sessionMergeBackPrompt: sessionIdAt(0),
   stopSessionSubagent: sessionIdAt(0),
   sessionFolders: sessionIdAt(0),
+  sessionWorkspace: sessionFieldAt(0, 'sessionId'),
   sessionAttachFolder: sessionIdAt(0),
   sessionDetachFolder: sessionIdAt(0),
   sessionAddRepositoryWorktree: sessionIdAt(0),

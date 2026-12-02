@@ -97,6 +97,7 @@ export interface HostCapabilities {
   sessionDirectoryOpen?: boolean
   /** The host answers `sessionShellOpen` and sends `sessionShell.changed` (docs/plans/mobile-session-shell.md). */
   sessionShell?: boolean
+  sessionWorkspace?: boolean
   /** Session commands this host can admit through its prompt and provider APIs. */
   sessionComposer?: { sideChatCommands: boolean }
   attachUpload?: boolean
@@ -2278,6 +2279,7 @@ export type NormalizedEvent =
   | { type: 'plan'; planContent: string; planFilePath: string; questionId: string; options: PermissionOption[]; planToolUseId?: string }
   | { type: 'progress'; todos: TodoItem[]; parentToolUseId?: string }
   /** The checkout of one folder of the session: `cwd` is its working directory or one of its session folders. */
+  | { type: 'session_workspace'; cwd: string; projectRoot: string | null }
   | { type: 'git_context'; cwd: string; gitContext: GitCheckout }
   /** The folders the session works in besides its working directory. Sent when the list changes. */
   | { type: 'session_folders'; folders: SessionFolder[] }
@@ -2661,6 +2663,7 @@ export interface WatchSessionResult {
    *  State goes in the reply, not as replayed events: a client can drop the
    *  events of a watch it opens. A change later comes as `session_folders`. */
   sessionFolders?: SessionFolder[]
+  workspace?: { cwd: string; projectRoot: string | null }
   /** The codebase of the session, now. Absent for none, a deleted one, or a failed read. A change later comes as `session_codebase`. */
   codebase?: { codebaseId: string; name: string }
   /** The session's continuation on this host, now. Absent for none. A change later comes as `session_continuation`. */

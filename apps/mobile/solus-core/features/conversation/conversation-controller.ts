@@ -130,7 +130,7 @@ export interface ConversationDeps {
 }
 
 /** The events that change what the run or the queue of a conversation shows: its listeners are told at once. */
-const RUN_CHANGING_EVENTS: ReadonlySet<WireNormalizedEvent['type']> = new Set(['session_queue', 'activity', 'session_codebase', 'session_continuation'])
+const RUN_CHANGING_EVENTS: ReadonlySet<WireNormalizedEvent['type']> = new Set(['session_queue', 'activity', 'session_codebase', 'session_continuation', 'session_workspace'])
 
 /** The outbox queue of one conversation. Forgetting a host removes every
  *  queue under `conversationOutboxPrefix(hostId)`. */
@@ -1793,6 +1793,7 @@ export class ConversationController {
     }
     if (event.type === 'session_init') this.run.agentSessionId = event.sessionId
     if (event.type === 'error' && event.kind === 'auth') this.offerSignInAgain()
+    if (event.type === 'session_workspace') this.followWorkspaceMove(event)
     this.followSessionCodebase(event)
     if (event.type === 'session_continuation') this.continuation = event.continuation
     // The provider changed its own mode (Claude leaving plan mode): the next prompt keeps it.
@@ -1815,6 +1816,20 @@ export class ConversationController {
     this.run.status = this.model.status
     this.flush(changedLegacyStatus || RUN_CHANGING_EVENTS.has(event.type))
     if (event.type === 'status_card') this.followStatusCard(event.card)
+  }
+
+  private followWorkspaceMove(workspace: NonNullable<WatchSessionResult['workspace']>): void {
+    if (this.run.workingDirectory === workspace.cwd) return
+    this.run.workingDirectory = workspace.cwd
+    this.run.projectRoot = workspace.projectRoot
+    this.run.worktreeBaseBranch = null
+    this.run.worktreeRepositories = null
+    this.run.codebaseId = null
+    this.run.noCodebase = false
+    this.projectPath = ''
+    this.checkoutBranch = null
+    this.projectBranch = null
+    this.model.apply({ type: 'session_folders', folders: [] })
   }
 
   /** The host gave the session a codebase, or made one (docs/plans/codebases.md decision 13): the next prompt names it. */
@@ -1888,6 +1903,7 @@ export class ConversationController {
   private applyWatch(watched: WatchSessionResult): void {
     if (watched.execution) this.applyExecution(watched.execution)
     // The folders and the codebase are state: the reply carries them, and later changes come as events.
+    if (watched.workspace) this.followWorkspaceMove(watched.workspace)
     if (watched.sessionFolders) this.model.apply({ type: 'session_folders', folders: watched.sessionFolders })
     if (watched.codebase) this.followSessionCodebase({ type: 'session_codebase', ...watched.codebase })
     this.continuation = watched.continuation ?? null

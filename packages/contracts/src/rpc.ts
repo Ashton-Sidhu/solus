@@ -236,6 +236,7 @@ export const RPC_INVOKE_METHODS = [
   'mcpAppUpdateModelContext',
   'loadSessionPreview',
   'loadSessionMessageWindow',
+  'sessionWorkspace',
   'getSessionInfo',
   'getSessionInfos',
   'describeSession',

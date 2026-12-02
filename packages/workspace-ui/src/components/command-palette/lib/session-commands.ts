@@ -1,5 +1,7 @@
-import { Archive, ArchiveRestore, Check, Moon, Pin, PinOff, Plus, Search, Sun, Undo2 } from '@lucide/svelte'
+import { Archive, ArchiveRestore, Check, FolderInput, Moon, Pin, PinOff, Plus, Search, Sun, Undo2 } from '@lucide/svelte'
 import type { SessionSidebarStore } from '../../../contexts/workspace/session-sidebar.store.svelte'
+import { hosts } from '../../../contexts/hosts/hosts.svelte'
+import { canDriveSession } from '../../../contexts/sharing/resource-roles'
 import type { WorkspaceContext } from '../../../contexts/workspace/workspace.context.svelte'
 import { requestInputFocus } from '../../../lib/inputFocus'
 import { comboHint } from '../../../lib/keybindings/manifest'
@@ -54,6 +56,9 @@ export function currentSessionCommands(
     keywords: ['unarchive', 'return to list'], run: lifecycle.onUnarchive,
   }]
 
+  const move = moveSessionCommand(workspace, tabId, session)
+  if (move) commands.push(move)
+
   const pinAction = sessionPinAction(sidebar, {
     sessionId: session.id,
     serverId: workspace.serverIdFor(tabId),
@@ -93,6 +98,17 @@ export function currentSessionCommands(
     })
   }
   return commands
+}
+
+function moveSessionCommand(workspace: WorkspaceContext, tabId: string, session: { id: string; agentSessionId?: string | null; handoffPending?: boolean }): Command | null {
+  const serverId = workspace.serverIdFor(tabId)
+  if (!serverId || (!session.agentSessionId && !session.handoffPending) || !hosts.get(serverId).supports('sessionWorkspace')
+    || !canDriveSession(serverId, session.id, 'edit')) return null
+  return {
+    id: 'move-session-to-project', label: 'Move to project…', group, icon: FolderInput,
+    keywords: ['folder', 'workspace', 'recover', 'no project'],
+    run: () => { workspace.ui.sessionWorkspace = { sessionId: session.id, serverId } },
+  }
 }
 
 function snoozeCommand(

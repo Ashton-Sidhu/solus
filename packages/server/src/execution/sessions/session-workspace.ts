@@ -1,0 +1,147 @@
+import { randomUUID } from 'node:crypto'
+import { realpath, rmdir, stat } from 'node:fs/promises'
+import { isAbsolute, join } from 'node:path'
+import { isChat } from '@solus/contracts/chat'
+import { isTaskFolderPath } from '@solus/contracts/codebases'
+import type { SessionWorkspaceRequest, SessionWorkspaceState } from '@solus/contracts/session-workspace'
+import { encodePathAsFolder, isSessionBusyStatus, isSolusWorktreePath, type SessionLineageResolution, type SessionRecord } from '@solus/contracts/types'
+import type { Actor } from '../../admission/actor'
+import { recordScopeOf } from '../../admission/principal'
+import { resolveSessionLineageById } from '../../data/sessions/session-lineage'
+import { getSessionRecord, moveSessionRecord } from '../../data/sessions/session-records'
+import { getIndexedSession } from '../../db/session-indexer'
+import { memberFolderFor } from '../../host/member-folders'
+import { isInsideRoot, realPathOf } from '../../paths'
+import { resolveProjectRoot } from '../../project-config/project-config'
+import { chatFolderFor, projectsRootFor, setupProjectsRoot } from '../../workspace'
+import type { SessionRuntime } from '../session-runtime'
+import { refusalForSolusData } from './attach-target'
+
+async function directoryMissing(path: string): Promise<boolean> {
+  try {
+    return !(await stat(path)).isDirectory()
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && (error.code === 'ENOENT' || error.code === 'ENOTDIR')) return true
+    throw error
+  }
+}
+
+async function replacementFolder(folder: string, actor: Actor): Promise<{ cwd: string; projectRoot: string }> {
+  const { principal } = actor
+  if (!isAbsolute(folder)) throw new Error('Choose an absolute folder on this host.')
+  const cwd = await realpath(folder).catch(() => null)
+  if (!cwd || await directoryMissing(cwd)) throw new Error('The selected folder is missing.')
+  const projectRoot = await realPathOf(resolveProjectRoot(cwd))
+  if (principal.kind === 'org-member') {
+    const root = await realPathOf(join(setupProjectsRoot(), memberFolderFor(principal.userId, principal.displayName)))
+    if (!isInsideRoot(root, cwd) || !isInsideRoot(root, projectRoot)) throw new Error('Choose a folder in your projects on this host.')
+  }
+  for (const path of [cwd, projectRoot]) {
+    const refusal = await refusalForSolusData(path, path)
+    if (refusal) throw new Error(refusal)
+    if (isChat(path) || isTaskFolderPath(path) || isSolusWorktreePath(path)) throw new Error('Choose a project folder.')
+  }
+  return { cwd, projectRoot }
+}
+
+function workspaceBusy(rt: SessionRuntime, record: SessionRecord, lineage: SessionLineageResolution): boolean {
+  const { sessionId } = record
+  const queue = rt.scheduler.requestQueue
+  const continuation = rt.continuations?.current(sessionId)
+  const starting = rt.admittingTurns.has(sessionId) || rt.launcher.pendingSetupControllers.has(sessionId)
+  const queued = !!queue.get(sessionId)?.length || queue.isRunning(sessionId) || !!rt.restarts.restartRuns?.get(sessionId)
+  const changingLocation = rt.sessionCheckouts.worktreeMoves.has(sessionId)
+    || continuation?.state === 'pending' || continuation?.state === 'continuing'
+  return starting || queued || changingLocation || workspaceTurnRunning(rt, record, lineage)
+}
+
+function workspaceTurnRunning(rt: SessionRuntime, record: SessionRecord, lineage: SessionLineageResolution): boolean {
+  const { sessionId } = record
+  const status = rt.activeSessions.get(sessionId)?.status
+  const thread = lineage.active.providerSessionId
+  return record.status === 'running' || rt.activeRunRequests.has(sessionId) || !!rt.turns.stoppable(sessionId)
+    || (status !== undefined && isSessionBusyStatus(status)) || rt.handoffs.hasBackgroundWork(sessionId)
+    || !!(thread && rt.backends.get(lineage.active.provider)?.isSessionRunning(thread))
+}
+
+/** A provider transcript discovered on disk uses its own id until Solus first binds it. */
+function indexedWorkspaceThread(record: SessionRecord): SessionLineageResolution | null {
+  const indexed = getIndexedSession(record.sessionId)
+  if (!indexed || !isAbsolute(indexed.cwd) || indexed.provider !== record.provider) return null
+  const active = {
+    position: 0, provider: indexed.provider, providerSessionId: indexed.sessionId,
+    cwd: indexed.cwd, startedAt: record.createdAt, endedAt: null,
+  }
+  return { sessionId: record.sessionId, members: [active], active, lineageToken: '' }
+}
+
+async function readWorkspace(rt: SessionRuntime, sessionId: string, actor: Actor) {
+  const { principal } = actor
+  if (principal.kind === 'guest' || principal.kind === 'runner') throw new Error('This connection cannot move sessions.')
+  const record = await getSessionRecord(recordScopeOf(principal), sessionId)
+  if (!record?.cwd || record.runnerHostId || !isAbsolute(record.cwd)) {
+    throw new Error('Open the session on the host that holds it.')
+  }
+  const lineage = resolveSessionLineageById(sessionId) ?? indexedWorkspaceThread(record)
+  if (!lineage) throw new Error('Open the session on the host that holds it.')
+  if (rt.sessionSync?.newerCopyOf(sessionId)) throw new Error('Open the session on the host with its latest copy.')
+  rt.dispatch.assertSessionCurrent(sessionId)
+  const cwd = rt.sessionCheckouts.getGitContext(sessionId)?.worktreePath ?? lineage.active.cwd
+  if (!isAbsolute(cwd)) throw new Error('This session has no workspace folder.')
+  const initialPath = principal.kind === 'org-member' ? projectsRootFor(principal) : undefined
+  return { record, lineage, cwd, initialPath }
+}
+
+export async function sessionWorkspace(rt: SessionRuntime, request: SessionWorkspaceRequest, actor: Actor): Promise<SessionWorkspaceState> {
+  const { sessionId, move } = request
+  const { record, lineage, cwd, initialPath } = await readWorkspace(rt, sessionId, actor)
+  const missing = await directoryMissing(cwd)
+  const busy = workspaceBusy(rt, record, lineage) || rt.workspaceMoves.has(sessionId)
+  if (!move) {
+    return { cwd, projectRoot: isChat(cwd) ? null : record.projectRoot ?? cwd, missing, busy, moved: false, initialPath }
+  }
+  if (move.from !== cwd) throw new Error('The session changed. Open the folder picker again.')
+  if (record.delegation) throw new Error('A delegated session keeps its workspace folder.')
+  if (lineage.active.providerSessionId === null && lineage.members.at(-2)?.provider !== lineage.active.provider) {
+    throw new Error('Wait for the current handoff to finish before moving this session.')
+  }
+  if (busy) throw new Error('Wait for running and queued work to finish before moving this session.')
+  return moveWorkspace(rt, record, lineage, actor, move, cwd, initialPath)
+}
+
+async function moveWorkspace(
+  rt: SessionRuntime, record: SessionRecord, lineage: SessionLineageResolution, actor: Actor,
+  move: NonNullable<SessionWorkspaceRequest['move']>, cwd: string, initialPath: string | undefined,
+): Promise<SessionWorkspaceState> {
+  const { sessionId } = record
+  rt.workspaceMoves.add(sessionId)
+  let emptyChat: string | undefined
+  try {
+    const destination = move.folder === null
+      ? { cwd: chatFolderFor(randomUUID(), actor.principal), projectRoot: null }
+      : await replacementFolder(move.folder, actor)
+    if (move.folder === null) emptyChat = destination.cwd
+    if (destination.cwd === cwd) throw new Error('Choose a different folder.')
+    if (workspaceBusy(rt, record, lineage)) throw new Error('Wait for running and queued work to finish before moving this session.')
+    if (move.onlyIfMissing && !await directoryMissing(cwd)) throw new Error('The workspace folder is available again.')
+    if (await directoryMissing(destination.cwd)) throw new Error('The selected folder is missing.')
+    await moveSessionRecord(record, lineage, destination.cwd, destination.projectRoot)
+    emptyChat = undefined
+    rt.activeSessions.delete(sessionId)
+    rt.sessionCheckouts.setSessionGitEnvironment(sessionId, destination.cwd, null)
+    rt.taskFolders.workspaceMoved(sessionId)
+    rt.sessionFolders.workspaceMoved(sessionId)
+    rt.handoffs.workspaceMoved(sessionId)
+    rt.launcher.failedSetupPrompts.delete(sessionId)
+    rt.publish(sessionId, { type: 'session_workspace', ...destination })
+    rt.emit('session-index-updated', {
+      provider: record.provider,
+      projectPaths: [record.projectPath, encodePathAsFolder(destination.cwd)],
+      sessionIds: [sessionId],
+    })
+    return { ...destination, missing: false, busy: false, moved: true, initialPath }
+  } finally {
+    rt.workspaceMoves.delete(sessionId)
+    if (emptyChat) await rmdir(emptyChat).catch(() => {})
+  }
+}

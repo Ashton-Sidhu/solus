@@ -28,7 +28,7 @@ import { restoredModelConfig } from './model-options'
 import { foldWorktreeOfferDecision } from '../../components/conversation/lib/worktree-offer'
 import { signInReturns } from '../../components/connections/sign-in-return.svelte'
 import { canDriveSession } from '../sharing/resource-roles'
-import { adoptGit, checkoutGit, checkoutPlace, chooseCodebase, homeHost, runDirectoryName, landClone, pendingClone, projectRoot, runHost, startsWorktree, workingPlace } from './run-location'
+import { folderLocation, adoptGit, checkoutGit, checkoutPlace, chooseCodebase, homeHost, runDirectoryName, landClone, pendingClone, projectRoot, runHost, startsWorktree, workingPlace } from './run-location'
 import { mcpAppLiveToolName } from '@solus/contracts/mcp-apps'
 
 type ThinkingSpan = { startedAt?: number; pendingMs: number; thoughts: string[] }
@@ -253,6 +253,17 @@ export class SessionEventReducer {
   /** The host gave the session a codebase. The run names it from now on, so the next prompt names it too. */
   applySessionCodebase(session: Session, codebaseId: string): void {
     session.run.location = chooseCodebase(session.run.location, codebaseId)
+    this.deps.onSessionCodebase?.(session.id)
+  }
+
+  applySessionWorkspace(session: Session, workspace: { cwd: string; projectRoot: string | null }): void {
+    if (workingPlace(session.run)?.path === workspace.cwd) return
+    const serverId = runHost(session.run)
+    session.run.location = folderLocation({ serverId, path: workspace.cwd }, {
+      project: workspace.projectRoot ? { serverId, path: workspace.projectRoot } : undefined,
+    })
+    session.statusCard = null
+    session.sessionFolders = []
     this.deps.onSessionCodebase?.(session.id)
   }
 
@@ -896,6 +907,10 @@ export class SessionEventReducer {
       case 'status_card':
         session.statusCard = mergeRemoteDispatchProgress(session.statusCard, event.card)
         this.noteWorktreeSetup(sessionId, event.card)
+        break
+
+      case 'session_workspace':
+        this.applySessionWorkspace(session, event)
         break
 
       case 'session_folders':

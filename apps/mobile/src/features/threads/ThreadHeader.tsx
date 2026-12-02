@@ -26,6 +26,7 @@ export function ThreadHeader(props: {
   readonly inspectorMode: ThreadInspectorMode | null;
   readonly onOpenFilesInspector: () => void;
   /** Solus: the MCP project switch of the thread's project. */
+  readonly workspaceMenu?: AppBarMenu | null;
   readonly mcpMenu?: AppBarMenu | null;
   /** Solus: "Continue on another host" (docs/plans/continue-on-another-host.md decision 2). */
   readonly continueAction?: AppBarAction | null;
@@ -49,7 +50,7 @@ export function ThreadHeader(props: {
       ]
     : [];
   const actions = props.continueAction ? [...fileActions, props.continueAction] : fileActions;
-  const menus = [gitMenu, terminalMenu, props.mcpMenu ?? null].filter((menu): menu is AppBarMenu => menu !== null);
+  const menus = [gitMenu, terminalMenu, props.mcpMenu ?? null, props.workspaceMenu ?? null].filter((menu): menu is AppBarMenu => menu !== null);
 
   return (
     <ThreadNavigationHeader

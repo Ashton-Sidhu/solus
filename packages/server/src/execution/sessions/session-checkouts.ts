@@ -68,6 +68,7 @@ export class SessionCheckouts {
   /** Register a worktree move so Stop can abort it. Call the returned
    *  function when the move ends. */
   trackWorktreeMove(sessionId: string, controller: AbortController): () => void {
+    if (this.rt.workspaceMoves.has(sessionId)) throw new Error('Wait for the session to move before changing its worktree.')
     this.worktreeMoves.set(sessionId, controller)
     return () => { if (this.worktreeMoves.get(sessionId) === controller) this.worktreeMoves.delete(sessionId) }
   }

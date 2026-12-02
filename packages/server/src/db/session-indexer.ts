@@ -338,7 +338,7 @@ async function recordIndexedClaudeSession(
     isWorktree,
     projectRoot: projectRootFor(meta.cwd) ?? undefined,
     projectRemote: await projectRemoteFor(projectRootFor(meta.cwd)),
-  }, { bornSettled: mtime < PROCESS_STARTED_AT })
+  }, { bornSettled: mtime < PROCESS_STARTED_AT, indexedThreadId: threadId })
 }
 
 /** Resolves true when the file needed work, so a sweep can report how much of
@@ -787,7 +787,7 @@ export function persistIndexedSessionStart(
     place,
     startedBy,
     ...folders,
-  }).then((record) => {
+  }, { indexedThreadId: threadId }).then((record) => {
     onRecorded?.()
     // The record owns the session's name. The index row keeps a copy for
     // local reads, and a thread that joins a named session takes it.
@@ -806,7 +806,7 @@ export function persistIndexedSessionStart(
     projectPath,
     projectRemote,
     lastActivityAt: 0,
-  })).catch((error) => {
+  }, { indexedThreadId: threadId })).catch((error) => {
     log.warn('session_record_remote_failed', { sessionId, threadId, error: String(error) })
   })
 }
@@ -942,7 +942,7 @@ export async function cacheIndexedSessions(sessions: SessionMeta[]): Promise<voi
       branch: session.branch,
       projectRoot: projectRootFor(session.cwd) ?? undefined,
       projectRemote: await projectRemoteFor(projectRootFor(session.cwd)),
-    }, { bornSettled: new Date(session.lastTimestamp).getTime() < PROCESS_STARTED_AT })
+    }, { bornSettled: new Date(session.lastTimestamp).getTime() < PROCESS_STARTED_AT, indexedThreadId: session.sessionId })
   }
 }
 

@@ -239,6 +239,7 @@ export interface ThreadDetailScreenProps {
   readonly composerModelSelection?: EnvironmentThreadShell["modelSelection"];
   readonly header?: React.ReactNode;
   readonly requestPanels?: React.ReactNode;
+  readonly workspaceMissing?: boolean;
   readonly composerCards?: React.ReactNode;
   readonly privateInputActive?: boolean;
   readonly mayAnswerRequests?: boolean;
@@ -2099,7 +2100,7 @@ function ThreadDetailBody(
                             : props.creationState?.kind === "preparing" &&
                                 !props.creationState.serverOwned
                               ? gt("Starting the task…")
-                              : null
+                              : props.workspaceMissing ? gt("Choose a replacement folder to continue.") : null
                         }
                         interactionLocked={props.draftMode?.interactionLocked}
                         draftKey={props.composerDraftKey ?? undefined}

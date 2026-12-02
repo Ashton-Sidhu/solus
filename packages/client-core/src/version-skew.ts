@@ -23,6 +23,7 @@ export interface VersionSkewNotice {
 const FEATURE_WORDING = {
   attachUpload: 'file attachments',
   attachStreamUpload: 'video attachments',
+  sessionWorkspace: 'moving sessions between projects',
   browserRecording: 'browser recordings',
   assetUrls: 'artifact previews',
   githubMediaUrls: 'images in private pull requests',

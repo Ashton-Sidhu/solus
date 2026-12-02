@@ -721,6 +721,11 @@ export class SessionFolders implements SessionFolderGate {
     return [...this.sessions.keys()].flatMap((sessionId) => this.checkpointTargets(sessionId).map((folder) => ({ sessionId, folder })))
   }
 
+  workspaceMoved(sessionId: string): void {
+    this.sessions.delete(sessionId)
+    this.rt.publish(sessionId, { type: 'session_folders', folders: [] })
+  }
+
   /** The state of a session, read from its record the first time this process asks. */
   private async stateOf(sessionId: string): Promise<SessionFoldersState> {
     const known = this.sessions.get(sessionId)

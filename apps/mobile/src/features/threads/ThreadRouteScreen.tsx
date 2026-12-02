@@ -24,6 +24,9 @@ import { useMcpProjectMenu } from "../../solus/use-mcp-project-menu";
 import { useContinueOnHostAction } from "./useContinueOnHostAction";
 import { isChat } from "@solus/contracts/chat";
 import { useSessionHasRunningServers } from "../running-servers/use-session-has-running-servers";
+import { MissingWorkspaceCard } from "./ThreadWorkspaceSheet";
+import { useCanMoveSessionWorkspace, useSessionWorkspace } from "../../solus/session-workspace";
+import type { AppBarMenu } from "../../components/ui/AppBar.types";
 import { ThreadHeader, ThreadNavigationHeader } from "./ThreadHeader";
 import { DraftContextControls, DraftEnvironmentControl } from "./DraftEnvironmentControl";
 import { draftHeroContent, SHORT_DRAFT_VIEWPORT_HEIGHT } from "./NewTaskHero";
@@ -224,6 +227,23 @@ function ThreadContent({
     else navigation.navigate("ThreadFile", params);
   };
   const gt = useGT();
+  const canMoveWorkspace = useCanMoveSessionWorkspace(binding.environmentId, session.id) &&
+    !draft && !route.inspectorPresentation && binding.selectedThread.archivedAt === null;
+  const workspaceTarget = { environmentId: binding.environmentId, threadId: binding.selectedThread.id };
+  const workspace = useSessionWorkspace(binding.environmentId, canMoveWorkspace && !binding.activeThreadBusy
+    ? { sessionId: session.id, cwd: header.cwd, status: binding.selectedThread.runtime?.status }
+    : null);
+  const missingWorkspace = workspace.data?.missing && workspace.data.cwd === header.cwd ? workspace.data : null;
+  const workspaceMenu: AppBarMenu | null = canMoveWorkspace ? {
+    title: gt("Workspace"),
+    icon: "folder",
+    items: [{
+      id: "move-session",
+      title: gt("Move to project…"),
+      icon: "folder",
+      onPress: () => navigation.navigate("ThreadWorkspace", workspaceTarget),
+    }],
+  } : null;
   const hasServers = useSessionHasRunningServers(
     session.hostId,
     session.id,
@@ -319,6 +339,14 @@ function ThreadContent({
       <ThreadScreenBinding
         {...screenBinding}
         layoutVariant={layout.variant}
+        workspaceMissing={!!missingWorkspace}
+        composerCards={missingWorkspace ? (
+          <>
+            {screenBinding.composerCards}
+            <MissingWorkspaceCard target={workspaceTarget} path={missingWorkspace.cwd}
+              checking={workspace.isPending} busy={missingWorkspace.busy} check={workspace.refresh} />
+          </>
+        ) : screenBinding.composerCards}
         draftMode={
           draft
             ? {
@@ -364,6 +392,7 @@ function ThreadContent({
             <ThreadNavigationHeader
               {...header}
               actions={continueAction ? [continueAction] : undefined}
+              menus={workspaceMenu ? [workspaceMenu] : undefined}
               onReturnToThread={route.onReturnToThread}
               onOpenRunningServers={onOpenRunningServers}
             />
@@ -375,6 +404,7 @@ function ThreadContent({
               onFiles={() => openInspector("files")}
               onGit={draft ? undefined : () => openInspector("git")}
               continueAction={continueAction}
+              workspaceMenu={workspaceMenu}
               onReturnToThread={route.onReturnToThread}
               onOpenRunningServers={onOpenRunningServers}
             />
@@ -388,6 +418,7 @@ function ThreadContent({
 function ProjectThreadHeader(
   props: ReturnType<typeof useThreadScreenData>["header"] & {
     hostId: string;
+    workspaceMenu?: AppBarMenu | null;
     inspectorMode: ThreadInspectorMode | null;
     onFiles: () => void;
     onGit?: (() => void) | undefined;

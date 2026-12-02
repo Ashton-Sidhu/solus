@@ -1141,3 +1141,10 @@ on its host capture cards in the shared phone and tablet thread feed. It keeps
 the T3 draft attachment store and media player. The selected Solus host
 validates the capture and stages it in the thread's upload folder before the
 native composer stores the local preview and upload reference.
+
+Session workspace moves follow T3 Code #47234. The thread menu and command
+palette open the native workspace sheet. Recovery uses the same local folder
+picker that adds a project, fixed to the session's host. The Solus host checks
+the folder and moves only the session. A missing project folder therefore
+offers **Choose a replacement folder** in place of the upstream action that
+repoints the whole project.

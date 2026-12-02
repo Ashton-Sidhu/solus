@@ -37,6 +37,7 @@ export class WorkspaceUiStore {
 
   /** The rename prompt: the tab whose session is being named. `null` = closed.
    *  Lives here so every surface's context menu can open the one dialog. */
+  sessionWorkspace = $state<{ sessionId: string; serverId: string; recovery?: boolean; scratch?: boolean } | null>(null)
   sessionRename = $state<{ tabId: string } | null>(null)
   /** The link prompt a row's menu opens: a task for a session, or a pull
    *  request for a session or a task. One at a time; `null` = closed. Lives

@@ -3,6 +3,8 @@ import type { AgentId, SessionLineageMember, SessionLineageResolution } from '@s
 import { getDb } from '../../db'
 import { recordSessionChange } from '../tasks/task-revisions'
 import { z } from 'zod'
+import { sql } from 'drizzle-orm'
+import type { Db } from '../../db/database'
 import { agentIdSchema } from '@solus/contracts/types'
 
 interface SessionLineageMemberRow {
@@ -298,6 +300,37 @@ export function moveSessionLineageThread(
     WHERE session_id = ? AND provider_session_id = ?
       AND position = (SELECT MAX(position) FROM session_lineage_members WHERE session_id = ?)`)
     .run(input.cwd, now, input.sessionId, input.providerSessionId, input.sessionId)
+}
+
+/** Start a fresh thread on the same provider while retaining the old transcript. */
+export async function provisionWorkspaceThread(db: Db, lineage: SessionLineageResolution, cwd: string): Promise<void> {
+  const { sessionId, active } = lineage
+  const now = Date.now()
+  if (!active.providerSessionId) {
+    await db.run(sql`UPDATE session_lineage_members SET cwd = ${cwd}, updated_at = ${now}
+      WHERE session_id = ${sessionId} AND position = ${active.position} AND provider_session_id IS NULL`)
+    return
+  }
+  if (lineage.lineageToken) {
+    await db.run(sql`UPDATE session_lineage_members SET ended_at = ${now}, updated_at = ${now}
+      WHERE session_id = ${sessionId} AND position = ${active.position}`)
+  } else {
+    await db.run(sql`INSERT INTO session_lineage_members
+      (session_id, position, provider, provider_session_id, cwd, started_at, ended_at, updated_at)
+      VALUES (${sessionId}, 0, ${active.provider}, ${active.providerSessionId}, ${active.cwd}, ${active.startedAt}, ${now}, ${now})`)
+  }
+  await db.run(sql`INSERT INTO session_lineage_members
+    (session_id, position, provider, provider_session_id, cwd, started_at, ended_at, updated_at)
+    VALUES (${sessionId}, ${active.position + 1}, ${active.provider}, NULL, ${cwd}, ${now}, NULL, ${now})`)
+}
+
+export function announceWorkspaceThread(sessionId: string): void {
+  forgetLineageReads(getDb())
+  recordSessionChange(sessionId)
+}
+
+export function workspaceThreadWasMoved(lineage: SessionLineageResolution | null): boolean {
+  return !!lineage?.members.some((member, index, members) => index > 0 && members[index - 1].provider === member.provider)
 }
 
 export function beginSessionHandoff(

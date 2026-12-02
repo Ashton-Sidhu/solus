@@ -56,6 +56,7 @@ import {
 import { useThreadSearch } from "../../state/queries";
 import { requestThreadMessageJump } from "../threads/threadMessageJump";
 import { useCanShareWithGuest } from "../threads/useCanShareWithGuest";
+import { useCanMoveSessionWorkspace } from "../../solus/session-workspace";
 import { useCanContinueOnHost, useContinueBlock } from "../../solus/session-continuation";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -96,6 +97,7 @@ const ACTION_ICONS: Record<string, AppSymbolName> = {
   newTask: "square.and.pencil",
   newThread: "square.and.pencil",
   addProject: "folder.badge.plus",
+  moveSession: "folder",
   settings: "gearshape",
   appearance: "paintbrush",
   environments: "desktopcomputer",
@@ -241,6 +243,7 @@ export function CommandPalette(props: {
   const delegatedUnderParent = useDelegatedUnderParent();
   const activeThreadRef = parseActiveThreadPath(props.pathname);
   const activeThread = useThreadShell(activeThreadRef);
+  const canMoveSession = useCanMoveSessionWorkspace(activeThreadRef?.environmentId ?? null, activeThreadRef?.threadId);
   const visitThread = useAtomCommand(threadEnvironment.visit, { reportFailure: false });
   const environments = useWorkspaceEnvironments();
   const { savedConnectionsById } = useSavedRemoteConnections();
@@ -434,6 +437,15 @@ export function CommandPalette(props: {
           run: () => navigation.navigate("ThreadGuestShare", activeThreadRef),
         });
       }
+      if (canMoveSession && activeThread?.archivedAt == null) {
+        actions.push({
+          key: "moveSession",
+          kind: "action",
+          title: gt("Move to project…"),
+          searchTerms: ["folder", "workspace", "recover", "no project"],
+          run: () => navigation.navigate("ThreadWorkspace", activeThreadRef),
+        });
+      }
       if (canContinueOnHost) {
         actions.push({
           key: "continueOnHost",
@@ -518,6 +530,7 @@ export function CommandPalette(props: {
     selectTab,
     activeThread,
     activeThreadRef,
+    canMoveSession,
     environments.length,
     canTriage,
     canShareWithGuest,

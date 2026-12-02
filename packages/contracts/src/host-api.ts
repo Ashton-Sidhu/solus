@@ -486,6 +486,7 @@ export interface SolusAPI {
   loadSessionPreview(sessionId: string, projectPath?: string, ctx?: IpcContext, provider?: AgentId): Promise<SessionPreviewResult>
   /** The passage a search hit sits in: the message and its neighbours, from the index. */
   loadSessionMessageWindow(request: SessionMessageWindowRequest): Promise<SessionMessageWindow>
+  sessionWorkspace(request: import('./session-workspace').SessionWorkspaceRequest): Promise<import('./session-workspace').SessionWorkspaceState>
   getSessionInfo(sessionId: string): Promise<SessionMeta | null>
   getSessionInfos(sessionIds: string[]): Promise<Array<SessionMeta | null>>
   /** Lineage and active-member metadata for a saved session, in one read. */

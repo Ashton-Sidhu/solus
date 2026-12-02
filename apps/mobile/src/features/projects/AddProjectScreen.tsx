@@ -1,6 +1,8 @@
 import { createProject, cloneProject, addLocalProject, addCodebaseFolder, makeCodebase, useProjectHosts, browseProjectFolders } from "../../solus/project-host";
 import { plainCodebaseName } from "@solus/contracts/codebases";
 import { hostPathBaseName } from "@solus/contracts/host-path";
+import { moveSessionWorkspace } from "../../solus/session-workspace";
+import type { FolderMove } from "./AddProjectLocalRoute";
 import { useEnvironmentQuery } from "../../state/query";
 import { useCheckoutAccess } from "../../solus/use-checkout-files";
 import { solus, useSolusWorkspace } from "../../solus/runtime";
@@ -295,12 +297,13 @@ function useBrowsePathInput(
   environment: EnvironmentOption | null,
   pinnedDirectoryName = "",
   cloneDirectoryPath = pinnedDirectoryName,
+  initialPath?: string,
 ) {
   const environmentId = environment?.environmentId ?? null;
   const environmentBaseDirectory = environment?.baseDirectory ?? null;
   const clonePathCaseSensitive = !isWindowsPlatform(environment?.platform ?? "");
   const seedPath = getCloneDestinationPath(
-    getAddProjectInitialQuery(environmentBaseDirectory),
+    getAddProjectInitialQuery(initialPath ?? environmentBaseDirectory),
     cloneDirectoryPath,
   );
   // Each host keeps the path last typed or browsed for it, and shows its own default until then,
@@ -1025,6 +1028,7 @@ export function AddProjectNewScreen(props: { readonly environmentId?: string | s
 }
 
 export function AddProjectLocalFolderScreen(props: {
+  readonly moveSession?: FolderMove;
   readonly environmentId?: string | string[];
   readonly codebaseId?: string | string[];
   readonly codebaseWith?: string | string[];
@@ -1038,7 +1042,7 @@ export function AddProjectLocalFolderScreen(props: {
   const canCreateProject = environment?.connectionState === "connected";
   const navigation = useNavigation();
   const openNewTaskDraft = useOpenNewTaskDraft();
-  const { navigateToBrowsePath, pathInput, setPathInput } = useBrowsePathInput(environment);
+  const { navigateToBrowsePath, pathInput, setPathInput } = useBrowsePathInput(environment, "", "", props.moveSession?.initialPath);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const gt = useGT();
@@ -1056,6 +1060,20 @@ export function AddProjectLocalFolderScreen(props: {
     );
     if (!resolved.ok) {
       setError(resolved.error);
+      return;
+    }
+
+    if (props.moveSession) {
+      setIsSubmitting(true);
+      try {
+        const { sessionId, from, onlyIfMissing } = props.moveSession;
+        await moveSessionWorkspace(environment.environmentId, sessionId, { from, folder: resolved.path, onlyIfMissing });
+        if (navigation.isFocused()) navigation.goBack();
+      } catch (failure) {
+        setError(errorMessage(failure));
+      } finally {
+        setIsSubmitting(false);
+      }
       return;
     }
 
@@ -1113,7 +1131,7 @@ export function AddProjectLocalFolderScreen(props: {
   return (
     <AddProjectShell
       title={
-        codebaseWith !== null
+        props.moveSession ? gt("Choose folder") : codebaseWith !== null
           ? gt("Second folder")
           : codebaseId !== null
             ? gt("Add folder")
@@ -1126,7 +1144,7 @@ export function AddProjectLocalFolderScreen(props: {
           {!canCreateProject ? (
             <ErrorBanner
               message={
-                addsFolder
+                props.moveSession ? gt("The session host is unavailable.") : addsFolder
                   ? gt("This connection cannot add folders.")
                   : gt("This connection cannot add projects.")
               }
@@ -1135,7 +1153,7 @@ export function AddProjectLocalFolderScreen(props: {
           <ProjectPathInput value={pathInput} onChangeText={setPathInput} onSubmit={submitPath} />
           <PrimaryActionButton
             label={
-              codebaseWith !== null
+              props.moveSession ? gt("Move session") : codebaseWith !== null
                 ? gt("Make codebase")
                 : codebaseId !== null
                   ? gt("Add folder")
