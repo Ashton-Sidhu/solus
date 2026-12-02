@@ -7,7 +7,6 @@ import { Effect, Layer } from "effect";
 import { Atom } from "effect/reactivity";
 import { hostQueryScope } from "../state/host-query-scope";
 import { mobileHost } from "../state/mobile-host";
-import { startOpeningEnvironmentThread } from "../state/threads";
 import { solus } from "./runtime";
 import { rememberSession } from "./session-record";
 import { HostOperationError } from "./host-operation-error";
@@ -42,7 +41,6 @@ export const forkSolusResponse = createRuntimeCommand(Atom.runtime(Layer.empty),
         if (scope !== hostQueryScope(environmentId)) throw new Error("The connection changed.");
         await rememberSession(environmentId, targetThreadId, fork);
         if (scope !== hostQueryScope(environmentId)) throw new Error("The connection changed.");
-        startOpeningEnvironmentThread(environmentId, targetThreadId);
       },
       catch: HostOperationError.from,
     }),

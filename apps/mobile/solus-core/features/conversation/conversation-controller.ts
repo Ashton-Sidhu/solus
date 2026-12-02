@@ -1638,11 +1638,21 @@ export class ConversationController {
     return result
   }
 
-  async stop(): Promise<void> {
-    this.model.setStatus('interrupted')
-    this.flush()
+  stopTarget(): Promise<string | null> {
+    return this.deps.connection.api.stopSessionTurn(this.run.sessionId)
+  }
+
+  async stop(expectedTurnId?: string): Promise<void> {
+    if (expectedTurnId === undefined) {
+      this.model.setStatus('interrupted')
+      this.flush()
+    }
     try {
-      await this.deps.connection.api.stopSession(this.run.sessionId)
+      if (expectedTurnId !== undefined) {
+        await this.deps.connection.api.stopSessionTurn(this.run.sessionId, expectedTurnId)
+      } else {
+        await this.deps.connection.api.stopSession(this.run.sessionId)
+      }
     } catch (error) {
       this.model.addNotice(`Could not stop: ${(error instanceof Error ? error.message : String(error))}`, 'error')
       this.flush()

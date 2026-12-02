@@ -1580,6 +1580,13 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     await stopSessionPullRequestWatches(sessionId)
     return opts.sessionRuntime.stopSession(sessionId, ctx.actor)
   })
+  server.register('stopSessionTurn', async ([sessionId, expectedTurnId], ctx) => {
+    if (expectedTurnId === undefined) return opts.sessionRuntime.stopTarget(sessionId)
+    if (typeof expectedTurnId !== 'string' || !expectedTurnId) return null
+    if (!opts.sessionRuntime.stopSession(sessionId, ctx.actor, undefined, expectedTurnId)) return null
+    await stopSessionPullRequestWatches(sessionId)
+    return expectedTurnId
+  })
   server.register('stopBackgroundTasks', async (args) => {
     const [sessionId] = args
     if (!sessionId.trim()) throw new Error('stopBackgroundTasks requires a session id')

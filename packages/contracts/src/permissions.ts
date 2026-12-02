@@ -480,6 +480,7 @@ export const RESOURCE_ACTION_OF_METHOD = {
   sessionTree: 'read',
   sessionLineageHistory: 'read.transcript',
   sessionMergeBackPrompt: 'read.transcript',
+  stopSessionTurn: 'drive.prompt',
   stopSessionSubagent: 'drive.prompt',
   // The folders a session works in are host paths that its agent gets: a person who may prompt the session reads and changes them.
   sessionAttachFolder: 'drive.prompt', sessionDetachFolder: 'drive.prompt',

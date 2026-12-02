@@ -1233,3 +1233,55 @@ same client-core `device-upstream.ts` error as clean captured main.
 Expo exported production Hermes bundles for iOS and Android and both
 identifiers are `sh.solus.mobile`. Device interaction and Android native
 compilation were outside this check.
+
+### Second pass on the same mobile source
+
+Prepared against Solus main `4fd6f60be53033d71d42c46a41d4a74431875ad7`.
+Public T3 main was `c2710378c804ce166eb45f1f43b4b654fd7a8b7f`.
+The source paths are identical to the tested revision
+`0353e276be35d8ab1a84d0d009db8c5bb7388cdd`. The full comparison base stays at
+`620cf4770d992d642f822a13dc2539c2605a3500`.
+
+- The registered phone and tablet thread route now confirms Stop once
+  per target (#45111). The Solus host advertises `stopSessionTurn`, which
+  names the current turn or host warm-up and stops it only if that target
+  stays current. It uses the same session access and `drive.prompt`
+  permission as Stop. A stale confirmation cannot stop the next turn or
+  cancel its PR watches. The mobile sheet drops confirmations if the
+  account, connection, or active page changes. Older hosts keep their
+  existing Stop path. Desktop and web keep their current Stop controls.
+- The shared transcript displays answered choices by label (#46704) and
+  shows recognizable file names in folded agent message headings (#45981).
+  A completed response fork still calls `forkSessionFromResponse` under
+  the selected host scope. The upstream page guard (#46932) prevents a
+  delayed fork from displacing a conversation the user opened. The shared
+  workspace selection starts opening the fork when the user is still there.
+- The PR list and registered author search sheet use the shared filter
+  parser and filter change handler (#43968, #47460). A menu author can
+  replace typed `author:`, and typed and selected labels both apply.
+  The existing scopes, codebase filter, paging, and `prListProjects`
+  operation still supply the rows. The issue list keeps its scoped result
+  and recognizes a selected issue URL without an explicit host (#46261).
+- Review comments keep their line ranges across diff hunks (#47431).
+  The registered review uses T3's shared diff excerpt parser and the
+  existing Solus prompt format. The selected host still supplies the
+  authorized diff. The native file preview uses the shared extension
+  lookup, so uppercase extensions retain syntax highlighting (#46844).
+- Solus test fixtures now supply the root navigation and native view
+  mocks needed by the existing file preview tests.
+
+A wider merge candidate combined incompatible runtime and screen types.
+It produced 431 mobile diagnostics against 63 on captured main. The
+translation major upgrade, wider runtime changes, cross-project move, and
+other adapter gaps listed above remain pending. A session move still needs
+a typed host operation equivalent to `threads.moveWorkspace` in
+`ThreadRouteScreen`. The response fork RPC still chooses the saved title
+on the host and does not take the localized default title from #46840.
+
+Frozen root and mobile installs passed. Focused mobile tests passed 217
+cases in each platform configuration, plus 34 shared package cases and nine
+host test files on SQLite. The stale Stop regression failed on captured main
+and passed with the new guard. Two other cases in the wider host Stop suite
+failed on both revisions. Mobile type checks reported the same 63
+diagnostics as captured main. Production Expo exported both Hermes bundles
+as `sh.solus.mobile`. This pass used fixtures and bundle exports.

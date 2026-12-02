@@ -1,5 +1,6 @@
 import { isSessionWorktreeSetup, worktreeSetupCardId } from "@solus/contracts/setup-card";
 import { sessionWorktreeSetup } from "./session-worktree-setup";
+import { useRequestTurnStop } from "./use-request-turn-stop";
 import { parseSideChatCommand } from "@t3tools/shared/composerTrigger";
 import { isModelPickerAgentVisible } from "@solus/client-core/model-picker-agents";
 import { projectThreadContentPresentation, threadSyncStatusLabel } from "../features/threads/threadContentPresentation";
@@ -448,6 +449,7 @@ export function useThreadScreenData({
     if (!worktreeCard) return null;
     return sessionWorktreeSetup(store, threadId, worktreeCard, openedAt, mayDrive);
   }, [store, threadId, worktreeCard, openedAt, mayDrive]);
+  const requestStop = useRequestTurnStop(controller, hostCapabilities?.stopSessionTurn === true);
   const binding = {
     worktreeSetup,
     selectedThread: { ...shell, pendingBackgroundTasks: backgroundTasks(controller.model) },
@@ -479,8 +481,7 @@ export function useThreadScreenData({
     canOperateThread: controller.mayDrive,
     activeThreadBusy: busy,
     canStopThread: !showingDraft && meta.canStopTurn && controller.mayDrive,
-    onStopThread: () =>
-      void controller.stop().catch((e: Error) => Alert.alert("Stop failed", e.message)),
+    onStopThread: requestStop,
     onReconnectEnvironment: () => solus.connections.retry(hostId),
     onOpenConnectionEditor: () => navigation.navigate("SettingsEnvironments"),
     requestPanels:

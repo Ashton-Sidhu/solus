@@ -1011,6 +1011,8 @@ export interface SolusAPI {
   decideSessionPlan(ctx: IpcContext, targetSessionId: string, decision: 'approve' | 'request_changes', comment?: string): Promise<boolean>
   /** Interrupt a session, by Solus's id or the provider thread a card holds. */
   stopSession(sessionId: string): Promise<boolean>
+  /** Reads the current stop target, or stops it only if it still owns the session. */
+  stopSessionTurn(sessionId: string, expectedTurnId?: string): Promise<string | null>
   /** Stop the background tasks a session's agent left running, without
    *  interrupting its turn. True when nothing runs, after it tells the clients
    *  so; false when work still runs. */
