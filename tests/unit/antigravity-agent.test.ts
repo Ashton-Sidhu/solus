@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { AgentRunRequest } from '@solus/server/execution/agents/agent-runner'
 import type { TurnSeat } from '@solus/server/execution/seats/seat-manager'
-import { AcpBackend } from '@solus/server/execution/agents/acp/acp-backend'
 import { AcpRequestError } from '@solus/server/execution/agents/acp/acp-connection'
 import {
   antigravityAcceptsHttpMcp,
@@ -37,11 +36,6 @@ function profileDirectory(): string {
 }
 
 describe('Antigravity launch', () => {
-  test('usage refreshes cannot probe an Antigravity account outside ACP', () => {
-    const backend = new AcpBackend({ agent: antigravityAgent, historyDirectory: profileDirectory() })
-    expect('readUsageLimits' in backend && backend.readUsageLimits).toBeFalsy()
-  })
-
   test('the host’s own Google credentials never answer for a profile, and agy cannot update itself', () => {
     const env = antigravityEnvironment({
       PATH: '/bin',

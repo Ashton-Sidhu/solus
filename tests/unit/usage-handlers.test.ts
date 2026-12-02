@@ -115,6 +115,35 @@ describe('usage handlers', () => {
     ])
   })
 
+  test('Antigravity keeps its last quota on a failed refresh and clears it when the login cannot be read', async () => {
+    const server = new SolusServer()
+    const limits: AgentUsageLimits = {
+      provider: 'antigravity',
+      fiveHour: null,
+      weekly: null,
+      planType: null,
+      fetchedAt: 1,
+      stale: false,
+      modelGroups: [{ id: 'gemini', label: 'Gemini', fiveHour: { usedPercent: 25, resetsAt: null, resetsLabel: null }, weekly: null }],
+    }
+    const readUsageLimits = jest.fn<() => Promise<AgentUsageLimits | null>>()
+      .mockResolvedValueOnce(limits)
+      .mockRejectedValueOnce(new Error('Antigravity could not read subscription limits.'))
+      .mockResolvedValueOnce(null)
+    registerUsageHandlers(server, {
+      sessionRuntime: {
+        history: { usageCapableAgents: () => ['antigravity'], readUsageLimits },
+        usageLimits: new UsageLimitsStore(),
+      } as never,
+      events: { broadcast: () => 1 } as never,
+    })
+
+    expect(await server.handle('usageLimits', [], TEST_HANDLER_CTX)).toEqual([limits])
+    expect(await server.handle('usageLimits', [{ force: true }], TEST_HANDLER_CTX))
+      .toEqual([{ ...limits, stale: true }])
+    expect(await server.handle('usageLimits', [{ force: true }], TEST_HANDLER_CTX)).toEqual([])
+  })
+
   test('a member reads their own seat\'s quota and hears only about it; the host login goes to the owner\'s clients', async () => {
     // WHY (Step 2 plan §3.5): one member's limit must never show on, or block,
     // another member's meter. The host's numbers are the owner's business.

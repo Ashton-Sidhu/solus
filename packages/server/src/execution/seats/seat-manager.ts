@@ -316,7 +316,7 @@ export class SeatManager implements SeatStore {
     if (!row) {
       // The host login is the CLI's to report: no row, no stale answer.
       if (isHostLogin) {
-        return { provider, state: await this.hostLoginConnected(provider) ? 'connected' : 'none', method: 'login', usageCapable: provider !== 'antigravity', hostLogin: true }
+        return { provider, state: await this.hostLoginConnected(provider) ? 'connected' : 'none', method: 'login', usageCapable: true, hostLogin: true }
       }
       return { provider, state: 'none', usageCapable: false }
     }
@@ -324,8 +324,8 @@ export class SeatManager implements SeatStore {
       provider,
       state: row.state,
       // A pasted Claude token is `user:inference` only; `/usage` cannot read its quota.
-      // Antigravity's print command may read the host keyring. It is only used for the host login.
-      usageCapable: row.state === 'connected' && provider !== 'antigravity' && !(provider === 'claude-code' && row.method === 'token'),
+      // Antigravity can read quota only from the host login's keyring.
+      usageCapable: row.state === 'connected' && (isHostLogin || provider !== 'antigravity') && !(provider === 'claude-code' && row.method === 'token'),
     }
     if (row.method) status.method = row.method
     if (row.connected_at !== null) status.connectedAt = row.connected_at

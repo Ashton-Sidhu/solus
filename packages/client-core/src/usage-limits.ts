@@ -147,8 +147,7 @@ export interface UsageOverview {
 
 const PROVIDER_ORDER: readonly string[] = ['claude-code', 'codex', 'antigravity']
 
-/** Available harnesses whose quota Solus cannot read directly; shown with an
- *  unavailable placeholder on Settings → Usage when the host has no snapshot. */
+/** Providers that show a placeholder in Settings → Usage when a host has no quota snapshot. */
 const UNSUPPORTED_USAGE_PROVIDERS: ReadonlySet<AgentId> = new Set(['antigravity'])
 
 export function usageProviderLabel(provider: AgentId): string {
@@ -162,7 +161,7 @@ export function usageProviderLabel(provider: AgentId): string {
 
 export function usageUnsupportedMessage(provider: AgentId): string {
   if (provider === 'antigravity') {
-    return 'Usage limits are unavailable in Solus. Check Antigravity to view your quota.'
+    return 'Usage limits are unavailable for this machine or seat. Check Antigravity to view your quota.'
   }
   return 'Usage limits are unavailable in Solus.'
 }

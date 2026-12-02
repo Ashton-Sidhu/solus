@@ -142,6 +142,7 @@ function isInside(root: string, path: string): boolean {
 export class AcpBackend extends BaseAgentBackend implements AgentBackend {
   readonly id: AgentId
   readonly permissions: PermissionResponder
+  readonly readUsageLimits?: AgentBackend['readUsageLimits']
   /** `session/resume` and `session/load` take the working directory, so a moved session resumes its thread there. */
   readonly resumesInAnotherDirectory = true
   /** ACP agents without `session/fork` fork via a portable history handoff (`RunLauncher`). */
@@ -167,6 +168,7 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
     super()
     this.agent = options.agent
     this.id = options.agent.id
+    this.readUsageLimits = options.agent.readUsageLimits
     this.historyDirectory = options.historyDirectory
     this.history = new KeptHistory(options.historyDirectory)
     this.report = new AcpAgentReport(options.agent.id, join(options.historyDirectory, `.${options.agent.id}-report.json`))

@@ -34,6 +34,7 @@ import type { AcpInitializeResult, AcpToolCall } from './acp-protocol'
 import type { AcpPlanTool, AcpStepsTool, AcpToolPresentation } from './acp-turn-normalizer'
 import { TOOL_CALL, TOOL_SEARCH } from '../tools/deferred-tool-proxy'
 import { antigravityChildCalls } from './antigravity-children'
+import { readAntigravityUsageLimits } from './antigravity-usage'
 import { antigravitySessionOfFile, exportAntigravitySession } from './antigravity-session-files'
 
 /** The Antigravity CLI's command. A managed install is found under this name too (`cli-env.ts`). */
@@ -196,6 +197,7 @@ export const antigravityPlanTool: AcpPlanTool = {
 export const antigravityAgent: AcpAgent = {
   id: 'antigravity',
   label: 'Google Antigravity',
+  readUsageLimits: readAntigravityUsageLimits,
   signInMessage: ANTIGRAVITY_SIGN_IN_MESSAGE,
   mcpServerName: SOLUS_MCP_SERVER_NAME,
   deferToolsProxy: true,

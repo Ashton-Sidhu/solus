@@ -81,7 +81,7 @@ describe('Antigravity seats', () => {
   test('the host login’s Antigravity profile is Solus’s own folder, not agy’s keyring default', async () => {
     const { seats, root } = manager()
     expect(seats.homeFor(HOST_LOGIN_SEAT, 'antigravity')).toBe(join(root, 'data', 'agents', 'agy', 'profile'))
-    expect((await seats.status(HOST_LOGIN_SEAT, 'antigravity')).usageCapable).toBe(false)
+    expect((await seats.status(HOST_LOGIN_SEAT, 'antigravity')).usageCapable).toBe(true)
   })
 
   test('a seat table made before Antigravity takes Antigravity rows and keeps its old rows', async () => {

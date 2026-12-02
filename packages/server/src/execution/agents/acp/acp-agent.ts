@@ -1,6 +1,7 @@
 import type { z } from 'zod'
 import type { AgentId, PluginCommandsResult } from '@solus/contracts/types'
 import type { TurnSeat } from '../../seats/seat-manager'
+import type { AgentBackend } from '../agent-backend'
 import type { AgentRunRequest } from '../agent-runner'
 import type { AcpInitializeResult, AcpStopReason, AcpToolCall } from './acp-protocol'
 import type { AcpChildCalls, AcpPlanTool, AcpStepsTool, AcpToolNamer } from './acp-turn-normalizer'
@@ -34,6 +35,7 @@ export interface AcpAgentLaunch {
 export interface AcpAgent {
   readonly id: AgentId
   readonly label: string
+  readonly readUsageLimits?: AgentBackend['readUsageLimits']
   launch(request: Pick<AgentRunRequest, 'seat' | 'providerRuntime' | 'additionalDirectories'> & { cwd?: string }): AcpAgentLaunch
   /** The `_meta` of `session/new`, which can carry Solus's instructions. */
   sessionMeta(initializeResult: JsonValue | undefined, systemPrompt: string | undefined): JsonValue | undefined

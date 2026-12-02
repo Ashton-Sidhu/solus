@@ -125,6 +125,8 @@ export function registerUsageHandlers(server: SolusServer, deps: UsageHandlerDep
     const recordPrimaryResult = (agentId: Parameters<SessionRuntime['history']['readUsageLimits']>[0], labeled: AgentUsageLimits | null): void => {
       if (isHostLogin) {
         if (labeled) store.apply(labeled)
+        // An absent or unsupported Antigravity login has no snapshot. Read failures throw.
+        else if (agentId === 'antigravity') store.clear(agentId)
         else store.markStale(agentId, 'no_report')
       }
       if (labeled) {

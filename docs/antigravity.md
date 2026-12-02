@@ -47,9 +47,9 @@ On a shared host, each member signs in with their own account in Settings → Pr
 
 ## See subscription limits
 
-Check your remaining subscription quota and credits in the official Google Antigravity client. Solus shows quota errors and any reset time that Antigravity reports for a turn.
+Open **Settings → Usage** on desktop, web, or mobile to see the session and weekly limits for each Antigravity model group. On desktop and web, **Environment** in the project panel shows the limits for the selected model's group. Open **Other model groups** to see the rest.
 
-On desktop and web, the project panel shows a provider's usage row when the host has quota values to display.
+Solus reads these limits with `agy usage --json` from the managed Antigravity CLI on the host. This requires [Antigravity CLI 1.5.22 or later](https://github.com/google-antigravity/antigravity-cli/releases/tag/1.5.22) and the host's personal Google sign-in in the OS keyring. API-key and Vertex AI logins show **API billing**. For Gemini Enterprise, member seats, file-based sign-ins, and credits, check the official Antigravity client. A failed refresh keeps the last reading and marks it as old.
 
 ## Limits
 
