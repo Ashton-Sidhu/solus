@@ -20,6 +20,7 @@
   import { createProjectPicker } from "@solus/workspace-ui/components/servers/project-picker.svelte";
   import { hostOnboardingStore } from "@solus/workspace-ui/components/servers/host-onboarding.store.svelte";
   import { skipsOnboarding } from "@solus/workspace-ui/components/onboarding/lib/skip-onboarding";
+  import { linkComputerStore } from "@solus/workspace-ui/components/onboarding/link-computer.store.svelte";
 
   import RenameSessionDialog from "@solus/workspace-ui/components/session/RenameSessionDialog.svelte";
   import SessionLinkPrompts from "@solus/workspace-ui/components/session/SessionLinkPrompts.svelte";
@@ -461,7 +462,10 @@
 
     <!-- First run only. Mounted over everything, and never lazily pre-warmed: a
      client that has already been through it must not pay for the chunk. -->
-    {#if !skipOnboarding && !settings.onboardingCompleted}
+    <!-- A `solus://link` opens the same page on its link flow, also after first run (one-page-onboarding decision 12).
+     Keyed on the code, so a link that arrives while the page is up starts the link flow. -->
+    {#if (!skipOnboarding && !settings.onboardingCompleted) || linkComputerStore.request}
+      {#key linkComputerStore.request?.ticket}
       {#await import("@solus/workspace-ui/components/onboarding/OnboardingSurface.svelte")}
         <!-- The loading screen from the first frame: the workspace is not
          visible while the lazy chunk arrives, and the intro goes on from the
@@ -471,6 +475,7 @@
         {@const OnboardingSurface = onboardingModule.default}
         <OnboardingSurface />
       {/await}
+      {/key}
     {/if}
 
     <LazyDialog

@@ -7,7 +7,6 @@ import {
   isAlreadyDone,
   nextOpenStep,
   progressLine,
-  reachRows,
   shownProjectRows,
   RECENT_PROJECT_MS,
   playsIntro,
@@ -36,39 +35,50 @@ const FACTS: FooterFacts = {
   pendingAgent: null,
   checkedProjects: 0,
   landingProject: null,
-  machineTarget: 'cloud',
-  machineOffered: true,
+  isAddingComputer: false,
+  hasUsableHosts: false,
+  chosenHostLabel: null,
+  cloudOffered: true,
   hasCloudHost: false,
   githubConnected: false,
   repositoryName: null,
   isBusy: false,
+  pageHost: { name: 'ashton-server', isConnected: false, pairing: null },
+  linkPhase: 'confirm',
 }
 
 describe('the steps of each flow', () => {
-  test('the desktop asks where the setup lives first, and the last step follows that answer (decisions 3 and 4)', () => {
-    // WHY: where the setup lives decides where logins and settings are kept,
-    // so it comes before anything is set up. An account offers reach from
-    // anywhere; a machine that keeps everything to itself offers its phone.
-    expect(stepsFor('desktop', 'account')).toEqual(['setup', 'agents', 'projects', 'reach'])
-    expect(stepsFor('desktop', 'local')).toEqual(['setup', 'agents', 'projects', 'phone'])
+  test('the desktop asks where the setup lives first, and never links the Mac (decisions 3 and 4)', () => {
+    // WHY: where the setup lives decides where settings are kept, so it comes
+    // before anything is set up. A link opens a tunnel to the machine, so it is
+    // the person's choice in Settings → Hosts: both setups end on the phone.
+    expect(stepsFor('desktop')).toEqual(['setup', 'agents', 'projects', 'phone'])
   })
 
-  test('a browser paired to a host has no account to choose, so it gets the local steps without step 1', () => {
-    expect(stepsFor('host', 'account')).toEqual(['agents', 'projects', 'phone'])
+  test('a browser that a host serves offers the account first, then its host (decision 13)', () => {
+    // WHY: signing in shows every host the account can use; without an account the page's server is the host.
+    expect(stepsFor('host')).toEqual(['account', 'host', 'agents', 'projects'])
+  })
+
+  test('the desktop app that a link code opened asks to link first, and skips Agents and Projects when already onboarded (decision 12)', () => {
+    expect(stepsFor('link')).toEqual(['link', 'agents', 'projects'])
+    expect(stepsFor('link', { alreadyOnboarded: true })).toEqual(['link'])
   })
 
   test('the web flow is where agents run, the agents, and the code (decision 5)', () => {
-    expect(stepsFor('cloud', 'account')).toEqual(['machine', 'agents', 'code'])
-    expect(stepsFor('cloud', 'local')).toEqual(['machine', 'agents', 'code'])
+    expect(stepsFor('cloud')).toEqual(['machine', 'agents', 'code'])
   })
 
   test('Skip on step 1 keeps everything on this machine; elsewhere it only moves on (decision 3)', () => {
     expect(skipEffect('setup')).toBe('choose-local')
-    for (const step of ['agents', 'projects', 'phone', 'reach', 'machine', 'code'] as const) expect(skipEffect(step)).toBe('next')
+    for (const step of ['agents', 'projects', 'phone', 'host', 'machine', 'code'] as const) expect(skipEffect(step)).toBe('next')
+    // Skip on the account step goes on without an account; on the link page it is Cancel, and nothing links.
+    expect(skipEffect('account')).toBe('choose-local')
+    expect(skipEffect('link')).toBe('cancel')
   })
 
   test('the next open step is the first one not done, so an edited step returns to where the person was', () => {
-    const steps = stepsFor('desktop', 'local')
+    const steps = stepsFor('desktop')
     expect(nextOpenStep(steps, new Set(['setup']))).toBe('agents')
     expect(nextOpenStep(steps, new Set(['setup', 'agents', 'projects']))).toBe('phone')
     expect(nextOpenStep(steps, new Set(steps))).toBeNull()
@@ -95,7 +105,7 @@ describe('the Draw intro (decision 8)', () => {
 
 describe('the timeline', () => {
   test('one step is open, done steps fold with a check, and the rest are next', () => {
-    const entries = timeline({ steps: stepsFor('desktop', 'local'), open: 'projects', done: new Set(['setup', 'agents']), working: NONE, failed: NONE, signingIn: false })
+    const entries = timeline({ steps: stepsFor('desktop'), open: 'projects', done: new Set(['setup', 'agents']), working: NONE, failed: NONE, signingIn: false })
     expect(entries.map((entry) => [entry.step, entry.status, entry.marker])).toEqual([
       ['setup', 'done', 'check'],
       ['agents', 'done', 'check'],
@@ -108,30 +118,30 @@ describe('the timeline', () => {
   test('while the browser sign-in runs, step 1 spins and every other step waits on it (decision 3)', () => {
     // WHY: the account decides where logins go; an agent signed in before the
     // sign-in ends would be kept in the wrong place.
-    const entries = timeline({ steps: stepsFor('desktop', 'account'), open: 'setup', done: NONE, working: NONE, failed: NONE, signingIn: true })
+    const entries = timeline({ steps: stepsFor('desktop'), open: 'setup', done: NONE, working: NONE, failed: NONE, signingIn: true })
     expect(entries[0]).toMatchObject({ step: 'setup', status: 'open', marker: 'spinner' })
     expect(entries.slice(1).map((entry) => entry.status)).toEqual(['waiting', 'waiting', 'waiting'])
     expect(stepCopy('agents', 'waiting', COPY).detail).toBe('Opens after you sign in')
   })
 
   test('a done step whose work goes on in the background keeps a spinner marker', () => {
-    const entries = timeline({ steps: stepsFor('cloud', 'account'), open: 'agents', done: new Set(['machine']), working: new Set(['machine']), failed: NONE, signingIn: false })
+    const entries = timeline({ steps: stepsFor('cloud'), open: 'agents', done: new Set(['machine']), working: new Set(['machine']), failed: NONE, signingIn: false })
     expect(entries[0]).toMatchObject({ step: 'machine', status: 'done', marker: 'spinner' })
   })
 
   test('a done step whose background work failed shows the failure, not a spinner or a check', () => {
     // WHY: a cloud host that did not start spun forever, and the person went
     // on to a workspace where nothing could run.
-    const entries = timeline({ steps: stepsFor('cloud', 'account'), open: 'agents', done: new Set(['machine']), working: NONE, failed: new Set(['machine']), signingIn: false })
+    const entries = timeline({ steps: stepsFor('cloud'), open: 'agents', done: new Set(['machine']), working: NONE, failed: new Set(['machine']), signingIn: false })
     expect(entries[0]).toMatchObject({ step: 'machine', status: 'done', marker: 'failed' })
   })
 
   test('the header counts steps, and names an optional last step as optional', () => {
-    const steps = stepsFor('desktop', 'local')
+    const steps = stepsFor('desktop')
     expect(progressLine(steps, 'agents')).toBe('Step 2 of 4.')
     expect(progressLine(steps, 'phone')).toBe('Last step, and it’s optional.')
-    expect(progressLine(stepsFor('cloud', 'account'), 'code')).toBe('Step 3 of 3.')
-    expect(progressLine(stepsFor('cloud', 'account'), null)).toBe('is ready.')
+    expect(progressLine(stepsFor('cloud'), 'code')).toBe('Step 3 of 3.')
+    expect(progressLine(stepsFor('cloud'), null)).toBe('is ready.')
   })
 })
 
@@ -152,16 +162,51 @@ describe('the footer', () => {
   test('the last desktop step starts in the first chosen project', () => {
     expect(footerFor('projects', { ...FACTS, checkedProjects: 3 }).primaryLabel).toBe('Add 3 projects')
     expect(footerFor('phone', { ...FACTS, landingProject: 'solus' }).primaryLabel).toBe('Start in solus')
-    expect(footerFor('reach', FACTS).primaryLabel).toBe('Start')
   })
 
   test('the cloud ready state starts in the repository and offers to invite the team instead of Skip', () => {
     expect(footerFor(null, { ...FACTS, repositoryName: 'landing-page' })).toMatchObject({ primaryLabel: 'Start in landing-page', secondary: 'invite' })
   })
 
-  test('your own computer shows its link command with the choice, so the primary only continues', () => {
-    // WHY: the person should see the command at once, not press a button to reveal it.
-    expect(footerFor('machine', { ...FACTS, machineTarget: 'own' })).toMatchObject({ primaryLabel: 'Continue', primaryEnabled: true })
+  test('with hosts the account can use, the primary names the chosen one (decision 5)', () => {
+    expect(footerFor('machine', { ...FACTS, hasUsableHosts: true, chosenHostLabel: 'Cloud · Acme' }).primaryLabel).toBe('Use Cloud · Acme')
+    expect(footerFor('machine', { ...FACTS, hasUsableHosts: true }).primaryEnabled).toBe(false)
+  })
+
+  test('with no host and no cloud host offered, the step cannot continue; Add a computer can, and names the computer once linked (decision 11)', () => {
+    expect(footerFor('machine', { ...FACTS, cloudOffered: false }).primaryEnabled).toBe(false)
+    // WHY: a computer installs at its own pace, so the person goes on while it links.
+    expect(footerFor('machine', { ...FACTS, cloudOffered: false, isAddingComputer: true })).toMatchObject({ primaryLabel: 'Continue', primaryEnabled: true })
+    expect(footerFor('machine', { ...FACTS, cloudOffered: false, isAddingComputer: true, linkedHostLabel: 'Studio Mac' })).toMatchObject({ primaryLabel: 'Use Studio Mac', hint: 'Linked and ready.', primaryEnabled: true })
+  })
+
+  test('signing in from a host’s page goes to Solus Cloud, where the account’s hosts are (decision 13)', () => {
+    expect(footerFor('account', FACTS).primaryLabel).toBe('Continue to app.solus.sh')
+    expect(footerFor('account', { ...FACTS, choice: 'local' }).primaryLabel).toBe('Continue')
+  })
+
+  test('the host step follows the pairing order, handles lookup failures, and gives nearby pairing the footer (decision 13)', () => {
+    const pageHost = (pairing: FooterFacts['pageHost']['pairing'], extra: Partial<FooterFacts['pageHost']> = {}) => ({
+      ...FACTS,
+      pageHost: { name: 'ashton-server', isConnected: false, pairing, ...extra },
+    })
+    // WHY: while the automatic way runs, there is nothing for the person to submit.
+    expect(footerFor('host', pageHost('connecting')).primaryEnabled).toBe(false)
+    expect(footerFor('host', pageHost('ssh-target')).primaryLabel).toBe('Connect over SSH')
+    expect(footerFor('host', pageHost('fallback'))).toMatchObject({ primaryLabel: 'Pair', primaryEnabled: true, secondary: 'skip' })
+    expect(footerFor('host', pageHost(null, { lookupError: true }))).toMatchObject({ primaryLabel: 'Try again', primaryEnabled: true })
+    expect(footerFor('host', pageHost(null, { isConnected: true }))).toMatchObject({ primaryLabel: 'Continue', primaryEnabled: true })
+    // WHY: pairing a nearby computer while the page's host is already connected still submits through the footer.
+    expect(footerFor('host', pageHost('fallback', { isConnected: true, pairingName: 'studio-mac' })))
+      .toMatchObject({ primaryLabel: 'Pair', primaryEnabled: true, secondary: 'cancel', hint: 'The code is on studio-mac.' })
+  })
+
+  test('the link page links only on the person’s click, disables expired or used codes, and Cancel links nothing (decision 12)', () => {
+    expect(footerFor('link', FACTS)).toMatchObject({ primaryLabel: 'Link this computer', primaryEnabled: true, secondary: 'cancel' })
+    expect(footerFor('link', { ...FACTS, linkPhase: 'checking' })).toMatchObject({ primaryEnabled: false, secondary: 'cancel' })
+    expect(footerFor('link', { ...FACTS, linkPhase: 'linking' })).toMatchObject({ primaryEnabled: false, secondary: null })
+    expect(footerFor('link', { ...FACTS, linkPhase: 'expired' })).toMatchObject({ primaryEnabled: false, secondary: 'cancel' })
+    expect(footerFor('link', { ...FACTS, linkPhase: 'used' })).toMatchObject({ primaryEnabled: false, secondary: 'cancel' })
   })
 
   test('the code step needs GitHub, then a repository, before it can clone', () => {
@@ -172,25 +217,6 @@ describe('the footer', () => {
 
   test('a running action disables the primary, so Enter cannot start it twice', () => {
     expect(footerFor('projects', { ...FACTS, isBusy: true }).primaryEnabled).toBe(false)
-  })
-})
-
-describe('reach it from anywhere (decision 4)', () => {
-  test('Link this Mac is off by default: an unknown link state reads as off', () => {
-    expect(reachRows({ linked: undefined, busy: false, signedIn: true }).link.checked).toBe(false)
-    expect(reachRows({ linked: false, busy: false, signedIn: true }).link.checked).toBe(false)
-    expect(reachRows({ linked: true, busy: false, signedIn: true }).link.checked).toBe(true)
-  })
-
-  test('sharing with the organization is disabled until the link is on', () => {
-    const off = reachRows({ linked: false, busy: false, signedIn: true })
-    expect(off.share).toEqual({ disabled: true, detail: 'Link this Mac first.' })
-    expect(reachRows({ linked: true, busy: false, signedIn: true }).share.disabled).toBe(false)
-  })
-
-  test('nothing can be linked without the account, or while a link change runs', () => {
-    expect(reachRows({ linked: false, busy: false, signedIn: false }).link.disabled).toBe(true)
-    expect(reachRows({ linked: true, busy: true, signedIn: true }).share.disabled).toBe(true)
   })
 })
 
@@ -245,7 +271,9 @@ const COPY: StepCopyFacts = {
   readyAgentNames: ['Claude Code'],
   laterAgentNames: ['Codex'],
   projectNames: ['solus', 'solus-cloud', 't3code'],
-  machine: { target: 'cloud', isWorking: true, summary: 'Starting in the background · about a minute' },
+  machine: { isWorking: true, summary: 'Starting in the background · about a minute' },
+  pageHostName: 'ashton-server',
+  isPairingPageHost: false,
   repository: null,
   folded: new Set(),
 }
@@ -254,7 +282,7 @@ describe('a step with nothing left to do folds as done (decision 10)', () => {
   const now = Date.UTC(2026, 10, 26)
   const NOTHING: AlreadyDoneFacts = {
     flow: 'desktop', isSignedIn: false, hasEveryHostAgent: false, history: null, now,
-    isLinked: false, hasMachine: false, hasAccountAgent: false, hasCloudProject: false,
+    hasPageHost: false, hasAccountAgent: false, hasCloudProject: false,
   }
   const folder = (isProject: boolean, daysAgo = 0): AgentHistoryProject => ({
     path: `/Users/a/${isProject ? 'added' : 'new'}-${daysAgo}`, name: 'x', sources: ['codex'], threadCount: 1,
@@ -262,13 +290,13 @@ describe('a step with nothing left to do folds as done (decision 10)', () => {
   })
 
   test('nothing folds on facts that are false or not known yet', () => {
-    const steps: OnboardingStep[] = ['setup', 'agents', 'projects', 'reach', 'phone', 'machine', 'code']
+    const steps: OnboardingStep[] = ['setup', 'account', 'host', 'link', 'agents', 'projects', 'phone', 'machine', 'code']
     expect(steps.filter((step) => isAlreadyDone(step, NOTHING))).toEqual([])
   })
 
   test('on a second device the account and this Mac answer the desktop steps', () => {
-    const facts = { ...NOTHING, isSignedIn: true, hasEveryHostAgent: true, isLinked: true, history: [folder(true)] }
-    expect((['setup', 'agents', 'projects', 'reach'] as const).every((step) => isAlreadyDone(step, facts))).toBe(true)
+    const facts = { ...NOTHING, isSignedIn: true, hasEveryHostAgent: true, history: [folder(true)] }
+    expect((['setup', 'agents', 'projects'] as const).every((step) => isAlreadyDone(step, facts))).toBe(true)
   })
 
   test('one agent signed in is not enough to fold the desktop Agents step', () => {
@@ -282,14 +310,23 @@ describe('a step with nothing left to do folds as done (decision 10)', () => {
     expect(isAlreadyDone('projects', { ...NOTHING, history: [folder(true), folder(false, 60)] })).toBe(true)
   })
 
-  test('the cloud steps fold on what the account already has', () => {
-    const cloud = { ...NOTHING, flow: 'cloud' as const, hasMachine: true, hasAccountAgent: true, hasCloudProject: true }
-    expect((['machine', 'agents', 'code'] as const).every((step) => isAlreadyDone(step, cloud))).toBe(true)
+  test('the cloud steps fold on what the account already has, except where its agents run (decision 5)', () => {
+    const cloud = { ...NOTHING, flow: 'cloud' as const, hasAccountAgent: true, hasCloudProject: true }
+    expect((['agents', 'code'] as const).every((step) => isAlreadyDone(step, cloud))).toBe(true)
+    // WHY: step 1 shows the hosts the account can use, so the person sees them and chooses.
+    expect(isAlreadyDone('machine', cloud)).toBe(false)
     expect(isAlreadyDone('setup', { ...cloud, isSignedIn: true })).toBe(false)
   })
 
+  test('the page’s host folds when it connected with no pairing; the account step and the link never fold', () => {
+    const host = { ...NOTHING, flow: 'host' as const, hasPageHost: true }
+    expect(isAlreadyDone('host', host)).toBe(true)
+    expect(isAlreadyDone('account', host)).toBe(false)
+    expect(isAlreadyDone('link', { ...NOTHING, flow: 'link' })).toBe(false)
+  })
+
   test('the phone step never folds', () => {
-    expect(isAlreadyDone('phone', { ...NOTHING, isSignedIn: true, isLinked: true })).toBe(false)
+    expect(isAlreadyDone('phone', { ...NOTHING, isSignedIn: true })).toBe(false)
   })
 })
 
@@ -301,14 +338,18 @@ describe('the words of a folded step', () => {
   })
 
   test('a step that opened folded says what was already true, not what was skipped', () => {
-    const folded = { ...COPY, projectNames: [], folded: new Set<OnboardingStep>(['projects', 'reach', 'code']) }
+    const folded = { ...COPY, projectNames: [], folded: new Set<OnboardingStep>(['projects', 'code']) }
     expect(stepCopy('projects', 'done', folded).detail).toBe('Your recent folders are projects already')
-    expect(stepCopy('reach', 'done', folded).detail).toBe('This Mac is linked to your account')
     expect(stepCopy('code', 'done', { ...folded, flow: 'cloud' }).detail).toBe('Your projects are in Solus Cloud already')
   })
 
   test('a cloud host that still starts offers Change, not Edit', () => {
     expect(stepCopy('machine', 'done', { ...COPY, flow: 'cloud' }).editLabel).toBe('Change')
+  })
+
+  test('a skipped host step that is not connected does not claim Connected', () => {
+    expect(stepCopy('host', 'done', { ...COPY, isPageHostConnected: false }).detail).toBe('Not connected yet')
+    expect(stepCopy('host', 'done', { ...COPY, isPageHostConnected: true }).detail).toBe('Connected')
   })
 })
 
@@ -346,10 +387,13 @@ describe('small interaction rules', () => {
     expect(phonePairLink([lan], null)).toBeNull()
   })
 
-  test('arrow keys move through a radio group and wrap', () => {
+  test('arrow keys move through a radio group, wrap, and recover when nothing is selected yet', () => {
     expect(radioArrowKey('ArrowDown', ['account', 'local'], 'account')).toBe('local')
     expect(radioArrowKey('ArrowDown', ['account', 'local'], 'local')).toBe('account')
     expect(radioArrowKey('ArrowUp', ['account', 'local'], 'account')).toBe('local')
+    expect(radioArrowKey('ArrowDown', ['a', 'b'], null)).toBe('a')
+    expect(radioArrowKey('ArrowUp', ['a', 'b'], null)).toBe('b')
+    expect(radioArrowKey('ArrowDown', ['a', 'b'], 'filtered-out')).toBe('a')
     expect(radioArrowKey('Enter', ['account', 'local'], 'account')).toBeNull()
   })
 })

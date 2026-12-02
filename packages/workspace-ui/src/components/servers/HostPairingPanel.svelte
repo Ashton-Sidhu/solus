@@ -110,19 +110,21 @@
     {/if}
   {/if}
 
-  <p class="mt-2.5 text-[0.8125rem] text-muted-foreground">
-    {#if store.pairingView === "fallback"}
-      Have SSH access?
-      <Button variant="link" class="h-auto px-0 text-[length:inherit]" onclick={() => void store.startSshBootstrap()}>
-        Use SSH
-      </Button>
-    {:else}
-      No SSH?
-      <Button variant="link" class="h-auto px-0 text-[length:inherit]" onclick={() => store.useCodeFallback()}>
-        Pair with a code
-      </Button>
-    {/if}
-  </p>
+  {#if store.pairingView !== "fallback" || store.canUseSsh}
+    <p class="mt-2.5 text-[0.8125rem] text-muted-foreground">
+      {#if store.pairingView === "fallback"}
+        Have SSH access?
+        <Button variant="link" class="h-auto px-0 text-[length:inherit]" onclick={() => void store.startSshBootstrap()}>
+          Use SSH
+        </Button>
+      {:else}
+        No SSH?
+        <Button variant="link" class="h-auto px-0 text-[length:inherit]" onclick={() => store.useCodeFallback()}>
+          Pair with a code
+        </Button>
+      {/if}
+    </p>
+  {/if}
   <!-- Submits on Enter; the visible control lives in the stage footer. -->
   <button type="submit" class="sr-only" tabindex="-1" aria-hidden="true">Continue</button>
 </form>

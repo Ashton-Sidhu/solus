@@ -4,12 +4,15 @@ import {
   createHostFailureMessage,
   defaultComputeHost,
   defaultSize,
+  hostChoiceDetail,
+  hostStateOf,
   machineStepProgress,
   machineTargets,
   newCloudHostLabel,
   newCloudHostRequest,
   reachability,
   sizeSummary,
+  usableHostGroups,
   type ComputeHost,
 } from '@solus/workspace-ui/components/onboarding/lib/cloud-compute'
 import { managedHostNeedsStart } from '@solus/client-core/known-host'
@@ -229,5 +232,47 @@ describe('the create request for a new cloud host', () => {
     const plain = { ...catalog, supportsPackages: false, supportsSetupScript: false }
     const request = newCloudHostRequest({ ...form, packages: 'ripgrep', setupScript: 'echo hi' }, ORGANIZATION, plain)
     expect(request).toEqual({ ok: true, label: 'Acme', spec: { size: 'standard' } })
+  })
+})
+
+describe('step 1 lists the hosts the account can use now (one-page-onboarding decision 5)', () => {
+  const asleep: ComputeHost = { id: 'nas', label: 'home-nas', readiness: 'unreachable', uplink: { hostId: 'h_nas', directoryUrl: 'https://app', ownerUserId: 'ada' } }
+  const runningCloud: ComputeHost = { ...cloudHost, readiness: 'ready', uplink: { ...cloudHost.uplink!, managedState: 'ready' } }
+
+  test('the groups are the organization, your computers, and shared with you, in that order', () => {
+    const groups = usableHostGroups(computeChoices([bobServer, adaLaptop, runningCloud], ACCOUNT))
+    expect(groups.map((group) => [group.label, group.hosts.map((host) => host.id)])).toEqual([
+      ['Your organization', ['cloud']],
+      ['Your computers', ['laptop']],
+      ['Shared with you', ['bob']],
+    ])
+  })
+
+  test('a host that does not answer is not a choice; Settings keeps it', () => {
+    // WHY: choosing a machine that is off made the first turn wait on a host nobody can reach.
+    const groups = usableHostGroups(computeChoices([adaLaptop, asleep], ACCOUNT))
+    expect(groups.flatMap((group) => group.hosts.map((host) => host.id))).toEqual(['laptop'])
+  })
+
+  test('the organization’s stopped cloud host stays, because Continue starts it', () => {
+    expect(usableHostGroups(computeChoices([cloudHost], ACCOUNT))[0]?.hosts.map((host) => host.id)).toEqual(['cloud'])
+  })
+
+  test('a search keeps the hosts whose name has the text, and drops empty groups', () => {
+    const groups = usableHostGroups(computeChoices([bobServer, adaLaptop, runningCloud], ACCOUNT), 'BOB')
+    expect(groups.map((group) => group.id)).toEqual(['shared'])
+  })
+
+  test('the state is one icon: online, starting, stopped, or unreachable, never a word on the row', () => {
+    expect(hostStateOf(adaLaptop)).toBe('online')
+    expect(hostStateOf(cloudHost)).toBe('stopped')
+    expect(hostStateOf({ ...cloudHost, uplink: { ...cloudHost.uplink!, managedState: 'starting' } })).toBe('starting')
+    expect(hostStateOf({ ...cloudHost, uplink: { ...cloudHost.uplink!, managedState: 'failed' } })).toBe('unreachable')
+  })
+
+  test('the second line names the system and whose host it is', () => {
+    expect(hostChoiceDetail({ ...adaLaptop, os: 'macos' }, 'own')).toBe('macOS · linked to your account')
+    expect(hostChoiceDetail({ ...bobServer, os: 'linux' }, 'shared')).toBe('Linux · shared by Bob')
+    expect(hostChoiceDetail(cloudHost, 'organization')).toBe('Your organization’s cloud host · it starts when you continue')
   })
 })

@@ -78,6 +78,7 @@ export const NATIVE_ONLY_SOLUS_METHODS = [
   'onAppShortcutOffer',
   'requestWorkspace',
   'onWorkspaceRequest',
+  'takeLinkComputerRequest',
   'onAppShortcutsChanged',
   'setAppMenuBarPage',
   'setAppWindowIcon',

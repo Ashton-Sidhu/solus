@@ -11,7 +11,7 @@ import { desktopPlatform } from './platform/desktop-platform'
 
 import { app, BrowserWindow, ipcMain, screen, globalShortcut, Tray, Menu, nativeTheme, safeStorage, session, shell, powerSaveBlocker, protocol } from 'electron'
 import { join } from 'path'
-import { homedir } from 'os'
+import { homedir, hostname } from 'os'
 import { readFileSync, statSync } from 'fs'
 import { importLoginShellEnv, warmCliPath } from '@solus/server/cli-env'
 import { createLogger, flushLogs } from '@solus/server/logger'
@@ -53,7 +53,9 @@ import { markStartup, traceRendererMarks } from '@solus/desktop-main/startup-tra
 import { z } from 'zod'
 import { remoteEditorFileUrl } from '@solus/contracts/local-editor-links'
 import { outsideAppLinkUrl } from './outside-app-links'
-import { hostAddressOf, type AppWindowWorkspaceRequest } from '@solus/contracts/app-shortcuts'
+import { hostAddressOf, type AppWindowWorkspaceRequest, type LinkComputerRequest } from '@solus/contracts/app-shortcuts'
+import { parseLinkCodeLink } from '@solus/contracts/link-code-link'
+import { reportLinkCodeOpened } from '@solus/client-core/link-code-state'
 import { parseAppLinkAction, type AppLinkAction } from '@solus/contracts/app-shortcut-links'
 import { appLinkActionIn, appWindowRequestFor, queueAppLink } from '@solus/desktop-main/app-shortcuts/app-links'
 import { openAppShortcutRecords } from '@solus/desktop-main/app-shortcuts/app-shortcut-records'
@@ -73,6 +75,12 @@ desktopPlatform.prepare(app)
 if (desktopPlatform.singleInstance && !isHeadless && process.env.SOLUS_TEST_MODE !== '1') {
   if (!app.requestSingleInstanceLock()) app.exit(0)
   app.on('second-instance', (_event, launchArguments) => {
+    // A link code opens the workspace on its link page (one-page-onboarding decision 12).
+    const linkCodeLink = launchArguments.find((argument) => parseLinkCodeLink(argument))
+    if (linkCodeLink) {
+      void openLinkCodeLink(linkCodeLink)
+      return
+    }
     // A second launch from an app shortcut, or from a link, opens that app, not the workspace.
     const appLink = appLinkActionIn(launchArguments)
     if (appLink) {
@@ -167,6 +175,8 @@ let hiddenUntilTrayShow = false
 let startedByAppShortcut = false
 /** App links that arrived before a window can open. */
 const pendingAppLinks: AppLinkAction[] = []
+/** A `solus://link` that the workspace window has not taken yet (`solus:take-link-computer-request`). */
+let pendingLinkRequest: LinkComputerRequest | null = null
 let sessionIndexerStartTimer: ReturnType<typeof setTimeout> | null = null
 
 /**
@@ -826,6 +836,41 @@ if (appWindows && startedByOwnLoginItem({
   loginItemForApps: appShortcutRecords.loginItemForApps,
 })) startedByAppShortcut = true
 
+/**
+ * A `solus://link` with a link code (one-page-onboarding decision 12). Any website can
+ * open the scheme, and a link code is a credential, so this only tells Solus Cloud the
+ * app opened it (the page that showed the code then says so) and shows the link page,
+ * which asks before it links. The renderer cannot ask Solus Cloud itself: its origin is
+ * not one the account plane answers, so the account the code names comes from here.
+ */
+async function openLinkCodeLink(url: string): Promise<void> {
+  const request = parseLinkCodeLink(url)
+  if (!request) return
+  const initial: LinkComputerRequest = { kind: 'link-computer', request, account: null, status: 'checking' }
+  pendingLinkRequest = initial
+  if (app.isReady()) {
+    hiddenUntilTrayShow = false
+    showMainWindow({ fromTrayShow: true })
+    sendNativeEvent('solus:workspace-request', initial)
+  }
+  const state = await reportLinkCodeOpened(request, hostname())
+  log.info('link_code_link_opened', { directoryUrl: request.directoryUrl, state: state?.state ?? null })
+  const status: LinkComputerRequest['status'] = state === null
+    ? 'unknown'
+    : state.state === 'expired' || state.state === 'used'
+      ? state.state
+      : 'ready'
+  const resolved: LinkComputerRequest = { kind: 'link-computer', request, account: state?.account ?? null, status }
+  if (pendingLinkRequest?.request.ticket === request.ticket) pendingLinkRequest = resolved
+  if (app.isReady()) sendNativeEvent('solus:workspace-request', resolved)
+}
+
+ipcMain.handle('solus:take-link-computer-request', () => {
+  const request = pendingLinkRequest
+  pendingLinkRequest = null
+  return request
+})
+
 /** Opens the app of an app link or a shortcut link. Before the app is ready, the link waits. */
 function openAppLink(action: AppLinkAction): void {
   if (!appWindows) return
@@ -838,6 +883,8 @@ function openAppLink(action: AppLinkAction): void {
 }
 
 // Windows and Linux: the launcher, or the `solus` scheme, starts Solus with the link as an argument.
+const launchLinkCodeLink = process.argv.slice(1).find((argument) => parseLinkCodeLink(argument))
+if (launchLinkCodeLink && !isHeadless) void openLinkCodeLink(launchLinkCodeLink)
 const launchAppLink = appLinkActionIn(process.argv.slice(1))
 if (launchAppLink && !isHeadless) {
   startedByAppShortcut = true
@@ -846,6 +893,11 @@ if (launchAppLink && !isHeadless) {
 
 // macOS: the launcher or a browser opens the link, and macOS gives it to the Solus that runs or starts.
 app.on('open-url', (event, url) => {
+  if (parseLinkCodeLink(url)) {
+    event.preventDefault()
+    void openLinkCodeLink(url)
+    return
+  }
   const action = parseAppLinkAction(url)
   if (!action) return
   event.preventDefault()

@@ -1,7 +1,8 @@
 <script lang="ts">
   /**
-   * The footer under the timeline: a hint, the quiet Skip (`esc`) or, on the
-   * cloud ready state, Invite your team, and the one accent primary (`↵`).
+   * The footer under the timeline: a hint, the quiet Skip (`esc`), Cancel (`esc`)
+   * on the link page, or, on the cloud ready state, Invite your team, and the one
+   * accent primary (`↵`).
    */
   import { LoaderCircle as SpinnerIcon } from "@lucide/svelte";
   import { Button } from "../ui/button";
@@ -10,12 +11,13 @@
   interface Props {
     footer: Footer;
     isBusy: boolean;
+    secondaryDisabled?: boolean;
     onprimary: () => void;
     onsecondary: () => void;
     primaryRef?: HTMLButtonElement | null;
   }
 
-  let { footer, isBusy, onprimary, onsecondary, primaryRef = $bindable(null) }: Props = $props();
+  let { footer, isBusy, secondaryDisabled = false, onprimary, onsecondary, primaryRef = $bindable(null) }: Props = $props();
 </script>
 
 <div class="flex gap-4.5 border-t border-(--hairline) pt-7">
@@ -27,11 +29,11 @@
         <Button
           variant="ghost"
           class="h-9.5 gap-2 rounded-md pr-2.5 pl-3.5 text-[14px] leading-5 font-medium text-(--solus-text-secondary)"
-          disabled={isBusy && footer.secondary === "skip"}
+          disabled={secondaryDisabled}
           onclick={onsecondary}
         >
-          {footer.secondary === "invite" ? "Invite your team" : "Skip"}
-          {#if footer.secondary === "skip"}
+          {footer.secondary === "invite" ? "Invite your team" : footer.secondary === "cancel" ? "Cancel" : "Skip"}
+          {#if footer.secondary !== "invite"}
             <kbd class="flex h-5 items-center rounded-[4px] border border-(--hairline) px-1.25 font-mono text-[11px] leading-3.5 font-normal text-(--solus-text-tertiary)">esc</kbd>
           {/if}
         </Button>

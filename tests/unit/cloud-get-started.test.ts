@@ -20,8 +20,8 @@ describe('the Get started list', () => {
     ])
   })
 
-  test('agents are asked about only once there is a machine to sign in on', () => {
-    expect(ids({ hasMachine: false, hasSignedInAgent: false })).toEqual(['machine'])
+  test('account agents can be connected before a machine is chosen', () => {
+    expect(ids({ hasMachine: false, hasSignedInAgent: false })).toEqual(['machine', 'agents'])
     expect(ids({ hasSignedInAgent: false })).toEqual(['agents'])
   })
 

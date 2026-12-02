@@ -48,6 +48,7 @@
   import type { ProjectRef } from "@solus/workspace-ui/contexts/projects/project-catalog";
   import { hostOnboardingStore } from "@solus/workspace-ui/components/servers/host-onboarding.store.svelte";
   import { cloudOnboardingStore } from "@solus/workspace-ui/components/onboarding/cloud-onboarding.store.svelte";
+  import { pageHostStore } from "@solus/workspace-ui/components/onboarding/page-host.store.svelte";
   import { skipsOnboarding } from "@solus/workspace-ui/components/onboarding/lib/skip-onboarding";
   import { ACCOUNT_SHELL } from "@solus/contracts/account-web";
   import { webState } from "./lib/web-state.svelte";
@@ -377,8 +378,12 @@
   });
 
   onMount(() => initializeRuntime(session, sessionSidebarStore));
+  // A page whose server asks for a code: first-run onboarding pairs it in its host step
+  // (one-page-onboarding decision 13). After onboarding, the Add host dialog does.
+  const pairsInOnboarding = !!servingHostPairAddress && !settings.onboardingCompleted && !skipOnboarding;
+  if (pairsInOnboarding) pageHostStore.setAddress(servingHostPairAddress ?? null);
   onMount(() => {
-    if (servingHostPairAddress) serversStore.openAddServer(servingHostPairAddress, "address");
+    if (servingHostPairAddress && !pairsInOnboarding) serversStore.openAddServer(servingHostPairAddress, "address");
   });
 
   // At a Solus Cloud origin, onboarding belongs to the account: it is shown
@@ -390,8 +395,8 @@
   const showsOnboarding = $derived(
     !personalSettingsOpen && !skipOnboarding && (isAccountOrigin
       ? cloudOnboardingStore.reopenedAt !== null || (!webState.openedFromLink && cloudOnboardingStore.needsOnboarding)
-      : !settings.onboardingCompleted && !serversStore.addServerOpen && serversStore.executionServers.some((host) =>
-        host.id === serversStore.activeServerId || host.readiness === "ready")),
+      : !settings.onboardingCompleted && !serversStore.addServerOpen && (pairsInOnboarding || serversStore.executionServers.some((host) =>
+        host.id === serversStore.activeServerId || host.readiness === "ready"))),
   );
 
   const detectReconnect = createReconnectDetector(serversStore.readinessFor(serversStore.activeServerId).readiness);

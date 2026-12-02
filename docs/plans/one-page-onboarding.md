@@ -11,11 +11,14 @@ A new person sees two onboardings. Solus Cloud has its own account pages (`/welc
 1. **One page, in the app.** Onboarding is one page inside the workspace: A's header ("Welcome to Solus", "Setting up <machine or organization>. Step n of m."), hairline dividers, row lanes (20 px icon slot, 120 px action slot), and a footer with `Skip esc` and one terracotta `Start ↵`. The steps are a **timeline**: a marker column (22 px) with a 1 px line between markers. A done step folds to one line with Edit or Change. One step is open. A next step is dimmed. A step that works in the background has a spinner marker. When that work fails (a cloud host that does not start), the marker shows the failure and the folded line gives the full reason; it never spins with no end. A step 1 that was skipped says "Not set up yet", not "Starting".
 2. **Solus Cloud has no account onboarding pages.** After email verification the person lands in the app at `/`. The account site keeps only sign-up, sign-in, and email verification. The organization name that sign-up makes (`namePending`) is renamed inline in the app header (dashed underline; click or Enter opens an inline field; `↵` saves, `esc` cancels).
 3. **On the desktop, step 1 is where the setup lives**, because it decides where credentials and settings are kept:
-   - *Your Solus Cloud account*: settings, the agent profile, connections, and agent logins live in the account and sync to every machine.
+   - *Your Solus Cloud account*: settings, the agent profile, and connections live in the account and sync to every machine. Agent logins stay on each machine (decision 7).
    - *This Mac only*: nothing leaves the machine. The person can sign in later.
    The account option is preselected. `Skip` keeps everything on this machine. While the browser sign-in is open, step 1 shows a spinner and steps 2–4 wait ("Opens after you sign in"); "Use This Mac only instead" leaves the wait.
-4. **Desktop steps.** This Mac only: 1 Where your setup lives, 2 Agents, 3 Projects, 4 Your phone (optional, pairs over the local network). Account: 1 Where your setup lives, 2 Agents, 3 Projects, 4 Reach it from anywhere (optional). In step 4, **Link this Mac is off by default**; Share with the organization is disabled until Link is on.
-5. **Web steps (app.solus.sh, signed in).** 1 Where your agents run (cloud host, preselected, with a size; or your own computer), 2 Agents (account seats; one sign-in for every host), 3 Your code (GitHub, repository to clone, more connections). A ready state ends with `Start in <repository>` and "Invite your team".
+4. **Desktop steps.** Both setup choices: 1 Where your setup lives, 2 Agents, 3 Projects, 4 Your phone (optional, pairs over the local network). **Onboarding never links a machine** to the account: Link and Share are in Settings → Hosts. A link adds the machine to the account's hosts and opens a private tunnel to it, so it is a choice the person makes there, never a default. (Replaces "Reach it from anywhere", which was step 4 of the account flow.)
+5. **Web steps (app.solus.sh, signed in).** 1 Where your agents run, 2 Agents (account seats; one sign-in for every host), 3 Your code (GitHub, repository to clone, more connections). A ready state ends with `Start in <repository>` and "Invite your team". Step 1:
+   - **The account can use hosts:** a list of the hosts that answer now, in three groups from `computeChoices`: Your organization (its cloud host), Your computers, Shared with you. A host that does not answer is not shown; Settings → Hosts keeps it. The list has a search field and shows the first three hosts of each group with "Show n more". Each row has the host's operating system mark (`HostOperatingSystemIcon`) and its state as one icon (`HostStateIcon`), never a dot or a word. The default host is chosen (`defaultComputeHost`).
+   - **No host yet:** the organization's cloud host only, with its size. There is no "Your own computer" choice.
+   - Under either: "Want your agents on another computer? Install Solus on it →", which opens **Add a computer** (decision 11).
 6. **Projects come from agent history.** The host lists the folders the person used with Claude Code and Codex (recent first). The recent ones are checked. "Open another folder" stays.
 7. **Agent logins stay on the host.** The account choice keeps settings and connections, not agent logins.
    - The desktop and paired Agents step signs in the host's own Claude Code and Codex (the existing relayed login). That login stays on the host, in either setup choice.
@@ -28,11 +31,20 @@ A new person sees two onboardings. Solus Cloud has its own account pages (`/welc
     - Setup (desktop): the shell is already signed in to the account.
     - Agents: on desktop, every agent is signed in on this host; in the cloud, the account has an agent connected.
     - Projects: every recent folder in the agent history is already a project. A person with no history still gets the step, to open a first folder.
-    - Reach: this machine is already linked to the account.
-    - Machine (cloud): the account has a machine. The person lands on the default one, as Skip does.
+    - Machine (cloud): never. The step shows the hosts the account can use, so the person sees them and chooses (decision 5).
+    - Host (web client of a host): the page's server connected with no pairing.
+    - Account and Link: never. They always ask.
     - Code (cloud): GitHub is connected and the organization has a project.
     - Phone: never. Pairing is this client's own fact.
     What the account carries needs no step at all: settings, the agent profile, MCP connections, and GitHub.
+11. **Add a computer** is one sub-flow inside the host step, on app.solus.sh and on a web client of a host. The person chooses:
+    - *Desktop app*, for a computer they use: a short timeline. 1 Download Solus for this operating system (`https://solus.sh/api/download`, the site's builds), 2 Run the installer, 3 Open Solus (a solid button that opens `solus://link?code=…`), 4 Link this computer. On app.solus.sh the page knows when step 3 happened: the app reports the code as opened to Solus Cloud, and the page reads that state (§3.4). Step 4 ends when the computer is in the account's hosts. No spinner, no "Download again".
+    - *Server*, for a machine with no screen: one command, with macOS · Linux and Windows tabs. On app.solus.sh it is `install.sh … --link <code>` (or `install.ps1 -Link`), which installs Solus and links it. With no account it is the `--setup` command, and the person then pairs with a code (`solus pair`).
+    - The link code expires after ten minutes. Then the step says so, stops waiting, and offers "Get a new code". It never shows "Waiting for it to link" after the code is gone.
+12. **The desktop app asks before it links.** Any website can open a `solus://` link, and a link code is a credential. `solus://link?code=…` opens the app immediately on a link page in the onboarding layout: 1 Link this computer (the account and organization the code names, what a link does, `Cancel esc`, `Link this computer ↵`), and on a fresh install also 2 Your agents, 3 Pick your projects. On an already-onboarded desktop it is one step and returns to the open workspace without opening a new tab. Cancel closes the link page without marking first-run onboarding done. Nothing links until the person confirms.
+13. **The web client of a host (not app.solus.sh).** Steps: 1 Sign in to Solus Cloud, 2 Your host, 3 Agents, 4 Projects.
+    - Step 1 offers *Sign in to Solus Cloud*, which navigates to app.solus.sh without completing local onboarding, where the account's hosts are (decision 5); or *Continue without an account*. To use this host from app.solus.sh, the person links it in Settings → Hosts.
+    - Step 2: the page's own server connects with no step in most cases (it needs no sign-in, the browser is on the same machine or its tailnet, or the browser paired before). When the server asks for a code, the pairing is this step, not a separate dialog, and advances straight to Agents once connected. It tries the ways in the same order as everywhere (`hostOnboardingStore`): without a code first (shown in grey after it fails, as the reason), then SSH only when this browser has a paired server to run it, then a code (`pairCodeSteps`). "Add a computer" (decision 11) is also here.
 
 ## 3. Contracts
 
@@ -62,6 +74,11 @@ No contract. See decision 7.
 
 - The app renames the organization through the account plane. If no client route exists, add one for owners (`PATCH` the organization name, clears `namePending`), with the same slug rule as `/welcome` today.
 
+### 3.4 The state of a link code (solus-cloud, packages/contracts)
+
+- `POST /v1/enrollment-tickets/opened` `{ ticket, machineName }`: the desktop app reports that it opened a link code. No account: the ticket is the proof. It records `openedAt` and the machine name once, and never consumes the ticket.
+- `POST /v1/enrollment-tickets/state` `{ ticket }` → `{ state: 'waiting' | 'opened' | 'used' | 'expired', machineName? }`: the page that issued the code reads it while the step is on screen.
+
 ## 4. Work items
 
 1. solus-cloud: remove `/welcome`, `/welcome/agents`, `/welcome/data` and the gate that sends people there; land in `/` after verification; keep `/sign-in`, `/sign-up`, `/verify-email`; client route to rename the organization; the sign-in page for a desktop sign-in has no device card (heading "Sign in to Solus Cloud", subtitle names the machine).
@@ -74,7 +91,7 @@ No contract. See decision 7.
 - The web client opens the workspace with an empty host list. A new Cloud account starts the timeline there. A browser that opens an unpaired host uses the workspace's Add host dialog with the address filled in.
 - History projects: `packages/server/src/files/agent-history.ts`, served by `project-config-handlers.ts`. It needs `host.admin`, because it names folders from the owner's whole home. It reads at most 1 MiB of each file: Claude Code can write `cwd` after the first prompt.
 - GitHub from the account reaches a push: while the machine owner is signed in, each read of their account's GitHub login also keeps a sealed copy in the host secret store (`github-owner-account`, `delegation-store.ts`). `solus git-credential` is a separate process with no account access, so it serves that copy first and then the host's own login. A personal delegation's revocation (sign-out) removes the copy. A member's login is never copied. A GitHub OAuth App token neither expires nor rotates, so the copy cannot sign the account out. An agent login can, which is why agent logins are not copied (decision 7).
-- Link off by default: the desktop registers its own host with `link: false` (`HostRegistrationRequest.link`), so a sign-in no longer turns the tunnel on. Other registrations (a remote host that a signed-in client registers, `solus connect`) still link at once.
+- No link in onboarding: the desktop registers its own host with `link: false` (`HostRegistrationRequest.link`), so a sign-in never turns the tunnel on. A link code (`solus://link`, `install.sh --link`, `solus connect`) registers and links, because the person asked for that machine to be in the account.
 - The desktop sends `machine_name` with its authorize request; the Solus Cloud sign-in page names the machine with it.
 - Solus Cloud sends `namePending: true` on an organization in the account answer while its name is pending. The rename uses `PATCH /v1/orgs/:organizationId/settings` (`cloudAccount().renameOrganization`). That route clears `namePending` and gives the slug from the new name at the first rename, even when the person keeps the suggested name. Later renames keep the slug.
 

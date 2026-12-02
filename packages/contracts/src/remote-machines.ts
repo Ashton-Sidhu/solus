@@ -12,6 +12,17 @@ export const INSTALL_SCRIPT_URLS = {
   windows: 'https://github.com/Ashton-Sidhu/solus/releases/latest/download/install.ps1',
 } as const
 
+/**
+ * The site's desktop builds (`apps/site/src/lib/download.ts`): one route that streams
+ * the latest build for each operating system.
+ */
+export const DESKTOP_DOWNLOAD_URL = 'https://solus.sh/api/download'
+
+/** The latest desktop build for one operating system. */
+export function desktopDownloadUrl(os: HostOperatingSystem): string {
+  return os === 'macos' ? DESKTOP_DOWNLOAD_URL : `${DESKTOP_DOWNLOAD_URL}?platform=${os}`
+}
+
 /** An SSH target this host suggests for a discovered server: from `~/.ssh/config`, then `~/.ssh/known_hosts`. */
 export interface SshTargetCandidate {
   target: string

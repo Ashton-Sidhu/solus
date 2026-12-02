@@ -32,16 +32,17 @@ export interface GetStartedFacts {
 /**
  * The open items, in the order onboarding asks them. An unknown fact is not
  * shown as open: an item that appears and then vanishes when the answer comes
- * is worse than one that appears a moment late. Agents wait for a machine,
- * because there is nothing to sign in on without one; a project waits for
- * GitHub for the same reason.
+ * is worse than one that appears a moment late. Account agent seats can be
+ * connected before a machine is chosen; a project waits for GitHub because the
+ * code step lists GitHub repositories.
  */
 export function getStartedItems(facts: GetStartedFacts): GetStartedItem[] {
   const items: GetStartedItem[] = []
   if (!facts.hasMachine) {
     items.push({ id: 'machine', label: 'Choose a computer', detail: 'The cloud host or your own computer', step: 'machine' })
-  } else if (facts.hasSignedInAgent === false) {
-    items.push({ id: 'agents', label: 'Connect an agent', detail: 'On the machine your agents run on', step: 'agents' })
+  }
+  if (facts.hasSignedInAgent === false) {
+    items.push({ id: 'agents', label: 'Connect an agent', detail: 'Connect Claude Code or Codex to your account', step: 'agents' })
   }
   if (facts.githubConnected === false) {
     items.push({ id: 'github', label: 'Connect GitHub', detail: 'Repositories and pull requests', step: 'code' })

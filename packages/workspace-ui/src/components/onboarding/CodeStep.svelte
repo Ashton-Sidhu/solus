@@ -14,13 +14,17 @@
   import { hostHasManagedCompute } from "../servers/lib/managed-host";
   import { cloudOnboardingStore as cloud } from "./cloud-onboarding.store.svelte";
   import { repositoryRows } from "./lib/onboarding-repositories";
+  import { handleRadioGroupKeydown } from "./lib/radio-keys";
   import { repositoryPreparationTitle } from "./lib/repository-preparation";
   import { openAccountConnections } from "./onboarding.store.svelte";
 
   let query = $state("");
+  let repoList = $state<HTMLDivElement | null>(null);
   const github = $derived(cloud.account?.github ?? null);
   const projects = $derived(workspaceProjectsStore.projectsFor(cloud.workspaceServerId));
   const rows = $derived(repositoryRows(projects, cloud.repositories ?? [], query));
+  const rowKeys = $derived(rows.map((row) => row.repositoryKey));
+  const hasVisibleChosen = $derived(!!cloud.chosenRepositoryKey && rowKeys.includes(cloud.chosenRepositoryKey));
   const preparation = $derived(cloud.repositoryPreparation);
   const preparationTitle = $derived.by(() => {
     if (!preparation || !cloud.chosenRepositoryKey) return null;
@@ -80,13 +84,23 @@
     {:else if rows.length === 0}
       <p class="m-0 py-2 text-[13px] text-(--solus-text-tertiary)">{query ? "No repository matches." : "Your GitHub account has no repositories Solus can read."}</p>
     {:else}
-      <div role="radiogroup" aria-label="Repository to clone">
-        {#each rows as row (row.repositoryKey)}
+      <div
+        bind:this={repoList}
+        role="radiogroup"
+        aria-label="Repository to clone"
+        tabindex="-1"
+        onkeydown={(event) => {
+          if (preparation) return;
+          void handleRadioGroupKeydown(event, rowKeys, cloud.chosenRepositoryKey, (next) => (cloud.chosenRepositoryKey = next), repoList);
+        }}
+      >
+        {#each rows as row, index (row.repositoryKey)}
           {@const isChosen = cloud.chosenRepositoryKey === row.repositoryKey}
           <button
             type="button"
             role="radio"
             aria-checked={isChosen}
+            tabindex={isChosen || (!hasVisibleChosen && index === 0) ? 0 : -1}
             disabled={!!preparation}
             class="flex h-9.5 w-full min-w-0 items-center gap-3.5 overflow-hidden rounded-md text-left focus-visible:outline-2 focus-visible:outline-ring"
             onclick={() => (cloud.chosenRepositoryKey = row.repositoryKey)}

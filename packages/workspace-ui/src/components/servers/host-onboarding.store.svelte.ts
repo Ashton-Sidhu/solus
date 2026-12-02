@@ -40,6 +40,12 @@ type ResolveApi = (serverId: string) => SolusAPI
  */
 export class HostOnboardingStore {
   isOpen = $state(false)
+  /**
+   * The pairing runs inside first-run onboarding (one-page-onboarding decision 13),
+   * not in this store's modal: the host step shows `HostPairingPanel`, and a paired
+   * host is only saved, because onboarding sets up its agents and projects itself.
+   */
+  isEmbedded = $state(false)
   host = $state<OnboardingHost | null>(null)
   hostName = $state('')
 
@@ -99,13 +105,15 @@ export class HostOnboardingStore {
    * setup are one arrival, so the handshake runs in the stage the user ends up
    * working in rather than in a dialog that hands over to it.
    */
-  openForDiscovered(server: DiscoveredServer): void {
+  openForDiscovered(server: DiscoveredServer, options: { isEmbedded?: boolean } = {}): void {
     console.warn('[solus:stage] openForDiscovered', server.name, new Error().stack) // TEMP-DROP-DEBUG
     // A host this device already holds opens on its setup: pairing it again would
     // take seconds over SSH and replace this device's credential, which drops every
     // wait on the host (a sign-in among them). Only a host that refuses it pairs again.
     const known = serversStore.servers.find((item) => item.installationId === server.installationId)
     if (known && known.readiness !== 'refused' && known.readiness !== 'gone') {
+      // Onboarding's host step waits for this host to connect; it has nothing to pair.
+      if (options.isEmbedded) return
       this.open({ id: known.id, label: known.label })
       return
     }
@@ -116,6 +124,7 @@ export class HostOnboardingStore {
     this.pairingTarget = server
     this.hostName = server.name
     this.phase = 'pairing'
+    this.isEmbedded = options.isEmbedded === true
     this.isOpen = true
     void this.pairTrustedOrBootstrap()
   }
@@ -137,10 +146,22 @@ export class HostOnboardingStore {
   close(): void {
     console.warn('[solus:stage] close', { phase: this.phase }, new Error().stack) // TEMP-DROP-DEBUG
     this.isOpen = false
+    this.isEmbedded = false
     // Setup work belongs to the host, not the modal. Keep its subscriptions and
     // promises alive so reopening shows the current install/auth state.
     if (this.phase === 'pairing') {
       this.reset()
+    }
+  }
+
+  /** Whether this client has a connected host that can run the SSH bootstrap handshake. */
+  get canUseSsh(): boolean {
+    if (serverConnections.isLocalHostOff()) return false
+    try {
+      this.resolveApi(LOCAL_SERVER_ID)
+      return true
+    } catch {
+      return false
     }
   }
 
@@ -315,6 +336,13 @@ export class HostOnboardingStore {
     // flow retargets the session itself, and this stage's "start working" would
     // move the whole app instead of the one tab the user asked about.
     if (serversStore.pendingRunOnRequesterId) {
+      this.close()
+      return
+    }
+    // Onboarding sets up the host's agents and projects in its own next steps; the
+    // first host a browser pairs is where its new work runs.
+    if (this.isEmbedded) {
+      if (!serversStore.activeServerId) serversStore.switchTo(saved.id)
       this.close()
       return
     }

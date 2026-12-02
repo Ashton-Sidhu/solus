@@ -1,16 +1,19 @@
 import { cloudAccount } from '@solus/client-core/cloud-account'
+import { DEFAULT_CLOUD_ORIGIN } from '@solus/contracts/cloud-address'
 import { localApi } from '@solus/client-core/local-api'
-import { LOCAL_SERVER_ID } from '@solus/client-core/known-host'
 import { serverConnections } from '@solus/client-core/server-connections'
 import { SvelteSet } from 'svelte/reactivity'
-import { accountStore, projectsStore, serversStore, uplinkStore } from '../../contexts'
+import { accountStore, projectsStore, serversStore } from '../../contexts'
 import { cloudAgentSeatsStore } from '../../contexts/seats/cloud-agent-seats.store.svelte'
 import type { WorkspaceContext } from '../../contexts/workspace/workspace.context.svelte'
 import { SETUP_PROVIDERS, seatProviderFor } from '../servers/lib/host-onboarding'
 import { hostSetupStore, type HostSetupSession } from '../servers/host-setup.store.svelte'
+import { hostOnboardingStore } from '../servers/host-onboarding.store.svelte'
+import { linkComputerStore } from './link-computer.store.svelte'
+import { pageHostStore } from './page-host.store.svelte'
 import { agentHistoryStore } from './agent-history.store.svelte'
 import { cloudOnboardingStore as cloud } from './cloud-onboarding.store.svelte'
-import { defaultSize, machineStepProgress, machineTargets, newCloudHostRequest, reachability, type MachineTargets } from './lib/cloud-compute'
+import { defaultSize, machineStepProgress, machineTargets, newCloudHostRequest, reachability, usableHostGroups, type MachineTargets } from './lib/cloud-compute'
 import {
   defaultCheckedProjects,
   footerFor,
@@ -31,8 +34,8 @@ import {
 import { repositoryName } from './lib/repository-preparation'
 import type { StepCopyFacts } from './lib/step-copy'
 
-/** What the page does once the flow ends: where the person lands. */
-export type OnboardingEnd = 'stay' | 'finish'
+/** What the page does once the flow ends: stay, finish onboarding, or dismiss without completing. */
+export type OnboardingEnd = 'stay' | 'finish' | 'dismiss'
 
 /**
  * The one place first-run onboarding keeps its own state: the flow, the open
@@ -45,6 +48,8 @@ export type OnboardingEnd = 'stay' | 'finish'
  */
 class OnboardingStore {
   flow = $state<OnboardingFlow>('host')
+  /** Whether this client already finished first-run onboarding before this page opened (e.g. `solus://link`). */
+  alreadyOnboarded = $state(false)
   /** The account is preselected (decision 3). */
   choice = $state<SetupChoice>('account')
   /** The open step; null in the cloud flow's ready state. */
@@ -52,8 +57,8 @@ class OnboardingStore {
   readonly done = new SvelteSet<OnboardingStep>()
   /** The Draw intro is over the page (decision 8). */
   showsIntro = $state(false)
-  /** The primary action of the open step runs. */
-  isBusy = $state(false)
+  /** Which step's primary action is currently running, so skipping out of it never leaves the next step busy. */
+  private busyStep = $state<OnboardingStep | null>(null)
   /** Why the last browser sign-in ended without an account. */
   signInError = $state<string | null>(null)
 
@@ -65,8 +70,8 @@ class OnboardingStore {
   /** Steps that opened folded as done, because nothing was left to do in them (`isAlreadyDone`). */
   readonly folded = new SvelteSet<OnboardingStep>()
 
-  /** Cloud step 1 as the person picked it; null follows the default. */
-  private pickedMachineTarget = $state<'cloud' | 'own' | null>(null)
+  /** Cloud step 1 or the host step shows "Add a computer" (decision 11). */
+  isAddingComputer = $state(false)
   /** The size of a new cloud host; null is the catalog's default. */
   sizeId = $state<string | null>(null)
 
@@ -85,8 +90,19 @@ class OnboardingStore {
     return hostSetupStore.sessionFor(this.serverId)
   }
 
+  /** The primary action of the open step runs. */
+  get isBusy(): boolean {
+    return this.busyStep !== null && this.busyStep === this.open
+  }
+
+  /** Whether the footer's Skip/Cancel action can run now (including cancelling browser sign-in or a slow clone). */
+  get canSkip(): boolean {
+    if (this.footer.secondary === null || this.footer.secondary === 'invite') return false
+    return !this.isBusy || this.signingIn || !!cloud.repositoryPreparation
+  }
+
   get steps(): OnboardingStep[] {
-    return stepsFor(this.flow, this.choice)
+    return stepsFor(this.flow, { alreadyOnboarded: this.alreadyOnboarded })
   }
 
   /** The desktop browser sign-in this page started is open. */
@@ -106,7 +122,7 @@ class OnboardingStore {
       host: cloud.chosenHost,
       isBusy: !!cloud.hostBusy,
       hasError: !!cloud.hostError || !!cloud.linkError,
-      isLinking: this.machineTarget === 'own' && !!cloud.linkCode && !cloud.chosenServerId,
+      isLinking: !!cloud.linkCode,
     })
   }
 
@@ -158,11 +174,14 @@ class OnboardingStore {
       flow: this.flow,
       choice: this.choice,
       email: state.kind === 'signed-in' ? state.identity.email : null,
-      machineNoun: this.flow === 'desktop' && localApi.getPlatform() === 'darwin' ? 'Mac' : 'computer',
+      machineNoun: (this.flow === 'desktop' || this.flow === 'link') && localApi.getPlatform() === 'darwin' ? 'Mac' : 'computer',
       readyAgentNames: ready,
       laterAgentNames: later,
       projectNames,
-      machine: { target: this.machineTarget, isWorking: this.working.has('machine'), summary: this.machineSummary },
+      machine: { isWorking: this.working.has('machine'), summary: this.machineSummary },
+      pageHostName: this.pageHostName,
+      isPageHostConnected: this.isPageHostConnected,
+      isPairingPageHost: this.flow === 'host' && !this.isPageHostConnected && hostOnboardingStore.isEmbedded && hostOnboardingStore.pairingTarget !== null,
       repository: cloud.chosenRepositoryKey,
       folded: this.folded,
     }
@@ -173,24 +192,39 @@ class OnboardingStore {
     return this.setup.readiness?.agents?.[agent]?.signedIn === true
   }
 
-  /** The folded line of cloud step 1, which keeps moving while the host starts. */
+  /** The folded line of cloud step 1, which keeps moving while a host starts or a computer links. */
   private get machineSummary(): string {
-    if (cloud.hostError) return cloud.hostError
-    const host = cloud.chosenHost
-    if (this.machineTarget === 'own') {
-      if (host) return host.readiness === 'ready' ? `${host.label} · linked` : `${host.label} · connecting`
-      return cloud.linkCode ? 'Waiting for it to link' : 'Not linked yet'
-    }
+    const error = cloud.hostError ?? cloud.linkError
+    if (error) return error
+    // A computer that links: the folded line says where it is, and Edit shows its steps again.
+    if (cloud.linkCode) return cloud.linkOpenedOn ? `Solus is open on ${cloud.linkOpenedOn} · link it there` : 'Waiting for the computer to link'
     if (cloud.hostBusy === 'creating') return 'Starting in the background · about a minute'
+    const host = cloud.chosenHost
     // Skipped, or the create was refused before it started: nothing runs.
     if (!host) return 'Not set up yet'
-    if (host.readiness === 'ready') return 'Running'
+    if (host.readiness === 'ready') return host.uplink?.kind === 'cloud' ? 'Running' : `${host.label} · ready`
     if (this.machineProgress === 'failed') return `${host.label} · ${reachability(host)}`
-    return 'Starting in the background · about a minute'
+    return host.uplink?.kind === 'cloud' ? 'Starting in the background · about a minute' : `${host.label} · connecting`
+  }
+
+  /** Cloud step 1 lists the hosts the account can use now (decision 5). */
+  get hasUsableHosts(): boolean {
+    return usableHostGroups(cloud.choices).length > 0
+  }
+
+  /** The web client of a host: the page's host is connected, with no pairing or after it. */
+  get isPageHostConnected(): boolean {
+    const serverId = this.serverId
+    return this.flow === 'host' && !!serverId && serversStore.readinessFor(serverId).readiness === 'ready'
+  }
+
+  get pageHostName(): string {
+    return serversStore.hostFor(this.serverId)?.label ?? pageHostStore.target?.name ?? 'this server'
   }
 
   get footer(): Footer {
     const landing = this.landingProjectPath
+    const embeddedTarget = hostOnboardingStore.isEmbedded ? hostOnboardingStore.pairingTarget : null
     return footerFor(this.open, {
       choice: this.choice,
       signingIn: this.signingIn,
@@ -199,9 +233,20 @@ class OnboardingStore {
       pendingAgent: this.pendingAgent,
       checkedProjects: this.checkedProjects.size,
       landingProject: landing ? folderName(landing) : null,
-      machineTarget: this.machineTarget,
-      machineOffered: this.machineTargets[this.machineTarget],
+      isAddingComputer: this.isAddingComputer,
+      linkedHostLabel: this.isAddingComputer && cloud.linkCodeState === 'used' ? (cloud.chosenHost?.label ?? cloud.linkOpenedOn) : null,
+      hasUsableHosts: this.hasUsableHosts,
+      chosenHostLabel: cloud.chosenHost?.label ?? null,
+      cloudOffered: this.machineTargets.cloud,
       hasCloudHost: !!cloud.choices.cloudHost,
+      pageHost: {
+        name: this.pageHostName,
+        isConnected: this.isPageHostConnected,
+        pairing: embeddedTarget ? hostOnboardingStore.pairingView : null,
+        pairingName: embeddedTarget?.name ?? null,
+        lookupError: !!pageHostStore.error,
+      },
+      linkPhase: linkComputerStore.phase,
       githubConnected: !!cloud.account?.github,
       repositoryName: cloud.chosenRepositoryKey ? repositoryName(cloud.chosenRepositoryKey) : null,
       isBusy: this.isBusy || !!cloud.repositoryPreparation,
@@ -210,19 +255,22 @@ class OnboardingStore {
 
   // ── Starting ──────────────────────────────────────────────────────────────
 
-  start(): void {
-    this.flow = cloudAccount() ? 'cloud' : accountStore.isAvailable ? 'desktop' : 'host'
+  start(options: { alreadyOnboarded?: boolean } = {}): void {
+    this.flow = linkComputerStore.request ? 'link' : cloudAccount() ? 'cloud' : accountStore.isAvailable ? 'desktop' : 'host'
+    this.alreadyOnboarded = options.alreadyOnboarded === true
     this.choice = 'account'
+    this.isAddingComputer = false
     this.done.clear()
     this.folded.clear()
     this.signInError = null
-    this.isBusy = false
+    this.busyStep = null
     this.showsIntro = false
     this.checkedProjects.clear()
     this.otherFolders = []
     this.hasSeededProjects = false
-    this.pickedMachineTarget = null
     if (this.flow === 'desktop') accountStore.start()
+    // The page's server asks for a code: its pairing runs in the host step (decision 13).
+    if (this.flow === 'host') void pageHostStore.startPairing()
     // Reopened from a "Get started" item: that step opens, the ones before it count as done.
     const reopenedAt = this.flow === 'cloud' ? cloud.reopenedAt : null
     if (reopenedAt) {
@@ -236,10 +284,9 @@ class OnboardingStore {
     })
     // The facts that fold a step are read now, so a later step usually finds them answered.
     if (this.flow === 'cloud') cloud.refreshGetStarted()
-    else {
+    else if (this.serverId) {
       void this.setup.refreshReadiness()
       void agentHistoryStore.load(this.serverId)
-      if (this.flow === 'desktop') void uplinkStore.refresh(LOCAL_SERVER_ID)
     }
     this.openNextStep()
   }
@@ -280,8 +327,7 @@ class OnboardingStore {
       hasEveryHostAgent: this.flow !== 'cloud' && SETUP_PROVIDERS.every(({ id }) => this.isAgentReady(id)),
       history: agentHistoryStore.serverId === this.serverId ? agentHistoryStore.projects : null,
       now: Date.now(),
-      isLinked: uplinkStore.statusFor(LOCAL_SERVER_ID)?.link.linked === true,
-      hasMachine: cloudFacts.hasMachine,
+      hasPageHost: this.isPageHostConnected,
       hasAccountAgent: cloudFacts.hasSignedInAgent === true,
       hasCloudProject: cloudFacts.githubConnected === true && cloudFacts.hasProject === true,
     }
@@ -311,11 +357,11 @@ class OnboardingStore {
     const step = this.open
     if (this.isBusy || !this.footer.primaryEnabled) return 'stay'
     if (step === null) return 'finish'
-    this.isBusy = true
+    this.busyStep = step
     try {
       return await this.runPrimary(step, workspace)
     } finally {
-      this.isBusy = false
+      if (this.busyStep === step) this.busyStep = null
     }
   }
 
@@ -329,27 +375,92 @@ class OnboardingStore {
         return this.complete('projects')
       case 'machine':
         return this.continueWithMachine()
-      case 'code':
-        if (!cloud.account?.github) {
-          openAccountConnections()
+      case 'account':
+        // The account's hosts are at Solus Cloud (decision 13): navigate there without marking this host's onboarding done.
+        if (this.choice === 'account') {
+          if (globalThis.location) globalThis.location.assign(DEFAULT_CLOUD_ORIGIN)
+          else void localApi.openExternal(DEFAULT_CLOUD_ORIGIN)
           return 'stay'
         }
-        if (!cloud.chosenRepositoryKey) return 'stay'
-        if (!(await cloud.chooseRepository(cloud.chosenRepositoryKey))) return 'stay'
-        if (!(await cloud.prepareChosenRepository(workspace))) return 'stay'
-        return this.complete('code')
+        return this.complete('account')
+      case 'host':
+        return this.continueWithHost()
+      case 'link':
+        return (await linkComputerStore.link()) ? this.complete('link') : 'stay'
+      case 'code':
+        return this.continueWithCode(workspace)
       default:
         return this.complete(step)
     }
   }
 
+  private continueWithHost(): OnboardingEnd {
+    // An embedded pairing panel (the page's host, or a nearby computer) owns the primary action.
+    if (hostOnboardingStore.isEmbedded && hostOnboardingStore.pairingTarget) {
+      hostOnboardingStore.submitCurrentPairingView()
+      return 'stay'
+    }
+    if (!this.isPageHostConnected && pageHostStore.error) {
+      void pageHostStore.startPairing()
+      return 'stay'
+    }
+    if (!this.isPageHostConnected) return 'stay'
+    pageHostStore.finish()
+    this.isAddingComputer = false
+    return this.complete('host')
+  }
+
+  private async continueWithCode(workspace: Pick<WorkspaceContext, 'opening'>): Promise<OnboardingEnd> {
+    if (!cloud.account?.github) {
+      openAccountConnections()
+      return 'stay'
+    }
+    if (!cloud.chosenRepositoryKey) return 'stay'
+    if (!(await cloud.chooseRepository(cloud.chosenRepositoryKey))) return 'stay'
+    if (!(await cloud.prepareChosenRepository(workspace))) return 'stay'
+    return this.complete('code')
+  }
+
+  /** Called when the page's host finishes pairing on the host step: prefetch its facts and move straight to Agents. */
+  onPageHostConnected(): OnboardingEnd {
+    if (this.flow !== 'host' || this.open !== 'host' || !this.isPageHostConnected || this.isAddingComputer) return 'stay'
+    pageHostStore.finish()
+    if (this.serverId) {
+      void this.setup.refreshReadiness()
+      void agentHistoryStore.load(this.serverId)
+    }
+    return this.complete('host')
+  }
+
   /** Skip, which Escape also runs. On step 1 it keeps everything on this machine. */
   skip(): OnboardingEnd {
     const step = this.open
-    if (this.isBusy || step === null) return step === null ? 'finish' : 'stay'
-    if (skipEffect(step) === 'choose-local') {
+    if (step === null) return 'finish'
+    if (!this.canSkip) return 'stay'
+    const effect = skipEffect(step)
+    if (effect === 'choose-local' && step === 'account') {
+      this.choice = 'local'
+      return this.complete('account')
+    }
+    if (effect === 'choose-local') {
       this.useThisMacOnly()
       return 'stay'
+    }
+    // Cancel on the link page: nothing links, and first-run onboarding is not marked done (decision 12).
+    if (effect === 'cancel') {
+      linkComputerStore.close()
+      return 'dismiss'
+    }
+    if (step === 'host') {
+      // Cancelling a nearby-host pair returns to Add a computer instead of leaving the step.
+      if (this.isPageHostConnected && hostOnboardingStore.isEmbedded && hostOnboardingStore.pairingTarget) {
+        hostOnboardingStore.close()
+        return 'stay'
+      }
+      if (hostOnboardingStore.isEmbedded) hostOnboardingStore.close()
+      this.isAddingComputer = false
+      // Without a connected host, Agents and Projects have nothing to inspect.
+      if (!this.isPageHostConnected) return 'finish'
     }
     // "Or start with an empty project": the cloud flow ends without a repository.
     if (step === 'code') {
@@ -359,7 +470,10 @@ class OnboardingStore {
     // Skipped projects are not added, so the workspace does not open in one.
     if (step === 'projects') this.checkedProjects.clear()
     // Without a choice, the machine the person lands on is the default one.
-    if (step === 'machine') cloud.chooseDefaultHost()
+    if (step === 'machine') {
+      if (this.isAddingComputer) this.closeAddComputer()
+      cloud.chooseDefaultHost()
+    }
     return this.complete(step)
   }
 
@@ -415,57 +529,47 @@ class OnboardingStore {
   // ── Cloud: where the agents run ─────────────────────────────────────────────
 
   /**
-   * The cloud host starts in the background, so the person goes on at once
-   * and the step's marker spins until it answers (decision 1). A computer of
-   * their own is linked with one command; its step spins until it links.
+   * Step 1 goes on at once (decision 1): a chosen host that is not ready is started or
+   * dialed, a new cloud host starts, and a computer being added keeps linking while the
+   * folded line says where it is (decision 11).
    */
   private async continueWithMachine(): Promise<OnboardingEnd> {
-    if (this.machineTarget === 'own') {
-      if (!this.machineTargets.own) return 'stay'
-      const own = this.ownMachine
-      if (own) {
-        cloud.choose(own.id)
-        if (own.readiness !== 'ready') void cloud.reachHost(own.id)
-        return this.complete('machine')
-      }
-      if (!cloud.linkCode) {
-        await cloud.requestLinkCode()
-        return 'stay'
-      }
+    if (this.isAddingComputer) {
+      this.isAddingComputer = false
+      const host = cloud.chosenHost
+      if (host && host.readiness !== 'ready') void cloud.reachHost(host.id)
+      return this.complete('machine')
+    }
+    if (this.hasUsableHosts) {
+      const host = cloud.chosenHost
+      if (!host) return 'stay'
+      if (host.readiness !== 'ready') void cloud.reachHost(host.id)
+      return this.complete('machine')
+    }
+    if (cloud.choices.cloudHost) {
+      cloud.choose(cloud.choices.cloudHost.id)
+      if (cloud.choices.cloudHost.readiness !== 'ready') void cloud.reachHost(cloud.choices.cloudHost.id)
       return this.complete('machine')
     }
     if (!this.machineTargets.cloud) return 'stay'
-    const host = cloud.choices.cloudHost
-    if (host) {
-      cloud.choose(host.id)
-      if (host.readiness !== 'ready') void cloud.reachHost(host.id)
-    } else {
-      void this.createCloudHost()
-    }
+    void this.createCloudHost()
     return this.complete('machine')
   }
 
-  /** The choices of cloud step 1 the organization offers. */
+  /** "Install Solus on it →": the step shows Add a computer in place of its hosts. */
+  openAddComputer(): void {
+    this.isAddingComputer = true
+  }
+
+  closeAddComputer(): void {
+    this.isAddingComputer = false
+    if (this.flow === 'cloud' && cloud.linkCodeState !== 'used') cloud.cancelLinkCode()
+    if (hostOnboardingStore.isEmbedded) hostOnboardingStore.close()
+  }
+
+  /** What cloud step 1 may offer: the organization's cloud host, and adding a computer of one's own. */
   get machineTargets(): MachineTargets {
     return machineTargets(cloud.choices, cloud.organization, cloud.managedHostCatalog)
-  }
-
-  /** Cloud step 1: the organization's cloud host, preselected when it is offered, or the person's own computer. */
-  get machineTarget(): 'cloud' | 'own' {
-    const targets = this.machineTargets
-    const picked = this.pickedMachineTarget
-    if (picked && targets[picked]) return picked
-    return targets.cloud || !targets.own ? 'cloud' : 'own'
-  }
-
-  chooseMachineTarget(target: 'cloud' | 'own'): void {
-    this.pickedMachineTarget = target
-  }
-
-  /** A computer this account linked or another member shared: "Your own computer" uses it, with no command. */
-  get ownMachine() {
-    const { ownMachines, sharedMachines } = cloud.choices
-    return ownMachines[0] ?? sharedMachines[0] ?? null
   }
 
   private async createCloudHost(): Promise<void> {

@@ -112,10 +112,10 @@
   }
 
   // A modal: shortcuts behind it stay quiet while it is open.
-  useScope("modal-dialog", { exclusive: true, pre: true, active: () => store.isOpen && !!(store.host || store.pairingTarget) });
+  useScope("modal-dialog", { exclusive: true, pre: true, active: () => store.isOpen && !store.isEmbedded && !!(store.host || store.pairingTarget) });
 </script>
 
-{#if store.isOpen && (store.host || store.pairingTarget)}
+{#if store.isOpen && !store.isEmbedded && (store.host || store.pairingTarget)}
   <!-- A bits-ui dialog, so its focus scope stacks over an open Settings, whose trap would otherwise take focus back from every field here.
        Above Settings (z-[10000]). Escape and outside clicks stay with `onKeydown`: Escape leaves a field first, then skips. -->
   <Dialog.Root open>

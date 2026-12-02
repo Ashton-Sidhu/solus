@@ -13,7 +13,13 @@ export interface StepCopyFacts {
   readyAgentNames: string[]
   laterAgentNames: string[]
   projectNames: string[]
-  machine: { target: 'cloud' | 'own'; isWorking: boolean; summary: string }
+  machine: { isWorking: boolean; summary: string }
+  /** The host step: the page's host, by its name. */
+  pageHostName: string
+  /** The host step: whether the page's host is connected. */
+  isPageHostConnected?: boolean
+  /** The host step pairs a host now. */
+  isPairingPageHost: boolean
   repository: string | null
   /** Steps that opened folded, because nothing was left to do in them. */
   folded: ReadonlySet<OnboardingStep>
@@ -76,21 +82,27 @@ const phoneCopy: CopyOf = (status) => {
   return { title: 'Your phone', detail, editLabel: 'Edit' }
 }
 
-const reachCopy: CopyOf = (status, facts) => {
-  const noun = facts.machineNoun
-  if (status === 'done' && facts.folded.has('reach')) return { title: 'Reach it from anywhere', detail: `This ${noun} is linked to your account`, editLabel: 'Edit' }
-  if (status === 'done') return { title: 'Reach it from anywhere', detail: 'Link any time in Settings', editLabel: 'Edit' }
-  const detail = status === 'open' ? `Optional. Off by default, so this ${noun} stays private until you link it.` : `Link this ${noun} to your account`
-  return { title: 'Reach it from anywhere', detail, editLabel: 'Edit' }
+const machineCopy: CopyOf = (status, facts) => {
+  if (status !== 'done') return { title: 'Where your agents run', detail: 'Your agents run on the host you choose', editLabel: 'Edit' }
+  return { title: 'Where your agents run', detail: facts.machine.summary, editLabel: facts.machine.isWorking ? 'Change' : 'Edit' }
 }
 
-const machineCopy: CopyOf = (status, facts) => {
-  if (status !== 'done') return { title: 'Where your agents run', detail: 'You can add more machines later', editLabel: 'Edit' }
-  return {
-    title: facts.machine.target === 'own' ? 'Your own computer' : 'Cloud host',
-    detail: facts.machine.summary,
-    editLabel: facts.machine.isWorking ? 'Change' : 'Edit',
+const accountCopy: CopyOf = (status) => {
+  if (status === 'done') return { title: 'No account', detail: 'Sign in any time in Settings', editLabel: 'Change' }
+  return { title: 'Sign in to Solus Cloud', detail: 'Optional. Your account shows every host you can use.', editLabel: 'Change' }
+}
+
+const hostCopy: CopyOf = (status, facts) => {
+  if (status === 'done') return { title: facts.pageHostName, detail: facts.isPageHostConnected === false ? 'Not connected yet' : 'Connected', editLabel: 'Edit' }
+  if (status === 'open' && facts.isPairingPageHost) {
+    return { title: `Pair with ${facts.pageHostName}`, detail: `Confirm this browser with ${facts.pageHostName} to continue.`, editLabel: 'Edit' }
   }
+  return { title: 'Your host', detail: `${facts.pageHostName}, the server of this page`, editLabel: 'Edit' }
+}
+
+const linkCopy: CopyOf = (status) => {
+  if (status === 'done') return { title: 'Linked', detail: 'This computer is in your account’s hosts', editLabel: 'Edit' }
+  return { title: 'Link this computer', detail: 'A page of Solus Cloud opened Solus to link it to your account', editLabel: 'Edit' }
 }
 
 const codeCopy: CopyOf = (status, facts) => {
@@ -107,8 +119,10 @@ const COPY = {
   agents: agentsCopy,
   projects: projectsCopy,
   phone: phoneCopy,
-  reach: reachCopy,
   machine: machineCopy,
+  account: accountCopy,
+  host: hostCopy,
+  link: linkCopy,
   code: codeCopy,
 } satisfies Record<OnboardingStep, CopyOf>
 

@@ -11,6 +11,8 @@ import {
 } from '@solus/contracts/uplink'
 import { CLOUD_HOST_LABEL } from '../../../contexts/connections/host-label'
 import { managedHostStateLabel } from '../../servers/lib/managed-host'
+import { operatingSystemName } from '../../servers/lib/pairing-bridge'
+import type { HostOperatingSystem } from '@solus/contracts/types'
 
 /**
  * Where a cloud account's agents can run (docs/plans/cloud-onboarding.md §3.1):
@@ -64,6 +66,60 @@ export function defaultComputeHost<T extends ComputeHost>(choices: ComputeChoice
   const { cloudHost } = choices
   if (cloudHost && (online(cloudHost) || awaitsManagedCompute(cloudHost.uplink))) return cloudHost
   return choices.ownMachines.find(online) ?? choices.sharedMachines.find(online) ?? cloudHost
+}
+
+/** One group of step 1's host list (decision 5), in the order the list shows them. */
+export interface HostGroup<T extends ComputeHost> {
+  id: 'organization' | 'own' | 'shared'
+  label: string
+  hosts: T[]
+}
+
+/** Step 1 shows this many hosts of a group before "Show n more". */
+export const SHOWN_HOSTS_PER_GROUP = 3
+
+/**
+ * The hosts step 1 offers, by group. Only hosts that answer now: a host this client
+ * cannot reach stays in Settings → Hosts and is not a choice here. The organization's
+ * cloud host also shows while its compute is stopped or starting, because Continue
+ * starts it (`reachHost`). A search keeps the hosts whose name has the text; an empty
+ * group is left out.
+ */
+export function usableHostGroups<T extends ComputeHost>(choices: ComputeChoices<T>, query = ''): HostGroup<T>[] {
+  const text = query.trim().toLowerCase()
+  const matches = (host: T) => !text || host.label.toLowerCase().includes(text)
+  const answers = (host: T) => host.readiness === 'ready'
+  const { cloudHost } = choices
+  const groups: HostGroup<T>[] = [
+    {
+      id: 'organization',
+      label: 'Your organization',
+      hosts: cloudHost && (answers(cloudHost) || awaitsManagedCompute(cloudHost.uplink)) ? [cloudHost] : [],
+    },
+    { id: 'own', label: 'Your computers', hosts: choices.ownMachines.filter(answers) },
+    { id: 'shared', label: 'Shared with you', hosts: choices.sharedMachines.filter(answers) },
+  ]
+  return groups
+    .map((group) => ({ ...group, hosts: group.hosts.filter(matches) }))
+    .filter((group) => group.hosts.length > 0)
+}
+
+/** The second line of a host in step 1: what it is, and whose. */
+export function hostChoiceDetail(host: ComputeHost & { os?: HostOperatingSystem }, group: HostGroup<ComputeHost>['id']): string {
+  if (group === 'organization') return host.readiness === 'ready' ? 'Your organization’s cloud host' : 'Your organization’s cloud host · it starts when you continue'
+  const system = host.os ? `${operatingSystemName(host.os)} · ` : ''
+  if (group === 'own') return `${system}linked to your account`
+  return host.uplink?.ownerName ? `${system}shared by ${host.uplink.ownerName}` : `${system}shared with your organization`
+}
+
+/** A host's state as `HostStateIcon` draws it: one icon, never a dot or a word. */
+export function hostStateOf(host: ComputeHost): 'online' | 'starting' | 'stopped' | 'unreachable' {
+  const managed = host.uplink?.managedState
+  if (host.uplink?.hasManagedCompute && managed && managed !== 'ready') {
+    if (managed === 'failed') return 'unreachable'
+    return managed === 'stopped' || managed === 'stopping' ? 'stopped' : 'starting'
+  }
+  return host.readiness === 'ready' ? 'online' : 'unreachable'
 }
 
 /**

@@ -19,12 +19,16 @@
   import CloudAgentsStep from "./CloudAgentsStep.svelte";
   import CodeStep from "./CodeStep.svelte";
   import MachineStep from "./MachineStep.svelte";
+  import AccountStep from "./AccountStep.svelte";
+  import HostStep from "./HostStep.svelte";
+  import LinkStep from "./LinkStep.svelte";
+  import { linkComputerStore } from "./link-computer.store.svelte";
+  import { hostOnboardingStore } from "../servers/host-onboarding.store.svelte";
   import OnboardingFooter from "./OnboardingFooter.svelte";
   import OnboardingHeader from "./OnboardingHeader.svelte";
   import OnboardingIntro from "./OnboardingIntro.svelte";
   import PhoneStep from "./PhoneStep.svelte";
   import ProjectsStep from "./ProjectsStep.svelte";
-  import ReachStep from "./ReachStep.svelte";
   import SetupStep from "./SetupStep.svelte";
   import { TimelineStep } from "../ui/timeline";
   import { cloudOnboardingStore as cloud } from "./cloud-onboarding.store.svelte";
@@ -41,15 +45,19 @@
 
   const facts = $derived(store.copyFacts);
   const organization = $derived(cloud.organization);
+  const hostSubject = $derived(serversStore.hostFor(store.serverId)?.label ?? `this ${facts.machineNoun}`);
+  const linkAccount = $derived(linkComputerStore.account);
   const subject = $derived(
     store.flow === "cloud"
       ? (organization?.name ?? "your organization")
-      : (serversStore.hostFor(store.serverId)?.label ?? `this ${facts.machineNoun}`),
+      : store.flow === "link"
+        ? `${hostSubject} for ${linkAccount?.organizationName ?? linkAccount?.email ?? "your account"}`
+        : hostSubject,
   );
   const canRename = $derived(store.flow === "cloud" && organization?.namePending === true && organization.role === "owner");
 
   onMount(() => {
-    store.start();
+    store.start({ alreadyOnboarded: settings.onboardingCompleted });
     const releaseScope = keybindings.pushScope("onboarding", true);
     if (!store.showsIntro) void focusPrimary();
     return releaseScope;
@@ -67,6 +75,7 @@
 
   function after(end: OnboardingEnd) {
     if (end === "finish") finish();
+    else if (end === "dismiss") dismiss();
     else void focusPrimary();
   }
 
@@ -88,13 +97,28 @@
     void focusPrimary();
   }
 
+  /** Closes a cancelled link page without marking first-run onboarding done or replacing the active tab. */
+  function dismiss() {
+    if (hostOnboardingStore.isEmbedded) hostOnboardingStore.close();
+    if (store.flow === "link") linkComputerStore.close();
+    if (store.alreadyOnboarded) requestInputFocus();
+  }
+
   /**
    * Ends onboarding where the next natural step is typing: a draft in the
    * repository or the first chosen project, else a new chat, with the
    * composer focused.
    */
   function finish() {
+    if (hostOnboardingStore.isEmbedded) hostOnboardingStore.close();
     void workspace.lifecycle.refreshAgentAvailability().catch(() => {});
+    if (store.flow === "link") {
+      linkComputerStore.close();
+      if (store.alreadyOnboarded) {
+        requestInputFocus();
+        return;
+      }
+    }
     if (store.flow === "cloud") {
       // Reopened from a "Get started" row: the person is already in the workspace.
       const wasReopened = cloud.reopenedAt !== null;
@@ -176,14 +200,18 @@
           {#snippet body()}
             {#if entry.step === "setup"}
               <SetupStep machineNoun={facts.machineNoun} />
+            {:else if entry.step === "account"}
+              <AccountStep />
+            {:else if entry.step === "host"}
+              <HostStep onconnected={() => after(store.onPageHostConnected())} />
+            {:else if entry.step === "link"}
+              <LinkStep />
             {:else if entry.step === "agents"}
               {#if store.flow === "cloud"}<CloudAgentsStep />{:else}<AgentsStep setup={store.setup} machineNoun={facts.machineNoun} />{/if}
             {:else if entry.step === "projects"}
               <ProjectsStep machineNoun={facts.machineNoun} />
             {:else if entry.step === "phone"}
               <PhoneStep />
-            {:else if entry.step === "reach"}
-              <ReachStep machineNoun={facts.machineNoun} />
             {:else if entry.step === "machine"}
               <MachineStep />
             {:else if entry.step === "code"}
@@ -197,6 +225,7 @@
     <OnboardingFooter
       footer={store.footer}
       isBusy={store.isBusy}
+      secondaryDisabled={store.footer.secondary !== "invite" && !store.canSkip}
       bind:primaryRef={primaryButton}
       onprimary={() => void runPrimary()}
       onsecondary={runSecondary}

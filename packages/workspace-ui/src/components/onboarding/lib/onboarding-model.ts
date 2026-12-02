@@ -1,4 +1,5 @@
 import type { TimelineStepState } from '../../ui/timeline'
+import type { PairingView } from '../../servers/lib/host-onboarding'
 import type { AgentHistoryProject } from '@solus/contracts/agent-history'
 
 /**
@@ -12,11 +13,13 @@ import type { AgentHistoryProject } from '@solus/contracts/agent-history'
  * Which onboarding this client gets. The connection decides, not the device:
  * - `desktop`: the desktop app, whose shell can hold a Solus Cloud account, so
  *   step 1 asks where the setup lives (decisions 3 and 4).
- * - `host`: a browser paired to one machine. It holds no account, so it gets
- *   the steps of "This Mac only" without step 1.
+ * - `host`: a browser that a host serves. Step 1 offers the account, which
+ *   lives at Solus Cloud; step 2 is the page's host (decision 13).
  * - `cloud`: the web client signed in at a Solus Cloud origin (decision 5).
+ * - `link`: the desktop app that a `solus://link` opened (decision 12): it asks
+ *   before it links, then sets up the agents and projects of this computer.
  */
-export type OnboardingFlow = 'desktop' | 'host' | 'cloud'
+export type OnboardingFlow = 'desktop' | 'host' | 'cloud' | 'link'
 
 /** Where the desktop setup lives: the person's Solus Cloud account, or this machine only. */
 export type SetupChoice = 'account' | 'local'
@@ -24,23 +27,29 @@ export type SetupChoice = 'account' | 'local'
 export type OnboardingStep =
   /** Desktop step 1: where the setup lives. */
   | 'setup'
+  /** Web client of a host, step 1: sign in at Solus Cloud, or go on without an account. */
+  | 'account'
+  /** Web client of a host, step 2: the page's host, paired here when it asks for a code. */
+  | 'host'
+  /** Desktop link page, step 1: link this computer to the account of the code. */
+  | 'link'
   /** Claude Code and Codex: the host's own logins, or the account's seats in the cloud flow. */
   | 'agents'
   /** Folders from the agents' history. */
   | 'projects'
   /** Pair the phone app over the local network. Optional. */
   | 'phone'
-  /** Link this machine to the account, and share it. Optional. */
-  | 'reach'
   /** Cloud step 1: where the agents run. */
   | 'machine'
   /** Cloud step 3: GitHub and the repository to clone. */
   | 'code'
 
-export function stepsFor(flow: OnboardingFlow, choice: SetupChoice): OnboardingStep[] {
+export function stepsFor(flow: OnboardingFlow, options: { alreadyOnboarded?: boolean } = {}): OnboardingStep[] {
   if (flow === 'cloud') return ['machine', 'agents', 'code']
-  if (flow === 'host') return ['agents', 'projects', 'phone']
-  return ['setup', 'agents', 'projects', choice === 'account' ? 'reach' : 'phone']
+  if (flow === 'host') return ['account', 'host', 'agents', 'projects']
+  if (flow === 'link') return options.alreadyOnboarded ? ['link'] : ['link', 'agents', 'projects']
+  // WHY: onboarding never links a machine (decision 4), so both setup choices end on the phone.
+  return ['setup', 'agents', 'projects', 'phone']
 }
 
 /**
@@ -56,10 +65,8 @@ export interface AlreadyDoneFacts {
   /** The host's agent history; null until it answers. */
   history: readonly AgentHistoryProject[] | null
   now: number
-  /** Desktop: this machine is linked to the account. */
-  isLinked: boolean
-  /** Cloud: the account has a machine to run agents on. */
-  hasMachine: boolean
+  /** Web client of a host: the page's host is connected, with no pairing or after it. */
+  hasPageHost: boolean
   /** Cloud: the account has an agent connected. */
   hasAccountAgent: boolean
   /** Cloud: GitHub is connected and the organization has a project. */
@@ -83,12 +90,15 @@ export function isAlreadyDone(step: OnboardingStep, facts: AlreadyDoneFacts): bo
       return facts.history !== null
         && facts.history.some((project) => project.isProject)
         && defaultCheckedProjects(facts.history, facts.now).length === 0
-    case 'reach':
-      return facts.isLinked
-    case 'machine':
-      return facts.hasMachine
+    case 'host':
+      return facts.hasPageHost
     case 'code':
       return facts.hasCloudProject
+    // WHY: step 1 of the cloud flow shows the hosts the account can use, so the person
+    // sees and chooses them (decision 5); the account step and the link always ask.
+    case 'machine':
+    case 'account':
+    case 'link':
     case 'phone':
       return false
   }
@@ -96,7 +106,7 @@ export function isAlreadyDone(step: OnboardingStep, facts: AlreadyDoneFacts): bo
 
 /** A step the person may leave as it is; the footer and the header say so. */
 export function isOptional(step: OnboardingStep): boolean {
-  return step === 'phone' || step === 'reach'
+  return step === 'phone'
 }
 
 /**
@@ -109,9 +119,14 @@ export function playsIntro(flow: OnboardingFlow, facts: { isReopened: boolean; p
   return flow === 'desktop' || flow === 'cloud'
 }
 
-/** What Skip does on a step: on step 1 it keeps everything on this machine (decision 3). */
-export function skipEffect(step: OnboardingStep): 'choose-local' | 'next' {
-  return step === 'setup' ? 'choose-local' : 'next'
+/**
+ * What Skip does on a step: on step 1 it keeps everything on this machine
+ * (decision 3), or goes on without an account (decision 13). On the link page it
+ * is Cancel: nothing links (decision 12).
+ */
+export function skipEffect(step: OnboardingStep): 'choose-local' | 'cancel' | 'next' {
+  if (step === 'setup' || step === 'account') return 'choose-local'
+  return step === 'link' ? 'cancel' : 'next'
 }
 
 /**
@@ -176,11 +191,21 @@ export interface FooterFacts {
   checkedProjects: number
   /** The first checked project, which the workspace opens in. */
   landingProject: string | null
-  /** Cloud step 1. */
-  machineTarget: 'cloud' | 'own'
-  /** The organization offers the chosen target (its host rules, and who may create a cloud host). */
-  machineOffered: boolean
+  /** Cloud step 1 and the host step show "Add a computer" (decision 11). */
+  isAddingComputer: boolean
+  /** Cloud step 1: name of the computer that finished linking while Add a computer is open. */
+  linkedHostLabel?: string | null
+  /** Cloud step 1 lists hosts the account can use now. */
+  hasUsableHosts: boolean
+  /** The host chosen in that list, by its name. */
+  chosenHostLabel: string | null
+  /** The organization offers a cloud host (its host rules, and who may create one). */
+  cloudOffered: boolean
   hasCloudHost: boolean
+  /** The host step: the page's host, and where its pairing (or a nearby host's pairing) is. */
+  pageHost: { name: string; isConnected: boolean; pairing: PairingView | null; pairingName?: string | null; lookupError?: boolean }
+  /** The link page: checking the code, waiting for the person, linking, failed, expired, or already used. */
+  linkPhase: 'checking' | 'confirm' | 'linking' | 'failed' | 'expired' | 'used'
   githubConnected: boolean
   /** The repository chosen in the code step, by its short name. */
   repositoryName: string | null
@@ -192,8 +217,8 @@ export interface Footer {
   hint: string
   primaryLabel: string
   primaryEnabled: boolean
-  /** The quiet action beside the primary: Skip, or on the cloud ready state, Invite your team; null shows none. */
-  secondary: 'skip' | 'invite' | null
+  /** The quiet action beside the primary: Skip, Cancel on the link page, or on the cloud ready state, Invite your team; null shows none. */
+  secondary: 'skip' | 'cancel' | 'invite' | null
 }
 
 function startLabel(project: string | null): string {
@@ -209,11 +234,57 @@ function setupFooter(facts: FooterFacts, ready: boolean): Footer {
 }
 
 function machineFooter(facts: FooterFacts, ready: boolean): Footer {
-  if (!facts.machineOffered) return { hint: 'An owner of your organization chooses where agents run.', primaryLabel: 'Continue', primaryEnabled: false, secondary: 'skip' }
-  if (facts.machineTarget === 'own') {
-    return { hint: 'It links while you finish.', primaryLabel: 'Continue', primaryEnabled: ready, secondary: 'skip' }
+  if (facts.isAddingComputer) {
+    return facts.linkedHostLabel
+      ? { hint: 'Linked and ready.', primaryLabel: `Use ${facts.linkedHostLabel}`, primaryEnabled: ready, secondary: 'skip' }
+      : { hint: 'You can continue while it installs.', primaryLabel: 'Continue', primaryEnabled: ready, secondary: 'skip' }
   }
+  if (facts.hasUsableHosts) {
+    return facts.chosenHostLabel
+      ? { hint: 'You can add more hosts later.', primaryLabel: `Use ${facts.chosenHostLabel}`, primaryEnabled: ready, secondary: 'skip' }
+      : { hint: 'Choose where your agents run.', primaryLabel: 'Continue', primaryEnabled: false, secondary: 'skip' }
+  }
+  if (!facts.cloudOffered) return { hint: 'Your organization has no cloud host. Add a computer.', primaryLabel: 'Continue', primaryEnabled: false, secondary: 'skip' }
   return { hint: 'It starts while you finish.', primaryLabel: facts.hasCloudHost ? 'Continue' : 'Create cloud host', primaryEnabled: ready, secondary: 'skip' }
+}
+
+function accountFooter(facts: FooterFacts, ready: boolean): Footer {
+  return facts.choice === 'account'
+    ? { hint: 'Your hosts are there.', primaryLabel: 'Continue to app.solus.sh', primaryEnabled: ready, secondary: 'skip' }
+    : { hint: 'You can sign in later in Settings.', primaryLabel: 'Continue', primaryEnabled: ready, secondary: 'skip' }
+}
+
+/** The host step follows the pairing views of `hostOnboardingStore`, in the order of everywhere else. */
+function hostFooter(facts: FooterFacts, ready: boolean): Footer {
+  const { name, isConnected, pairing, pairingName, lookupError } = facts.pageHost
+  // An active pairing panel owns the footer even when the page's own host is already connected (pairing a nearby computer).
+  if (pairing) {
+    const targetName = pairingName ?? name
+    const secondary = isConnected ? 'cancel' : 'skip'
+    switch (pairing) {
+      case 'connecting':
+        return { hint: `Connecting to ${targetName}…`, primaryLabel: 'Pair', primaryEnabled: false, secondary }
+      case 'fallback':
+        return { hint: `The code is on ${targetName}.`, primaryLabel: 'Pair', primaryEnabled: ready, secondary }
+      case 'ssh-target':
+      case 'ssh-password':
+        return { hint: 'A password goes only over an encrypted connection.', primaryLabel: 'Connect over SSH', primaryEnabled: ready, secondary }
+      case 'error':
+        return { hint: `Check that ${targetName} is on.`, primaryLabel: 'Try again', primaryEnabled: ready, secondary }
+    }
+  }
+  if (isConnected || facts.isAddingComputer) return { hint: 'You can add more hosts later.', primaryLabel: 'Continue', primaryEnabled: ready && isConnected, secondary: 'skip' }
+  if (lookupError) return { hint: `Check that ${name} is on.`, primaryLabel: 'Try again', primaryEnabled: ready, secondary: 'skip' }
+  return { hint: `Connecting to ${name}…`, primaryLabel: 'Pair', primaryEnabled: false, secondary: 'skip' }
+}
+
+function linkFooter(facts: FooterFacts, ready: boolean): Footer {
+  if (facts.linkPhase === 'checking') return { hint: 'Checking the link code…', primaryLabel: 'Link this computer', primaryEnabled: false, secondary: 'cancel' }
+  if (facts.linkPhase === 'linking') return { hint: 'Linking this computer…', primaryLabel: 'Link this computer', primaryEnabled: false, secondary: null }
+  if (facts.linkPhase === 'expired') return { hint: 'Get a new code on Solus Cloud.', primaryLabel: 'Link this computer', primaryEnabled: false, secondary: 'cancel' }
+  if (facts.linkPhase === 'used') return { hint: 'This link code was already used.', primaryLabel: 'Link this computer', primaryEnabled: false, secondary: 'cancel' }
+  if (facts.linkPhase === 'failed') return { hint: 'Nothing was linked.', primaryLabel: 'Try again', primaryEnabled: ready, secondary: 'cancel' }
+  return { hint: 'Solus links only when you click Link.', primaryLabel: 'Link this computer', primaryEnabled: ready, secondary: 'cancel' }
 }
 
 function codeFooter(facts: FooterFacts, ready: boolean): Footer {
@@ -230,6 +301,12 @@ export function footerFor(step: OnboardingStep | null, facts: FooterFacts): Foot
       return { hint: 'Your agents are waiting.', primaryLabel: startLabel(facts.repositoryName), primaryEnabled: ready, secondary: 'invite' }
     case 'setup':
       return setupFooter(facts, ready)
+    case 'account':
+      return accountFooter(facts, ready)
+    case 'host':
+      return hostFooter(facts, ready)
+    case 'link':
+      return linkFooter(facts, ready)
     case 'agents':
       return {
         hint: facts.pendingAgent ? `${facts.pendingAgent} can finish later.` : 'One agent is enough.',
@@ -247,9 +324,7 @@ export function footerFor(step: OnboardingStep | null, facts: FooterFacts): Foot
         secondary: 'skip',
       }
     case 'phone':
-      return { hint: 'Sign in later to use it anywhere.', primaryLabel: startLabel(facts.landingProject), primaryEnabled: ready, secondary: 'skip' }
-    case 'reach':
-      return { hint: 'Link any time in Settings.', primaryLabel: startLabel(facts.landingProject), primaryEnabled: ready, secondary: 'skip' }
+      return { hint: 'You can pair it any time in Settings.', primaryLabel: startLabel(facts.landingProject), primaryEnabled: ready, secondary: 'skip' }
     case 'machine':
       return machineFooter(facts, ready)
     case 'code':
@@ -257,28 +332,6 @@ export function footerFor(step: OnboardingStep | null, facts: FooterFacts): Foot
   }
 }
 
-// ── Reach it from anywhere ────────────────────────────────────────────────────
-
-export interface ReachRows {
-  link: { checked: boolean; disabled: boolean }
-  share: { disabled: boolean; detail: string }
-}
-
-/**
- * Link this Mac is off unless the host says it is linked: onboarding never
- * links on its own (decision 4). Sharing with the organization needs the link,
- * so it is disabled until the link is on.
- */
-export function reachRows(input: { linked: boolean | undefined; busy: boolean; signedIn: boolean }): ReachRows {
-  const linked = input.linked === true
-  return {
-    link: { checked: linked, disabled: input.busy || !input.signedIn },
-    share: {
-      disabled: !linked || input.busy,
-      detail: linked ? 'Members of the organization can run agents on it' : 'Link this Mac first.',
-    },
-  }
-}
 
 // ── Projects from agent history ───────────────────────────────────────────────
 

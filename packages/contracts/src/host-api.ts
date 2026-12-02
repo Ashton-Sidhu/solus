@@ -1890,6 +1890,8 @@ export interface NativeSolusAPI {
   requestWorkspace(request: import('./app-shortcuts').AppWindowWorkspaceRequest): void
   /** In the workspace window: what an app window asked of it. */
   onWorkspaceRequest(callback: (request: import('./app-shortcuts').AppWindowWorkspaceRequest) => void): () => void
+  /** In the workspace window: the link page a `solus://link` asked for before the window could take it; null when none waits. */
+  takeLinkComputerRequest(): Promise<import('./app-shortcuts').LinkComputerRequest | null>
   /** From an app window: whether the active version of its app has a menu-bar page, and its size (docs/plans/app-desktop-capabilities.md §9). */
   setAppMenuBarPage(page: import('./apps').AppMenuBarPage | null): void
   /** From an app window: the app's own icon as a PNG, for its menu-bar item. */

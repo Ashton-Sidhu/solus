@@ -4,27 +4,17 @@
    * decision 3). The account is preselected; while the browser sign-in runs the
    * step offers the page again and the way out to This Mac only.
    */
-  import { tick } from "svelte";
   import { ArrowUpRight as ExternalIcon } from "@lucide/svelte";
   import { Button } from "../ui/button";
   import ChoiceRow from "./ChoiceRow.svelte";
   import { onboardingStore as store } from "./onboarding.store.svelte";
-  import { radioArrowKey } from "./lib/radio-keys";
+  import { handleRadioGroupKeydown } from "./lib/radio-keys";
   import type { SetupChoice } from "./lib/onboarding-model";
 
   let { machineNoun }: { machineNoun: string } = $props();
 
   const CHOICES: SetupChoice[] = ["account", "local"];
   let group = $state<HTMLDivElement | null>(null);
-
-  async function onGroupKeydown(event: KeyboardEvent) {
-    const next = radioArrowKey(event.key, CHOICES, store.choice);
-    if (!next) return;
-    event.preventDefault();
-    store.chooseSetup(next);
-    await tick();
-    group?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
-  }
 </script>
 
 {#if store.signingIn}
@@ -41,10 +31,10 @@
     </button>
   </div>
 {:else}
-  <div bind:this={group} role="radiogroup" aria-label="Where your setup lives" tabindex="-1" onkeydown={onGroupKeydown}>
+  <div bind:this={group} role="radiogroup" aria-label="Where your setup lives" tabindex="-1" onkeydown={(event) => void handleRadioGroupKeydown(event, CHOICES, store.choice, (next) => store.chooseSetup(next), group)}>
     <ChoiceRow
       title="Your Solus Cloud account"
-      detail="Saved to your account and synced to every machine, the web and your phone. Cloud hosts can use your agent sign-ins."
+      detail="Your settings and connections sync to every machine, the web and your phone. Agent sign-ins stay on each machine."
       isChosen={store.choice === "account"}
       onchoose={() => store.chooseSetup("account")}
     />

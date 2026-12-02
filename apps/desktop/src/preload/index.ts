@@ -165,6 +165,7 @@ const nativeApi: NativeSolusAPI = {
   onAppShortcutOffer: channelFanOut<[offer: AppShortcutOffer]>('solus:app-shortcut-offer'),
   requestWorkspace: (request: AppWindowWorkspaceRequest) => ipcRenderer.send('solus:app-window-workspace-request', request),
   onWorkspaceRequest: channelFanOut<[request: AppWindowWorkspaceRequest]>('solus:workspace-request'),
+  takeLinkComputerRequest: () => ipcRenderer.invoke('solus:take-link-computer-request'),
   onAppShortcutsChanged: channelFanOut<[]>('solus:app-shortcuts-changed'),
   setAppMenuBarPage: (page: { width: number; height: number } | null) => ipcRenderer.send('solus:app-menu-bar-page', page),
   setAppWindowIcon: (png: Uint8Array) => ipcRenderer.send('solus:app-window-icon', png),
