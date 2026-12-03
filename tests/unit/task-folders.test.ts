@@ -531,6 +531,26 @@ describe('the restore of a task folder', () => {
     expect(worktreeCountOf(web)).toBe(2)
   }, LONG)
 
+  test('a deleted worktree and local branch come back from the push remote', async () => {
+    const { shop, web } = shopAt('restore-published')
+    const taskFolder = await createFor(shop, [shop], { branch: 'restore-published-work' })
+    const webInTask = join(taskFolder.root, 'web')
+    const bare = folder('restore-published', 'publish.git')
+    git(bare, 'init', '--bare', '-b', 'main')
+    git(web, 'remote', 'add', 'publish', bare)
+    git(web, 'config', 'remote.pushDefault', 'publish')
+    const work = commit(webInTask, 'work.txt', 'published work of the session')
+    git(webInTask, 'push', 'publish', 'restore-published-work')
+    git(web, 'worktree', 'remove', webInTask)
+    git(web, 'branch', '-D', 'restore-published-work')
+
+    await asHost(() => taskFolders.restoreTaskFolder(taskFolder))
+
+    expect(branchOf(webInTask)).toBe('restore-published-work')
+    expect(headOf(webInTask)).toBe(work)
+    expect(git(webInTask, 'rev-parse', '--symbolic-full-name', '@{upstream}')).toBe('refs/remotes/publish/restore-published-work')
+  }, LONG)
+
   test('a checkout at the place of a worktree that is not a worktree of its repository is an error, and stays', async () => {
     const { shop, web } = shopAt('restore-foreign')
     const taskFolder = await createFor(shop, [shop], { branch: 'foreign-work' })

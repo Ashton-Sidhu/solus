@@ -16,6 +16,7 @@ import { generatedWorktreeBranchName, initialWorktreeBranchName, temporaryWorktr
 import { captureWorktreeBranchNaming, capturedWorktreeBranchNamer, resolveWorktreeBranchNamer } from './worktree-branch-name'
 import { worktreePathFor } from './worktree-path'
 import { worktreeIncludedPaths } from './worktree-include'
+import { findPublishedWorktreeRef } from './worktree-recovery'
 
 const log = createLogger('WorktreeManager', 'worktree-manager.ts')
 
@@ -844,7 +845,7 @@ export async function restoreWorktree(worktreePath: string): Promise<GitCheckout
 /** Make a Solus worktree again after its folder was deleted, so the session's
  *  next turn starts instead of failing. A branch that still exists comes back
  *  with its commits. A deleted branch that was pushed comes back from its
- *  cached `origin` tip and tracks it. Otherwise it is made again from the
+ *  selected remote-tracking tip and tracks it. Otherwise it is made again from the
  *  branch the project folder is on now, the cached remote default branch, or
  *  a detached HEAD; its earlier commits are not restored. The error names the
  *  branch and path, not git's output, which goes to the log. */
@@ -864,26 +865,29 @@ export async function recreateMissingWorktree(checkout: GitCheckout): Promise<Gi
  * not inside its repository.
  */
 export async function checkOutMissingWorktree(repoRoot: string, branch: string, worktreePath: string): Promise<void> {
-  const gitOrFail = (args: string[]) => runAsync('git', args, repoRoot).catch((error: Error) => {
+  const recreateFailed = (error: Error): never => {
     log.error('worktree_recreate_failed', { worktreePath, branch, error: error.message })
     throw new Error(`Could not recreate the worktree for branch '${branch}' at ${worktreePath}.`)
-  })
+  }
+  const gitOrFail = (args: string[]) => runAsync('git', args, repoRoot).catch(recreateFailed)
   const refExists = (ref: string) => runAsync('git', ['show-ref', '--verify', '--quiet', ref], repoRoot)
     .then(() => true, () => false)
   await gitOrFail(['worktree', 'prune'])
   let baseRef: string | null = null
   if (await refExists(`refs/heads/${branch}`)) {
     await gitOrFail(['worktree', 'add', worktreePath, branch])
-  } else if (await refExists(`refs/remotes/origin/${branch}`)) {
-    baseRef = `refs/remotes/origin/${branch}`
-    await gitOrFail(['worktree', 'add', '--track', '-b', branch, worktreePath, baseRef])
   } else {
-    const currentBranch = await getWorkingBranch(repoRoot)
-    const remoteDefault = currentBranch
-      ? null
-      : await runAsync('git', ['symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD'], repoRoot).catch(() => null)
-    baseRef = currentBranch ? `refs/heads/${currentBranch}` : remoteDefault || 'HEAD'
-    await gitOrFail(['worktree', 'add', '--no-track', '-b', branch, worktreePath, baseRef])
+    baseRef = await findPublishedWorktreeRef(repoRoot, branch).catch(recreateFailed)
+    if (baseRef) {
+      await gitOrFail(['worktree', 'add', '--track', '-b', branch, worktreePath, baseRef])
+    } else {
+      const currentBranch = await getWorkingBranch(repoRoot)
+      const remoteDefault = currentBranch
+        ? null
+        : await runAsync('git', ['symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD'], repoRoot).catch(() => null)
+      baseRef = currentBranch ? `refs/heads/${currentBranch}` : remoteDefault || 'HEAD'
+      await gitOrFail(['worktree', 'add', '--no-track', '-b', branch, worktreePath, baseRef])
+    }
   }
   log.info('worktree_recreated', { worktreePath, branch, baseRef })
 }
