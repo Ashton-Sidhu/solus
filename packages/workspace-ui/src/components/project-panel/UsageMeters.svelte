@@ -24,11 +24,11 @@
   const agent = getAgentContext();
   const workspace = getWorkspaceContext();
   const view = $derived(workspace.tabs[sourceId] ? conversationViewStates(workspace).forTab(sourceId) : null);
-  let draftGroupsExpanded = $state(true);
-  const groupsExpanded = $derived(view?.usageGroupsExpanded ?? draftGroupsExpanded);
-  function toggleGroups() {
-    if (view) view.usageGroupsExpanded = !groupsExpanded;
-    else draftGroupsExpanded = !groupsExpanded;
+  let draftClaudeAndGptQuotaExpanded = $state(false);
+  const claudeAndGptQuotaExpanded = $derived(view?.claudeAndGptQuotaExpanded ?? draftClaudeAndGptQuotaExpanded);
+  function toggleClaudeAndGptQuota() {
+    if (view) view.claudeAndGptQuotaExpanded = !claudeAndGptQuotaExpanded;
+    else draftClaudeAndGptQuotaExpanded = !claudeAndGptQuotaExpanded;
   }
   let now = $state(Date.now());
   // A tab may name a host that was deleted; it has no quota to show.
@@ -122,27 +122,22 @@
           {#if row.groups.checkedAt}
             <p class="pb-1 text-chrome-dense text-(--solus-text-tertiary)">Last known limits · {row.groups.checkedAt}</p>
           {/if}
-          {#if row.groups.selected}
-            <div class="text-chrome-dense font-medium text-(--solus-text-secondary)">{row.groups.selected.label}</div>
-            {@render windowMeters(row.groups.selected.meters)}
-          {/if}
-          {#if row.groups.other.length > 0}
+          {#each row.groups.visible as group (group.id)}
+            <div class="text-chrome-dense font-medium text-(--solus-text-secondary)">{group.label}</div>
+            {@render windowMeters(group.meters)}
+          {/each}
+          {#if row.groups.claudeAndGpt}
             <button
               type="button"
-              aria-expanded={groupsExpanded}
-              onclick={toggleGroups}
+              aria-expanded={claudeAndGptQuotaExpanded}
+              onclick={toggleClaudeAndGptQuota}
               class="-ml-1 flex min-h-6 items-center gap-1 rounded-sm px-1 text-chrome-dense text-(--solus-text-secondary) hover:bg-(--solus-surface-hover) focus-visible:outline focus-visible:outline-(--solus-accent)"
             >
-              <ChevronRightIcon size={12} class={groupsExpanded ? "rotate-90" : ""} />
-              {row.groups.selected ? "Other model groups" : "View quota groups"}
+              <ChevronRightIcon size={12} class={claudeAndGptQuotaExpanded ? "rotate-90" : ""} />
+              {row.groups.claudeAndGpt.label}
             </button>
-            {#if groupsExpanded}
-              <div class="mt-1 border-t border-(--solus-surface-hover) pt-1">
-                {#each row.groups.other as group (group.id)}
-                  <div class="text-chrome-dense font-medium text-(--solus-text-secondary)">{group.label}</div>
-                  {@render windowMeters(group.meters)}
-                {/each}
-              </div>
+            {#if claudeAndGptQuotaExpanded}
+              {@render windowMeters(row.groups.claudeAndGpt.meters)}
             {/if}
           {/if}
         </div>

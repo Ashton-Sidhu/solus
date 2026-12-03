@@ -39,8 +39,8 @@ export class ConversationViewState {
   /** The Git card of the project panel shows each repository of the session,
    *  not only the first ones: the person opened "Show N more". */
   gitRepositoriesExpanded = $state(false)
-  /** The Environment panel shows all model groups by default. */
-  usageGroupsExpanded = $state(true)
+  /** Whether the person opened the Claude and GPT quota in the Environment panel. */
+  claudeAndGptQuotaExpanded = $state(false)
   readonly virtualizer = new TranscriptVirtualizer(
     () => this.position === null,
     () => [this.mcpApps.pipTurnKey, pictureInPictureVideoTurnKey()].filter((key) => key !== null),

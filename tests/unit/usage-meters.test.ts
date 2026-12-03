@@ -21,24 +21,38 @@ function limits(id: string, overrides: Partial<AgentUsageLimits> = {}): AgentUsa
 }
 
 describe('providerUsage', () => {
-  test('shows the selected Antigravity quota group and keeps other groups separate', () => {
+  test('keeps Gemini quota visible when a Claude or GPT model is selected', () => {
     const snapshots = { antigravity: limits('antigravity', {
       fiveHour: null,
       weekly: null,
       modelGroups: [
         { id: 'gemini', label: 'Gemini', fiveHour: { usedPercent: 25, resetsAt: null, resetsLabel: null }, weekly: null },
         { id: '3p', label: 'Claude & GPT', fiveHour: null, weekly: { usedPercent: 100, resetsAt: NOW + 3_600_000, resetsLabel: null } },
-        { id: 'gemini-carbon', label: 'Gemini Carbon', fiveHour: null, weekly: null },
+        { id: 'gemini-carbon', label: 'Gemini Carbon', fiveHour: { usedPercent: 60, resetsAt: null, resetsLabel: null }, weekly: null },
       ],
     }) }
-    const [row] = providerUsage([agent('antigravity')], snapshots, NOW, 'gemini-4-neon')
-    expect(row.groups?.selected?.meters[0]?.remainingPercent).toBe(75)
-    expect(row.groups?.other[0]?.meters[0]).toMatchObject({ remainingPercent: 0, resetPhrase: 'resets in 1h' })
+    for (const modelId of [null, 'claude-opus', 'gpt-oss']) {
+      const [row] = providerUsage([agent('antigravity')], snapshots, NOW, modelId)
+      expect(row.groups?.visible.map((group) => group.id)).toEqual(['gemini', 'gemini-carbon'])
+      expect(row.groups?.visible[0]?.meters[0]?.remainingPercent).toBe(75)
+      expect(row.groups?.claudeAndGpt?.id).toBe('3p')
+      expect(row.groups?.claudeAndGpt?.meters[0]).toMatchObject({ remainingPercent: 0, resetPhrase: 'resets in 1h' })
+    }
 
-    const [unmatched] = providerUsage([agent('antigravity')], snapshots, NOW, 'gemini-4-carbon', true)
-    expect(unmatched.groups?.selected).toBeNull()
-    expect(unmatched.groups?.other).toHaveLength(2)
-    expect(unmatched.groups?.checkedAt).toBeTruthy()
+    const [disconnected] = providerUsage([agent('antigravity')], snapshots, NOW, 'gemini-4-carbon', true)
+    expect(disconnected.groups?.visible.map((group) => group.id)).toEqual(['gemini-carbon', 'gemini'])
+    expect(disconnected.groups?.checkedAt).toBeTruthy()
+  })
+
+  test('keeps Claude and GPT quota in the disclosure when it is the only group', () => {
+    const snapshots = { antigravity: limits('antigravity', {
+      fiveHour: null,
+      weekly: null,
+      modelGroups: [{ id: '3p', label: 'Claude & GPT', fiveHour: { usedPercent: 25, resetsAt: null, resetsLabel: null }, weekly: null }],
+    }) }
+    const [row] = providerUsage([agent('antigravity')], snapshots, NOW, 'claude-opus')
+    expect(row.groups?.visible).toEqual([])
+    expect(row.groups?.claudeAndGpt?.meters[0]?.remainingPercent).toBe(75)
   })
 
   test('drops Antigravity when its quota groups have no values', () => {

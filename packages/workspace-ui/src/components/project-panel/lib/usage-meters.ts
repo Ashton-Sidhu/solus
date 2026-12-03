@@ -19,7 +19,7 @@ export interface ProviderUsage {
   label: string
   stale: boolean
   meters: UsageMeter[]
-  groups?: { selected: UsageMeterGroup | null; other: UsageMeterGroup[]; checkedAt: string | null }
+  groups?: { visible: UsageMeterGroup[]; claudeAndGpt: UsageMeterGroup | null; checkedAt: string | null }
 }
 
 interface UsageMeterGroup {
@@ -130,17 +130,15 @@ function meter(key: UsageMeter['key'], label: string, window: UsageWindow | null
   return { key, label, remainingPercent, tone: toneFor(remainingPercent), resetPhrase: resetPhrase(window, now) }
 }
 
-function modelQuotaGroup(modelId: string | null): string | undefined {
-  if (!modelId) return undefined
-  if (/^(claude|gpt)-/.test(modelId)) return '3p'
-  if (!modelId.startsWith('gemini-')) return undefined
+function geminiQuotaGroup(modelId: string | null): string | undefined {
+  if (!modelId?.startsWith('gemini-')) return undefined
   if (modelId.includes('-argon')) return 'gemini-argon'
   if (modelId.includes('-carbon')) return 'gemini-carbon'
   return 'gemini'
 }
 
 function groupedMeters(groups: AgentUsageModelGroup[], modelId: string | null, now: number, checkedAt: string | null): NonNullable<ProviderUsage['groups']> | null {
-  const groupId = modelQuotaGroup(modelId)
+  const groupId = geminiQuotaGroup(modelId)
   const rows = groups.map((group) => ({
     id: group.id,
     label: group.label,
@@ -150,8 +148,11 @@ function groupedMeters(groups: AgentUsageModelGroup[], modelId: string | null, n
     ].filter((entry): entry is UsageMeter => entry !== null),
   })).filter((row) => row.meters.length > 0)
   if (rows.length === 0) return null
-  const selected = rows.length === 1 ? rows[0]! : rows.find((row) => row.id === groupId) ?? null
-  return { selected, other: rows.filter((row) => row !== selected), checkedAt }
+  const claudeAndGpt = rows.find((row) => row.id === '3p') ?? null
+  const selected = rows.find((row) => row.id === groupId)
+  const visible = rows.filter((row) => row !== claudeAndGpt && row !== selected)
+  if (selected) visible.unshift(selected)
+  return { visible, claudeAndGpt, checkedAt }
 }
 
 /** A host's primary snapshot by provider (prefers the built-in instance over extra custom instances). */
