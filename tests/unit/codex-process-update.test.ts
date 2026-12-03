@@ -67,3 +67,28 @@ test('a failed startup restores the previous selection before unblocking new req
   expect(client.versions).toEqual(['0.172.0', null])
   expect(client.barrier).toBeNull()
 })
+
+test.each([false, true])('an in-place update stops the running binary before replacement (npm fails: %s)', async (fails) => {
+  const steps: string[] = []
+  const client = new class extends TestClient {
+    override async stopForUpdate() {
+      expect(this.barrier).not.toBeNull()
+      steps.push('stop')
+    }
+  }()
+  const update = new CodexProcessUpdate(() => [client], () => false)
+  const operation = update.activate({
+    inPlace: true,
+    version: '0.172.0',
+    select: async () => {
+      steps.push('replace')
+      if (fails) throw new Error('npm failed')
+    },
+    progress: () => {},
+  })
+  if (fails) await expect(operation).rejects.toThrow('npm failed')
+  else await operation
+  expect(steps).toEqual(['stop', 'replace'])
+  expect(client.versions).toEqual([fails ? null : '0.172.0'])
+  expect(client.barrier).toBeNull()
+})

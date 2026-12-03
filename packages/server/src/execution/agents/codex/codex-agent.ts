@@ -168,7 +168,7 @@ export class CodexAppServerClient extends EventEmitter {
     }
   }
 
-  private async stopForUpdate(): Promise<void> {
+  async stopForUpdate(): Promise<void> {
     const proc = this.proc
     if (!proc) return
     this.stopped = true

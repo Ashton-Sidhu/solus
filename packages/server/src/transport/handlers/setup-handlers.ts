@@ -389,7 +389,7 @@ export function registerSetupHandlers(server: SolusServer, deps: SetupHandlerDep
         emitStatus({ step, status: 'running' })
         emitLog({ step, line: selectedInstallation === 'existing'
           ? `Selecting the existing ${setupAgent} installation on this host.`
-          : `Downloading and verifying the native ${setupAgent} release on this host.` })
+          : `Preparing the ${setupAgent} installation on this host.` })
         await software.install(selectedInstallation)
         emitStatus({ step, status: 'done' })
         const operation = software.status?.update

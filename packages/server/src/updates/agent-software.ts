@@ -8,6 +8,7 @@ import { isAbsolute, join } from 'node:path'
 import type { SetupAgent } from '@solus/contracts/types'
 import type { ProviderInstallation, ProviderUpdateOperation, ProviderUpdateStatus } from '@solus/contracts/host-update-types'
 import { AgentExecutable, agentExecutables, findOnPath, getCliPath, hostCliEnv, startableCommand, type AgentSelection } from '../cli-env'
+import type { CodexReleaseUpdate } from '../execution/agents/codex/codex-process-update'
 import { createLogger } from '../logger'
 import { reduceCheckState } from './check-state'
 import { downloadProviderFile } from './provider-download'
@@ -24,15 +25,16 @@ export interface AgentSoftwareOptions {
   existingBinary?: () => string | null
   version?: (binary: string) => Promise<string | null>
   npmView?: (spec: string) => Promise<string | null>
+  npmInstall?: (args: string[]) => Promise<void>
   download?: (url: string, destination: string) => Promise<void>
   verify?: (binary: string, version: string) => Promise<void>
   now?: () => number
-  activate?: (update: {
-    version: string
-    select(): Promise<void>
-    restore(): Promise<void>
-    progress(phase: 'waiting' | 'switching'): void
-  }) => Promise<void>
+  activate?: (update: CodexReleaseUpdate) => Promise<void>
+}
+
+interface InstallationDiscovery {
+  status: ProviderInstallation
+  npmPrefix?: string
 }
 
 /** One agent's software on one host. Emits `changed` after its status changes. */
@@ -41,6 +43,7 @@ export class AgentSoftware extends EventEmitter {
   private readonly executable: AgentExecutable
   readonly agent: SetupAgent
   private checking: Promise<void> | null = null
+  private npmReplacing = false
   private installing: Promise<void> | null = null
   private installReply: Promise<void> | null = null
   private revision = 0
@@ -58,12 +61,12 @@ export class AgentSoftware extends EventEmitter {
   get isUpdating(): boolean { return this.installing !== null }
 
   refreshInstallation(): void {
-    this.status.installation = this.discoverInstallation()
+    this.status.installation = this.discoverInstallation().status
     this.changed()
   }
 
   check(): Promise<void> {
-    if (this.options.canCheck?.() === false) return Promise.resolve()
+    if (this.npmReplacing || this.options.canCheck?.() === false) return Promise.resolve()
     if (this.checking) return this.checking
     this.checking = this.checkOnce().finally(() => {
       this.checking = null
@@ -96,15 +99,15 @@ export class AgentSoftware extends EventEmitter {
   private get now(): number { return (this.options.now ?? Date.now)() }
   private get existingBinary(): string | null { return this.options.existingBinary ? this.options.existingBinary() : findOnPath(this.agent, getCliPath(), false) }
 
-  private discoverInstallation(): ProviderInstallation {
+  private discoverInstallation(): InstallationDiscovery {
     const source = this.adapter.source
     const path = this.executable.binary ?? this.existingBinary
-    if (!path) return { method: 'absent', managed: false, path: null, canUpdate: true, remediation: null, source, automatic: false }
+    if (!path) return { status: { method: 'absent', managed: false, path: null, canUpdate: true, remediation: null, source, automatic: false } }
     let real: string
     try { real = realpathSync(path) } catch { real = path }
-    if (this.executable.owns(real)) return { method: 'native', managed: true, path, canUpdate: true, remediation: null, source, automatic: this.options.automatic?.() === true && this.options.canCheck?.() !== false, existingPath: this.existingBinary }
-    const { method, remediation } = this.adapter.detectInstallation(path, real)
-    return { method, managed: false, path, canUpdate: false, remediation, source: method === 'npm' ? 'npm' : source, automatic: false }
+    if (this.executable.owns(real)) return { status: { method: 'native', managed: true, path, canUpdate: true, remediation: null, source, automatic: this.options.automatic?.() === true && this.options.canCheck?.() !== false, existingPath: this.existingBinary } }
+    const { method, remediation, npmPrefix } = this.adapter.detectInstallation(path, real)
+    return { status: { method, managed: false, path, canUpdate: !!npmPrefix, remediation, source: method === 'npm' ? 'npm' : source, automatic: false }, npmPrefix }
   }
 
   private async checkOnce(): Promise<void> {
@@ -113,7 +116,7 @@ export class AgentSoftware extends EventEmitter {
     const latestVersion = 'latestVersion' in previous ? previous.latestVersion : null
     this.status.check = { kind: 'checking' }
     try {
-      const installation = this.discoverInstallation()
+      const { status: installation } = this.discoverInstallation()
       this.status.installation = installation
       this.changed()
       const current = installation.path ? await (this.options.version ?? readExecutableVersion)(installation.path) : null
@@ -143,15 +146,66 @@ export class AgentSoftware extends EventEmitter {
   }
 
   private async installOnce(selection: 'native' | 'existing' | undefined, staged: () => void): Promise<void> {
-    this.options.assertInstallAllowed?.()
-    if (this.options.canInstall?.() === false) throw new Error('Agent updates are not allowed on this host now.')
-    const installation = this.discoverInstallation()
+    this.assertInstallAllowed()
+    const { status: installation, npmPrefix } = this.discoverInstallation()
     if (!selection && !installation.canUpdate) throw new Error(installation.remediation ?? 'Update this agent with its existing installer on the host.')
     if (selection === 'existing' && !this.existingBinary) throw new Error('There is no other installation on this host’s PATH.')
     if (selection === 'existing') await this.selectExisting()
-    else await this.installNative(staged)
+    else if (!selection && npmPrefix && installation.path) {
+      try { await this.installNpm(npmPrefix, installation.path, staged) }
+      finally {
+        await this.checking
+        await this.check()
+      }
+      return
+    } else await this.installNative(staged)
     await this.checking
     await this.check()
+  }
+
+  private assertInstallAllowed(): void {
+    this.options.assertInstallAllowed?.()
+    if (this.options.canInstall?.() === false) throw new Error('Agent updates are not allowed on this host now.')
+  }
+
+  private async installNpm(prefix: string, binary: string, staged: () => void): Promise<void> {
+    const root = this.executable.root
+    await mkdir(root, { recursive: true })
+    const unlock = await lockInstaller(root)
+    let version: string | null = null
+    try {
+      this.setOperation('downloading', null)
+      const targetVersion = await this.npmVersion()
+      version = targetVersion
+      const spec = `${this.adapter.npmPackage}@${targetVersion}`
+      const select = async () => {
+        this.npmReplacing = true
+        try {
+          // A version probe also opens codex.exe on Windows.
+          await this.checking
+          this.assertInstallAllowed()
+          const selected = this.discoverInstallation()
+          if (selected.npmPrefix !== prefix || selected.status.path !== binary) throw new Error('The Codex installation changed. Check for updates again.')
+          await (this.options.npmInstall ?? runNpmInstall)(['install', '--global', '--prefix', prefix, spec])
+          this.setOperation('verifying', targetVersion)
+          if (await (this.options.version ?? readExecutableVersion)(binary) !== targetVersion) {
+            throw new Error(`The Codex executable did not report version ${targetVersion} after the npm update.`)
+          }
+        } finally { this.npmReplacing = false }
+      }
+      if (this.options.activate) {
+        await this.options.activate({ inPlace: true, version: targetVersion, select, progress: (phase) => {
+          this.setOperation(phase, targetVersion)
+          if (phase === 'waiting') staged()
+        } })
+      } else await select()
+      this.setOperation('succeeded', version, `${this.adapter.label} ${version} is ready.`)
+    } catch (error) {
+      this.setOperation('failed', version, error instanceof Error ? error.message : String(error))
+      throw error
+    } finally {
+      await unlock().catch(() => { log.warn('provider_update_unlock_failed', { agent: this.agent }) })
+    }
   }
 
   private setOperation(phase: ProviderUpdateOperation['phase'], version: string | null, message: string | null = null): void {
@@ -302,6 +356,18 @@ export class AgentSoftware extends EventEmitter {
     try { return softwareVersionSchema.parse(JSON.parse(output)) }
     catch { throw new Error(`npm returned an unknown version for ${this.adapter.npmPackage}.`) }
   }
+}
+
+function runNpmInstall(args: string[]): Promise<void> {
+  const env = hostCliEnv()
+  const command = startableCommand('npm', env)
+  return new Promise((resolve, reject) => {
+    execFile(command.file, [...command.args, ...args], { env, timeout: 120_000, maxBuffer: 1024 * 1024, windowsHide: true }, (error) => {
+      if (error?.code === 'ENOENT') reject(new Error('npm is required to update this Codex installation. Restore npm on this host, then try again.'))
+      else if (error) reject(new Error('npm could not update Codex. Check access to the npm prefix and close any other processes that use this Codex installation.'))
+      else resolve()
+    })
+  })
 }
 
 async function lockInstaller(root: string): Promise<() => Promise<void>> {

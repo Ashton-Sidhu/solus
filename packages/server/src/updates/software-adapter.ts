@@ -16,7 +16,7 @@ export interface SoftwareSourceOptions {
   baseUrl?: string
   metadata?: (url: string) => Promise<string>
 }
-export interface ExternalInstallation { method: ProviderInstallation['method']; remediation: string }
+export interface ExternalInstallation { method: ProviderInstallation['method']; remediation: string | null; npmPrefix?: string }
 export interface AgentSoftwareAdapter {
   readonly agent: SetupAgent
   readonly label: string

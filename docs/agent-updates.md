@@ -13,6 +13,10 @@ the host. Each installed agent shows who updates it.
 - **Updated by Solus Cloud** means Solus Cloud updates the agent as part of
   the host image.
 
+On Windows, if Solus can verify that the selected `codex.exe` belongs to a
+global npm installation, select **Update to** to update it in place with npm.
+Solus waits for active Codex work to finish before npm replaces the executable.
+
 **Automatically update Solus-managed agents** applies to one host. On mobile,
 the switch is in the host’s environment settings. Active turns keep their
 current agent version.
