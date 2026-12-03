@@ -507,63 +507,46 @@ function PooledUsageWindowRow({
   );
 }
 
-function UsageModelGroupRow({
-  section,
-  first,
+function ModelGroupQuotaMeter({
+  window,
   displayMode,
-  onSelectAccount,
 }: {
-  readonly section: UsageModelGroupSection;
-  readonly first: boolean;
+  readonly window: UsagePoolWindow;
   readonly displayMode: UsageDisplayMode;
-  readonly onSelectAccount: (account: UsageAccountEntry) => void;
 }) {
-  const win =
-    section.windows.find((candidate) => candidate.kind === "session") ?? section.windows[0];
-  if (!win) return null;
-  const member = win.members[0];
-  const display = formatUsagePercent(win.remainingPercent, win.usedPercent, displayMode);
+  const member = window.members[0];
+  const display = formatUsagePercent(window.remainingPercent, window.usedPercent, displayMode);
   const suppressed = Boolean(member?.window.suppressedByWeekly);
-  const isSpent = win.tone === "spent" || suppressed;
-  const toneClass = paceColorClass(win.pace, suppressed);
-  const statusPrefix = suppressed ? "Blocked by weekly" : win.pace ? paceLabel(win.pace) : null;
+  const isSpent = window.tone === "spent" || suppressed;
+  const color = useBarColor(member?.account.provider ?? "antigravity", window.tone);
+  const pacePercent = displayMode === "used" ? window.paceUsedPercent : window.paceRemainingPercent;
+  const toneClass = paceColorClass(window.pace, suppressed);
+  const status = suppressed ? "Blocked by weekly limit" : window.pace ? paceLabel(window.pace) : null;
   const reset = member && (member.window.resetsAt !== null || member.window.resetsLabel) ? member.window : null;
 
   return (
-    <Pressable
-      accessibilityRole="button"
-      onPress={() => {
-        if (member) onSelectAccount(member.account);
-      }}
-      className={`flex-row items-center justify-between gap-3 py-2.5 active:opacity-70 ${
-        first ? "" : "border-t border-border-subtle"
-      }`}
-    >
-      <View className="min-w-0 flex-1 gap-0.5">
-        <Text className="text-[13px] font-t3-medium text-foreground">
-          {section.groupLabel ?? win.label}
+    <View className="gap-0.5">
+      <View className="flex-row flex-wrap items-baseline justify-between gap-x-2">
+        <Text className="text-xs font-t3-medium text-foreground">{window.label}</Text>
+        <Text className={`text-xs font-t3-medium tabular-nums ${isSpent ? "text-destructive" : "text-foreground"}`}>
+          {suppressed && displayMode === "remaining" ? `${display.formatted}% available` : `${display.formatted}${display.suffix}`}
         </Text>
-        {statusPrefix || reset ? (
-          <View className="flex-row flex-wrap items-center gap-1">
-            {statusPrefix ? <Text className={`text-xs ${toneClass}`}>{statusPrefix}</Text> : null}
-            {statusPrefix && reset ? <Text className={`text-xs ${toneClass}`}>·</Text> : null}
-            {reset ? (
-              <LiveResetText
-                resetsAt={reset.resetsAt}
-                resetsLabel={reset.resetsLabel}
-                verb={suppressed ? "reopens" : "resets"}
-                className={`text-xs ${toneClass}`}
-              />
-            ) : null}
-          </View>
-        ) : null}
       </View>
-      <Text
-        className={`text-base font-t3-semibold tabular-nums ${isSpent ? "text-destructive" : "text-foreground"}`}
-      >
-        {display.formatted}%
-      </Text>
-    </Pressable>
+      <PaceBar barPercent={display.barPercent} pacePercent={pacePercent} color={color} spent={isSpent} />
+      {status || reset ? (
+        <View className="flex-row flex-wrap items-baseline justify-between gap-x-2">
+          {status ? <Text className={`text-xs ${toneClass}`}>{status}</Text> : null}
+          {reset ? (
+            <LiveResetText
+              resetsAt={reset.resetsAt}
+              resetsLabel={reset.resetsLabel}
+              verb={suppressed ? "reopens" : "resets"}
+              className="ml-auto text-xs text-foreground-muted"
+            />
+          ) : null}
+        </View>
+      ) : null}
+    </View>
   );
 }
 
@@ -578,15 +561,24 @@ function UsageModelGroupRows({
 }) {
   return (
     <View>
-      {sections.map((section, index) => (
-        <UsageModelGroupRow
-          key={section.groupId ?? index}
-          section={section}
-          first={index === 0}
-          displayMode={displayMode}
-          onSelectAccount={onSelectAccount}
-        />
-      ))}
+      {sections.map((section, index) => {
+        const account = section.windows[0]?.members[0]?.account;
+        if (!account) return null;
+        return (
+          <Pressable
+            key={section.groupId ?? index}
+            accessibilityRole="button"
+            accessibilityHint="Show account details"
+            onPress={() => onSelectAccount(account)}
+            className={`gap-2.5 py-2.5 active:opacity-70 ${index === 0 ? "" : "border-t border-border-subtle"}`}
+          >
+            <Text className="text-[13px] font-t3-medium text-foreground">{section.groupLabel}</Text>
+            {section.windows.map((window) => (
+              <ModelGroupQuotaMeter key={window.id} window={window} displayMode={displayMode} />
+            ))}
+          </Pressable>
+        );
+      })}
     </View>
   );
 }
@@ -682,7 +674,7 @@ function MeteredHarnessBlock({
 }) {
   const windowGroups = groupUsageWindowsByModelGroup(group.windows);
   const hasModelGroups =
-    windowGroups.length > 1 && windowGroups.every((section) => section.groupLabel !== null);
+    windowGroups.length > 0 && windowGroups.every((section) => section.groupLabel !== null);
   const subscriptionAccounts = group.accounts.filter((account) => account.status === "subscription");
   const headerAccount = subscriptionAccounts.length === 1 ? subscriptionAccounts[0]! : null;
   const primaryWindow =
