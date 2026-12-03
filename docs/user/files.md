@@ -2,6 +2,8 @@
 
 Open **Files** from the project panel, or select a file link in chat to open its preview.
 
+You can browse and preview files with paths up to 4,096 characters when the host file system supports those paths. Host file permissions and operating system limits still apply.
+
 ## Copy a file or folder path
 
 Open the **Files** tree. On desktop or web, open the file or folder context menu. On mobile, touch and hold the row. Select **Copy path**.

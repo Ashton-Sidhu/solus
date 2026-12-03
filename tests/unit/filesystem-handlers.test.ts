@@ -1,4 +1,5 @@
 import { describe, expect, mock, test } from 'bun:test'
+import type { IpcContext } from '@solus/contracts/types'
 import { expandHome } from '@solus/server/files/host-path'
 
 describe('filesystem handler paths', () => {
@@ -18,6 +19,45 @@ describe('filesystem handler paths', () => {
 })
 
 describe('file pane handlers on every host', () => {
+  test('browses a deep folder and opens a file with its size through the host RPC', async () => {
+    const { DatabaseSync } = await import('./helpers/bun-sqlite')
+    mock.module('node:sqlite', () => ({ DatabaseSync }))
+    const { mkdir, mkdtemp, realpath, rm, writeFile } = await import('node:fs/promises')
+    const { tmpdir } = await import('node:os')
+    const { join, relative } = await import('node:path')
+    const { registerFilesystemHandlers } = await import('@solus/server/transport/handlers/filesystem-handlers')
+    const { INTERNAL_HANDLER_CTX, SolusServer } = await import('@solus/server/transport/server')
+    const server = new SolusServer()
+    registerFilesystemHandlers(server)
+    const sandbox = await mkdtemp(join(tmpdir(), 'solus-deep-files-'))
+    try {
+      const root = await realpath(sandbox)
+      const segment = 'directory-'.repeat(18)
+      const deep = join(root, segment, segment, segment)
+      const path = join(deep, 'notes.txt')
+      await mkdir(deep, { recursive: true })
+      await writeFile(path, 'Deep file\n')
+      expect(deep.length).toBeGreaterThan(512)
+
+      await expect(server.handle('listDirectory', [deep, true, false, root], INTERNAL_HANDLER_CTX))
+        .resolves.toMatchObject({
+          currentPath: deep,
+          entries: [{ name: 'notes.txt', path, isDir: false }],
+          error: null,
+        })
+      // SAFETY: The internal preview call uses only the session and checkout fields.
+      const ctx = { session: { sessionId: 'deep-files', workingDirectory: root, projectPath: root } } as IpcContext
+      await expect(server.handle('readProjectFile', [ctx, { path, cwd: deep }], INTERNAL_HANDLER_CTX))
+        .resolves.toMatchObject({
+          ok: true, kind: 'text', path, displayPath: 'notes.txt', contents: 'Deep file\n', size: 10,
+        })
+      await expect(server.handle('readProjectFile', [ctx, { path: relative(root, deep) }], INTERNAL_HANDLER_CTX))
+        .resolves.toMatchObject({ ok: false, isDirectory: true })
+    } finally {
+      await rm(sandbox, { recursive: true, force: true })
+    }
+  })
+
   test('the shared server registers them, so a standalone host can open and save files', async () => {
     // WHY: these lived in the desktop-only handlers. A paired headless host
     // listed the tree but failed every click and every save.
