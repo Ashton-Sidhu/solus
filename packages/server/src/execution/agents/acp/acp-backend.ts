@@ -7,14 +7,14 @@ import { readFile } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import { z } from 'zod'
 import type { ProviderHistoryPage, SessionLoadMessage } from '@solus/contracts/session-history'
-import type { AgentId, AgentMetadata, AgentSlashCommand, IpcContext, NormalizedEvent, PermissionMode, PermissionOption, PlanDescriptor, PluginCommandsResult, PromptOptions } from '@solus/contracts/types'
+import type { AgentId, AgentMetadata, AgentSlashCommand, IpcContext, NormalizedEvent, PermissionOption, PlanDescriptor, PluginCommandsResult, PromptOptions } from '@solus/contracts/types'
 import type { TurnSeat } from '../../seats/seat-manager'
 import { providerModelsFor } from '@solus/contracts/types'
 import { createLogger } from '../../../logger'
 import { resolveHomePath } from '../../../platform/paths'
 import { indexSessionMessages } from '../../../db/session-indexer'
 import { BaseAgentBackend } from '../base-backend'
-import { enabledAgentTools, type AgentTool } from '../tools/agent-tool'
+import { enabledAgentTools } from '../tools/agent-tool'
 import { bindRunTools, type RunToolAccess } from '../tools/agent-tool-endpoint'
 import { listedToolNamesKey } from '../tools/deferred-tool-proxy'
 import type { AgentBackend, PermissionResponder, ProviderPageRequest, RunHandle } from '../agent-backend'
@@ -38,7 +38,6 @@ import {
   configOptionSchema,
   sessionSetupResultSchema,
   sessionUpdateSchema,
-  type AcpConfigOption,
   type AcpSessionSetupResult,
   type AcpInitializeResult,
   type AcpPermissionRequest,
@@ -51,6 +50,7 @@ import { AcpAgentWork } from './acp-agent-work'
 import { AcpBackgroundCommands, type DetachedCommandUpdate } from './acp-background-commands'
 import { AcpPrompt } from './acp-prompt'
 import type { AcpAgent, AcpAgentLaunch } from './acp-agent'
+import type { ActiveTurn, LiveSession, PendingAnswer } from './acp-session-state'
 import { AcpThreadPlaces } from './acp-thread-places'
 import { buildHandoff, composeHandoffSeed } from '../session-handoff'
 import { mcpElicitResult, mcpElicitationResponse, normalizeMcpElicitationRequest } from '../codex/codex-permissions'
@@ -77,50 +77,6 @@ export interface AcpBackendOptions {
   /** Adds a session's new messages to the host's session search; the host's index by default. */
   indexMessages?: (threadId: string, messages: SessionLoadMessage[]) => void
 }
-
-interface ActiveTurn {
-  handle: RunHandle
-  permissionMode: PermissionMode
-  unattended: boolean
-  readableRoots: string[]
-  toolsByName: ReadonlyMap<string, AgentTool>
-  normalizer: AcpTurnNormalizer
-  history: TurnHistory
-  prompt: AcpPrompt
-  releasedCommands: Set<string>
-}
-
-interface LiveSession {
-  key: string
-  workspaceKey?: string
-  /** The Solus thread: the id of the agent session that started it. */
-  threadId: string | null
-  /** The agent session in this connection's place, which every ACP message names. */
-  agentSessionId: string | null
-  child: ChildProcess
-  connection: AcpConnection
-  configOptions: AcpConfigOption[]
-  steersWithPrompt: boolean
-  turn: ActiveTurn | null
-  idleTimer: ReturnType<typeof setTimeout> | null
-  /** Enabled tool names published in `tools/list` when this connection opened. */
-  toolsKey: string
-  acceptsTools: boolean
-  /** MCP server slugs whose instructions this connection has already received. */
-  announcedIntegrations: Set<string>
-  /** Set once the session is open: an update before that is a replay of its history. */
-  isOpen: boolean
-  /** What the agent did with no turn, until the turn that wakes the session takes it. */
-  agentWork: AcpAgentWork
-  /** The agent left work running that replies later (a daemon schedule): the connection does not close when idle. */
-  keepsWorking: boolean
-  commands: AcpBackgroundCommands
-}
-
-/** A request waiting on a person: a choice among the agent's options, or a form's answers by field. Null finishes it as cancelled. */
-type PendingAnswer =
-  | { kind: 'permission' | 'question'; threadId: string; toolName: string; options: AcpPermissionRequest['options']; finish(optionId: string | null): void }
-  | { kind: 'form'; threadId: string; toolName: string; finish(answers: Record<string, string> | null): void }
 
 const STOP_MESSAGES = {
   max_tokens: 'The agent reached its output limit, so the answer may be cut short.',
@@ -297,11 +253,14 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
     const outcome = this.agent.watchTurnOutcome?.(request, live.agentSessionId!)
     // The turn is registered first: the agent's updates for the prompt can arrive at once.
     live.turn = turn
-    const providerPrompt = this.promptWithContext(live, turn, request, tools !== null)
+    const signal = handle.abortController.signal
     const stopReason = await turn.normalizer.followChildTranscripts(
-      handle.abortController.signal,
+      signal,
       async () => {
-        turn.prompt.send(providerPrompt, request.imageAttachments)
+        if (live.waitForMcp) await live.waitForMcp(signal)
+        if (signal.aborted) return 'cancelled'
+        live.waitForMcp = undefined
+        turn.prompt.send(this.promptWithContext(live, turn, request, tools !== null), request.imageAttachments)
         const reason = await turn.prompt.follow().finally(() => this.permissions.clearPendingForSession(threadId))
         if (reason !== 'end_turn' || request.persistence !== 'session' ||
           !live.commands.holds(turn.normalizer, turn.releasedCommands) || outcome?.(reason)) return reason
@@ -542,6 +501,9 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
   private spawnLive(launch: AcpAgentLaunch, cwd: string): LiveSession {
     const temp = launch.tempRoot ? allocatePrivateTemp(launch.tempRoot, this.sweptTempRoots) : null
     const env = temp ? { ...launch.env, TMPDIR: temp, TEMP: temp, TMP: temp } : launch.env
+    const startedAt = Date.now()
+    const waitForMcp = launch.waitForMcp
+    const disconnected = waitForMcp ? new AbortController() : undefined
     let child: ChildProcess
     try {
       child = this.spawnAgent(launch.file, launch.args, { cwd, env })
@@ -561,13 +523,17 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
     }
     const live: LiveSession = {
       key: launch.connectionKey, workspaceKey: launch.workspaceKey, threadId: null, agentSessionId: null, child, connection: null!, configOptions: [], steersWithPrompt: false, turn: null, idleTimer: null,
+      waitForMcp: waitForMcp && disconnected && ((signal) => waitForMcp(startedAt, AbortSignal.any([signal, disconnected.signal]))),
       toolsKey: '', acceptsTools: false, announcedIntegrations: new Set(), isOpen: false, agentWork: new AcpAgentWork(), keepsWorking: false, commands: new AcpBackgroundCommands(this.agent.isBackgroundCommand),
     }
     live.connection = new AcpConnection({ stdin: child.stdin!, stdout: child.stdout!, stderr: child.stderr }, {
       onNotification: (method, params) => this.onNotification(live, method, params),
       onRequest: (method, params) => this.onAgentRequest(live, method, params),
       onStderrLine: (line) => log.debug('acp_agent_stderr', { provider: this.id, line: line.slice(0, 500) }),
-      onClose: () => this.onClosed(live),
+      onClose: () => {
+        disconnected?.abort()
+        this.onClosed(live)
+      },
     })
     child.once('error', (error) => live.connection.close(`The ${this.agent.label} agent could not start: ${error.message}`))
     child.once('exit', (code, signal) => live.connection.close(`The ${this.agent.label} agent exited (${signal ?? `code ${code}`}).${stderrSummary(live.connection.recentStderr)}`))

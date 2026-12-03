@@ -33,6 +33,7 @@ import { AcpRequestError } from './acp-connection'
 import type { AcpInitializeResult, AcpToolCall } from './acp-protocol'
 import type { AcpPlanTool, AcpStepsTool, AcpToolPresentation } from './acp-turn-normalizer'
 import { TOOL_CALL, TOOL_SEARCH } from '../tools/deferred-tool-proxy'
+import { waitForAntigravityMcp } from './antigravity-mcp-readiness'
 import { antigravityChildCalls } from './antigravity-children'
 import { readAntigravityUsageLimits } from './antigravity-usage'
 import { antigravitySessionOfFile, exportAntigravitySession } from './antigravity-session-files'
@@ -261,6 +262,7 @@ export const antigravityAgent: AcpAgent = {
       authMethod: auth.method,
       tempRoot,
       place: profile,
+      waitForMcp: (startedAt, signal) => waitForAntigravityMcp(profile, startedAt, signal),
     }
   },
 }

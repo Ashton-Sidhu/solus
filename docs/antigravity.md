@@ -43,6 +43,7 @@ On a shared host, each member signs in with their own account in Settings → Pr
 - You can switch an open Claude or Codex session to Antigravity, and back. Antigravity gets the conversation the same way the others do: a handoff transcript that it reads first.
 - When another member continues an Antigravity session, it continues in their own Antigravity seat: Antigravity starts there with the session's history as a handoff, and the transcript shows the handoff divider. The session cloud copy includes Antigravity sessions, and a host that continues one does the same.
 - Antigravity runs that use the host's own sign-in load the MCP servers you set up for `agy` in a terminal (`~/.gemini/config/mcp_config.json`). Settings → MCP lists those servers with the other tools' servers, so you can add them as Solus integrations.
+- In direct and delegated sessions, the first prompt of each new Antigravity process waits up to five seconds for the enabled MCP servers in its profile. If a server is still starting or fails to start, the prompt goes ahead with the tools available. Select Stop during the wait to cancel the prompt before it is sent.
 - Insights counts Antigravity turns as their own provider, with their tokens and their cost at Google's API prices (`docs/model-prices.md`). A Google account subscription does not bill these prices; they show what the work would cost on the API.
 
 ## See subscription limits

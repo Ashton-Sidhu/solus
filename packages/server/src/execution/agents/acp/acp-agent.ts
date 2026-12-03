@@ -26,6 +26,8 @@ export interface AcpAgentLaunch {
   tempRoot: string | null
   /** The agent profile the process runs in; a Solus thread maps to one agent session in each (`acp-thread-places.ts`). */
   place?: string
+  /** Waits for tools that the agent loads from its own profile. */
+  waitForMcp?(startedAt: number, signal: AbortSignal): Promise<void>
 }
 
 /**
