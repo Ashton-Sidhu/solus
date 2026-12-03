@@ -6,7 +6,9 @@ the host. Each installed agent shows who updates it.
 
 - **Automatic updates on** or **Automatic updates off** shows the host’s
   effective setting for a Solus-managed installation.
-- **Updates outside Solus** means the agent uses a separate installation.
+- **Updates through Solus with npm** means you can update the existing npm
+  installation from Solus.
+- **Updates outside Solus** means the agent uses a separate installer.
   Select **Manage with Solus** to install and select a Solus-managed copy.
   The previous copy stays available. To use it again, open the agent’s menu
   on desktop or web, or select **Use existing installation** on mobile.

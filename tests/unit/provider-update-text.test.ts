@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import type { ProviderUpdateStatus } from '@solus/contracts/host-update-types'
-import { providerCheckText, providerUpdateDetail } from '@solus/client-core/provider-update-text'
+import { providerCheckText, providerInstallAction, providerUpdateDetail, providerUpdateManagementText } from '@solus/client-core/provider-update-text'
 import { providerUpdateRows, type ProviderRowActions } from '@solus/workspace-ui/components/connections/lib/host-update-rows'
 
 const provider: ProviderUpdateStatus = {
@@ -53,6 +53,15 @@ test('an external installation shows who updates it and offers Solus management 
   const cloud = providerUpdateRows(row(), [external], actions({ maySelectInstallation: false }))
   expect(cloud[0]?.update).toBeUndefined()
   expect(cloud[0]?.detail).toBe('0.170.0 · Updated by Solus Cloud')
+})
+
+test('an updatable npm installation offers an in-place update and names npm', () => {
+  const npm: ProviderUpdateStatus = {
+    ...provider,
+    installation: { method: 'npm', managed: false, canUpdate: true, automatic: false, path: 'C:\\npm\\codex.exe', remediation: null, source: 'npm' },
+  }
+  expect(providerInstallAction(npm, false)).toEqual({ kind: 'update', label: 'Update to 0.171.0' })
+  expect(providerUpdateManagementText(npm, false)).toBe('Updates through Solus with npm')
 })
 
 test('a native update says the version and Up to date once it finishes, with no lasting success line', () => {
