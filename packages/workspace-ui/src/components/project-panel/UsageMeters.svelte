@@ -24,7 +24,7 @@
   const agent = getAgentContext();
   const workspace = getWorkspaceContext();
   const view = $derived(workspace.tabs[sourceId] ? conversationViewStates(workspace).forTab(sourceId) : null);
-  let draftGroupsExpanded = $state(false);
+  let draftGroupsExpanded = $state(true);
   const groupsExpanded = $derived(view?.usageGroupsExpanded ?? draftGroupsExpanded);
   function toggleGroups() {
     if (view) view.usageGroupsExpanded = !groupsExpanded;
