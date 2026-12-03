@@ -46,12 +46,6 @@ import {
   type WorkRow,
 } from './work-rows'
 
-export const GOOGLE_WORK_READ_ONLY = 'This work is linked to Google Docs and is read-only in Solus. Edit it in Google Docs, then Pull latest. Comments remain available.'
-
-export function assertWorkEditable(meta: WorkMeta): void {
-  if (meta.mirroredDoc?.provider === 'gdrive') throw new Error(GOOGLE_WORK_READ_ONLY)
-}
-
 /** A work that Share moved to an organization (cloud-sharing.md §3a): this host
  *  has only its location. The code lets a client ask the work's new owner. */
 export class WorkMovedError extends Error {
@@ -66,7 +60,7 @@ export class WorkMovedError extends Error {
 /**
  * Why a body changes. `edit` is a person's save: it advances the version and
  * adds no history row. `agent` checkpoints both the body it displaces and the
- * body it writes. The provider pull is its own operation, `applyUpstream`.
+ * body it writes.
  */
 export type WorkContentChangeReason = 'edit' | 'agent'
 
@@ -145,11 +139,11 @@ async function checkpointOfCurrent(db: Db, row: WorkRow): Promise<number> {
 
 /**
  * Replace the body, or only the title when the body is equal. A checkpointed
- * write (`agent`, `upstream`) keeps both the displaced body (unless a
+ * write (`agent`) keeps both the displaced body (unless a
  * checkpoint already holds it) and the new one, and points the previous
  * version at the displaced body. A person's edit (`null`) adds no history row.
  */
-async function changeBody(db: Db, row: WorkRow, write: WorkBodyWrite, checkpoint: 'agent' | 'upstream' | null): Promise<void> {
+async function changeBody(db: Db, row: WorkRow, write: WorkBodyWrite, checkpoint: 'agent' | null): Promise<void> {
   if (write.content === (row.content ?? '')) {
     const meta = metaFromRow(row)
     if (write.title !== undefined && write.title !== meta.title) {
@@ -214,7 +208,7 @@ function checkPreconditions(row: WorkRow, expected: { expectedContentVersion?: n
  * the explicit `previousRevisionId`, never the newest revision.
  *
  * Listing, search, creation, and transfer are not about one work and stay in
- * `works.ts`, `work-search.ts`, and `work-sync.ts`.
+ * `works.ts` and `work-search.ts`.
  */
 export class Work implements WorkRecord {
   id!: string
@@ -314,7 +308,6 @@ export class Work implements WorkRecord {
    */
   async updateContent(input: UpdateWorkContent): Promise<this> {
     return this.throughLiveDoc(input.author, () => this.mutate(async (db, row) => {
-      assertWorkEditable(metaFromRow(row))
       checkPreconditions(row, input)
       await changeBody(db, row, input, input.reason === 'agent' ? 'agent' : null)
     }))
@@ -342,27 +335,10 @@ export class Work implements WorkRecord {
     return this
   }
 
-  /**
-   * The provider pull: the only body write a Google-linked work accepts, and
-   * only for a linked work. `expectedContentVersion` is the version read
-   * before the provider was asked, so a save made while the pull was in
-   * flight is refused, never replaced. The body, title, and refreshed link
-   * are written in one transaction, with `upstream` checkpoints.
-   */
-  async applyUpstream(input: { content: string; title: string; link: WorkExternalLink; expectedContentVersion: number }): Promise<this> {
-    return this.mutate(async (db, row) => {
-      if (!metaFromRow(row).mirroredDoc) throw new Error('Only a linked work takes its body from upstream.')
-      checkPreconditions(row, input)
-      await changeBody(db, row, { content: input.content, title: input.title, author: { kind: 'upstream', provider: input.link.provider } }, 'upstream')
-      await db.run(sql`UPDATE ${works} SET mirrored_doc = ${JSON.stringify(input.link)} WHERE id = ${row.id}`)
-    })
-  }
-
   /** A metadata-only change: the record version moves, the content version does not. */
   async updateTitle(input: { title: string; expectedUpdatedAt?: string }): Promise<this> {
     return this.mutate(async (db, row) => {
       const meta = metaFromRow(row)
-      assertWorkEditable(meta)
       checkPreconditions(row, input)
       if (input.title === meta.title) return
       await writeMeta(db, row.id, { ...meta, title: input.title, updatedAt: isoTime(nextUpdatedAt(row)) })
@@ -380,7 +356,6 @@ export class Work implements WorkRecord {
     // Fetch an immutable archived body before holding the mutable work row.
     const target = await this.revision(input.revisionId)
     return this.throughLiveDoc(input.author, () => this.mutate(async (db, row) => {
-      assertWorkEditable(metaFromRow(row))
       checkPreconditions(row, input)
       const stored = z.object({ content_hash: z.string() }).nullish().parse(await db.get(sql`SELECT content_hash FROM ${workRevisions}
         WHERE work_id = ${row.id} AND rev = ${input.revisionId} AND organization_id = ${row.organization_id}`))

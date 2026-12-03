@@ -24,8 +24,6 @@
     Smartphone as SmartphoneIcon,
     UserRound as PersonIcon,
     Contact as AgentProfileIcon,
-    Building2 as OrganizationIcon,
-    ShieldCheck as PolicyIcon,
     Server as HostIcon,
     Plug as PlugIcon,
     Blocks as McpIcon,
@@ -44,7 +42,7 @@
     accountStore,
     runtime,
   } from "../../contexts";
-  import { settingsNavGroups, settingsTabShown, type SettingsNavGroup } from "./lib/settings-nav";
+  import { settingsNavGroups, settingsNavTabId, settingsTabShown, type SettingsNavGroup } from "./lib/settings-nav";
   import { NEW_CODEBASE } from "../codebases/lib/codebase-view";
   import type { SettingsTab } from "../../contexts/workspace/routing/route-registry";
   import { connectionsNav } from "../connections/connections-nav.svelte";
@@ -104,7 +102,7 @@
   // A search that leaves the open page empty opens the first page it matches.
   function setSearchQuery(query: string) {
     searchQuery = query;
-    if (!query || searchedTabs.some((t) => t.id === session.settingsTab)) return;
+    if (!query || searchedTabs.some((t) => t.id === activeNavTabId)) return;
     const first = searchedTabs[0];
     if (first) selectTab(first.id);
   }
@@ -260,7 +258,7 @@
     {
       id: "cloud",
       label: "Solus Cloud",
-      description: "Register your hosts to your account, reach them from the internet, and see their organizations.",
+      description: "Cloud hosts, your organization, policies, and how your hosts connect to Solus Cloud.",
       icon: SolusCloudIcon,
       group: "Connections",
     },
@@ -277,20 +275,6 @@
       description: "Let other services start agent work on your hosts.",
       icon: WebhookIcon,
       group: "Connections",
-    },
-    {
-      id: "policy",
-      label: "Policy",
-      description: "What sessions may do and which settings are locked, on this host and for your organization's work.",
-      icon: PolicyIcon,
-      group: "Connections",
-    },
-    {
-      id: "organization",
-      label: "Organization",
-      description: "Your organization's name, members, and host rules. Owners change them.",
-      icon: OrganizationIcon,
-      group: "Organization",
     },
     {
       id: "host",
@@ -331,7 +315,7 @@
     policy: policySearch,
     voice: ["dictation", "dictionary", "custom words", "vocabulary", "aliases", "spelling", "transcription"],
     integrations: ["integration", "github", "google", "drive", "atlassian", "jira", "confluence", "linear", "account", "accounts"],
-    mcp: mcpSearch,
+    mcp: [...mcpSearch, "google", "drive", "atlassian", "jira", "confluence"],
     providers: ["claude", "claude code", "codex", "agent", "harness", "seat", "sign in", "login", "cli", "default", "default model", "model options", "model", "reasoning", "context", "fast", "instructions", "project", "projects", "override"],
     usage: usageSearch,
     telemetry: analyticsSearch,
@@ -339,8 +323,10 @@
     webhooks: webhooksSearch,
     codebases: codebasesSearch,
     sharing: sharingSearch,
-    cloud: solusCloudSearch,
+    cloud: [...solusCloudSearch, ...organizationSearch, ...policySearch],
   };
+
+  const activeNavTabId = $derived(settingsNavTabId(session.settingsTab));
 
   const tabs = $derived(
     ALL_TABS.filter(
@@ -357,11 +343,11 @@
 
   // Deep links resolve against all destinations, including native-only pages.
   const activeTabMeta = $derived(
-    ALL_TABS.find((t) => t.id === session.settingsTab) ?? tabs[0],
+    ALL_TABS.find((t) => t.id === activeNavTabId) ?? tabs[0],
   );
   // A page found by its own label shows all of its settings.
   const pageQuery = $derived(
-    searchQuery && !wordsMatch(searchQuery, [activeTabMeta.label, activeTabMeta.description]) ? settingsPageQuery(session.settingsTab, searchQuery) : "",
+    searchQuery && !wordsMatch(searchQuery, [activeTabMeta.label, activeTabMeta.description]) ? settingsPageQuery(activeNavTabId, searchQuery) : "",
   );
   // Signed out, a host keeps the person's settings, so the pages of personal settings
   // show the settings host too (docs/plans/settings-sync-hosts.md decision 7).
@@ -388,6 +374,7 @@
       session.settingsTab === "devices" ||
       session.settingsTab === "sharing" ||
       session.settingsTab === "cloud" ||
+      session.settingsTab === "policy" ||
       session.settingsTab === "voice" ||
       session.settingsTab === "telemetry" ||
       session.settingsTab === "webhooks",
@@ -559,8 +546,8 @@
       <button
         type="button"
         onclick={() => selectTab(tab.id)}
-        aria-current={session.settingsTab === tab.id ? "page" : undefined}
-        class="inline-flex h-6.5 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-workspace-chrome transition-colors [-webkit-tap-highlight-color:transparent] pointer-coarse:tap-area {session.settingsTab ===
+        aria-current={activeNavTabId === tab.id ? "page" : undefined}
+        class="inline-flex h-6.5 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-workspace-chrome transition-colors [-webkit-tap-highlight-color:transparent] pointer-coarse:tap-area {activeNavTabId ===
  tab.id
  ? 'bg-background font-medium text-foreground shadow-[0_0_0_0.5px_color-mix(in_oklch,var(--foreground)_5%,transparent),0_1px_6px_color-mix(in_oklch,var(--foreground)_6%,transparent)]'
  : 'bg-transparent text-muted-foreground hover:bg-[var(--wash-1)] hover:text-foreground active:bg-[var(--wash-1)]'}"
@@ -700,7 +687,7 @@
               <Sidebar.Menu class="gap-px">
                 {#each section.items as tab (tab.id)}
                   {@const Icon = tab.icon}
-                  {@const active = session.settingsTab === tab.id}
+                  {@const active = activeNavTabId === tab.id}
                   <Sidebar.MenuItem>
                     <!-- The same spine the session sidebar's nav rows sit on —
                          settings is the leftmost chrome while it is open, so

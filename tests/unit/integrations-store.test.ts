@@ -397,12 +397,12 @@ describe('integrations store: sign-in through Solus Cloud', () => {
         const serverUrl = ref.kind === 'mcp' ? ref.serverUrl : ref.kind
         asked.keys.push({ serverUrl, key, ...(scheme ? { scheme } : {}) })
         if (key === 'bad') return { kind: 'error', code: 'credential_refused', message: 'The server rejected that key.' }
-        connections.push({ ref: { kind: 'mcp', serverUrl }, material: 'key', status: 'connected', label: null, updatedAt: 1 })
+        if (ref.kind === 'mcp') connections.push({ ref, material: 'key', status: 'connected', label: null, updatedAt: 1 })
         return { kind: 'ok', connections: [...connections] }
       },
       accountVaultDisconnect: async ({ ref }) => {
         asked.disconnects.push(ref.kind === 'mcp' ? ref.serverUrl : ref.kind)
-        return { kind: 'ok', connections: connections.filter((connection) => connection.ref.kind !== 'mcp' || ref.kind !== 'mcp' || connection.ref.serverUrl !== ref.serverUrl) }
+        return { kind: 'ok', connections: connections.filter((connection) => connection.ref.kind !== 'mcp' || ref.kind !== 'mcp' || connection.ref.slug !== ref.slug) }
       },
     }
     const port: CloudSignInPort = {
@@ -454,7 +454,7 @@ describe('integrations store: sign-in through Solus Cloud', () => {
       expect(store.connectFlow('cloud-browser', 'linear')?.kind).toBe('waiting')
 
       // The browser finished at the cloud. The host learns on its pull, so the row reads `cloud` after it.
-      cloud.connections.push({ ref: { kind: 'mcp', serverUrl: 'https://linear.example/mcp' }, material: 'oauth', status: 'connected', label: 'Ada', updatedAt: 2 })
+      cloud.connections.push({ ref: { kind: 'mcp', slug: 'linear', serverUrl: 'https://linear.example/mcp' }, material: 'oauth', status: 'connected', label: 'Ada', updatedAt: 2 })
       host.connectionsOnHost.set('linear', cloudConnected('linear'))
       expect(cloud.timers).toHaveLength(1)
       cloud.timers.shift()!()

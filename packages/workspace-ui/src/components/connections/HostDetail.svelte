@@ -4,17 +4,21 @@
   /** One host, in full. The onboarding rail is for arrival and asks one thing
    *  at a time; this is where a host set up last week can be looked at, and
    *  every part of it changed, in whatever order the user wants. */
-  import { ArrowLeft, Plus, Power, RotateCw } from "@lucide/svelte";
+  import { ArrowLeft, Plus } from "@lucide/svelte";
   import { isSessionBusyStatus } from "@solus/contracts/types";
   import { getWorkspaceContext, managedHostsStore, serversStore, uplinkStore, type ServerItem } from "../../contexts";
   import { runHost } from "../../contexts/workspace/run-location";
   import HostOperatingSystemIcon from "../servers/HostOperatingSystemIcon.svelte";
   import { Button } from "../ui/button";
+  import CloudMachineActions from "../fleet/CloudMachineActions.svelte";
   import FleetLoadRing from "../fleet/FleetLoadRing.svelte";
   import HostGlance from "../fleet/HostGlance.svelte";
   import HostStateIcon from "../fleet/HostStateIcon.svelte";
   import { fleetStore } from "../fleet/fleet.store.svelte";
   import { hostKindLabel, toneOf } from "../fleet/lib/fleet-model";
+  import { activeCloudHostStartSteps } from "../onboarding/lib/cloud-compute";
+  import SettingsSection from "../settings/SettingsSection.svelte";
+  import StepRail from "../steps/StepRail.svelte";
   import * as Tabs from "../ui/tabs";
   import { hostSetupStore } from "../servers/host-setup.store.svelte";
   import HostDetailOverview from "./HostDetailOverview.svelte";
@@ -42,6 +46,16 @@
     fleetStore.machineOf(host, busySessions, new Map(serversStore.organizations.map((organization) => [organization.organizationId, organization.name]))),
   );
   const busyAction = $derived(managedHostsStore.busy?.serverId === host.id ? managedHostsStore.busy.action : null);
+  const startSteps = $derived(
+    activeCloudHostStartSteps({
+      host,
+      isCreating: false,
+      isStarting: busyAction === "start" || managedHostsStore.startingServerId === host.id,
+      wasCreated: managedHostsStore.createdServerId === host.id,
+      hasError: managedHostsStore.busy === null && !!managedHostsStore.error,
+      connectLabel: "Connect this device",
+    }),
+  );
 
   // The page reads this host's load while it is open.
   $effect(() => {
@@ -90,9 +104,9 @@
       <FleetLoadRing cpu={machine.cpu} tone={toneOf(machine.state)} size={48}>
         <HostOperatingSystemIcon os={host.os} cloud={machine.isCloud} size={18} class="text-foreground" />
       </FleetLoadRing>
-      <div class="flex min-w-0 flex-col gap-1.5">
-        <h1 class="flex min-w-0 items-center gap-2.5 text-[1.375rem] font-medium tracking-[-0.01em] text-foreground">
-          <span class="truncate">{host.label}</span>
+      <div class="flex min-w-0 flex-col gap-1">
+        <h1 class="flex min-w-0 items-center gap-2.5 text-[1.375rem] leading-[1.35] font-medium tracking-[-0.01em] text-foreground">
+          <span class="truncate py-0.5">{host.label}</span>
           <HostStateIcon state={machine.state} count={machine.state === "running" ? machine.sessions : undefined} size={15} />
           {#if machine.hasUpdate}<HostStateIcon state="update" size={15} />{/if}
         </h1>
@@ -103,19 +117,30 @@
       </div>
     </div>
     <div class="flex flex-wrap items-center gap-1.5">
-      {#if machine.hasManagedCompute}
-        {#if machine.state === "stopped"}
-          <Button variant="outline" size="sm" class="pointer-coarse:min-h-11" disabled={!!busyAction} onclick={() => void managedHostsStore.start(host.id)}><Power size={14} />{busyAction === "start" ? "Starting…" : "Start"}</Button>
-        {:else}
-          <Button variant="outline" size="sm" class="pointer-coarse:min-h-11" disabled={!!busyAction} onclick={() => void managedHostsStore.restart(host.id)}><RotateCw size={14} />{busyAction === "restart" ? "Restarting…" : "Restart"}</Button>
-          <Button variant="outline" size="sm" class="pointer-coarse:min-h-11" disabled={!!busyAction} onclick={() => void managedHostsStore.stop(host.id)}><Power size={14} />{busyAction === "stop" ? "Stopping…" : "Stop"}</Button>
-        {/if}
+      {#if machine.isCloud}
+        <CloudMachineActions
+          serverId={host.id}
+          label={host.label}
+          hasManagedCompute={machine.hasManagedCompute}
+          managedState={host.uplink?.managedState}
+        />
       {/if}
       <Button size="sm" class="pointer-coarse:min-h-11" disabled={machine.state !== "running" && machine.state !== "idle"} onclick={newSession}><Plus size={14} />New session</Button>
     </div>
   </div>
 
   <HostGlance {machine} load={fleetStore.loads.get(host.id)} />
+
+  {#if startSteps}
+    <SettingsSection label={managedHostsStore.createdServerId === host.id ? "Setting up this machine" : "Starting this machine"}>
+      <div class="flex flex-col gap-2 px-4 py-3">
+        <StepRail steps={startSteps} />
+        {#if managedHostsStore.error && managedHostsStore.busy === null}
+          <p class="text-chrome-dense text-(--solus-status-error)" role="alert">{managedHostsStore.error}</p>
+        {/if}
+      </div>
+    </SettingsSection>
+  {/if}
 
   <Tabs.Root bind:value={connectionsNav.tab}>
     <!-- The active tab colors its own segment of the list's hairline: same

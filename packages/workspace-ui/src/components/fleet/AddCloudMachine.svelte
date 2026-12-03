@@ -1,29 +1,51 @@
 <script lang="ts">
+  import { Plus } from "@lucide/svelte";
   import { onMount } from "svelte";
   import { localApi } from "@solus/client-core/local-api";
+  import { DEFAULT_MANAGED_HOST_IDLE_TIMEOUT_MINUTES } from "@solus/contracts/uplink";
   import { accountStore, managedHostsStore, serversStore } from "../../contexts";
   import { consolePageUrl } from "../session/lib/account-menu";
   import SettingsSelect from "../settings/SettingsSelect.svelte";
   import { connectionsNav } from "../connections/connections-nav.svelte";
-  import { defaultSize, newCloudHostRequest } from "../onboarding/lib/cloud-compute";
+  import { generateMachineName } from "@solus/contracts/machine-name";
+  import { activeCloudHostStartSteps, defaultSize, newCloudHostRequest } from "../onboarding/lib/cloud-compute";
+  import StepRail from "../steps/StepRail.svelte";
   import { Button } from "../ui/button";
+  import * as Tooltip from "../ui/tooltip";
   import CloudMachineFields from "./CloudMachineFields.svelte";
 
-  /** "Create a cloud machine": a name, a size from the account's catalog, and
-   *  optional packages and a setup script. It opens the new host's page when the
-   *  directory lists it. A cloud machine belongs to an organization, so a person
-   *  who is signed out signs in here, and a person with several organizations
-   *  chooses one here: the way to the form is on the form's own place. */
+  /** "Create a cloud machine": a name and a size from the account's catalog.
+   *  It opens the new host's page when the directory lists it. A cloud machine
+   *  belongs to an organization, so a person who is signed out signs in here, and
+   *  a person with several organizations chooses one here. */
+  interface Props {
+    autofocusName?: boolean;
+    onCreated?: (serverId: string) => void;
+  }
+
+  let { autofocusName = true, onCreated }: Props = $props();
+
+  let defaultName = $state(generateMachineName({ avoid: serversStore.servers.map((server) => server.label) }));
   let name = $state("");
   let sizeId = $state<string | null>(null);
-  let packages = $state("");
-  let setupScript = $state("");
+  let idleTimeoutMinutes = $state<number>(DEFAULT_MANAGED_HOST_IDLE_TIMEOUT_MINUTES);
 
   const catalog = $derived(managedHostsStore.catalog ?? undefined);
-  const organization = $derived(serversStore.organizations.find((entry) => entry.organizationId === managedHostsStore.organizationId) ?? null);
   const size = $derived(catalog?.sizes.find((entry) => entry.id === sizeId) ?? defaultSize(catalog));
-  const request = $derived(newCloudHostRequest({ name, size, packages, setupScript }, organization, catalog));
+  const request = $derived(newCloudHostRequest({ name, size, idleTimeoutMinutes }, { defaultName }));
   const isCreating = $derived(managedHostsStore.busy?.action === "create");
+  const creatingSteps = $derived(
+    isCreating
+      ? activeCloudHostStartSteps({
+          host: null,
+          isCreating: true,
+          isStarting: false,
+          wasCreated: true,
+          hasError: false,
+          connectLabel: "Connect this device",
+        })
+      : null,
+  );
 
   const account = $derived(accountStore.state);
   const isSigningIn = $derived(account.kind === "signing-in");
@@ -42,7 +64,12 @@
   async function create() {
     if (!request.ok || isCreating) return;
     const serverId = await managedHostsStore.create({ label: request.label, spec: request.spec });
-    if (serverId) connectionsNav.open(serverId);
+    if (serverId) {
+      name = "";
+      defaultName = generateMachineName({ avoid: serversStore.servers.map((server) => server.label) });
+      if (onCreated) onCreated(serverId);
+      else connectionsNav.open(serverId);
+    }
   }
 </script>
 
@@ -75,21 +102,42 @@
       ariaLabel="Organization"
     />
   </div>
+{:else if creatingSteps}
+  <div class="flex flex-col gap-3">
+    <StepRail steps={creatingSteps} />
+    <p class="text-chrome-dense text-muted-foreground">It is ready in about a minute. A stopped machine costs only its disk.</p>
+  </div>
 {:else}
   <form class="flex flex-col gap-4" onsubmit={(event) => { event.preventDefault(); void create(); }}>
     <CloudMachineFields
       {catalog}
       bind:name
       bind:sizeId
-      bind:packages
-      bind:setupScript
-      namePlaceholder={organization ? `${organization.name} cloud host` : "Cloud host"}
+      bind:idleTimeoutMinutes
+      {autofocusName}
+      namePlaceholder={defaultName}
     />
     {#if !request.ok}<p class="text-chrome-dense text-(--solus-status-error)" role="alert">{request.error}</p>{/if}
     {#if managedHostsStore.error && !isCreating}<p class="text-chrome-dense text-(--solus-status-error)" role="alert">{managedHostsStore.error}</p>{/if}
     <div class="flex items-center justify-between gap-3">
       <p class="text-chrome-dense text-muted-foreground">It is ready in about a minute. A stopped machine costs only its disk.</p>
-      <Button type="submit" size="sm" class="pointer-coarse:min-h-11" disabled={!request.ok || isCreating}>{isCreating ? "Creating…" : "Create machine"}</Button>
+      <Tooltip.Root>
+        <Tooltip.Trigger>
+          {#snippet child({ props })}
+            <Button
+              {...props}
+              type="submit"
+              size="icon-sm"
+              class="shrink-0 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+              disabled={!request.ok || isCreating}
+              aria-label="Create cloud machine"
+            >
+              <Plus size={15} />
+            </Button>
+          {/snippet}
+        </Tooltip.Trigger>
+        <Tooltip.Content value="Create cloud machine" />
+      </Tooltip.Root>
     </div>
   </form>
 {/if}

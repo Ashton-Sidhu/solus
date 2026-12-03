@@ -232,8 +232,8 @@ describe.serial('SessionRuntime observability hooks', () => {
     backend.permissions.respondToQuestion = () => accepted
     const plane = new sessionRuntimeModule.SessionRuntime(new Map([['codex', backend]]))
     plane.on('error', () => {})
-    const receipts: Array<{ event: NormalizedEvent; to?: { only?: string; except?: string } }> = []
-    plane.on('event', (_sessionId, event: NormalizedEvent, to?: { only?: string; except?: string }) => {
+    const receipts: Array<{ event: NormalizedEvent; to?: { only?: string } }> = []
+    plane.on('event', (_sessionId, event: NormalizedEvent, to?: { only?: string }) => {
       if (event.type === 'question_answered') receipts.push({ event, to })
     })
     try {
@@ -263,8 +263,8 @@ describe.serial('SessionRuntime observability hooks', () => {
     const backend = new Backend()
     const plane = new sessionRuntimeModule.SessionRuntime(new Map([['codex', backend]]))
     plane.on('error', () => {})
-    const confirmations: Array<{ event: NormalizedEvent; to?: { only?: string; except?: string } }> = []
-    plane.on('event', (_sessionId, event: NormalizedEvent, to?: { only?: string; except?: string }) => {
+    const confirmations: Array<{ event: NormalizedEvent; to?: { only?: string } }> = []
+    plane.on('event', (_sessionId, event: NormalizedEvent, to?: { only?: string }) => {
       if (event.type === 'user_message') confirmations.push({ event, to })
     })
     try {
@@ -279,8 +279,7 @@ describe.serial('SessionRuntime observability hooks', () => {
       expect(lifecycle.disposition).toBe('started')
       expect(confirmations).toHaveLength(1)
       expect(confirmations[0].event).toMatchObject({ type: 'user_message', clientPromptId: 'prompt-1', text: 'Change direction' })
-      expect(confirmations[0].to?.except).toBeUndefined()
-      expect(confirmations[0].to?.only).toBeUndefined()
+      expect(confirmations[0].to).toBeUndefined()
       backend.complete('thread-1', 0)
       await lifecycle.done
     } finally {

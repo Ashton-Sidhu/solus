@@ -6,7 +6,7 @@
   import { isSessionBusyStatus } from "@solus/contracts/types";
   import { hostRoutesStore } from "../connections/host-routes.store.svelte";
   import { reachedMachinesStore, type ReachHost } from "../connections/reached-machines.store.svelte";
-  import { getWorkspaceContext, serversStore } from "../../contexts";
+  import { getWorkspaceContext, managedHostsStore, serversStore } from "../../contexts";
   import { hosts } from "../../contexts/hosts/hosts.svelte";
   import { runHost } from "../../contexts/workspace/run-location";
   import { toasts } from "../../lib/toasts";
@@ -250,6 +250,18 @@
     hostOnboardingStore.openForDiscovered(machine.server);
   }
 
+  function removeMachine(machine: FleetMachine) {
+    if (!machine.isCloud) {
+      serversStore.removeWithUndo(machine.serverId);
+      return;
+    }
+    const question = machine.hasManagedCompute
+      ? `Delete ${machine.label} and its disk? This cannot be undone.`
+      : `Remove ${machine.label} from the organization?`;
+    if (!confirm(question)) return;
+    void managedHostsStore.delete(machine.serverId);
+  }
+
   /** Enter in Find goes to the next match, Shift+Enter to the one before, centered on the map and selected. */
   function findNext(step: 1 | -1) {
     // From the start, Shift+Enter goes to the last match.
@@ -475,8 +487,10 @@
         onOpenSharing={() => openHostSettings(workspace.router, menuMachine.serverId, "sharing")}
         onRetry={() => fleetStore.retryHosts([menuMachine.serverId])}
         onStart={() => fleetStore.startHosts([menuMachine.serverId])}
+        onStop={() => void managedHostsStore.stop(menuMachine.serverId)}
+        onRestart={() => void managedHostsStore.restart(menuMachine.serverId)}
         onUpdate={() => fleetStore.updateHosts([menuMachine.serverId])}
-        onRemove={() => serversStore.removeWithUndo(menuMachine.serverId)}
+        onRemove={() => removeMachine(menuMachine)}
         onClose={() => (hostMenu = null)}
       />
     {/if}

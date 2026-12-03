@@ -278,7 +278,7 @@ export const accountSearchWords = ["account", "sync", "personal", "cloud", "sign
 export const agentProfileSearchWords = ["agent profile", "profile", "instructions", "extra", "system prompt", "custom", "subagents", "commands", "prompts", "skills", "mcp", "servers", "conflict"];
 
 /** Search words, read by the settings page to find this page from any other. */
-export const organizationSearchWords = ["organization", "owner", "member", "members", "invite", "role", "rename", "cloud hosts", "personal hosts", "packages", "setup script", "leave", "projects", "repositories"];
+export const organizationSearchWords = ["organization", "organizations", "owner", "member", "members", "invite", "role", "rename", "cloud hosts", "personal hosts", "leave", "insights"];
 
 /** Search words, read by the settings page to find this page from any other. */
 export const mcpSearchWords = ["mcp", "server", "catalog", "integrations.sh", "remote tools", "connector"];
@@ -303,7 +303,7 @@ export const webhooksSearchWords = ["webhook", "hook", "github", "sender", "deli
 export const sharingSearchWords = ["sharing", "access", "mcp", "outside apps", "other apps", "connect an app", "authorized clients", "connected apps", "approve", "sign-in", "pairing", "pair code", "paired devices", "devices", "revoke", "network", "remote access", "tailscale"];
 
 /** Search words, read by the settings page to find Solus Cloud from any other. */
-export const solusCloudSearchWords = ["solus cloud", "cloud", "register", "registration", "tunnel", "internet", "reachable", "connection test", "team access", "organizations", "insights", "delivery"];
+export const solusCloudSearchWords = ["solus cloud", "cloud", "cloud host", "cloud hosts", "create cloud host", "new cloud host", "register", "registration", "tunnel", "internet", "reachable", "connection test", "team access"];
 
 /** Search words, read by the settings page to find Usage from any other. */
 export const usageSearchWords = ["usage", "quota", "limits", "rate limit", "remaining", "left", "pace", "reset", "claude", "codex", "antigravity", "subscription", "harness"];

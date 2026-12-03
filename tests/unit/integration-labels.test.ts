@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { toolAccess, type IntegrationAuth, type IntegrationConnection, type IntegrationProbeResult } from '@solus/contracts/integration-types'
-import { catalogCountText, connectionStatusText, readyToolsText, customUrlProblem, firstLine, IntegrationLabels, monogramHue, probeRefusal, urlHost } from '../../packages/workspace-ui/src/components/settings/lib/integration-labels'
+import { catalogCountText, connectionStatusText, readyToolsText, customUrlProblem, firstLine, IntegrationLabels, defaultServerLabel, monogramHue, probeRefusal, serverName, serverSlug, urlHost } from '../../packages/workspace-ui/src/components/settings/lib/integration-labels'
 
 const labels = (auth: IntegrationAuth) => new IntegrationLabels({ auth, url: 'https://x.example/mcp' })
 
@@ -168,5 +168,23 @@ describe('monogramHue', () => {
     expect(monogramHue('paper')).not.toBe(monogramHue('sentry'))
     expect(monogramHue('paper')).toBeGreaterThanOrEqual(0)
     expect(monogramHue('paper')).toBeLessThan(360)
+  })
+})
+
+describe('the name of a new server', () => {
+  test('keeps the server\'s name and tool prefix, and adds the person\'s words after them', () => {
+    // WHY: every Gmail server must read as Gmail to the person and the agent; only the words after it tell them apart.
+    const gmail = { name: 'Gmail', slug: 'gmail' }
+    expect([serverName(gmail, ''), serverSlug(gmail, '  ')]).toEqual(['Gmail', 'gmail'])
+    expect(serverName(gmail, ' ashton1994 ')).toBe('Gmail ashton1994')
+    expect(serverSlug(gmail, 'ashton1994')).toBe('gmail-ashton1994')
+    expect(serverSlug(gmail, 'Work Account')).toBe('gmail-work-account')
+  })
+
+  test('with no words: none while the prefix is free, else the first free number', () => {
+    const gmail = { name: 'Gmail', slug: 'gmail' }
+    expect(defaultServerLabel(gmail, [])).toBe('')
+    expect(defaultServerLabel(gmail, ['gmail'])).toBe('2')
+    expect(defaultServerLabel(gmail, ['gmail', 'gmail-2'])).toBe('3')
   })
 })

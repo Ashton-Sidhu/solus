@@ -7,22 +7,13 @@ import {
   type HostShareRequest,
   type ManagedHostSpecRequest,
 } from '@solus/contracts/uplink'
-import { z, type ZodType } from 'zod'
-import type { SeatProvider } from '@solus/contracts/seats'
 import type { CreateManagedHostOutcome } from '@solus/contracts/account-types'
 import type { AccountSettingsResponse } from '@solus/contracts/settings'
 import {
   VAULT_CONNECT_PATH,
   VAULT_PATH,
-  VAULT_SEAT_SIGN_IN_PATH,
-  seatSignInStartSchema,
-  seatSignInStateSchema,
   vaultConnectionListSchema,
   vaultConnectResultSchema,
-  vaultErrorBodySchema,
-  type SeatSignInStart,
-  type SeatSignInState,
-  type SeatProvider as VaultSeatProvider,
   type VaultConnection,
   type VaultConnectResult,
   type VaultOAuthProvider,
@@ -50,20 +41,10 @@ export interface CloudAccount {
    * call, and for a write before it, which makes them old. Throws when they do not decode.
    */
   takeShellSettings(): Promise<AccountSettingsResponse | null>
-  /** The agent seat logins (`seat:*` refs) in the account vault; null means the check failed. */
-  readAgentSeats(): Promise<CloudAgentSeat[] | null>
   /** Every connection in the account vault, never its material; null means the read failed. */
   readConnections(): Promise<VaultConnection[] | null>
   /** Starts connecting GitHub, Google, or Atlassian: the browser sign-in to open; null when it did not start. */
   startConnection(provider: VaultOAuthProvider): Promise<VaultConnectResult | null>
-  /**
-   * An agent seat's sign-in in the person's login sandbox (`VAULT_SEAT_SIGN_IN_PATH`):
-   * start it, send the code the provider's page showed, and wait (about 20 seconds at
-   * most) for it to end. `connected` comes once the login is in the vault.
-   */
-  startSeatSignIn(provider: VaultSeatProvider): Promise<SeatSignInOutcome<SeatSignInStart>>
-  sendSeatSignInCode(provider: VaultSeatProvider, code: string): Promise<SeatSignInOutcome<null>>
-  waitSeatSignIn(provider: VaultSeatProvider, signal?: AbortSignal): Promise<SeatSignInOutcome<SeatSignInState>>
   /**
    * Ends the website's cookie session, which is the web client's grant: every token
    * made from it ends with it. False when the website did not confirm it.
@@ -122,19 +103,6 @@ export async function createManagedHostOutcome(response: Response | null): Promi
     : { ok: false, code: 'invalid_response', message: null }
 }
 
-/** A seat sign-in call's answer, or why it did not go through, in words to show. */
-export type SeatSignInOutcome<T> = { ok: true; value: T } | { ok: false; message: string }
-
-/** The server waits about 20 seconds for a sign-in to end; the call waits a little longer. */
-const SEAT_SIGN_IN_WAIT_TIMEOUT_MS = 30_000
-
-/** One agent seat login in the account vault. A seat whose CLI was signed out is not connected. */
-export interface CloudAgentSeat {
-  provider: SeatProvider
-  connected: boolean
-  updatedAt: number
-}
-
 /**
  * `shellSettingsJson` is the settings the account origin's shell carried for the first
  * screen (docs/plans/web-session-tokens.md, decision 4), as JSON text: the settings
@@ -147,23 +115,11 @@ export function webCloudAccount(origin: string, session: CloudAccountSession, fe
     const result = await client.request(path, init)
     return result.kind === 'response' ? result.response : null
   }
-  const waiting = httpClient({ baseUrl: origin, token: (options) => session.accessToken({ kind: 'account' }, options), fetch: fetchImpl, timeoutMs: SEAT_SIGN_IN_WAIT_TIMEOUT_MS })
   const readConnections = async (): Promise<VaultConnection[] | null> => {
     const response = await call(VAULT_PATH)
     if (!response?.ok) return null
     const parsed = vaultConnectionListSchema.safeParse(await response.json().catch(() => null))
     return parsed.success ? parsed.data.connections : null
-  }
-  /** A sign-in call: its answer as `answer` reads it (a 204 is null), or the server's words for why it failed. */
-  const signInCall = async <T>(path: string, init: HttpRequest, answer: ZodType<T>, client = cloud): Promise<SeatSignInOutcome<T>> => {
-    const response = await call(`${VAULT_SEAT_SIGN_IN_PATH}/${path}`, init, client)
-    if (!response) return { ok: false, message: init.signal?.aborted ? 'The sign-in was stopped.' : 'Solus Cloud did not answer. Try again.' }
-    if (!response.ok) {
-      const refusal = vaultErrorBodySchema.safeParse(await response.json().catch(() => null))
-      return { ok: false, message: refusal.success && refusal.data.message ? refusal.data.message : 'The sign-in did not go through. Try again.' }
-    }
-    const parsed = answer.safeParse(response.status === 204 ? null : await response.json().catch(() => undefined))
-    return parsed.success ? { ok: true, value: parsed.data } : { ok: false, message: 'Solus Cloud gave an answer this app does not read.' }
   }
   return {
     session,
@@ -182,13 +138,6 @@ export function webCloudAccount(origin: string, session: CloudAccountSession, fe
       const { accountSettingsResponseSchema } = await import('@solus/contracts/settings')
       return accountSettingsResponseSchema.parse(JSON.parse(json))
     },
-    async readAgentSeats() {
-      const connections = await readConnections()
-      if (!connections) return null
-      return connections.flatMap((connection) => connection.ref.kind === 'seat'
-        ? [{ provider: connection.ref.provider, connected: connection.status === 'connected', updatedAt: connection.updatedAt }]
-        : [])
-    },
     readConnections,
     async startConnection(provider) {
       const response = await call(VAULT_CONNECT_PATH, { method: 'POST', body: { ref: { kind: 'provider', provider } } })
@@ -196,9 +145,6 @@ export function webCloudAccount(origin: string, session: CloudAccountSession, fe
       const parsed = vaultConnectResultSchema.safeParse(await response.json().catch(() => null))
       return parsed.success ? parsed.data : null
     },
-    startSeatSignIn: (provider) => signInCall(provider, { method: 'POST', body: {} }, seatSignInStartSchema),
-    sendSeatSignInCode: (provider, code) => signInCall(`${provider}/code`, { method: 'POST', body: { code } }, z.null()),
-    waitSeatSignIn: (provider, signal) => signInCall(provider, { signal }, seatSignInStateSchema, waiting),
     signOut: () => session.signOut(),
     async completeOnboarding() {
       const response = await call('/v1/account/onboarding', { method: 'POST' })

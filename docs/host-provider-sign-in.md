@@ -14,7 +14,9 @@ Antigravity". That provider must be signed in on the new machine.
    - The provider is not signed in there: the conversation shows the
      **Sign in** card, "Sign in to Google Antigravity on Build Mac".
 3. You sign in. The account stays on the new machine, never on the device that
-   you sign in from.
+   you sign in from. This is also true for a cloud machine: Solus Cloud does not
+   keep the login and does not copy it to another machine
+   (`plans/provider-terms-compliance.md`).
 4. The new machine reports the sign-in. The session host closes the card on
    every client, and the agent continues the work. You do not type the request
    again.

@@ -367,7 +367,11 @@ describe('create_host', () => {
       const second = await live.shown(2)
       expect(await live.answer(second, cloudMachineAnswers({ status: 'chosen', choice: { organizationId: 'org_globex', size: 'large' } }))).toBe(true)
       await chosen
-      expect(writes()).toEqual([expect.objectContaining({ method: 'POST', path: '/v1/hosts', body: { organizationId: 'org_globex', spec: { size: 'large' } } })])
+      expect(writes()).toEqual([expect.objectContaining({
+        method: 'POST',
+        path: '/v1/hosts',
+        body: { organizationId: 'org_globex', label: expect.stringMatching(/^[A-Z][a-z]+ [A-Z][a-z]+$/), spec: { size: 'large' } },
+      })])
 
       const declined = run(solusToolbox.hosts.create, { reason: 'Again.' }, live.context)
       const third = await live.shown(3)
@@ -377,11 +381,14 @@ describe('create_host', () => {
     } finally { live.runtime.shutdown() }
   })
 
-  test('a named organization shows no card', async () => {
+  test('a named organization shows no card and generates a friendly name when none is given', async () => {
     directory = { ...directory, workspaces: orgs('acme', 'globex') }
     answer = () => Response.json({ hostId: 'host_new' }, { status: 201 })
     await run(solusToolbox.hosts.create, { organization: 'Globex', reason: 'r' })
-    expect(writes()[0]?.body).toEqual({ organizationId: 'org_globex' })
+    expect(writes()[0]?.body).toEqual({
+      organizationId: 'org_globex',
+      label: expect.stringMatching(/^[A-Z][a-z]+ [A-Z][a-z]+$/),
+    })
   })
 })
 

@@ -22,7 +22,7 @@ import type { SessionRuntime } from '../../execution/session-runtime'
 import { compactSession } from '../../execution/sessions/session-compaction'
 import type { SessionOrchestrator } from '../../execution/orchestration/session-orchestrator'
 import { activityLeases } from '../../execution/activity-leases'
-import { AGENT_IDS, PERMISSION_MODES, reasoningEffortSchema, type AgentId, type AgentMetadata, type HeadlessPromptRequest, type HeadlessPromptResult, type IpcContext } from '@solus/contracts/types'
+import { AGENT_IDS, PERMISSION_MODES, reasoningEffortSchema, type AgentId, type AgentMetadata, type HeadlessPromptRequest, type HeadlessPromptResult, type IpcContext, type PromptDispatchResult, type PromptOptions } from '@solus/contracts/types'
 import type { ExchangeUpdate } from '@solus/contracts/session-exchange'
 import type { SessionExchanges } from '../../execution/orchestration/session-exchanges'
 import { planIsolatedWorkspace } from '../../execution/sessions/isolated-workspace'
@@ -43,6 +43,7 @@ import type { ShareManager } from '../../sharing/share-manager'
 import type { ClientEventRegistry } from '../events/client-event-registry'
 import { mayAnswerFor } from '../../execution/sessions/turn-organization'
 import { isOrganizationSpace, organizationForNew, recordScopeOf, type Principal } from '../../admission/principal'
+import type { Actor } from '../../admission/actor'
 import { RequestNotAnswerableError } from '../../execution/sessions/pending-input'
 import { chatFolderFor, chatHomeFor, projectsRootFor, setupProjectsRoot } from '../../workspace'
 import { actingPreferences } from '../../execution/person-settings'
@@ -271,7 +272,15 @@ async function claudeSettingsContext(
   return { record, scopeRoot, cwd: cwd && isInsideRoot(scopeRoot, cwd) ? cwd : undefined }
 }
 
-export function registerSessionHandlers(server: SolusServer, deps: SessionDeps): void {
+/** Starts a turn a person asked for, after its entry point checked their access. */
+export type StartPromptTurn = (ctx: IpcContext, options: PromptOptions, handlerCtx: HandlerCtx) => Promise<PromptDispatchResult>
+
+/** What the session handlers give the handlers that start turns too: the suggestion Send. */
+export interface SessionTurnStart {
+  startPromptTurn: StartPromptTurn
+}
+
+export function registerSessionHandlers(server: SolusServer, deps: SessionDeps): SessionTurnStart {
   const { sessionRuntime, agentIdFromContext } = deps
 
   server.register('sessionWorkspace', ([input], ctx) => {
@@ -550,6 +559,14 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
     return deps.exchanges.received.watch(sessionId, z.array(z.string().min(1).max(200)).max(500).parse(exchangeIds), exchangeWatcher(handlerCtx))
   })
 
+  /**
+   * An answer continues the waiting turn on its login, so only a person on that
+   * login gives it (docs/plans/provider-terms-compliance.md decision 4).
+   */
+  function assertAnswersOnRunSeat(sessionId: string, actor: Actor): void {
+    if (!sessionRuntime.sharesRunSeat(sessionId, actor)) throw new Error('This turn runs on another person\'s login. Only that person can answer it.')
+  }
+
   // The card of a conversation on another host answers for a session of this host. The host of that
   // conversation checked that the conversation sent the session work; this host checks the person.
   server.register('answerSessionRequest', async (args, handlerCtx) => {
@@ -557,11 +574,17 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
     const answer = sessionRequestAnswerSchema.parse(sent)
     log.info('rpc_answer_session_request', { sessionId, questionId, kind: answer.kind })
     if (!await mayAnswer(sessionId, handlerCtx.principal)) return false
+    assertAnswersOnRunSeat(sessionId, handlerCtx.actor)
     const answered = answer.kind === 'permission'
       ? sessionRuntime.inputRequests.respondToPermission(sessionId, questionId, answer.optionId, answer.updatedPlan, handlerCtx.actor, answer.feedback)
       : await sessionRuntime.inputRequests.respondToQuestion(sessionId, questionId, answer.answers, handlerCtx.actor)
     if (!answered) throw new RequestNotAnswerableError()
     return true
+  })
+
+  server.register('sessionRequestRemind', async ([sessionId, questionId], handlerCtx) => {
+    log.info('rpc_session_request_remind', { sessionId, questionId })
+    return sessionRuntime.inputRequests.remindTurnAuthor(sessionId, questionId, handlerCtx.actor)
   })
 
   server.register('releaseSessionRateLimit', (args, handlerCtx) => {
@@ -684,10 +707,14 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
     return start.pointId
   }
 
-  server.register('prompt', async (args, handlerCtx) => {
-    const [ctx, options] = args
+  /**
+   * Start a turn a person asked for (docs/plans/turn-request.md decision 1): a
+   * typed prompt and the Send of a suggestion. Each entry point checks the
+   * caller's access before it calls this; the organization and seat checks here
+   * read the caller's actor, the authority the turn runs as.
+   */
+  async function startPromptTurn(ctx: IpcContext, options: PromptOptions, handlerCtx: HandlerCtx): Promise<PromptDispatchResult> {
     const sessionId = ctx.session.sessionId
-    log.info('rpc_prompt', { sessionId })
     if (!sessionId) throw new Error('No sessionId provided — prompt rejected')
     // New instructions win over a continuation the person accepted before (docs/plans/continue-on-another-host.md decision 6).
     sessionRuntime.continuations?.admitPrompt(sessionId)
@@ -725,6 +752,11 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
       log.error('prompt_failed', { sessionId, error: msg })
       throw err
     }
+  }
+
+  server.register('prompt', async ([ctx, sent], handlerCtx) => {
+    log.info('rpc_prompt', { sessionId: ctx.session.sessionId })
+    return startPromptTurn(ctx, withoutClaimedPeople(sent), handlerCtx)
   })
 
   server.register('activityLease', (args, handlerCtx) => {
@@ -750,7 +782,7 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
     if (handlerCtx.principal.kind === 'guest') ctx.session.permissionMode = 'supervised'
     await sessionRuntime.dispatch.admitTurn(ctx, handlerCtx.actor, options)
     await checkTurnPolicy(ctx)
-    return sessionRuntime.dispatch.retry(ctx, options, handlerCtx.clientId, handlerCtx.actor, handlerCtx.deviceId, forkPointId)
+    return sessionRuntime.dispatch.retry(ctx, withoutClaimedPeople(options), handlerCtx.clientId, handlerCtx.actor, handlerCtx.deviceId, forkPointId)
   })
 
   // A conversation answers its own requests, and the requests of a session it
@@ -770,6 +802,7 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
     const elsewhere = deps.orchestrator.remoteHostFor(ctx.session.sessionId, askingSessionId)
     if (elsewhere) return elsewhere.call('the answer', () => elsewhere.api.answerSessionRequest(askingSessionId, questionId, { kind: 'permission', optionId, updatedPlan, feedback }))
     if (!await mayAnswer(askingSessionId, handlerCtx.principal)) return false
+    assertAnswersOnRunSeat(askingSessionId, handlerCtx.actor)
     // A caller may not answer: false. The host does not hold the request now: a typed refusal.
     if (!sessionRuntime.inputRequests.respondToPermission(askingSessionId, questionId, optionId, updatedPlan, handlerCtx.actor, feedback)) throw new RequestNotAnswerableError()
     return true
@@ -782,6 +815,7 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
     const elsewhere = deps.orchestrator.remoteHostFor(ctx.session.sessionId, askingSessionId)
     if (elsewhere) return elsewhere.call('the answer', () => elsewhere.api.answerSessionRequest(askingSessionId, questionId, { kind: 'question', answers }))
     if (!await mayAnswer(askingSessionId, handlerCtx.principal)) return false
+    assertAnswersOnRunSeat(askingSessionId, handlerCtx.actor)
     if (!await sessionRuntime.inputRequests.respondToQuestion(askingSessionId, questionId, answers, handlerCtx.actor)) throw new RequestNotAnswerableError()
     return true
   })
@@ -846,6 +880,20 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
     const [threadId, ctx, provider] = args
     return sessionRuntime.history.clearThreadGoal(provider ?? agentIdFromContext(ctx), threadId)
   })
+
+  return { startPromptTurn }
+}
+
+/**
+ * A client's prompt with no person it claims (docs/plans/turn-request.md
+ * decision 3): the caller is its author, and only the host's suggestion Send
+ * names whose suggestion a turn is.
+ */
+function withoutClaimedPeople(sent: PromptOptions): PromptOptions {
+  if (!sent.suggestedBy) return sent
+  const options = { ...sent }
+  delete options.suggestedBy
+  return options
 }
 
 /**

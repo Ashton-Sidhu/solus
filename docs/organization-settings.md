@@ -1,6 +1,6 @@
 # Organization settings
 
-Settings → Organization shows the settings of an organization that you are a member of. The page shows only when you are signed in to Solus.
+Settings → Solus Cloud → Organization shows the settings of an organization that you are a member of. The page shows only when you are signed in to Solus.
 
 ## What each role can do
 

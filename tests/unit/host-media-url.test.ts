@@ -13,10 +13,12 @@ const host = runes.module('host', `
   export const assetUrlCache = {
     resolve: async ({ origin, path, refresh }) => origin + path + (refresh ? '?fresh' : ''),
   }
+  export const assetSignerFor = async (_serverId, api) => api
 `)
 const media = runes.source('host-media-url', 'packages/workspace-ui/src/lib/host-media-url.svelte.ts', {
   '@solus/client-core/server-connections': host,
   '../components/artifact/lib/asset-url': host,
+  './host-asset-signer': host,
 })
 const fixture = runes.module('fixture', `
   import { flushSync } from 'svelte'

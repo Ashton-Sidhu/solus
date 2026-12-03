@@ -34,11 +34,11 @@ const log = createLogger('main', 'transcript-mirror')
  * (plans/012 §5) travel the same way, each once (`activity_mirror_rows`).
  *
  * Whether a session is mirrored at all is the session record's fact, and the
- * answer of `sessionCloudCopyRefusal`: the host switch, then the policy. A
+ * answer of `sessionCloudCopyRefusal`: the control plane's config, then the policy. A
  * `published` record of a real organization ships its transcript to that
  * organization. Each other session is personal: it ships to its owner's own
  * scope (`data/sessions/mirror-scope.ts`), and only while the cloud sync decision allows the
- * session a cloud copy (`sessionCloudSyncDecision`), so one switch controls the
+ * session a cloud copy (`sessionCloudSyncDecision`), so one decision controls the
  * session repository and the mirror of a personal session. A record's
  * organization never changes, so every row of one session goes to one
  * destination.
@@ -176,7 +176,7 @@ export class TranscriptMirror {
     if (this.disposed) return 0
     const destination = await mirrorDestination(sessionId)
     if (!destination) return 0
-    const messages = projectSessionHistory(await this.deps.loadSession(source.provider, sessionId, source.projectPath))
+    const messages = projectSessionHistory(await this.deps.loadSession(source.provider, sessionId, source.projectPath)).map(cloudMessage)
     // Whatever organization a row was recorded in: a session published from Local brings the activity it had.
     const activity = await activityFor(ANY_ORGANIZATION, { kind: 'session', id: sessionId })
     const hashes = messages.map(hashOf)
@@ -291,6 +291,15 @@ function cloudAttribution(by: Attribution): Attribution {
   if (by.kind === 'user') return { ...by, user: cloudUser(by.user) }
   if ((by.kind === 'agent' || by.kind === 'automation') && by.for) return { ...by, for: cloudUser(by.for) }
   return by
+}
+
+/** A transcript row as it goes to the cloud: the people its prompt names as the cloud knows them. */
+function cloudMessage(message: WireSessionLoadMessage): WireSessionLoadMessage {
+  if (!message.author && !message.suggestedBy) return message
+  const mapped = { ...message }
+  if (mapped.author) mapped.author = cloudUser(mapped.author)
+  if (mapped.suggestedBy) mapped.suggestedBy = cloudUser(mapped.suggestedBy)
+  return mapped
 }
 
 /** An activity row as it goes to the cloud: every person it names as the cloud knows them. */

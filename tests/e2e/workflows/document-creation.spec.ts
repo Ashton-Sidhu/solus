@@ -20,15 +20,7 @@ test.describe('Document creation workflow', () => {
 
     // The card should display the document title
     await expect(documentCard).toContainText('Mock Test Document')
-
-    // Publishing is a card action, so the user does not need to open the
-    // document before choosing Google Drive or Confluence.
-    const publishButton = documentCard.getByTestId('work-publish-menu')
-    await expect(publishButton).toHaveText('Publish')
-    await publishButton.click()
-    const publishMenu = page.getByRole('menu')
-    await expect(publishMenu).toContainText('Google Drive')
-    await expect(publishMenu).toContainText('Confluence')
+    await expect(documentCard.getByTestId('work-publish-menu')).toHaveCount(0)
   })
 
   test('opens the document editor from its card and returns to the conversation when closed', async ({ page }) => {

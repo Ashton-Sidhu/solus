@@ -13,7 +13,6 @@
   import SettingsMixedBadge from "./SettingsMixedBadge.svelte";
   import SettingsChooseServer from "./SettingsChooseServer.svelte";
   import RetentionSetting from "./RetentionSetting.svelte";
-  import SessionCloudSyncSetting from "./SessionCloudSyncSetting.svelte";
   import WebhookHostSettings from "../webhooks/WebhookHostSettings.svelte";
   import AppHostSettings from "../app/AppHostSettings.svelte";
   import { appHostSearchWords, retentionSearchWords, webhookHostSearchWords } from "./lib/settings-search-data";
@@ -33,10 +32,6 @@
   const mayAdminister = $derived(serverIds.every((serverId) => hostDirectory.get(serverId).me.may("host.admin")));
   const matches = (words: string[]) => !searchQuery || words.some((word) => word.includes(searchQuery.toLowerCase()));
 </script>
-
-<SettingsSection label="Cloud sessions" description="Control what this host saves to your account." visible={matches(["cloud", "sessions", "sync", "conversation"])}>
-  <SessionCloudSyncSetting {serverIds} />
-</SettingsSection>
 
 {#if previewTunnel.value !== undefined}
   <SettingsSection label="Remote previews" visible={matches(["remote", "preview", "tunnel", "forward", "port"])}>

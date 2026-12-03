@@ -4,6 +4,7 @@ import { CodexAppServerClient } from './codex-agent'
 import type { CodexPendingServerRequest } from './codex-event-normalizer'
 import type { PermissionResponder } from '../agent-backend'
 import type { PermissionOption, QuestionItem } from '@solus/contracts/types'
+import { chosenLabels } from '@solus/contracts/question-answer'
 import type { ElicitResult } from '@modelcontextprotocol/client'
 import type {
   GrantedPermissionProfile,
@@ -541,7 +542,7 @@ export function mcpElicitationResponse(params: any, answers: Record<string, stri
   const content = Object.fromEntries(Object.entries(answers).flatMap(([key, rawValue]) => {
     if (key === '__action') return []
     if (rawValue === '' && !required.has(key)) return []
-    return [[key, coerceMcpValue(rawValue, properties[key])]]
+    return [[key, mcpAnswerValue(rawValue, properties[key])]]
   }))
 
   return { action: 'accept', content }
@@ -568,18 +569,8 @@ function mcpAction(value: string | undefined): 'accept' | 'decline' | 'cancel' {
 }
 
 function questionOptionsForSchema(prop: McpProperty): Array<{ label: string; description?: string; preview?: string }> {
-  const choices = schemaType(prop) === 'array' ? prop.items : prop
-  const variants = choices?.oneOf ?? choices?.anyOf ?? []
-  const enumValues = choices?.enum ?? variants
-    .map((item) => item.const ?? item.enum?.[0])
-    .filter((value) => value !== undefined)
-
-  if (enumValues.length > 0) {
-    return enumValues.map((value) => ({
-      label: String(value),
-      description: optionDescriptionForSchemaValue(variants, value),
-    }))
-  }
+  const choices = schemaChoices(prop)
+  if (choices.length > 0) return choices.map(({ label, description }) => ({ label, description }))
 
   if (schemaType(prop) === 'boolean') {
     return [
@@ -591,9 +582,34 @@ function questionOptionsForSchema(prop: McpProperty): Array<{ label: string; des
   return []
 }
 
-function optionDescriptionForSchemaValue<Value>(variants: z.infer<typeof mcpVariantSchema>[], value: Value): string | undefined {
-  const match = variants.find((item) => item.const === value || item.enum?.[0] === value)
-  return match?.title || match?.description
+/**
+ * The choices of an enum property. The person reads a choice's `title` when it
+ * has one (MCP's titled enum; agy's `ask_question` gives its options as
+ * `{ const: "1", title: "<the option>" }`), and the form gets its value.
+ */
+function schemaChoices(prop: McpProperty | undefined): Array<{ value: string; label: string; description?: string }> {
+  const choices = schemaType(prop) === 'array' ? prop?.items : prop
+  const variants = choices?.oneOf ?? choices?.anyOf ?? []
+  const values = choices?.enum ?? variants
+    .map((item) => item.const ?? item.enum?.[0])
+    .filter((value) => value !== undefined)
+  return values.map((value) => {
+    const variant = variants.find((item) => item.const === value || item.enum?.[0] === value)
+    return variant?.title
+      ? { value: String(value), label: variant.title, description: variant.description }
+      : { value: String(value), label: String(value), description: variant?.description }
+  })
+}
+
+/** A field's answer as the form takes it: the values of the chosen labels, else the typed text. */
+function mcpAnswerValue(answer: string, prop: McpProperty | undefined): McpAnswerValue {
+  const choices = schemaChoices(prop)
+  const labels = choices.length > 0 ? chosenLabels(answer, choices.map((choice) => choice.label)) : null
+  if (!labels) return coerceMcpValue(answer, prop)
+  const valueOf = new Map(choices.map((choice) => [choice.label, choice.value]))
+  const values = labels.map((label) => valueOf.get(label) ?? label)
+  if (schemaType(prop) === 'array') return values
+  return coerceMcpValue(values.length === 1 ? values[0] : answer, prop)
 }
 
 function coerceMcpValue(value: string, prop: McpProperty | undefined): McpAnswerValue {

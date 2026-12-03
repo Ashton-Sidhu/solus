@@ -1,4 +1,3 @@
-import { ExternalCommentsStore } from './external-comments.store.svelte'
 import { WorkHistoryStore } from './work-history.store.svelte'
 import { WorkReviewsStore } from './work-reviews.store.svelte'
 import { WorkLiveStore } from './work-live.store.svelte'
@@ -18,12 +17,7 @@ import type {
   DocDestination,
   DocProviderId,
   DocProviderStatus,
-  WorkExternalLink,
-  WorkPublishRequest,
-  WorkPublishResult,
-  WorkPullResult,
 } from '@solus/contracts/docs'
-import { PresenceWatch } from '../../lib/presence-watch'
 import { firstHeadingTitle, isPlaceholderWorkTitle } from './work-title'
 import { reconcileComments } from './comment-sync'
 import { OpenWork, unavailableReasonOf, type OpenWorkHost } from './open-work.svelte'
@@ -39,7 +33,6 @@ export interface OpenWorkLease {
 }
 
 export class WorksStore {
-  readonly externalComments = new ExternalCommentsStore(workId => this.apiForWork(workId), workId => this.get(workId)?.mirroredDoc)
   readonly history = new WorkHistoryStore((workId, read, likelyServerId) => this.followMove(workId, read, likelyServerId))
   /** The works open live, shared by the panes that show them (phase 3b). */
   readonly live = new WorkLiveStore({ title: (workId) => this.get(workId)?.title || 'Untitled' })
@@ -81,8 +74,6 @@ export class WorksStore {
   private openWorks = new Map<string, OpenWork>()
   /** Live upstream polls, keyed by work. Reference-counted, because the same
    *  work can be open in more than one pane. */
-  private upstreamWatches = new PresenceWatch()
-  readonly upstreamCheckTimes = this.upstreamWatches.timings
 
   /** Register a provisional work while a create_work tool call is in flight. The
    *  card shows a generating skeleton (content is not streamed in); on
@@ -719,78 +710,6 @@ export class WorksStore {
   async loadDocDestinations(provider: DocProviderId, serverId?: string): Promise<DocDestination[]> {
     const api = serverId ? serverConnections.apiFor(serverId) : this.primaryApi()
     return api.docDestinations(provider)
-  }
-
-  /**
-   * Publish, or update the linked doc in place. A conflict comes back as a
-   * result, not an exception: the caller has to offer pull-first or overwrite,
-   * and swallowing it as an error would hide that choice.
-   */
-  async publish(workId: string, options: { destination?: DocDestination; force?: boolean } = {}): Promise<WorkPublishResult> {
-    const opts: WorkPublishRequest = {}
-    if (options.destination) opts.destination = options.destination
-    if (options.force) opts.force = true
-
-    const result = await this.apiForWork(workId).publishWork(workId, opts)
-    if (result.link) this.applyLink(workId, result.link)
-    return result
-  }
-
-
-  async pullUpstream(workId: string): Promise<WorkPullResult> {
-    const result = await this.apiForWork(workId).pullWorkUpstream(workId)
-    if (!result.ok) return result
-    const listing = this.works[workId]
-    if (listing) {
-      listing.title = result.title
-      listing.preview = workPreview(listing.type, result.content)
-      listing.mirroredDoc = result.link
-    }
-    // The pull wrote a new body on the host; the saved record is read again.
-    if (this.saved[workId]) this.refreshSaved(workId)
-    return result
-  }
-
-  /** Version metadata only, and only while the work is on screen. */
-  async refreshUpstream(workId: string): Promise<void> {
-    try {
-      const link = await this.apiForWork(workId).refreshWorkUpstream(workId)
-      if (link) this.applyLink(workId, link)
-    } catch (err) {
-      logWorkLoad('warn', 'upstream refresh failed', { workId, error: formatError(err) })
-    }
-  }
-
-  /** Stops tracking the upstream doc. The page itself is never touched. */
-  async unlinkUpstream(workId: string): Promise<void> {
-    await this.apiForWork(workId).unlinkWorkUpstream(workId)
-    this.applyLink(workId, undefined)
-  }
-
-  /** `cwd` is the imported work's origin, recorded on its row. */
-  async importFromUrl(url: string, cwd?: string, serverId?: string): Promise<Work> {
-    const targetServerId = serverId ?? serverConnections.defaultServerId()
-    if (!targetServerId) throw new Error('Primary Solus connection has not been registered')
-    const work = await serverConnections.apiFor(targetServerId).importDocFromUrl(url, cwd)
-    this.acceptCreated(work, targetServerId)
-    return work
-  }
-
-  /**
-   * Presence-scoped staleness polling: while a linked work is open, ask the
-   * provider every five minutes whether the upstream doc moved, so the chip can
-   * say so before a publish is refused. Nothing polls in the background — a
-   * fleet-wide poll would spend a rate limit on documents nobody is looking at.
-   */
-  watchUpstream(workId: string): () => void {
-    return this.upstreamWatches.watch(workId, () => this.refreshUpstream(workId))
-  }
-
-  private applyLink(workId: string, link: WorkExternalLink | undefined): void {
-    const listing = this.works[workId]
-    if (listing) listing.mirroredDoc = link
-    const held = this.saved[workId]
-    if (held) held.mirroredDoc = link
   }
 
   private primaryApi(): HostApi {

@@ -100,25 +100,6 @@ describe('history', () => {
     expect(work.previousRevisionId).toBe(2)
   })
 
-  const GOOGLE_LINK = { provider: 'gdrive', externalId: 'doc', externalKey: 'root', scope: 'root', url: 'https://docs.google.com/document/d/doc/edit', syncState: 'ok' } as const
-
-  test('an upstream pull checkpoints like an agent write and names its provider', async () => {
-    const work = await newDoc()
-    await work.setMirroredDoc(GOOGLE_LINK)
-    await expect(work.updateContent({ content: 'blocked', expectedContentVersion: work.contentVersion, author: PERSON, reason: 'edit' })).rejects.toThrow(workModule.GOOGLE_WORK_READ_ONLY)
-    await work.applyUpstream({ content: 'from google', title: 'Doc', link: { ...GOOGLE_LINK, upstreamVersion: '7' }, expectedContentVersion: work.contentVersion })
-    expect((await work.revisions()).at(-1)).toMatchObject({ reason: 'upstream', author: { kind: 'upstream', provider: 'gdrive' }, sourceContentVersion: 2 })
-    expect((await work.previous())?.content).toBe('v1')
-    // The refreshed link lands with the body, in the same write.
-    expect(work.mirroredDoc?.upstreamVersion).toBe('7')
-  })
-
-  test('an upstream body is refused for a work with no upstream link', async () => {
-    const work = await newDoc()
-    await expect(work.applyUpstream({ content: 'x', title: 'Doc', link: GOOGLE_LINK, expectedContentVersion: work.contentVersion })).rejects.toThrow('linked work')
-    expect(await work.revisions()).toHaveLength(1)
-  })
-
   test('restore twice: versions advance, old rows never change, and the second undoes the first', async () => {
     const work = await newDoc('original')
     await work.updateContent({ content: 'agent body', expectedContentVersion: work.contentVersion, author: AGENT, reason: 'agent' })

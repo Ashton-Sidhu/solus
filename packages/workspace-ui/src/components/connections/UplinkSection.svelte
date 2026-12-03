@@ -102,7 +102,7 @@
 </script>
 
 {#if hostControl !== "none"}
-  <SettingsSection label="Solus Cloud">
+  <SettingsSection label="This host">
     <SettingsRow label={registrationLabel} description={registrationText}>
       {#snippet control()}
         <!-- Without a button, the description says where to change it. -->

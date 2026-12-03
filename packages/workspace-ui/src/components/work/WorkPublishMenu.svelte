@@ -17,22 +17,11 @@
   import { docProviderLabel, docSyncChip, docSyncTooltip, destinationNoun } from "./lib/work-publish";
   import { copyText, toasts } from "../../lib/toasts";
 
-  interface Props {
-    workId?: string;
-    planId?: string;
-    getCurrentContent?: () => string;
-    flushSave?: () => Promise<void>;
-    /** The document header and conversation card use different action rungs. */
-    triggerVariant?: "header" | "conversation-card";
-  }
-
-  let {
-    workId,
-    planId,
-    getCurrentContent,
-    flushSave,
-    triggerVariant = "header",
-  }: Props = $props();
+  let { planId, getCurrentContent, flushSave }: {
+    planId: string;
+    getCurrentContent: () => string;
+    flushSave: () => Promise<void>;
+  } = $props();
 
   const session = getSurfaceContext();
   const store = session.worksStore;
@@ -51,16 +40,11 @@
   // cloud console) shows the row but cannot walk it.
   const canConnect = (status: DocProviderStatus) => status.connectable && !!session.workspace;
 
-  const work = $derived(workId ? store.works[workId] : undefined);
-  const savedContent = $derived(workId ? store.savedWork(workId)?.content : undefined);
-  const plan = $derived(planId ? planStore.get(planId) : undefined);
-  const link = $derived(work?.mirroredDoc ?? plan?.mirroredDoc);
-  const ownerServerId = $derived(
-    workId ? store.hostFor(workId) ?? undefined : planId ? planStore.hostFor(planId) ?? undefined : undefined,
-  );
+  const plan = $derived(planStore.get(planId));
+  const link = $derived(plan?.mirroredDoc);
+  const ownerServerId = $derived(planStore.hostFor(planId) ?? undefined);
   const chip = $derived(docSyncChip(link));
-  const checkTiming = $derived(workId ? store.upstreamCheckTimes.get(workId) : planId ? planStore.upstreamCheckTimes.get(planId) : undefined);
-  const syncTooltip = $derived(docSyncTooltip(chip.title, link ? checkTiming : undefined));
+  const syncTooltip = $derived(docSyncTooltip(chip.title, link ? planStore.upstreamCheckTimes.get(planId) : undefined));
 
   // Which providers exist is a host fact that can change while this stays
   // mounted (the user connects one in Settings), so it is re-read when the menu
@@ -80,8 +64,7 @@
   const hasLink = $derived(Boolean(link));
   $effect(() => {
     if (!hasLink) return;
-    if (workId) return store.watchUpstream(workId);
-    if (planId) return planStore.watchUpstream(planId);
+    return planStore.watchUpstream(planId);
   });
 
   $effect(() => {
@@ -119,13 +102,8 @@
       options.destination ? `Publishing to ${where} › ${options.destination.label}…` : `Publishing to ${where}…`,
     );
     try {
-      await flushSave?.();
-      const content = getCurrentContent?.() ?? savedContent ?? plan?.content ?? "";
-      const result = workId
-        ? await store.publish(workId, options)
-        : planId
-          ? await planStore.publish(planId, { ...options, content })
-          : { ok: false as const, error: "The document is no longer available." };
+      await flushSave();
+      const result = await planStore.publish(planId, { ...options, content: getCurrentContent() });
       if (result.ok) {
         progress.success(`Published to ${docProviderLabel(result.link.provider)}`, {
           description: result.lossyParts?.length
@@ -162,19 +140,15 @@
       link ? `Pulling the latest from ${docProviderLabel(link.provider)}…` : "Pulling the latest…",
     );
     try {
-      const result = workId
-        ? await store.pullUpstream(workId)
-        : planId
-          ? await planStore.pullUpstream(planId)
-          : { ok: false as const, error: "The document is no longer available." };
+      const result = await planStore.pullUpstream(planId);
       if (!result.ok) {
         progress.error("Couldn't refresh from upstream", { description: result.error });
         return;
       }
       progress.success("Refreshed from upstream", {
         description: result.lossyParts?.length
-          ? `Not carried into markdown: ${result.lossyParts.join(", ")}. The previous version is still in History.`
-          : workId ? "The previous version is in History." : undefined,
+          ? `Not carried into markdown: ${result.lossyParts.join(", ")}.`
+          : undefined,
       });
     } finally {
       busy = false;
@@ -215,15 +189,14 @@
   }
 
   async function unlink() {
-    if (workId) await store.unlinkUpstream(workId);
-    else if (planId) await planStore.unlinkUpstream(planId);
+    await planStore.unlinkUpstream(planId);
     toasts.info("Stopped tracking the upstream document", {
       description: "The page itself was not changed.",
     });
   }
 </script>
 
-{#if work?.type === "doc" || plan}
+{#if plan}
   <!-- Escape and click-away are closes too: without this, reopening lands back
        inside a stale folder list instead of at "Publish to". -->
   <DropdownMenu.Root bind:open onOpenChange={(next) => { if (!next) pickingProvider = null; }}>
@@ -236,7 +209,6 @@
                 {...props}
                 type="button"
                 class="wpm-verb"
-                class:wpm-verb--conversation-card={triggerVariant === "conversation-card"}
                 class:wpm-verb--pending={chip.tone === "pending"}
                 class:wpm-verb--warning={chip.tone === "warning"}
                 class:wpm-verb--error={chip.tone === "error"}
@@ -261,7 +233,7 @@
          names on the one line `truncate` then shortens. -->
     <DropdownMenu.Content
       side="bottom"
-      align={triggerVariant === "conversation-card" ? "start" : "end"}
+      align="end"
       sideOffset={6}
       collisionPadding={8}
       class="w-auto min-w-56 max-w-[min(22rem,calc(100vw-2rem))] whitespace-nowrap pointer-coarse:w-[calc(100vw-2rem)] pointer-coarse:max-w-[calc(100vw-2rem)] pointer-coarse:whitespace-normal"
@@ -306,14 +278,12 @@
         </DropdownMenu.Item>
       {:else if link}
         <DropdownMenu.Label>{docProviderLabel(link.provider)}</DropdownMenu.Label>
-        {#if !workId || link.provider !== "gdrive"}
-        <DropdownMenu.Item class="text-workspace-chrome" data-testid="publish-work" disabled={busy} onSelect={() => void publish()}>
-          <UploadIcon size={14} />
-          <span class="flex-1 text-left">
-            {link.syncState === "conflict" || link.syncState === "upstream_changed" ? "Publish anyway" : "Publish update"}
-          </span>
-        </DropdownMenu.Item>
-        {/if}
+      <DropdownMenu.Item class="text-workspace-chrome" data-testid="publish-work" disabled={busy} onSelect={() => void publish()}>
+        <UploadIcon size={14} />
+        <span class="flex-1 text-left">
+          {link.syncState === "conflict" || link.syncState === "upstream_changed" ? "Publish anyway" : "Publish update"}
+        </span>
+      </DropdownMenu.Item>
         <DropdownMenu.Item class="text-workspace-chrome" data-testid="pull-work" disabled={busy} onSelect={() => void pull()}>
           <DownloadSimpleIcon size={14} /><span class="flex-1 text-left">Pull latest</span>
         </DropdownMenu.Item>
@@ -428,7 +398,7 @@
     color: var(--solus-text-primary);
   }
   /* In a work's header it is one of the row's raised pills. */
-  .wpm-verb:not(.wpm-verb--conversation-card) {
+  .wpm-verb {
     height: 2rem;
     padding: 0 0.625rem;
     font-size: var(--text-workspace-chrome);
@@ -439,7 +409,7 @@
       0 0 0 0.5px color-mix(in oklch, var(--foreground) 5%, transparent),
       0 2px 10px color-mix(in oklch, var(--foreground) 7%, transparent);
   }
-  .wpm-verb:not(.wpm-verb--conversation-card):hover {
+  .wpm-verb:hover {
     background: var(--wash-1);
   }
   .wpm-verb:focus-visible {
@@ -458,12 +428,6 @@
 
   /* Conversation cards have a roomier rail on large displays. The transcript
      type token owns font scaling. */
-  .wpm-verb--conversation-card {
-    height: 1.75rem;
-    padding: 0 0.5rem;
-    font-size: var(--text-transcript-meta);
-    font-weight: 500;
-  }
 
 
   @media (max-width: 767px) {

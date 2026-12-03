@@ -131,12 +131,19 @@ describe('run-on picker visibility', () => {
     expect(shouldShowRunOnPicker(visibility({ connectedRemoteIds: ['studio'] }))).toBe(true)
   })
 
-  test('web hides the picker when the selected host is the only connected machine', () => {
+  test('web always shows the picker, even when the selected host is the only connected machine', () => {
+    // WHY: a browser has no machine of its own. The picker is the one place
+    // that names the host that runs the agent, so web never hides it.
     expect(shouldShowRunOnPicker(visibility({
       localHostId: null,
       selectedHostId: 'serving-host',
       connectedRemoteIds: ['serving-host'],
-    }))).toBe(false)
+    }))).toBe(true)
+    expect(shouldShowRunOnPicker(visibility({
+      localHostId: null,
+      selectedHostId: 'serving-host',
+      connectedRemoteIds: [],
+    }))).toBe(true)
   })
 
   test('web offers another connected host, including when the selected host disconnects', () => {

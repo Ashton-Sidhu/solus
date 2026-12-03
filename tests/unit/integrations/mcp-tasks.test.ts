@@ -455,7 +455,7 @@ describe('MCP tasks', () => {
     const clock = new FakeClock()
     const now = clock.now()
     tasks.set('upstream-http', { status: 'working', ttlMs: null, pollIntervalMs: 5_000 })
-    const row = { organizationId: 'local', sessionId: SESSION, personKey: PERSON, accountId: 'default', tool: 'long', status: 'working' as const, statusMessage: null, createdAt: now, updatedAt: now, expiresAt: now + 3_600_000, deliveredAt: null }
+    const row = { organizationId: 'local', sessionId: SESSION, personKey: PERSON, tool: 'long', status: 'working' as const, statusMessage: null, createdAt: now, updatedAt: now, expiresAt: now + 3_600_000, deliveredAt: null }
     store.insert({ ...row, id: 'task-http', integrationId: 'int-tasks', upstreamTaskId: 'upstream-http', traceparent: '00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01' })
     store.insert({ ...row, id: 'task-stdio', integrationId: 'int-stdio', upstreamTaskId: 'upstream-stdio', traceparent: null })
     const stdio = record({ id: 'int-stdio', kind: 'stdio', name: 'Local', url: 'stdio:abc', launch: { command: 'fake', args: [] } })
@@ -488,7 +488,7 @@ describe('MCP tasks', () => {
     const clock = new FakeClock()
     const now = clock.now()
     store.insert({
-      id, organizationId: 'local', sessionId: SESSION, integrationId: 'int-stdio', personKey, accountId: 'default', tool: 'long',
+      id, organizationId: 'local', sessionId: SESSION, integrationId: 'int-stdio', personKey, tool: 'long',
       upstreamTaskId: 'upstream-person', status: 'working', statusMessage: null, traceparent: null, createdAt: now, updatedAt: now, expiresAt: now + 3_600_000, deliveredAt: null,
     })
     const w = world([record({ id: 'int-stdio', kind: 'stdio', name: 'Local', url: 'stdio:abc', launch: { command: 'fake', args: [] } })], clock, store)
@@ -517,7 +517,7 @@ describe('MCP tasks', () => {
   test('a stdio MCP task fails when its process is gone, and when its process ends', async () => {
     const stdio = record({ id: 'int-stdio', kind: 'stdio', name: 'Local', url: 'stdio:abc', launch: { command: 'fake', args: [] } })
     const w = world([stdio])
-    const held = (taskId: string, pollIntervalMs: number) => w.owner.hold({ integration: stdio, tool: 'long', accountId: 'default', personKey: PERSON, handle: { taskId, status: 'working', pollIntervalMs }, context: context(), traceparent: null })
+    const held = (taskId: string, pollIntervalMs: number) => w.owner.hold({ integration: stdio, tool: 'long', personKey: PERSON, handle: { taskId, status: 'working', pollIntervalMs }, context: context(), traceparent: null })
     // No running process at the status request: the server stopped.
     const first = held('stdio-1', 5_000)
     await w.clock.advance(5_000)
@@ -526,11 +526,11 @@ describe('MCP tasks', () => {
     // The process ends while an MCP task of it runs in the background.
     const second = held('stdio-2', 60_000)
     await w.clock.advance(1_000)
-    expect(w.owner.holdsUpstream({ integrationId: 'int-stdio', personKey: PERSON, accountId: 'default' })).toBe(true)
+    expect(w.owner.holdsUpstream({ integrationId: 'int-stdio', personKey: PERSON })).toBe(true)
     w.owner.processEnded('int-stdio', PERSON)
     expect((await second).text).toBe('Local could not finish long: The server stopped.')
     expect(w.clock.pending).toBe(0)
-    expect(w.owner.holdsUpstream({ integrationId: 'int-stdio', personKey: PERSON, accountId: 'default' })).toBe(false)
+    expect(w.owner.holdsUpstream({ integrationId: 'int-stdio', personKey: PERSON })).toBe(false)
   })
 
   test('a deleted session leaves no timer, and its MCP task is cancelled on the server', async () => {
@@ -671,7 +671,7 @@ describe('MCP task status requests that fail', () => {
   test('a server that cannot be reached marks the row, and the MCP task stays live', async () => {
     const w = world([record({ url: 'http://127.0.0.1:9/mcp' })])
     const now = w.clock.now()
-    w.store.insert({ id: 'task-away', organizationId: 'local', sessionId: SESSION, integrationId: 'int-tasks', personKey: PERSON, accountId: 'default', tool: 'long', upstreamTaskId: 'u', status: 'working', statusMessage: null, traceparent: null, createdAt: now, updatedAt: now, expiresAt: now + 3_600_000, deliveredAt: null })
+    w.store.insert({ id: 'task-away', organizationId: 'local', sessionId: SESSION, integrationId: 'int-tasks', personKey: PERSON, tool: 'long', upstreamTaskId: 'u', status: 'working', statusMessage: null, traceparent: null, createdAt: now, updatedAt: now, expiresAt: now + 3_600_000, deliveredAt: null })
     w.owner.start()
     await w.clock.advance(1_000)
     await until(() => w.events.length > 0)

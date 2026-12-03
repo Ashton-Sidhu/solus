@@ -230,6 +230,15 @@ function targetLocation(state: WorkspaceOpenState): WorkspaceTargetLocation | nu
   return location
 }
 
+/**
+ * Whether a remote GUI editor opens through its SSH link, which names one
+ * folder. The desktop app runs the editor's own command instead when this
+ * device has it, and the command takes every folder of the session.
+ */
+export function workspaceEditorOpensByLink(state: WorkspaceOpenState, editor: DetectedEditor | undefined): boolean {
+  return !editor?.isTerminal && !(state.hasDesktop && editor?.binPath)
+}
+
 async function copySshCommand(target: SshTarget, action: RemoteSshCopyAction): Promise<boolean> {
   const command = remoteSshCommandLine(target, action)
   const clipboard = globalThis.navigator?.clipboard
@@ -335,7 +344,9 @@ export async function openWorkspaceEditor(input: {
   const editor = state.editors.find((item) => item.id === input.editorId)
   if (!editor) return false
 
-  if (!state.isLocal && !editor.isTerminal) {
+  // A link names one folder; more than one goes to the editor's command on the desktop app.
+  const opensByLink = !state.isLocal && workspaceEditorOpensByLink(state, editor)
+  if (!state.isLocal && !editor.isTerminal && (opensByLink || input.filePaths.length === 1)) {
     const linkKind = input.isFolder === undefined ? undefined : input.isFolder ? 'folder' : 'file'
     const link = state.sshTarget
       ? remoteEditorLink(input.editorId, state.sshTarget, input.filePaths[0], linkKind)

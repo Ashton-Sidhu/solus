@@ -6,6 +6,17 @@ export function repositoryName(repositoryKey: string): string {
 }
 
 /**
+ * What the repository stage says about the chosen repositories, which a
+ * search can hide: every one is cloned, and the new chat opens in the first.
+ */
+export function chosenRepositoriesSummary(repositoryKeys: readonly string[]): string | null {
+  const [first] = repositoryKeys
+  if (!first) return null
+  if (repositoryKeys.length === 1) return `Clones ${repositoryName(first)}.`
+  return `Clones ${repositoryKeys.map(repositoryName).join(', ')}. The new chat opens in ${repositoryName(first)}.`
+}
+
+/**
  * What the repository stage says while Start prepares the repository. A
  * stopped cloud host is started, which takes minutes, so that wait is named
  * apart from a connection that takes a moment.

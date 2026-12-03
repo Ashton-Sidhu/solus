@@ -23,6 +23,8 @@ import type { WorkPolicy } from '@solus/contracts/host-policies'
 import { isPermissionModeAbove, isPolicyRefusalCode, type PolicyRefusalCode } from '@solus/contracts/policy'
 import { resourceAllows } from '@solus/contracts/permissions'
 import type { HostConnection } from '../hosts/host-connections'
+import type { User, UserId } from '@solus/contracts/user'
+import { otherAuthor, requestWaitsOn } from './lib/turn-author'
 import {
   conversationContext,
   implementationMode,
@@ -434,6 +436,32 @@ export class ConversationController {
    */
   get mayApprove(): boolean {
     return resourceAllows({ role: this.target.record?.role }, 'drive.approve')
+  }
+
+  /** Who the reader is on this host: the user the host named this connection as
+   *  (plans/012 §1). Null until the host says. */
+  get currentUserId(): UserId | null {
+    this.deps.connection.facts.ensure('serverInfo')
+    return this.deps.connection.facts.value('serverInfo')?.user?.id ?? null
+  }
+
+  /** The person who asked for the latest turn, when that is not the reader. A
+   *  message the reader sends during that turn queues after it
+   *  (docs/plans/provider-terms-compliance.md decision 3). */
+  get othersTurnAuthor(): User | null {
+    return otherAuthor(this.model.latestTurnAuthor, this.currentUserId)
+  }
+
+  /** The person a permission or question card waits on, when the reader cannot
+   *  answer it: only the author of its turn answers (decision 4). */
+  requestWaitsOn(request: { turnAuthor?: User }): User | null {
+    return requestWaitsOn(request, this.currentUserId)
+  }
+
+  /** Tells the author of a card's turn that the reader waits on it. False when the
+   *  card is gone or is the reader's own. */
+  remindRequest(questionId: string): Promise<boolean> {
+    return this.deps.connection.api.sessionRequestRemind(this.run.sessionId, questionId)
   }
 
   /** Whether the reader may change the session's record: its title, links,

@@ -97,6 +97,24 @@ registered already ignores the code.
 - You cannot change its address from the command line. To change the address,
   remove the machine and join it again with a new data directory.
 
+## Agent sign-in on the machine
+
+Each member signs in to Claude Code, Codex, and Google Antigravity on the
+machine itself, with their own plan. The provider's own command does the
+sign-in on the machine: Solus shows its link and sends back the code that the
+provider's page gives. On app.solus.sh the **Agents** step of onboarding does
+this on the machine that you chose. Settings → Providers → **Your seats** and
+the **Sign in** card in a conversation do it too.
+
+- The login stays on the machine. A machine that Solus makes keeps it on its
+  disk, so a sleep, a stop, and a restore of the same machine keep it.
+- Solus Cloud never reads the login, never keeps it in the account vault, and
+  never copies it to another machine. Each machine needs its own sign-in.
+- A member signs in to their own seat. A turn runs only on the seat of the
+  person who sent it.
+
+The reasons are in `plans/provider-terms-compliance.md`.
+
 ## Status, updates, and removal
 
 - To rename a cloud machine, open its details in Solus and select **Rename in

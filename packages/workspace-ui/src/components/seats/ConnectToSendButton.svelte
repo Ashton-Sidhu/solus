@@ -7,7 +7,6 @@
    */
   import type { SeatProvider } from "@solus/contracts/seats";
   import { seatsStore } from "../../contexts/seats/seats.store.svelte";
-  import { cloudAgentSeatsStore as cloudSeats, usesCloudAgentSeats } from "../../contexts/seats/cloud-agent-seats.store.svelte";
   import { openAgentConnect } from "../../contexts/seats/agent-connection";
   import ProviderMark from "../ui/ProviderMark.svelte";
   import { providerMark } from "../insights/lib/provider";
@@ -25,11 +24,6 @@
   const label = $derived(`Connect ${seatLabel(provider)} to send`);
 
   function connect() {
-    // The account's connections are on its Connections page.
-    if (usesCloudAgentSeats(serverId)) {
-      cloudSeats.connect();
-      return;
-    }
     // Antigravity signs in through its own form, and a sign-in already under
     // way keeps its code: both are in the panel.
     if (provider !== "antigravity" && !seatsStore.verificationFor(serverId, provider)) void seatsStore.connect(serverId, provider);

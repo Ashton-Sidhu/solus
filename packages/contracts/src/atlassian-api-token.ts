@@ -80,6 +80,8 @@ export function atlassianApiTokenBaseUrl(
 
 export interface AtlassianApiTokenCheck {
   fetch: typeof fetch
+  /** Check one product when the connection only serves that product. */
+  product?: AtlassianProduct
   /** The cloud's guard against a site that is not a public address. */
   allowsSite?: (origin: string) => boolean
 }
@@ -110,17 +112,18 @@ export async function checkAtlassianApiToken(
   const parsed = tenant?.ok ? tenantInfoSchema.safeParse(await tenant.json().catch(() => null)) : null
   if (!parsed?.success) throw new AtlassianApiTokenError(`Solus could not find an Atlassian Cloud site at ${siteUrl}.`)
   const cloudId = parsed.data.cloudId
+  const productsToCheck = check.product ? [check.product] : PRODUCTS
 
   for (const apiBase of ['site', 'gateway'] as const) {
     const candidate: AtlassianApiTokenCredential = { kind: 'apiToken', siteUrl, cloudId, products: [], email, apiToken, apiBase }
-    const reached = await Promise.all(PRODUCTS.map(async (product) => {
+    const reached = await Promise.all(productsToCheck.map(async (product) => {
       const response = await check.fetch(`${atlassianApiTokenBaseUrl(candidate, product)}${PRODUCT_PROBES[product]}`, {
         headers: { authorization: atlassianApiTokenAuthorization(candidate), accept: 'application/json' },
         signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
       }).catch(() => null)
       return response?.ok === true
     }))
-    const products = PRODUCTS.filter((_, index) => reached[index])
+    const products = productsToCheck.filter((_, index) => reached[index])
     if (products.length > 0) return { ...candidate, products }
   }
   throw new AtlassianApiTokenError(`Atlassian did not accept this email and API token for ${siteUrl}.`)

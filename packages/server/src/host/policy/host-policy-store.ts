@@ -7,7 +7,6 @@ import {
   type PolicySource,
 } from '@solus/contracts/policy'
 import { createLogger } from '../../logger'
-import { getServerSettings } from '../settings'
 import type { HostStanding } from '../organizations'
 import type { MdmPolicy } from './mdm-policy'
 
@@ -55,6 +54,11 @@ export class HostPolicyStore {
     const policies = new HostPolicies(buildPolicySet(this.deps.mdm, standing))
     this.cached = { standing, policies }
     return policies
+  }
+
+  /** The control plane keeps session copies. One that has not answered, or an older one that does not say, does. */
+  cloudKeepsSessions(): boolean {
+    return this.deps.standing()?.sessionCloudSync !== false
   }
 
   /** The standing changed: forget the built policies and tell the listeners. */
@@ -120,19 +124,19 @@ export function hostPolicies(): HostPolicies {
   return installed.current()
 }
 
-export type SessionCloudSyncRefusal = 'person-not-signed-in' | 'setting-off' | 'policy-forbids' | 'policy-not-available'
+export type SessionCloudSyncRefusal = 'person-not-signed-in' | 'cloud-off' | 'policy-forbids' | 'policy-not-available'
 export type SessionCloudSyncDecision = { allowed: true } | { allowed: false; reason: SessionCloudSyncRefusal }
 
 /**
  * Why no conversation of this organization's work leaves this host, or null
- * when it may: the host switch **Save sessions to Solus Cloud**, then the
- * policy. A host that has not received the policy cannot infer that the
+ * when it may: the control plane's deployment config `SESSION_CLOUD_SYNC`, then
+ * the policy. A host that has not received the policy cannot infer that the
  * organization allows it. This one answer governs the transcript rows, the turn
  * diffs, the Insights texts, and the session repository of a session
  * (docs/session-cloud-copy.md).
  */
 export function sessionCloudCopyRefusal(organizationId: string): Exclude<SessionCloudSyncRefusal, 'person-not-signed-in'> | null {
-  if (!getServerSettings().hostConfig.sessionCloudSync) return 'setting-off'
+  if (!installed.cloudKeepsSessions()) return 'cloud-off'
   const policy = hostPolicies().forWork(organizationId)
   if (policy.refusal) return 'policy-not-available'
   return policy.sessionCloudSync()?.value === false ? 'policy-forbids' : null

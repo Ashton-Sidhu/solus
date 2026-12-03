@@ -259,11 +259,10 @@ describe('session digests', () => {
     expect(run.last().lastReply).toBe('Done earlier.')
   })
 
-  test('a prompt sent to every client but its sender starts a turn, and the turn keeps its outcome', async () => {
-    // WHY: the host sends a client's prompt with `except`. A digest that read
-    // only untargeted events had no turn, so every started session read "Idle".
+  test('a prompt sent to every client starts a turn, a replay to one client does not, and the turn keeps its outcome', async () => {
+    // WHY: a digest that read no prompt had no turn, so every started session read "Idle".
     const run = harness()
-    run.digests.observe('session-1', { type: 'user_message', text: 'Fix it', clientPromptId: 'prompt-1' }, { except: undefined })
+    run.digests.observe('session-1', { type: 'user_message', text: 'Fix it', clientPromptId: 'prompt-1' })
     run.digests.observe('session-1', { type: 'user_message', text: 'Echo', clientPromptId: 'prompt-1' }, { only: 'client-1' })
     run.send({ type: 'turn_settled', turnId: 'prompt-1', outcome: 'completed', settledAt: START + 1_000 })
     await run.digests.settled()

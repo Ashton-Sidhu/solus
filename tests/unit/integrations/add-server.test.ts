@@ -219,7 +219,7 @@ describe('the header values of a headers server', () => {
   test('the connect asks for one value for each header name', async () => {
     const { add, handle } = setup()
     const keyed = await add(fake.keyedMcpUrl, { kind: 'headers', names: ['X-Api-Key'] })
-    expect(await handle('integrationConnectStart', { id: keyed.id })).toEqual({ kind: 'env', integrationId: keyed.id, accountId: 'default', names: ['X-Api-Key'] })
+    expect(await handle('integrationConnectStart', { id: keyed.id })).toEqual({ kind: 'env', integrationId: keyed.id, names: ['X-Api-Key'] })
   })
 
   test('a set of names that is not the record\'s is refused, and nothing is saved', async () => {

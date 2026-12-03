@@ -616,10 +616,11 @@ export class SeatManager implements SeatStore {
   }
 
   /**
-   * Where each member is a Linux user, the seat folders are in memory (`/run`): a
-   * restart keeps the seat's row in the database and loses the Antigravity sign-in,
-   * which no vault brings back. That seat is not connected any more, so the member
-   * is asked to sign in again before a turn fails on it.
+   * Where each member is a Linux user, the seat's row in the database can outlive
+   * its Antigravity sign-in files (a restore from an older backup, or agy removed
+   * them). Nothing copies a login back (docs/plans/provider-terms-compliance.md
+   * §3.5). That seat is not connected any more, so the member is asked to sign in
+   * again before a turn fails on it.
    */
   private forgetLostSignIn(seat: Extract<Seat, { kind: 'user' }>, provider: SeatProvider): void {
     if (provider !== 'antigravity' || !memberUsers()) return

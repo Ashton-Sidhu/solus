@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import type { SessionStatus } from '@solus/contracts/types'
 import type { HostRegistration } from '@solus/contracts/uplink'
 import { adoptRegistration, resetMachineKindForTests } from '@solus/server/host/machine-kind'
-import { DUE_HOLD_LEAD_MS, FOREGROUND_HOLD_GRACE_MS, ManagedHostActivity } from '@solus/server/host/managed-host-activity'
+import { DUE_HOLD_LEAD_MS, FOREGROUND_HOLD_GRACE_MS, ManagedHostActivity, parseIdleTimeoutGraceMs, shouldHold } from '@solus/server/host/managed-host-activity'
 
 mock.module('node:sqlite', () => ({ DatabaseSync }))
 
@@ -205,5 +205,18 @@ describe('the hold and the report on a cloud machine with managed compute', () =
     expect(tasks).toEqual([])
     expect(reports).toEqual([])
     expect(existsSync(activityFile)).toBe(false)
+  })
+
+  test('configurable inactivity timeout extends the foreground hold, and 0 disables inactivity sleep', () => {
+    expect(parseIdleTimeoutGraceMs(undefined)).toBe(FOREGROUND_HOLD_GRACE_MS)
+    expect(parseIdleTimeoutGraceMs('60')).toBe(60 * 60_000)
+    expect(parseIdleTimeoutGraceMs('0')).toBeNull()
+
+    const facts = { busy: false, nextDueAt: null, lastForegroundAt: 1_000 }
+    // Custom 60-minute hold keeps awake past default 15 minutes and releases past 60 minutes.
+    expect(shouldHold(facts, 1_000 + 30 * 60_000, 60 * 60_000)).toBe(true)
+    expect(shouldHold(facts, 1_000 + 60 * 60_000 + 1, 60 * 60_000)).toBe(false)
+    // Null (configured 0) never releases for inactivity even with no foreground lease.
+    expect(shouldHold({ busy: false, nextDueAt: null, lastForegroundAt: null }, 1_000 + 24 * 60 * 60_000, null)).toBe(true)
   })
 })

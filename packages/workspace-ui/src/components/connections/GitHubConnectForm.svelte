@@ -10,13 +10,12 @@
   import { localApi } from "@solus/client-core/local-api";
   import {
     ExternalLink as ArrowSquareOutIcon,
-    Copy as CopyIcon,
-    Check as CheckIcon,
     LoaderCircle as SpinnerGapIcon,
   } from "@lucide/svelte";
   import { connectionsStore, getWorkspaceContext } from "../../contexts";
   import { toasts } from "../../lib/toasts";
   import { Button } from "../ui/button";
+  import DeviceCode from "../device-code/DeviceCode.svelte";
 
   interface Props {
     serverId: string;
@@ -29,8 +28,6 @@
 
   const session = getWorkspaceContext();
   const connections = connectionsStore;
-
-  let copied = $state(false);
 
   const prompt = $derived(connections.providerPrompt);
 
@@ -47,40 +44,20 @@
       });
     }
   }
-
-  function copyCode() {
-    if (!prompt) return;
-    void navigator.clipboard.writeText(prompt.userCode);
-    copied = true;
-    setTimeout(() => (copied = false), 1500);
-  }
 </script>
 
 <div class="flex flex-col gap-2.5">
   {#if prompt}
-    <div class="flex flex-wrap items-center gap-2">
-      <button
-        type="button"
-        class="inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-2.5 py-1.5 font-mono text-sm tracking-widest shadow-xs transition-colors hover:bg-muted"
-        onclick={copyCode}
-        aria-label="Copy the device code"
-      >
-        {prompt.userCode}
-        {#if copied}
-          <CheckIcon size={12} />
-        {:else}
-          <CopyIcon size={12} class="opacity-60" />
-        {/if}
-      </button>
-      <Button
-        variant="outline"
-        size="sm"
-        onclick={() => void localApi.openExternal(prompt.verificationUri)}
-      >
-        Enter it on GitHub
-        <ArrowSquareOutIcon size={11} />
-      </Button>
-    </div>
+    <DeviceCode code={prompt.userCode} />
+    <Button
+      variant="outline"
+      size="sm"
+      class="self-start"
+      onclick={() => void localApi.openExternal(prompt.verificationUri)}
+    >
+      Enter it on GitHub
+      <ArrowSquareOutIcon size={11} />
+    </Button>
     <p class="text-xs text-muted-foreground">
       Waiting for you to finish in the browser…
     </p>

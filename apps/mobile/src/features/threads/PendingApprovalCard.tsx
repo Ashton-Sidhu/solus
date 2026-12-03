@@ -94,6 +94,8 @@ export function ApprovalCardView(props: {
   mayApprove: boolean;
   disabled: boolean;
   expiredReason?: string;
+  /** Solus: another person must answer, so this shows in place of the answer controls. */
+  waiting?: React.ReactNode;
   options: ReadonlyArray<{
     id: string;
     label: string;
@@ -133,19 +135,21 @@ export function ApprovalCardView(props: {
           {props.warning}
         </Text>
       ) : null}
-      <View className="gap-2">
-        {props.options.map((option) => (
-          <Button
-            key={option.id}
-            label={option.label}
-            tone={option.tone}
-            disabled={props.disabled || !props.canRespond || !props.mayApprove}
-            onPress={() => void option.respond()}
-            fullWidth
-          />
-        ))}
-      </View>
-      {!props.mayApprove ? (
+      {props.waiting ? (props.canRespond ? props.waiting : null) : (
+        <View className="gap-2">
+          {props.options.map((option) => (
+            <Button
+              key={option.id}
+              label={option.label}
+              tone={option.tone}
+              disabled={props.disabled || !props.canRespond || !props.mayApprove}
+              onPress={() => void option.respond()}
+              fullWidth
+            />
+          ))}
+        </View>
+      )}
+      {!props.mayApprove && !props.waiting ? (
         <Text className="font-sans text-xs text-foreground-muted">
           <T>This connection cannot respond to approvals.</T>
         </Text>

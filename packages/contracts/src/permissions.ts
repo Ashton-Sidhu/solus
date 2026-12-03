@@ -453,6 +453,8 @@ export const RESOURCE_ACTION_OF_METHOD = {
   loadPlanContent: 'read.transcript', loadPlanAnnotations: 'read.transcript', getThreadGoal: 'read.transcript',
   issuesForSession: 'read.transcript', metricsSessionSummary: 'read.transcript', setSessionReadState: 'read.transcript',
   togglePinnedSession: 'read.transcript', sessionSuggestions: 'read.transcript',
+  // A file uploaded to the session is part of what its transcript shows, so its reader, a guest included, opens it.
+  sessionAttachmentUrl: 'read.transcript',
   // Sessions — reading the changes the agent made
   listTurnSnapshots: 'read.diffs', diff: 'read.diffs', diffFileContents: 'read.diffs', diffStats: 'read.diffs', diffStatsBatch: 'read.diffs',
   // Sessions — driving: turns, the queue, typing, and sending or dismissing a suggestion
@@ -467,7 +469,7 @@ export const RESOURCE_ACTION_OF_METHOD = {
   sessionSuggest: 'drive.propose', sessionSuggestionWithdraw: 'drive.propose',
   // Sessions — the agent's cards: what it may run, its questions, its plan, a rate limit
   respondPermission: 'drive.approve', respondQuestion: 'drive.approve', secretRequestAnswer: 'drive.approve', decideSessionPlan: 'drive.approve', decidePendingPlan: 'drive.approve', answerSessionRequest: 'drive.approve',
-  acceptPlan: 'drive.approve', rateLimitDecision: 'drive.approve', releaseSessionRateLimit: 'drive.approve',
+  acceptPlan: 'drive.approve', rateLimitDecision: 'drive.approve', releaseSessionRateLimit: 'drive.approve', sessionRequestRemind: 'drive.prompt',
   browserAttachCapture: 'drive.attach',
   attachUpload: 'drive.attach', attachUploadToken: 'drive.attach', integrationResourceAttach: 'drive.attach',
   deviceOpen: 'drive.devices', deviceClose: 'drive.devices',

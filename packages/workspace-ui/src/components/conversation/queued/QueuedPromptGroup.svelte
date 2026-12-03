@@ -4,7 +4,7 @@
   import { getWorkspaceContext } from "../../../contexts";
   import { requestInputFocus } from "../../../lib/inputFocus";
   import { sendRateLimitedNow } from "../../../lib/rate-limit-actions";
-  import { queuedCaption, queuedEntryModel } from "../lib/queued-prompts";
+  import { canEditQueuedPrompt, queuedCaption, queuedEntryModel } from "../lib/queued-prompts";
   import ProviderMark from "../../ui/ProviderMark.svelte";
   import QueueEntryEditor from './QueueEntryEditor.svelte';
   import { QueueEdit } from './lib/queue-edit.svelte';
@@ -150,15 +150,16 @@
             }))}
           deliveryState={prompt.state}
           author={prompt.author}
+          suggestedBy={prompt.suggestedBy}
           actions={prompt.queueId ? queueActions : undefined}
         />
-        <!-- ↑ Send now | ✎ ✕ — Send now shows only when it can send. -->
+        <!-- ↑ Send now | ✎ ✕ — Send now shows only when it can send; a guest's suggestion has no ✎. -->
         {#snippet queueActions()}
           {#if !prompt.held && sess && isSteerableStatus(sess.status)}
             <button type="button" onclick={() => change({ kind: 'steer', queueId: prompt.queueId!, revision: prompt.revision ?? 0 })} class="flex cursor-pointer items-center gap-1 text-transcript-meta text-(--solus-text-tertiary) transition-colors duration-100 hover:text-(--solus-text-primary) focus-visible:text-(--solus-text-primary) focus-visible:outline-none pointer-coarse:min-h-11"><ArrowUpIcon size={13} aria-hidden="true" />Send now</button>
             <span class="h-3 w-px shrink-0 bg-[color-mix(in_oklch,var(--foreground)_14%,transparent)]" aria-hidden="true"></span>
           {/if}
-          <button type="button" onclick={() => beginEdit(prompt)} class="flex cursor-pointer items-center text-(--solus-text-tertiary) transition-colors duration-100 hover:text-(--solus-text-primary) focus-visible:text-(--solus-text-primary) focus-visible:outline-none pointer-coarse:min-h-11" aria-label="Edit queued message" title="Edit"><PencilIcon size={13} /></button>
+          {#if canEditQueuedPrompt(prompt)}<button type="button" onclick={() => beginEdit(prompt)} class="flex cursor-pointer items-center text-(--solus-text-tertiary) transition-colors duration-100 hover:text-(--solus-text-primary) focus-visible:text-(--solus-text-primary) focus-visible:outline-none pointer-coarse:min-h-11" aria-label="Edit queued message" title="Edit"><PencilIcon size={13} /></button>{/if}
           <button type="button" onclick={() => handleRemove(prompt)} class="flex cursor-pointer items-center text-(--solus-text-tertiary) transition-colors duration-100 hover:text-(--destructive) focus-visible:text-(--destructive) focus-visible:outline-none pointer-coarse:min-h-11" aria-label="Remove queued message" title="Remove"><XIcon size={13} /></button>
         {/snippet}
         {#if prompt.queueId && (model || prompt.held)}

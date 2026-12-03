@@ -7,7 +7,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { z } from 'zod'
 import { startFakeServers } from './fake-servers'
-import type { Integration, IntegrationConnection, IntegrationConnectNeeded } from '@solus/contracts/integration-types'
+import type { Integration, IntegrationConnectNeeded } from '@solus/contracts/integration-types'
 import type { NormalizedEvent } from '@solus/contracts/types'
 import type { AgentToolContext } from '@solus/server/execution/agents/tools/agent-tool'
 import type { SessionRuntime } from '@solus/server/execution/session-runtime'
@@ -594,35 +594,6 @@ describe('integration gateway with sign-in', () => {
     }
   })
 
-  test('tools/list_changed on the session of a second account drops the person\'s tool list', async () => {
-    // WHY: the tools are the server's, and the person's first account lists them. A change
-    // heard on the session of another account must make the next read list them again.
-    const headers = new Map([['default', 'Bearer good'], ['work', 'Bearer work']])
-    const account = (accountId: string, label: string): IntegrationConnection => ({
-      integrationId: oauthIntegration.id, accountId, status: 'connected', source: 'host', label, info: null, error: null, updatedAt: '2026-11-20T00:00:00Z',
-    })
-    const gateway = gatewayFor(oauthIntegration)
-    gateway.useCredentials({
-      authorizationFor: async (_id: string, _personKey: string, accountId = 'default') => headers.get(accountId) ?? null,
-      markNeedsSignIn: () => undefined,
-      accountsFor: () => [account('default', 'Personal'), account('work', 'Work')],
-    })
-    accepted.add('Bearer work')
-    try {
-      await withActingScope(MEMBER_SCOPE, () => gateway.tools(oauthIntegration.id))
-      expect(await withActingScope(MEMBER_SCOPE, () => gateway.call(oauthIntegration.id, 'echo', { text: 'hi', solus_account: 'Work' }, context()))).toEqual({ ok: true, text: 'echo: hi' })
-      toolLists.length = 0
-      const changed = new Promise<string>((resolve) => gateway.onToolsChanged(resolve))
-      opened.at(-1)!.registerTool('added', { description: 'New.' }, async () => ({ content: [{ type: 'text', text: 'new' }] }))
-      expect(await changed).toBe(oauthIntegration.id)
-      await withActingScope(MEMBER_SCOPE, () => gateway.tools(oauthIntegration.id))
-      expect(toolLists).toEqual(['Bearer good'])
-    } finally {
-      accepted.delete('Bearer work')
-      await gateway.close()
-    }
-  })
-
   test('two people get two sessions, each with their own header', async () => {
     const { gateway, credentials } = signedInGateway(new Map([['local:owner', 'Bearer good'], ['member-1', 'Bearer bad']]))
     const sessionsBefore = opened.length
@@ -666,6 +637,29 @@ describe('integration gateway with sign-in', () => {
       expect({ tools: hostWork.tools, instructions: hostWork.instructions, skipped: hostWork.cliSkip.servers }).toEqual({ tools: [], instructions: [], skipped: [] })
       expect(seen.every((header) => header === undefined)).toBe(true)
       await fresh.close()
+    } finally {
+      setIntegrationGateway(null)
+      await gateway.close()
+    }
+  })
+
+  test('the agent reads the account each server is signed in to, so two servers at one address read apart', async () => {
+    // WHY: a person adds a server again to use a second account. The agent chooses
+    // between `secure__…` and `secure-2__…` by the account each one names.
+    const personal: Integration = { ...oauthIntegration, id: 'int-work', ownerKey: 'member-1' }
+    const gateway = gatewayFor(personal)
+    gateway.useCredentials({
+      ...credentialsFor(new Map([['member-1', 'Bearer good']])),
+      statusFor: (integrationId: string) => ({ integrationId, status: 'connected' as const, source: 'host' as const, label: 'ash@work.example', info: null, error: null, updatedAt: '' }),
+    })
+    const memberActor = {
+      principal: { kind: 'org-member' as const, userId: 'member-1', organizationId: 'org-1', organizationRole: 'member' as const, teamIds: [], hostKind: 'cloud' as const, displayName: 'Member', deviceId: 'member-device', deviceLabel: 'Browser', expiresAt: Date.now() + 300_000 },
+      user: { id: { kind: 'account' as const, accountId: 'member-1' }, displayName: 'Member' },
+    }
+    setIntegrationGateway(gateway)
+    try {
+      const echo = (await integrationToolbox(memberActor)).tools.find((tool) => tool.name === 'secure__echo')
+      expect(echo?.description).toStartWith(`${personal.name} (ash@work.example): `)
     } finally {
       setIntegrationGateway(null)
       await gateway.close()

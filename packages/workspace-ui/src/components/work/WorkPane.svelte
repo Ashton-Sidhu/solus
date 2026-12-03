@@ -25,7 +25,6 @@
   import { recentCommentAuthors, type MentionScope } from "../mentions/lib/mentions";
   import { provideMentionScope } from "../mentions/lib/mention-scope.svelte";
   import { setWorkPaneContext } from "./lib/work-pane-context";
-  import { isLiveEditable } from "../../contexts/works/work-live.store.svelte";
   import type { WorkLiveDoc } from "../../contexts/works/work-live-doc.svelte";
   import { liveCaretUser, type LiveEditorBinding } from "../editor/lib/live-editor";
   import { checkoutGit, checkoutPlace, runHost } from "../../contexts/workspace/run-location";
@@ -75,7 +74,7 @@
   // Live editing (work review plan, phase 3b): documents are edited in a
   // shared doc on the work's host. A host from before live editing
   // answers `unsupported`, and the pane keeps saving whole bodies.
-  const isLive = $derived(!!work && isLiveEditable(work.type, work.mirroredDoc?.provider === "gdrive"));
+  const isLive = $derived(work?.type === "doc");
   let live = $state.raw<WorkLiveDoc | null>(null);
   // The live code could not load: the pane edits the saved body, as on a host without live editing.
   let hasLiveFailed = $state(false);
@@ -225,7 +224,7 @@
       return draft?.baseContentVersion ?? 0;
     },
     isDirty: () => !!draft?.dirty,
-    canEdit: () => !viewerReadOnly && workMetadata?.mirroredDoc?.provider !== "gdrive",
+    canEdit: () => !viewerReadOnly,
     restoreRevision: async (revisionId) => {
       if (!draft) return;
       // Live: the reader sees every edit as it lands; read the body the host

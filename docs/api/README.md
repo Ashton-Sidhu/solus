@@ -76,12 +76,8 @@ delegated token, and they deliver as the person it names.
 A delegated token also stands for the person's own account connections (GitHub,
 Google, Atlassian), also after their client has closed. The account plane checks,
 at each use, that the person is still a member and that the host still reaches the
-organization. So an organization run can import, publish, or
-pull an external document through the API: `POST /v1/works/import`, `POST /v1/works/{workId}/publish`, and
-`POST /v1/works/{workId}/pull`. Without a connection the operation answers
-`400` and asks the person to connect the account. It never uses another person's
-connection or the host owner's connection. `GET /v1/works/search` searches the
-title and content of the works the caller can see.
+organization. `GET /v1/works/search` searches the title and content of the works
+the caller can see.
 
 Access tokens are bearer tokens: the API does not spend them, and it refuses one
 that lives longer than the account plane's limit. Renewal is the client's next token.
@@ -124,8 +120,8 @@ on its existing authenticated RPC path.
 Creates require `Idempotency-Key` (16–128 characters). Receipt and record commit
 in one transaction; the same key and input return the current authorized record,
 while changed input conflicts. Receipts last 24 hours. PATCH/DELETE require the
-quoted `version` in `If-Match`; stale writes return 412. Google-linked works keep
-their read-only rule. Work polling uses `If-None-Match`: unchanged content returns
+quoted `version` in `If-Match`; stale writes return 412. Work polling uses
+`If-None-Match`: unchanged content returns
 304 without loading or transmitting the document body.
 
 Resource errors have a stable code, message, and request ID. Data responses are

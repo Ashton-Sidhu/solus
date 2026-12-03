@@ -27,6 +27,7 @@ export function notificationHeadline(notification: HubNotification): string {
     case 'session.shared': return `Shared with you · ${shareRoleLabel(facts.role)}`
     case 'session.unshared': return 'Removed your access'
     case 'app.signal': return 'App signal'
+    case 'session.answer_requested': return ANSWER_REQUESTED_HEADLINES[facts.request]
   }
 }
 
@@ -45,7 +46,10 @@ export function shareRoleLabel(role: ShareRole): string {
   }
 }
 
-export type NotificationKindGroup = 'reviews' | 'tasks' | 'pull-requests' | 'automations' | 'apps' | 'guides' | 'mentions' | 'shares'
+/** A teammate waits on a card that only the reader can answer. */
+const ANSWER_REQUESTED_HEADLINES = { permission: 'Waiting for your approval', question: 'Waiting for your answer' } as const
+
+export type NotificationKindGroup = 'reviews' | 'tasks' | 'pull-requests' | 'automations' | 'apps' | 'guides' | 'mentions' | 'shares' | 'waiting'
 
 /** The kind filter's choices: each names the kinds it shows. */
 export const NOTIFICATION_KIND_GROUPS: readonly { value: NotificationKindGroup; label: string; kinds: readonly NotificationKind[] }[] = [
@@ -57,6 +61,7 @@ export const NOTIFICATION_KIND_GROUPS: readonly { value: NotificationKindGroup; 
   { value: 'guides', label: 'Guides and lenses', kinds: ['review_job.finished'] },
   { value: 'mentions', label: 'Mentions', kinds: ['mention'] },
   { value: 'shares', label: 'Shared with you', kinds: ['session.shared', 'session.unshared'] },
+  { value: 'waiting', label: 'Waiting on you', kinds: ['session.answer_requested'] },
 ]
 
 export function kindsForGroups(groups: readonly NotificationKindGroup[]): NotificationKind[] {

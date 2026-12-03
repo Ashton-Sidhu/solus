@@ -69,10 +69,11 @@
       : null,
   );
   // While the whisper says the host is reconnecting, the composer is inert: the
-  // draft stays, and typing comes back with the host.
+  // draft stays, and typing comes back with the host. While the host edge reports
+  // `waking` or `updating`, the composer stays open so queued prompts flush on connect.
   const effectiveReadOnlyReason = $derived(
     readOnlyReason ??
-      (graceHostId ? "Waiting for the host to reconnect…" : null) ??
+      (graceHostId && !hostState?.waitState ? "Waiting for the host to reconnect…" : null) ??
       (composerMode === "view" ? VIEW_ONLY_REASON : null),
   );
 
@@ -140,7 +141,8 @@
           showDestination={false}
           tabId={targetTabId}
           {isPrimary}
-          readOnly={!!effectiveReadOnlyReason || composerMode === "suggest"}
+          readOnly={!!effectiveReadOnlyReason}
+          suggestsOnly={composerMode === "suggest"}
           {onAttachFile}
           {onScreenshot}
           {trailingActions}

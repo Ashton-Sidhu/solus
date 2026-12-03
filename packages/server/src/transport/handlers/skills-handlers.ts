@@ -45,8 +45,11 @@ function memberSkillHomes(ctx: HandlerCtx, seats: SeatStore): MemberSkillHomes |
 
 /** A client names its call so it can tell its own progress apart; anything else is not a name. */
 const operationIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,100}$/)
-/** A token is checked in full where it is used (`githubTokenEnv`); here only its type and size. */
-const githubTokenSchema = z.string().max(300).optional()
+/**
+ * A token is checked in full where it is used (`githubTokenEnv`); here only its type and size.
+ * A WebSocket client sends a missing token as `null` (JSON has no `undefined` in an array).
+ */
+export const githubTokenSchema = z.string().max(300).nullish().transform((token) => token ?? undefined)
 
 /** Progress of one call, sent only to the client that made it and named it. */
 function progressFor(events: HostEventPublisher, ctx: HandlerCtx, operationId: string | undefined): SkillProgress {

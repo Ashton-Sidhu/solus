@@ -9,7 +9,7 @@ import { toasts } from '../../lib/toasts'
 import { type OpenTarget } from './routing/location'
 import { type RouteRef } from './routing/route-registry'
 import { SessionDraft } from './session-draft.svelte'
-import { nextMsgId } from './session.utils'
+import { uuid } from '@solus/contracts/uuid'
 import { projectScopeOf, worktreeProjectRoot } from '@solus/contracts/types'
 import { repositoryKeyOf } from '@solus/contracts/repository-key'
 import { track } from '../../lib/analytics'
@@ -80,9 +80,12 @@ export class PrReviewActions {
     if (session) session.title = `Resolve #${pr.number}`
     session.statusCard = buildConflictResolverCard(pr.number, 'worktree')
 
-    const promptMsgId = nextMsgId()
+    // The host sends the prompt back to this client too, under this id, so the
+    // bubble shown now is the one it confirms (docs/plans/turn-request.md decision 5).
+    const promptMsgId = uuid()
     session.messages.push({
       id: promptMsgId,
+      clientPromptId: promptMsgId,
       role: 'user',
       content: buildConflictResolutionPrompt({ number: pr.number, title: pr.title }),
       timestamp: Date.now(),
@@ -126,7 +129,7 @@ export class PrReviewActions {
     })
     const promptMsg = session.messages.find((m) => m.id === promptMsgId)
     if (promptMsg) promptMsg.content = prompt
-    this.workspace.dispatch.promptTab(tabId, { prompt, displayPrompt: prompt })
+    this.workspace.dispatch.promptTab(tabId, { prompt, displayPrompt: prompt, clientPromptId: promptMsgId })
     requestInputFocus()
   }
 

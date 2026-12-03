@@ -55,7 +55,7 @@ const command = (id: string, names: string[] = []): Integration => ({
   auth: names.length ? { kind: 'env', names } : { kind: 'none' }, launch: { command: 'npx', args: ['-y', `${id}-mcp`] },
   disabledTools: [], createdAt: '2026-11-20T00:00:00Z', updatedAt: '2026-11-20T00:00:00Z',
 })
-const connected = (integrationId: string): IntegrationConnection => ({ integrationId, accountId: 'default', status: 'connected', source: 'host', label: null, info: null, error: null, updatedAt: '' })
+const connected = (integrationId: string): IntegrationConnection => ({ integrationId, status: 'connected', source: 'host', label: null, info: null, error: null, updatedAt: '' })
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
 /** Everything the store holds for a host, as text, to look for a value in. */
 function stateText(serverId: string): string {

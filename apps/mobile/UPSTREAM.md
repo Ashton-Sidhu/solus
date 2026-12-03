@@ -1380,3 +1380,11 @@ picker that adds a project, fixed to the session's host. The Solus host checks
 the folder and moves only the session. A missing project folder therefore
 offers **Choose a replacement folder** in place of the upstream action that
 repoints the whole project.
+
+## Cards of another person's turn
+
+Approved Solus difference (maintainer, 2026-12-02; `docs/plans/provider-terms-compliance.md` decisions 3 and 4). Upstream T3 has one person per thread. In Solus a turn runs on the login of the person who started it, and only that person answers its permission and question cards. The request event names that person (`turnAuthor`); the rule is `requestWaitsOn` in `solus-core/features/conversation/lib/turn-author.ts`, with the reader's id from the host's `serverInfo.user`.
+
+- A permission or a standard question of another person's turn does not go to T3's approval card or pending input card. It shows in the Solus request panel (`RequestPanels` in `src/solus/RequestCards.tsx`) with "Waiting for <first name>" and **Remind <first name>** (`sessionRequestRemind`) in place of the answer controls. So the composer stays open, and the reader's text never declines that card.
+- A Solus card in the transcript (secret, Add machine, Sign in, cloud machine, continue on another host) keeps its layout, without its controls, and shows the same line and button.
+- While another person's turn runs, the composer says "Send to queue after <first name>'s turn", offers no steer, and sends with the queue mode: the host queues the message and runs it after that turn on the reader's own login. The reader's own turn keeps T3's steer wording. Whose turn runs is the author of the latest prompt (`latestTurnAuthor` in the transcript model).

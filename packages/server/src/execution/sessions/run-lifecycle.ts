@@ -58,7 +58,7 @@ export async function startRun(
   launch: (request: SessionRunRequest, traceId: string, turn: Turn, releaseLaunch: () => void) => Promise<StartedRun>,
   request: SessionRunRequest, turn: Turn, releaseLaunch: () => void,
 ): Promise<SessionRunLifecycle> {
-  if (request.actor) rt.rememberSessionActor(request.sessionId, request.actor)
+  rt.rememberSessionActor(request.sessionId, request.actor)
   await rt.settleRunOrganization(request)
   // Every prepared/initialized view of a run shares this one exchange array.
   // The request is copied while setup resolves, but ownership must not be.

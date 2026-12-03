@@ -29,7 +29,6 @@ On a `values` page, a section that belongs to one server shows **Choose one serv
 
 | Setting | Store | Note |
 |---|---|---|
-| Save sessions to Solus Cloud | `hostSettingsStore.sessionCloudSync` | An organization policy that turns it off locks it. |
 | Preview tunnel | `hostSettingsStore.previewTunnelEnabled` | Only the servers that have the setting (older hosts do not). Needs `host.admin` on every server. |
 | Archived automation and unfiled recording retention | `automationRetentionStore`, `recordingRetentionStore` | A number from 1 to 3650 days. |
 | Hold webhooks while offline | `webhooksStore.hostSettings` | Only the servers linked to Solus Cloud. |

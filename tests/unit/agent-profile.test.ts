@@ -112,7 +112,7 @@ function fakeIntegrations(hostHas: HostRecord[] = []) {
   const log: string[] = []
   const integrations: ProfileIntegrations = {
     list: (owner) => rows.filter((row) => row.ownerKey === owner.ownerKey && row.organizationId === owner.organizationId),
-    findByUrl: (owner, url) => rows.find((row) => row.url === url && row.ownerKey === owner.ownerKey && row.organizationId === owner.organizationId) ?? null,
+    findBySlug: (owner, slug) => rows.find((row) => row.slug === slug && row.ownerKey === owner.ownerKey && row.organizationId === owner.organizationId) ?? null,
     create: (owner, entry) => { const created = { ...record(owner, entry.slug, entry.name, entry.url), disabledTools: entry.disabledTools }; rows.push(created); log.push(`create:${entry.slug}`); return created },
     update: (id, entry) => { const row = rows.find((each) => each.id === id)!; row.name = entry.name; row.disabledTools = entry.disabledTools; log.push(`update:${entry.slug}`) },
     remove: (id) => { const index = rows.findIndex((each) => each.id === id); log.push(`remove:${rows[index]?.slug}`); rows.splice(index, 1) },
@@ -243,8 +243,8 @@ test('a registry skill is written as files into every agent home, kept when the 
   expect(existsSync(join(codexHome, 'skills/frontend-design'))).toBe(false)
 })
 
-test('an MCP server becomes the member\'s own record, matched by URL, and a host the person owns keeps its own', async () => {
-  // WHY: each host mints its own ids, so a record is found by its URL. Every record
+test('an MCP server becomes the member\'s own record, matched by name, and a host the person owns keeps its own', async () => {
+  // WHY: each host mints its own ids, so a record is found by its name (slug). Every record
   // is one person's (D3): a copy never reaches another person's record.
   const server = (slug: string, url = `https://${slug}.example/mcp`): AgentProfileIntegrationEntry => ({ kind: 'integration', slug, name: slug.toUpperCase(), url, auth: { kind: 'none' } })
   const member = seat(() => [], [{ slug: 'shared', url: 'https://shared.example/mcp', ownerKey: HOST_USER }])
@@ -268,6 +268,22 @@ test('an MCP server becomes the member\'s own record, matched by URL, and a host
   expect(owned.integrations.log).toEqual(['create:linear'])
   expect(owned.integrations.rows.find((row) => row.slug === 'linear')?.ownerKey).toBe(HOST_USER)
   expect(status.skipped).toEqual([{ path: 'shared', reason: 'kept-on-host' }])
+})
+
+test('two MCP servers at one address stay two records, so each keeps its own account and tools', async () => {
+  // WHY: a person adds the same server again to sign in with a second account and
+  // turn on other tools. Matching by address would fold the copies into one.
+  const url = 'https://mcp.linear.app/mcp'
+  const copy = (slug: string, disabledTools: string[]): AgentProfileIntegrationEntry => ({ kind: 'integration', slug, name: slug, url, auth: { kind: 'none' }, disabledTools })
+  const member = seat()
+  await member.profiles.apply(MEMBER, profile(copy('linear', []), copy('linear-2', ['delete_issue'])), PUSH)
+  expect(member.integrations.log).toEqual(['create:linear', 'create:linear-2'])
+  expect(member.integrations.rows.map((row) => [row.slug, row.disabledTools])).toEqual([['linear', []], ['linear-2', ['delete_issue']]])
+
+  member.integrations.log.length = 0
+  await member.profiles.apply(MEMBER, profile(copy('linear', []), copy('linear-2', ['delete_issue', 'create_issue'])), PUSH)
+  expect(member.integrations.log).toEqual(['update:linear', 'update:linear-2'])
+  expect(member.integrations.rows.find((row) => row.slug === 'linear-2')?.disabledTools).toEqual(['delete_issue', 'create_issue'])
 })
 
 test('a pulled profile records its account revision, so a pull with the same revision does nothing', async () => {
@@ -421,7 +437,7 @@ function linked(options: { answer?: (request: Request) => Promise<Response>; del
   const target = seat(() => [], options.hostHas ?? [], {
     reads,
     userFor: (profileTarget) => profileTarget.kind === 'member' ? profileTarget.userId : 'owner-1',
-    reconcile: async (owner, connections) => { reconciled.push({ owner, connections: connections.flatMap((connection) => connection.ref.kind === 'mcp' ? [connection.ref.serverUrl] : []) }) },
+    reconcile: async (owner, connections) => { reconciled.push({ owner, connections: connections.flatMap((connection) => connection.ref.kind === 'mcp' ? [connection.ref.slug] : []) }) },
   })
   return { ...target, requests, reconciled }
 }
@@ -435,12 +451,12 @@ const accountAnswer = (document: object | null, connections: object[]) => async 
 
 const accountProfile = (revision: number, connections: string[] = []) => accountAnswer(
   { schemaVersion: 1, generation: 0, revision, entries: { 'file:claude-code/agents/rules.md': text('agents/rules.md', `rules v${revision}`) }, updatedAt: 5 },
-  connections.map((serverUrl) => ({ ref: { kind: 'mcp', serverUrl }, material: 'key', status: 'connected', label: null, updatedAt: 1 })),
+  connections.map((slug) => ({ ref: { kind: 'mcp', slug, serverUrl: `https://${slug}.example/mcp` }, material: 'key', status: 'connected', label: null, updatedAt: 1 })),
 )
 
 test('a pull reads the profile and the vault with the person\'s delegated token as the bearer and no body, applies a moved revision as an account copy, and reconciles the connections', async () => {
   // WHY: ADR 0001 §2.2 rule 7 — no token in a body, no host token beside it.
-  const host = linked({ answer: accountProfile(3, ['https://linear.example/mcp']) })
+  const host = linked({ answer: accountProfile(3, ['linear']) })
   const status = await host.profiles.pull(MEMBER)
   expect(host.requests.map((request) => `${request.method} ${request.url}`).sort()).toEqual([`GET https://cloud.test${AGENT_PROFILE_PATH}`, `GET https://cloud.test${VAULT_PATH}`])
   for (const request of host.requests) {
@@ -449,7 +465,7 @@ test('a pull reads the profile and the vault with the person\'s delegated token 
   }
   expect(status).toMatchObject({ source: 'account', revision: 3, counts: { files: 1 } })
   expect(readFileSync(join(host.homeFor('claude-code'), 'agents/rules.md'), 'utf8')).toBe('rules v3')
-  expect(host.reconciled).toEqual([{ owner: { organizationId: 'org-a', ownerKey: 'member-1' }, connections: ['https://linear.example/mcp'] }])
+  expect(host.reconciled).toEqual([{ owner: { organizationId: 'org-a', ownerKey: 'member-1' }, connections: ['linear'] }])
 })
 
 test('a revision the host already applied is not applied again, and a person with no synced profile keeps the pushed copy', async () => {
@@ -470,9 +486,9 @@ test('a revision the host already applied is not applied again, and a person wit
 
 test('a person with no synced profile still has their account connections reconciled', async () => {
   // WHY: a signed-in person signs in at the cloud whether or not their profile syncs; the pull is how a host learns of it.
-  const host = linked({ answer: accountAnswer(null, [{ ref: { kind: 'mcp', serverUrl: 'https://linear.example/mcp' }, material: 'oauth', status: 'connected', label: null, updatedAt: 1 }]) })
+  const host = linked({ answer: accountAnswer(null, [{ ref: { kind: 'mcp', slug: 'linear', serverUrl: 'https://linear.example/mcp' }, material: 'oauth', status: 'connected', label: null, updatedAt: 1 }]) })
   await host.profiles.pull(MEMBER)
-  expect(host.reconciled).toEqual([{ owner: { organizationId: 'org-a', ownerKey: 'member-1' }, connections: ['https://linear.example/mcp'] }])
+  expect(host.reconciled).toEqual([{ owner: { organizationId: 'org-a', ownerKey: 'member-1' }, connections: ['linear'] }])
 })
 
 test('an unlinked host, a person without a token, an unreachable cloud, and a refusal each name their reason, and a quiet pull never throws', async () => {

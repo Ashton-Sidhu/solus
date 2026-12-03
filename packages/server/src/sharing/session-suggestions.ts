@@ -8,6 +8,7 @@ import {
   type SessionSuggestRequest,
   type SuggestionAttachment,
 } from '@solus/contracts/session-suggestions'
+import { parseUserKey, type User } from '@solus/contracts/user'
 import { attachmentsRoot, uploadFolderName } from '../data/assets/attachment-store'
 import { createLogger } from '../logger'
 
@@ -104,9 +105,10 @@ export class SessionSuggestions {
 
   /**
    * Marks one waiting suggestion sent and gives back what to send, once: a second
-   * Send of the same suggestion, from another client, gets null.
+   * Send of the same suggestion, from another client, gets null. `author` is the
+   * person who wrote it, for the transcript to name.
    */
-  take(sessionId: string, suggestionId: string, senderName: string): Pick<StoredSuggestion, 'text' | 'attachments' | 'authorName'> | null {
+  take(sessionId: string, suggestionId: string, senderName: string): (Pick<StoredSuggestion, 'text' | 'attachments' | 'authorName'> & { author: User }) | null {
     const stored = this.waiting(sessionId, suggestionId)
     if (!stored) return null
     stored.state = 'sent'
@@ -114,7 +116,12 @@ export class SessionSuggestions {
     this.trim(sessionId)
     log.info('suggestion_sent', { sessionId, suggestionId })
     this.deps.onChanged(sessionId)
-    return { text: stored.text, attachments: stored.attachments, authorName: stored.authorName }
+    return {
+      text: stored.text,
+      attachments: stored.attachments,
+      authorName: stored.authorName,
+      author: { id: parseUserKey(stored.authorKey), displayName: stored.authorName },
+    }
   }
 
   /** A send that failed after `take`: the suggestion waits again, so nobody loses it. */

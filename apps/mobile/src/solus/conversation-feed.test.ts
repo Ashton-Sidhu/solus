@@ -6,6 +6,7 @@ import { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts";
 import { messageImageGallery } from "../features/threads/messageImageGallery";
 import { rememberDraftImage, sentImageHandoff } from "../lib/sentImageHandoff";
 import { deriveThreadFeedPresentation } from "../lib/threadActivity";
+import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
 import { expect, it, vi } from "vite-plus/test";
 import {
   TranscriptModel,
@@ -943,4 +944,24 @@ it("keeps a direct jump and later gap reads separate from live feed updates", ()
   }, "newer");
   expect(model.historyGapOrdinal).toBeNull();
   expect(buildFeed(model.visibleOrder).get().map(row => row.id)).toEqual(["match", "skipped", "recent", "live"]);
+});
+
+it("shows a sent suggestion as its guest's words under the guest's name, live and after a reload", () => {
+  // docs/plans/custom-roles.md §7: the agent reads a line that names the guest; people read the guest's words.
+  const maya = { id: { kind: "guest" as const, guestId: "g1" }, displayName: "Maya" };
+  const owner = { id: { kind: "local" as const, localId: "h1" }, displayName: "Ashton" };
+  const model = new TranscriptModel("session");
+  model.apply({ type: "user_message", text: "test", clientPromptId: "live", author: owner, suggestedBy: maya });
+  const reloaded = TranscriptModel.fromHistory("session", { messages: [{ role: "user", content: "test", timestamp: 1, author: owner, suggestedBy: maya }], before: null });
+  const users = [...model.items.values(), ...reloaded.items.values()].filter((item) => item.kind === "user");
+  expect(users.map((item) => item.kind === "user" && item.suggestedBy)).toEqual([maya, maya]);
+  const live = users[0]!;
+  const feed = conversationFeed(
+    { item: (id) => (id === live.id ? live : undefined), subscribeFeedItems: () => () => {} },
+    [live.id],
+    "session",
+    () => null,
+  ).get();
+  const message = feed.flatMap((entry) => (entry.type === "message" ? [entry.message] : []))[0];
+  expect(message && resolveUserMessagePresentation(message)).toMatchObject({ text: "test", attribution: "guest", guestName: "Maya" });
 });

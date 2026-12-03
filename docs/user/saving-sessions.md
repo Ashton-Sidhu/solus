@@ -2,7 +2,7 @@
 
 Solus can keep a copy of each session in Solus Cloud: the prompts, the answers, and the code changes of each turn. With a copy, a session can be read when the computer that ran it is off. Without a copy, each conversation stays on its computer, and you read it only from there.
 
-**Save sessions to Solus Cloud** is on by default.
+**Save sessions to Solus Cloud** is on by default. A host has no switch for it.
 
 ## Where to turn it off
 
@@ -10,11 +10,11 @@ Any one of these turns it off. If one of them says off, the copy is off.
 
 | Where | What it covers |
 | --- | --- |
-| **Settings → Host → Save sessions to Solus Cloud**, on each host | Every session on that host |
+| The setting `SESSION_CLOUD_SYNC=false` of the Solus Cloud deployment, set by the operator of a self-hosted Solus Cloud | Every session on every host that uses that Solus Cloud |
 | **Settings → Policy**, the rule **Cloud copy of sessions**, set by an organization owner | The work of that organization, on every host |
-| An MDM policy on the computer | Every session on that computer, personal work too. The host switch is then locked. |
+| An MDM policy on the computer | Every session on that computer, personal work too |
 
-An organization policy does not lock the host switch. It stops only the work of that organization. A host that has not yet received the policy of an organization sends nothing of that organization's work.
+An organization policy stops only the work of that organization. A host that has not yet received the policy of an organization sends nothing of that organization's work.
 
 ## Who the copy is for
 
@@ -69,4 +69,4 @@ When Solus cannot read a session because its computer is off and there is no cop
 ## When you change the setting
 
 - **Off to on:** a host sends the copy of a session at the next change to that session.
-- **On to off:** hosts stop sending. What Solus Cloud already has stays there. For an organization whose policy turns the copy off, Solus does not read that stored copy. You cannot delete the stored copy from Solus yet.
+- **On to off:** hosts stop sending within about a minute. What Solus Cloud already has stays there. When the copy is off for an organization, Solus does not read that stored copy. You cannot delete the stored copy from Solus yet.

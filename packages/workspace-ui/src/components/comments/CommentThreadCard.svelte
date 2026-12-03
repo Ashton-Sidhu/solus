@@ -3,7 +3,6 @@
   import type { PlanComment } from '@solus/contracts/types'
   import { threadTime } from '../../lib/relative-time'
   import { CommentComposer } from '../ui/comment-composer'
-  import ExternalCommentPublish from '../work/ExternalCommentPublish.svelte'
   import CommentBody from './CommentBody.svelte'
   import UserAvatar from '../users/UserAvatar.svelte'
   import {
@@ -18,7 +17,6 @@
   import { getCommentViewer } from './lib/comment-viewer'
 
   interface Props {
-    externalWorkId?: string
     comment: PlanComment
     /** The thread the reader is in. Deepens the fill, thickens the edge, and
      *  is the one state that earns a shadow. */
@@ -47,7 +45,6 @@
   }
 
   let {
-    externalWorkId,
     comment,
     focused = false,
     anchorVisible = true,
@@ -167,9 +164,6 @@
       <!-- The one action with durable outbound state, so it stays visible at
            rest: whether this comment reached the document is not something the
            reader should have to hover to learn. -->
-      {#if externalWorkId && !editing}
-        <ExternalCommentPublish workId={externalWorkId} messageId={comment.id} text={comment.comment} quote={comment.selectedText} byAgent={byAgent} externalThreadId={comment.externalThreadId} />
-      {/if}
 
       <!-- Verbs are type, never filled buttons — a thread is a note, not a
            toolbar. They appear on hover or focus and are gone otherwise. -->
@@ -252,9 +246,6 @@
             {/if}
             <CommentBody text={reply.text} />
           </div>
-          {#if externalWorkId}
-            <ExternalCommentPublish workId={externalWorkId} messageId={reply.id} text={reply.text} quote={comment.selectedText} byAgent={isAgentMessage(reply)} externalThreadId={comment.externalThreadId} />
-          {/if}
         </div>
       {/each}
     </div>

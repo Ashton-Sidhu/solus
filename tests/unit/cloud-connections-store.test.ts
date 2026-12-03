@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from 'bun:test'
 import { configureCloudAccount, webCloudAccount } from '@solus/client-core/cloud-account'
-import { cloudAgentTrailing } from '@solus/workspace-ui/components/onboarding/lib/agent-rows'
+import { agentsHostWait } from '@solus/workspace-ui/components/onboarding/lib/agent-rows'
 import { SvelteRunes } from './helpers/svelte-runes'
 
 // Cloud onboarding connects GitHub, Google, and Atlassian without leaving its page
@@ -52,10 +52,11 @@ test('GitHub connects in a window, and the page learns of it from that window al
   stop()
 })
 
-test('an agent row says nothing while it signs in or once connected: a spinner, then a check', () => {
-  expect(cloudAgentTrailing(false, { step: 'starting' })).toEqual({ kind: 'busy', text: 'Signing in' })
-  expect(cloudAgentTrailing(true, undefined)).toEqual({ kind: 'synced', text: 'Connected' })
-  expect(cloudAgentTrailing(null, undefined)).toEqual({ kind: 'busy', text: 'Checking' })
-  expect(cloudAgentTrailing(false, { step: 'failed', message: 'x' })).toEqual({ kind: 'action', text: 'Try again' })
-  expect(cloudAgentTrailing(false, undefined)).toEqual({ kind: 'action', text: 'Sign in' })
+// An agent signs in on the cloud machine itself (docs/plans/provider-terms-compliance.md
+// §3.5): the Agents step waits for the machine, and says why, before it offers a sign-in.
+test('the cloud Agents step waits for its machine and says why', () => {
+  expect(agentsHostWait(null, false)).toBe('Choose where your agents run first.')
+  expect(agentsHostWait({ label: 'Otter', readiness: 'connecting' }, false)).toBe('Waiting for Otter to start…')
+  expect(agentsHostWait({ label: 'Otter', readiness: 'offline' }, true)).toBe('Solus cannot reach Otter. Fix it in step 1.')
+  expect(agentsHostWait({ label: 'Otter', readiness: 'ready' }, false)).toBeNull()
 })

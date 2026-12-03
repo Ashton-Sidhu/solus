@@ -9,6 +9,7 @@
   import ProviderMark from "../ui/ProviderMark.svelte";
   import { conversationViewStates } from "../conversation/lib/conversation-view-state.svelte";
   import { providerUsage, usageByProvider, type UsageMeter } from "./lib/usage-meters";
+  import { hiddenUsageProviders } from "./lib/panel-items";
 
   interface Props {
     /** The host the tab runs on: quota belongs to that host's agent logins. */
@@ -18,8 +19,10 @@
     /** The panel is mounted for every tab; only the visible one asks for a
      *  refresh, and the backend's poll suspends when nobody is watching. */
     active?: boolean;
+    /** The person's hidden panel items: a provider hidden there shows no quota. */
+    hiddenItems: readonly string[];
   }
-  let { serverId, sourceId, antigravityModelId, active = true }: Props = $props();
+  let { serverId, sourceId, antigravityModelId, active = true, hiddenItems }: Props = $props();
 
   const agent = getAgentContext();
   const workspace = getWorkspaceContext();
@@ -36,7 +39,8 @@
   const usageFact = $derived(host?.usage);
   const usage = $derived(usageFact?.state === "ready" ? usageByProvider(usageFact.value) : {});
   const disconnected = $derived(serversStore.readinessFor(serverId).readiness !== "ready");
-  const rows = $derived(providerUsage(agent.agents, usage, now, antigravityModelId, disconnected));
+  const hiddenProviders = $derived(hiddenUsageProviders(hiddenItems));
+  const rows = $derived(providerUsage(agent.agents, usage, now, antigravityModelId, disconnected, hiddenProviders));
 
   $effect(() => {
     if (!active) return;

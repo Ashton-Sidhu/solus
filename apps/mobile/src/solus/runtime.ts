@@ -8,7 +8,7 @@ import { mobileHostConnections, fileAccountScope } from "../state/mobile-host";
 import { keepEqual } from "@solus/client-core/keep-equal";
 import { AppState } from "react-native";
 import { useSyncExternalStore } from "react";
-import { hostReadinessCopy } from "@solus/client-core/host-readiness";
+import { hostReadinessCopy, isWaitingForHost } from "@solus/client-core/host-readiness";
 import { EnvironmentId, ProjectId } from "@t3tools/contracts";
 import type { PresumedHost, SessionRowChange } from "@solus-mobile/features/threads/thread-directory";
 import { readsSessionShell } from "@solus-mobile/features/threads/session-shell";
@@ -416,7 +416,10 @@ function readHosts() {
           : state?.readiness === "checking" || state?.readiness === "reconnecting"
             ? "connecting"
             : "offline",
-      connectionError: state ? hostReadinessCopy(state, host.label).detail : null,
+      connectionError:
+        state && !isWaitingForHost(state.readiness)
+          ? hostReadinessCopy(state, host.label).detail
+          : null,
       connectionErrorTraceId: null,
     };
   });

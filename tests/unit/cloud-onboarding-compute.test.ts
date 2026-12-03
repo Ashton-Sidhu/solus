@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test'
+import { generateMachineName } from '@solus/contracts/machine-name'
 import {
+  activeCloudHostStartSteps,
   computeChoices,
   cloudHostStartSteps,
   createHostFailureMessage,
@@ -9,7 +11,6 @@ import {
   hostStateOf,
   machineStepProgress,
   machineTargets,
-  newCloudHostLabel,
   newCloudHostRequest,
   reachability,
   sizeSummary,
@@ -179,6 +180,32 @@ describe('the start steps of a cloud host (folded step 1)', () => {
   })
 })
 
+describe('reused boot steps for cloud hosts in Settings', () => {
+  const idle = { host: null, isCreating: false, isStarting: false, wasCreated: false, hasError: false, connectLabel: 'Connect this device' }
+  const withState = (managedState: NonNullable<ComputeHost['uplink']>['managedState'], readiness: ComputeHost['readiness'] = 'unreachable'): ComputeHost =>
+    ({ ...cloudHost, readiness, uplink: { ...cloudHost.uplink!, managedState } })
+  const rail = (input: Parameters<typeof activeCloudHostStartSteps>[0]) =>
+    activeCloudHostStartSteps(input)?.map((step) => `${step.title}:${step.state}`) ?? null
+
+  test('an idle stopped or unreachable older cloud host shows no boot rail', () => {
+    expect(rail({ ...idle, host: withState('stopped') })).toBeNull()
+    expect(rail({ ...idle, host: withState('stopping') })).toBeNull()
+    expect(rail({ ...idle, host: withState('ready', 'unreachable') })).toBeNull()
+  })
+
+  test('creating a cloud host moves through create, install, and connect with the device label', () => {
+    expect(rail({ ...idle, isCreating: true })).toEqual(['Create the machine:current', 'Install and start Solus:next', 'Connect this device:next'])
+    expect(rail({ ...idle, wasCreated: true, host: withState('starting') })).toEqual(['Create the machine:done', 'Install and start Solus:current', 'Connect this device:next'])
+    expect(rail({ ...idle, wasCreated: true, host: withState('ready', 'checking') })).toEqual(['Create the machine:done', 'Install and start Solus:done', 'Connect this device:current'])
+    expect(rail({ ...idle, wasCreated: true, host: withState('ready', 'ready') })).toBeNull()
+  })
+
+  test('starting a stopped cloud host shows start steps until ready', () => {
+    expect(rail({ ...idle, isStarting: true, host: withState('stopped') })).toEqual(['Start the machine:current', 'Start Solus:next', 'Connect this device:next'])
+    expect(rail({ ...idle, isStarting: true, host: withState('ready', 'checking') })).toEqual(['Start the machine:done', 'Start Solus:done', 'Connect this device:current'])
+  })
+})
+
 describe('a create Solus Cloud refused', () => {
   test('names the refusal, so a report says which one it was', () => {
     expect(createHostFailureMessage('managed_provisioning_failed', 'machine: bad request'))
@@ -206,10 +233,11 @@ describe('cloud onboarding: the choices of "Where your agents run"', () => {
     expect(machineTargets(choices, mayNot, catalog)).toEqual({ cloud: true, own: true })
   })
 
-  test('a new organization may create its cloud host of the default size', () => {
+  test('a new organization may create its cloud host of the default size with a two-noun name', () => {
     expect(machineTargets(computeChoices([], ACCOUNT), mayCreate, catalog)).toEqual({ cloud: true, own: true })
-    // WHY: the new host is named for the organization, so it reads as its own everywhere.
-    expect(newCloudHostLabel(null)).toBe('Cloud host')
+    // WHY: onboarding assigns a readable two-noun name instead of a generic label.
+    const generated = generateMachineName({ random: () => 0 })
+    expect(generated.split(' ')).toHaveLength(2)
     expect(defaultSize(catalog)?.id).toBe('standard')
     expect(sizeSummary(catalog.sizes[0])).toBe('8 vCPUs; memory grows as the work needs it.')
     expect(sizeSummary({ id: 'l', label: 'Large', detail: '', cpus: 8, memoryGb: 32 })).toBe('8 CPU · 32 GB')
@@ -236,38 +264,32 @@ describe('cloud onboarding: the choices of "Where your agents run"', () => {
 })
 
 describe('the create request for a new cloud host', () => {
-  // WHY: onboarding could not name the cloud host or give it packages; the host came up
-  // as "Acme" with nothing on it, and the person had to find its page to fix that.
   const size = { id: 'standard', label: 'Standard', detail: '', cpus: 4, memoryGb: 16 }
-  const catalog = { sizes: [size], defaultSize: 'standard', supportsPackages: true, supportsSetupScript: true }
-  const form = { name: '', size, packages: '', setupScript: '' }
+  const form = { name: '', size }
 
-  test('an empty form is the organization-named default host', () => {
-    expect(newCloudHostRequest(form, ORGANIZATION, catalog)).toEqual({ ok: true, label: 'Acme', spec: { size: 'standard' } })
-  })
-
-  test('the name, packages, and setup script the person gave are asked for', () => {
-    const request = newCloudHostRequest(
-      { name: '  Build box ', size, packages: 'ripgrep, postgresql-client\nripgrep', setupScript: '  npm i -g pnpm\n' },
-      ORGANIZATION,
-      catalog,
-    )
-    expect(request).toEqual({
+  test('an empty name uses the generated two-noun default name and chosen size', () => {
+    expect(newCloudHostRequest(form, { defaultName: 'Cedar Harbor' })).toEqual({
       ok: true,
-      label: 'Build box',
-      spec: { size: 'standard', packages: ['ripgrep', 'postgresql-client'], setupScript: 'npm i -g pnpm' },
+      label: 'Cedar Harbor',
+      spec: { size: 'standard' },
     })
   })
 
-  test('a package name Solus Cloud would refuse stops the request and says which', () => {
-    const request = newCloudHostRequest({ ...form, packages: 'ripgrep rm;-rf Node' }, ORGANIZATION, catalog)
-    expect(request).toEqual({ ok: false, error: 'Not an apt package name: rm;-rf, Node' })
+  test('a typed name trims whitespace and sends only the chosen size', () => {
+    expect(newCloudHostRequest({ name: '  Build box ', size }, { defaultName: 'Cedar Harbor' })).toEqual({
+      ok: true,
+      label: 'Build box',
+      spec: { size: 'standard' },
+    })
   })
 
-  test('a field the catalog does not offer is never sent', () => {
-    const plain = { ...catalog, supportsPackages: false, supportsSetupScript: false }
-    const request = newCloudHostRequest({ ...form, packages: 'ripgrep', setupScript: 'echo hi' }, ORGANIZATION, plain)
-    expect(request).toEqual({ ok: true, label: 'Acme', spec: { size: 'standard' } })
+  test('an empty form with no explicit default generates a two-noun name avoiding existing hosts', () => {
+    const request = newCloudHostRequest(form, { avoid: ['Alder Anchor'] })
+    expect(request.ok).toBe(true)
+    if (!request.ok) return
+    expect(request.label).not.toBe('Alder Anchor')
+    expect(request.label.split(' ')).toHaveLength(2)
+    expect(request.spec).toEqual({ size: 'standard' })
   })
 })
 

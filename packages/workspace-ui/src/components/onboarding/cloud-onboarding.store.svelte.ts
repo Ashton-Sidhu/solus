@@ -4,6 +4,7 @@ import { uplinkAccountSource } from '@solus/client-core/uplink-account'
 import { readLinkCodeState } from '@solus/client-core/link-code-state'
 import type { ProviderRepository } from '@solus/contracts/providers'
 import { NEW_CHAT_DIRECTORY } from '@solus/contracts/chat'
+import { SvelteSet } from 'svelte/reactivity'
 import type {
   AccountOrganization,
   AccountResponse,
@@ -23,8 +24,8 @@ import { awaitsManagedCompute, managedHostNeedsStart } from '@solus/client-core/
 import type { ServerItem } from '../../contexts/connections/servers.store.svelte'
 import type { WorkspaceContext } from '../../contexts/workspace/workspace.context.svelte'
 import type { OnboardingStep } from './lib/onboarding-model'
-import type { GetStartedFacts } from './lib/get-started'
-import { cloudAgentSeatsStore } from '../../contexts/seats/cloud-agent-seats.store.svelte'
+import { hasSignedInAgentOn, type GetStartedFacts } from './lib/get-started'
+import { hostSetupStore } from '../servers/host-setup.store.svelte'
 import { ensureRepositoryCheckout, type CheckoutStep } from '../../contexts/workspace/repository-checkout'
 
 /** How often the directory is read while a link code waits for its machine. */
@@ -63,16 +64,17 @@ class CloudOnboardingStore {
   repositories = $state<ProviderRepository[] | null>(null)
   repositoriesError = $state<string | null>(null)
   addingRepositoryKey = $state<string | null>(null)
-  /** The repository the flow ends in, once it is a project in Solus Cloud. */
-  chosenRepositoryKey = $state<string | null>(null)
-  /** Start makes the chosen repository a project on its machine before the
-   *  draft opens; this is where that is, while it runs. */
-  repositoryPreparation = $state<{ serverId: string; step: CheckoutStep } | null>(null)
-  /** Why the last Start could not prepare the repository; Start tries again. */
+  /** The repositories the flow clones, in the order the person chose them.
+   *  The flow ends in the first one; the others wait in the project list. */
+  readonly chosenRepositoryKeys = new SvelteSet<string>()
+  /** Start makes each chosen repository a project on its machine before the
+   *  draft opens; this is the one it prepares now, and where. */
+  repositoryPreparation = $state<{ serverId: string; repositoryKey: string; step: CheckoutStep } | null>(null)
+  /** Why the last Start could not prepare a repository; Start tries again. */
   repositoryPreparationError = $state<string | null>(null)
 
-  /** Start makes the chosen repository a project on its machine; this is the
-   *  checkout it made, which the draft opens in. */
+  /** Start makes the first chosen repository a project on its machine; this
+   *  is the checkout it made, which the draft opens in. */
   preparedCheckout = $state<{ serverId: string; path: string } | null>(null)
 
   /** A "Get started" item reopened the flow at this step; null when it is not reopened. */
@@ -93,10 +95,7 @@ class CloudOnboardingStore {
     return this.needsOnboarding || this.reopenedAt !== null
   }
 
-  /**
-   * Opens the flow again at the step that sets one "Get started" item.
-   * Agent connections can be checked before a machine is chosen.
-   */
+  /** Opens the flow again at the step that sets one "Get started" item. */
   reopenAt(step: OnboardingStep): void {
     this.reopenedAt = step
   }
@@ -162,9 +161,7 @@ class CloudOnboardingStore {
     const github = this.account?.github
     return {
       hasMachine: this.machines.length > 0,
-      hasSignedInAgent: cloudAgentSeatsStore.seats === null
-        ? null
-        : cloudAgentSeatsStore.seats.some((seat) => seat.connected),
+      hasSignedInAgent: hasSignedInAgentOn(this.machines, hostSetupStore.readinessByHost),
       githubConnected: github === undefined ? null : github !== null,
       hasProject: workspaceProjectsStore.hasLoaded(workspaceServerId)
         ? workspaceProjectsStore.projectsFor(workspaceServerId).length > 0
@@ -180,7 +177,8 @@ class CloudOnboardingStore {
     // A later open checks changes made on the Connections page in another tab.
     if (this.hasRefreshedGetStarted) void this.refreshGithub()
     this.hasRefreshedGetStarted = true
-    void cloudAgentSeatsStore.refresh()
+    // Each machine's own logins: a machine that answers says which agents are signed in on it.
+    void hostSetupStore.probeUnprobedOnline(this.machines)
   }
 
   /** The first load takes the read web boot already started; later loads read again. */
@@ -383,17 +381,30 @@ class CloudOnboardingStore {
     }
   }
 
-  /** Adds the repository as a Solus Cloud project, or uses the project that already names it. */
-  async chooseRepository(repositoryKey: string): Promise<boolean> {
+  /** The repository the flow ends in: the first one chosen. */
+  get firstChosenRepositoryKey(): string | null {
+    for (const repositoryKey of this.chosenRepositoryKeys) return repositoryKey
+    return null
+  }
+
+  /** Chooses the repository, or takes it out of the choice. */
+  toggleRepository(repositoryKey: string): void {
+    if (this.chosenRepositoryKeys.has(repositoryKey)) this.chosenRepositoryKeys.delete(repositoryKey)
+    else this.chosenRepositoryKeys.add(repositoryKey)
+  }
+
+  /** Adds each chosen repository as a Solus Cloud project, or uses the project that already names it. */
+  async addChosenRepositories(): Promise<boolean> {
     const serverId = this.workspaceServerId
     if (!serverId || this.addingRepositoryKey) return false
-    this.addingRepositoryKey = repositoryKey
     this.repositoriesError = null
     this.repositoryPreparationError = null
     try {
-      const known = workspaceProjectsStore.projectsFor(serverId).some((project) => project.repositoryKey === repositoryKey)
-      if (!known) await workspaceProjectsStore.add(serverId, repositoryKey)
-      this.chosenRepositoryKey = repositoryKey
+      for (const repositoryKey of this.chosenRepositoryKeys) {
+        this.addingRepositoryKey = repositoryKey
+        const known = workspaceProjectsStore.projectsFor(serverId).some((project) => project.repositoryKey === repositoryKey)
+        if (!known) await workspaceProjectsStore.add(serverId, repositoryKey)
+      }
       return true
     } catch (error) {
       this.repositoriesError = error instanceof Error ? error.message : String(error)
@@ -404,44 +415,46 @@ class CloudOnboardingStore {
   }
 
   /**
-   * Clone and start, with a repository chosen: makes it a project on the
-   * machine it will run on — the chosen machine, else the run-on rule's — so
-   * the draft the person lands in can send at once. A checkout an online
-   * machine already holds is used without a clone. False keeps onboarding
+   * Clone and start, with repositories chosen: makes each one a project on
+   * the machine it will run on — the chosen machine, else the run-on rule's —
+   * one after the other, so the draft the person lands in (the first one) can
+   * send at once. A checkout an online machine already holds is used without
+   * a clone, so a retry clones only what is missing. False keeps onboarding
    * open on the code step, which shows why; the action tries again. With no
    * machine at all, nothing is prepared and the draft opens unbound.
    */
-  async prepareChosenRepository(workspace: Pick<WorkspaceContext, 'opening'>): Promise<boolean> {
-    const repositoryKey = this.chosenRepositoryKey
-    if (!repositoryKey || this.repositoryPreparation) return false
+  async prepareChosenRepositories(workspace: Pick<WorkspaceContext, 'opening'>): Promise<boolean> {
+    const firstKey = this.firstChosenRepositoryKey
+    if (!firstKey || this.repositoryPreparation) return false
     this.preparedCheckout = null
-    const choice = workspace.opening.repositoryRunOn(repositoryKey, this.chosenServerId ?? undefined)
-    if (!choice) return true
     this.repositoryPreparationError = null
-    if (choice.path) {
-      this.preparedCheckout = { serverId: choice.serverId, path: choice.path }
-      return true
+    for (const repositoryKey of this.chosenRepositoryKeys) {
+      const choice = workspace.opening.repositoryRunOn(repositoryKey, this.chosenServerId ?? undefined)
+      if (!choice) return true
+      let path = choice.path
+      if (!path) {
+        this.repositoryPreparation = { serverId: choice.serverId, repositoryKey, step: 'reaching' }
+        try {
+          path = await ensureRepositoryCheckout(choice.serverId, repositoryKey, (step) => {
+            if (this.repositoryPreparation) this.repositoryPreparation.step = step
+          })
+        } catch (error) {
+          this.repositoryPreparationError = error instanceof Error ? error.message : String(error)
+          return false
+        } finally {
+          this.repositoryPreparation = null
+        }
+        // Skipped while it cloned: the person is already working elsewhere.
+        if (!this.isOpen) return false
+      }
+      if (repositoryKey === firstKey) this.preparedCheckout = { serverId: choice.serverId, path }
     }
-    this.repositoryPreparation = { serverId: choice.serverId, step: 'reaching' }
-    try {
-      const path = await ensureRepositoryCheckout(choice.serverId, repositoryKey, (step) => {
-        if (this.repositoryPreparation) this.repositoryPreparation.step = step
-      })
-      // Skipped while it cloned: the person is already working elsewhere.
-      if (!this.isOpen) return false
-      this.preparedCheckout = { serverId: choice.serverId, path }
-      return true
-    } catch (error) {
-      this.repositoryPreparationError = error instanceof Error ? error.message : String(error)
-      return false
-    } finally {
-      this.repositoryPreparation = null
-    }
+    return true
   }
 
-  /** Start in the repository: a draft in the prepared checkout, else an unbound draft whose run picker says why. */
+  /** Start in the first chosen repository: a draft in the prepared checkout, else an unbound draft whose run picker says why. */
   openChosenRepository(workspace: Pick<WorkspaceContext, 'opening' | 'drafts'>): void {
-    const repositoryKey = this.chosenRepositoryKey
+    const repositoryKey = this.firstChosenRepositoryKey
     if (!repositoryKey) return
     const prepared = this.preparedCheckout
     if (prepared) workspace.drafts.openSessionDraft({ serverId: prepared.serverId, target: 'leading' }, prepared.path)

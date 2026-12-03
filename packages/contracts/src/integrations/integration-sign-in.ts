@@ -83,11 +83,6 @@ export class IntegrationSignIn {
     return auth.kind === 'oauth' && auth.registration === 'client-required' && !auth.clientId && !this.firstParty
   }
 
-  /** Whether "Add another account" applies (§13.3): an OAuth server, unless its credential is the person's one Solus GitHub connection. */
-  get acceptsAnotherAccount(): boolean {
-    return this.takesOAuthClient && !this.usesSolusGithub
-  }
-
   /** What runs right after Add: nothing, a sign-in, or the owner's OAuth client form. */
   get afterAdd(): 'ready' | 'connect' | 'oauth-client' {
     if (!this.needsConnection) return 'ready'

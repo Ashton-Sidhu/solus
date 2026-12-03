@@ -44,7 +44,6 @@ import {
   readTaskAgentTool,
   updateTaskStatusAgentTool,
 } from './task-tools'
-import { publishWorkAgentTool, pullWorkUpstreamAgentTool } from './work-sync-tools'
 import { connectionStatusAgentTool } from '../../../connections/connection-tools'
 import { addMcpServerAgentTool } from '../../../integrations/add-mcp-server-tool'
 import { connectIntegrationAgentTool } from '../../../integrations/connect-integration-tool'
@@ -100,8 +99,6 @@ export const solusToolbox = {
     comment: commentDocumentAgentTool,
     replyComment: replyCommentAgentTool,
     resolveComment: resolveCommentAgentTool,
-    publish: publishWorkAgentTool,
-    pullUpstream: pullWorkUpstreamAgentTool,
     requestReview: requestWorkReviewAgentTool,
   },
   artifact: {

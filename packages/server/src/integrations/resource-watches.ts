@@ -123,7 +123,7 @@ export class ResourceWatches implements ResourceWatchCalls {
     for (const watch of this.live.values()) this.clearTimers(watch)
   }
 
-  async watch({ integration, uri, name, personKey, accountId, context, starter }: WatchRequest): Promise<AgentToolResult> {
+  async watch({ integration, uri, name, personKey, context, starter }: WatchRequest): Promise<AgentToolResult> {
     const sessionId = context.sessionId()
     if (!sessionId || personKey === null) return { ok: false, text: 'Only an agent of a session can watch a resource, for the person it works for.' }
     const existing = [...this.live.values()].find((watch) => watch.row.sessionId === sessionId && watch.row.integrationId === integration.id && watch.row.uri === uri)
@@ -132,7 +132,7 @@ export class ResourceWatches implements ResourceWatchCalls {
     if (refusal) return { ok: false, text: refusal }
     const now = this.clock.now()
     const row: ResourceWatchRow = {
-      id: randomUUID(), organizationId: integration.organizationId, sessionId, integrationId: integration.id, personKey, accountId,
+      id: randomUUID(), organizationId: integration.organizationId, sessionId, integrationId: integration.id, personKey,
       uri, name: name ?? uri, status: 'live', endReason: null, statusMessage: null, wakes: 0, lastWakeAt: null,
       createdAt: now, updatedAt: now, expiresAt: now + RESOURCE_WATCH_LIFETIME_MS,
     }

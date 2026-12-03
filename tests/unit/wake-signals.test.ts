@@ -42,15 +42,27 @@ describe('wake taxonomy', () => {
     expect(classifyVisibilityReturn(MEANINGFUL_SUSPENSION_MS)).toBe('resume')
   })
 
-  test('foregrounding probes a healthy host instead of reconnecting it', async () => {
-    // WHY: step-3 rider — tearing down a working socket on every tab switch
-    // is the thrash this taxonomy exists to end.
+  test('switching tabs (activation) leaves a healthy host untouched without probing or reconnecting', async () => {
+    // WHY: tab switches must never probe or tear down a live connection.
     const { supervisor, dials, probeCount } = harness()
     supervisor.start()
     supervisor.report({ kind: 'accepted', recovered: false })
     const dialsBefore = dials.length
 
     supervisor.handleWakeSignal('activation')
+    await Promise.resolve()
+
+    expect(probeCount()).toBe(0)
+    expect(dials.length).toBe(dialsBefore)
+  })
+
+  test('returning after a meaningful suspension (resume) probes a healthy host instead of blindly reconnecting', async () => {
+    const { supervisor, dials, probeCount } = harness()
+    supervisor.start()
+    supervisor.report({ kind: 'accepted', recovered: false })
+    const dialsBefore = dials.length
+
+    supervisor.handleWakeSignal('resume')
     await Promise.resolve()
 
     expect(probeCount()).toBe(1)
@@ -85,14 +97,14 @@ describe('wake taxonomy', () => {
     expect(dials.length).toBe(1)
   })
 
-  test('a failed probe is fresh evidence: the host redials from rung zero', async () => {
+  test('a failed resume probe is fresh evidence: the host redials from rung zero', async () => {
     const { supervisor, dials, setProbeFails } = harness()
     supervisor.start()
     supervisor.report({ kind: 'accepted', recovered: false })
     setProbeFails(true)
     const dialsBefore = dials.length
 
-    supervisor.handleWakeSignal('activation')
+    supervisor.handleWakeSignal('resume')
     await Promise.resolve()
     await Promise.resolve()
 

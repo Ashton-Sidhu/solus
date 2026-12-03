@@ -30,6 +30,12 @@ for (const [key, definition] of Object.entries(settingsDefinitions)) {
 
 export function settingsPageMatches(page: string, query: string): boolean {
   if (page === 'notifications') return [...APP_NOTICE_ROWS, ...NOTIFICATION_CHANNEL_ROWS, ...SESSION_EVENT_ROWS].some((row) => settingMatches(query, row))
+  if (page === 'cloud') {
+    return ['cloud', 'organization', 'policy'].some(
+      (subpage) => rowsForPage(subpage).some((item) => settingMatches(query, item)) ||
+        (pageDefinitions.get(subpage) ?? []).some((item) => settingMatches(query, item)),
+    )
+  }
   return rowsForPage(page).some((item) => settingMatches(query, item)) ||
     (pageDefinitions.get(page) ?? []).some((item) => settingMatches(query, item))
 }

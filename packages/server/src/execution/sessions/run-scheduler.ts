@@ -95,6 +95,7 @@ export class RunScheduler {
     // A held prompt names its author like a sent one: the queue is read by
     // everyone in the room, and a drained turn runs under this person's seat.
     if (run.actor?.user) queuedEvent.author = run.actor.user
+    if (options.suggestedBy) queuedEvent.suggestedBy = options.suggestedBy
 
     let resolveDone!: () => void
     let rejectDone!: (reason: Error) => void
@@ -235,6 +236,7 @@ export class RunScheduler {
       }
       const author = entry.run.actor?.user ?? entry.author
       if (author && (!actor.user || !sameUser(author.id, actor.user.id))) throw new Error('Only its author can promote a prompt to steering.')
+      if (!this.rt.sharesRunSeat(entry.sessionId, actor)) throw new Error('This turn runs on another person\'s login. The prompt runs after it, on yours.')
       // Reserve the entry while the provider answers. A concurrent edit cannot
       // change the text after it was sent, and a completed turn cannot drain it.
       entry.held = true
@@ -304,8 +306,8 @@ export class RunScheduler {
     return true
   }
 
-  /** Rewrite a prompt that is still waiting its turn. Both fields matter: the
-   *  queue displays `displayPrompt ?? prompt`, the run sends `prompt`. */
+  /** Rewrite a prompt that is still waiting its turn: its shown text changes and
+   *  its agent text is built again. A queued suggestion is refused (`SessionRequestQueue.edit`). */
   editQueuedPrompt(ctx: IpcContext, queueId: string, text: string, actor: Actor): boolean {
     const sessionId = this.rt.sessionIdForCtx(ctx)
     return sessionId ? this.editQueued(sessionId, queueId, text, actor) : false
@@ -349,6 +351,17 @@ export class RunScheduler {
     return !!next && this.isQueuedRequestReady(next)
   }
 
+  /**
+   * Another person's prompt never goes into a query that background work keeps
+   * open on someone else's login: it waits for that query's process to end
+   * (docs/plans/provider-terms-compliance.md decision 3).
+   */
+  private waitsForAnotherLogin(req: QueuedRequest, session: BackendSession): boolean {
+    return !!session.agentSessionId && hasOpenBackgroundQuery(session, this.rt.backgroundTasks)
+      && !this.rt.sharesRunSeat(req.sessionId, req.run.actor)
+      && this.rt.backendFor(session.backendId).isSessionRunning(session.agentSessionId)
+  }
+
   private isQueuedRequestReady(req: QueuedRequest): boolean {
     if (req.held) return false
     if (this.rt.statuses.isStoppingProviderRun(req.sessionId)) return false
@@ -359,6 +372,7 @@ export class RunScheduler {
     if (session?.agentSessionId && session.backendId === req.run.input.provider
       && req.hasEditedModel && hasOpenBackgroundQuery(session, this.rt.backgroundTasks) && !usesActiveModel(req.run.input, session.runInput)
       && this.rt.backendFor(session.backendId).isSessionRunning(session.agentSessionId)) return false
+    if (session && this.waitsForAnotherLogin(req, session)) return false
     if (req.reason !== 'rate_limit') return true
     if (!req.rateLimitSessionId) return true
     const event = this.rt.rateLimitPark.rateLimits.current(req.rateLimitSessionId, Date.now() / 1000)
@@ -455,6 +469,7 @@ export class RunScheduler {
         images: r.run.options.imageAttachments,
         imageRefs: r.run.options.imageAttachmentRefs,
         author: r.run.actor?.user ?? r.author,
+        suggestedBy: r.run.options.suggestedBy,
       }))
   }
 }

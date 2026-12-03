@@ -148,8 +148,6 @@ describe('every web surface waits for the stylesheet and takes the place of the 
       loadGuestApp: async () => ({ default: { name: 'GuestApp' } }),
       toasts,
       keepLoadingMarkInPhase() {},
-      isStaleBuildError: () => false,
-      reportStaleBuild() {},
       serverConnections: { presenceOf: () => 'present', setPrimary: () => ({ api: {} }), resolveId: (id: string) => id, ensure() {}, startCatalogSupervisors() {} },
       installWindowSolusApi() {},
       installServiceWorkerMessageBridge() {},

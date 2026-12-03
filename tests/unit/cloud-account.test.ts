@@ -33,30 +33,6 @@ function fakeSession(token: string | null = 'account-token') {
 const signedInAccount = (origin: string, fetchImpl: typeof fetch) => webCloudAccount(origin, fakeSession().session, fetchImpl)
 
 describe('the cloud account source', () => {
-  test('cloud agent status reads the seat refs of the account vault, never an execution host', async () => {
-    const connections = [
-      { ref: { kind: 'seat', provider: 'claude-code' }, material: 'cli-login', status: 'connected', label: null, updatedAt: 5 },
-      { ref: { kind: 'seat', provider: 'codex' }, material: 'cli-login', status: 'needs-sign-in', label: null, updatedAt: 6 },
-      { ref: { kind: 'typesafe' }, material: 'key', status: 'connected', label: null, updatedAt: 7 },
-    ]
-    const good = recordingFetch((_url, init) => {
-      // The website's cookie is not the credential: an account-plane access token is.
-      expect(init.credentials).toBe('omit')
-      expect(new Headers(init.headers).get('authorization')).toBe('Bearer account-token')
-      expect(init.cache).toBe('no-store')
-      return Response.json({ connections })
-    })
-    // WHY: a seat whose CLI was signed out is in the vault but cannot run anything.
-    expect(await signedInAccount(ORIGIN, good.fetchImpl).readAgentSeats()).toEqual([
-      { provider: 'claude-code', connected: true, updatedAt: 5 },
-      { provider: 'codex', connected: false, updatedAt: 6 },
-    ])
-    expect(good.calls).toEqual([{ url: `${ORIGIN}/v1/vault`, method: 'GET', body: null }])
-    for (const response of [Response.json({ connections: [{ ref: { kind: 'seat', provider: 'claude-code' }, status: 'yes' }] }), new Response(null, { status: 503 })]) {
-      expect(await signedInAccount(ORIGIN, recordingFetch(() => response).fetchImpl).readAgentSeats()).toBeNull()
-    }
-  })
-
   test('reads the account and treats a malformed answer as none', async () => {
     const account = { userId: 'ada', onboardingCompletedAt: null, activeOrganizationId: 'org', organizations: [] }
     const good = recordingFetch(() => Response.json(account))
@@ -149,31 +125,10 @@ describe('the cloud account source', () => {
   })
 })
 
-// Cloud onboarding signs agents and connections in on its own page
+// Cloud onboarding connects GitHub and the other connections on its own page
 // (docs/plans/one-page-onboarding.md decision 5): the account calls behind it.
+// Agents sign in on the machine, through the host, not the account.
 describe('signing in from the onboarding page', () => {
-  test('an agent seat starts in the login sandbox, takes the pasted code, and waits for the end', async () => {
-    const answers: Record<string, Response> = {
-      'POST /v1/vault/seats/sign-in/antigravity': Response.json({ verificationUrl: 'https://accounts.google.com/o/oauth2/auth?x=1', requiresCodeInput: true }),
-      'POST /v1/vault/seats/sign-in/antigravity/code': new Response(null, { status: 204 }),
-      'GET /v1/vault/seats/sign-in/antigravity': Response.json({ state: 'connected' }),
-    }
-    const recorded = recordingFetch((url, init) => answers[`${init.method ?? 'GET'} ${new URL(url).pathname}`]!)
-    const account = signedInAccount(ORIGIN, recorded.fetchImpl)
-    expect(await account.startSeatSignIn('antigravity')).toEqual({
-      ok: true,
-      value: { verificationUrl: 'https://accounts.google.com/o/oauth2/auth?x=1', requiresCodeInput: true },
-    })
-    expect(await account.sendSeatSignInCode('antigravity', '4/0AVG')).toEqual({ ok: true, value: null })
-    expect(recorded.calls[1]!.body).toBe(JSON.stringify({ code: '4/0AVG' }))
-    expect(await account.waitSeatSignIn('antigravity')).toEqual({ ok: true, value: { state: 'connected' } })
-  })
-
-  test('a refused sign-in says why, in the server\'s words', async () => {
-    const refused = recordingFetch(() => Response.json({ error: 'sign_in_unavailable', message: 'The sign-in did not print a link.' }, { status: 502 }))
-    expect(await signedInAccount(ORIGIN, refused.fetchImpl).startSeatSignIn('codex')).toEqual({ ok: false, message: 'The sign-in did not print a link.' })
-  })
-
   test('GitHub starts with a browser sign-in to open', async () => {
     const recorded = recordingFetch(() => Response.json({ kind: 'browser', url: `${ORIGIN}/oauth/vault/start?ticket=t` }))
     expect(await signedInAccount(ORIGIN, recorded.fetchImpl).startConnection('github')).toEqual({ kind: 'browser', url: `${ORIGIN}/oauth/vault/start?ticket=t` })

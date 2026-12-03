@@ -8,6 +8,8 @@
 
 export type DocProviderId = 'gdrive' | 'confluence'
 
+export const WORK_DOCUMENT_SYNC_RETIRED = 'Direct Google Docs and Confluence sync for works has been removed.'
+
 /**
  * Where a doc is addressed from and written to, as the provider reads it.
  *

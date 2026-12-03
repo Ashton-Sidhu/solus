@@ -5,22 +5,18 @@
   import Icon from "@iconify/svelte";
   import { onMount } from "svelte";
   import { localApi } from "@solus/client-core/local-api";
-  import {
-    ExternalLink as ArrowSquareOutIcon,
-    Copy as CopyIcon,
-    Check as CheckIcon,
-  } from "@lucide/svelte";
+  import { ExternalLink as ArrowSquareOutIcon } from "@lucide/svelte";
   import { getWorkspaceContext, connectionsStore } from "../../contexts";
   import { requestInputFocus } from "../../lib/inputFocus";
   import { useScope } from "../../lib/keybindings/use-keybinding.svelte";
   import { PROVIDER_LOGOS } from "../settings/lib/provider-logos";
   import { Button } from "../ui/button";
+  import DeviceCode from "../device-code/DeviceCode.svelte";
 
   let { serverId }: { serverId: string } = $props();
 
   const session = getWorkspaceContext();
   const connections = connectionsStore;
-  let copied = $state(false);
   let modalEl = $state<HTMLDivElement | null>(null);
 
   // Focus-trap the prompt modal so Esc reaches its keydown handler immediately.
@@ -37,15 +33,6 @@
   async function cancel() {
     await connections.cancelProviderConnect(serverId, session.ctx);
     requestInputFocus();
-  }
-
-  function copyCode() {
-    if (!connections.providerPrompt) return;
-    void navigator.clipboard.writeText(connections.providerPrompt.userCode);
-    copied = true;
-    setTimeout(() => {
-      copied = false;
-    }, 1500);
   }
 
   function openVerification() {
@@ -98,26 +85,7 @@
         </p>
       </div>
 
-      <div class="flex items-center justify-center gap-2">
-        <code
-          class="text-2xl font-medium text-(--solus-text-primary) tabular-nums"
-          style="font-family: 'Geist Mono', ui-monospace, monospace"
-          >{connections.providerPrompt.userCode}</code
-        >
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          onclick={copyCode}
-          class="text-muted-foreground pointer-coarse:tap-area"
-          aria-label="Copy code"
-        >
-          {#if copied}
-            <CheckIcon size={14} class="text-(--solus-status-complete)" />
-          {:else}
-            <CopyIcon size={14} />
-          {/if}
-        </Button>
-      </div>
+      <DeviceCode code={connections.providerPrompt.userCode} />
 
       <Button size="sm" class="pointer-coarse:min-h-11" onclick={openVerification}>
         <ArrowSquareOutIcon size={14} />

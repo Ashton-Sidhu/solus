@@ -16,6 +16,7 @@
   import { getWorkspaceContext, hosts } from "../../contexts";
   import { LOCAL_SERVER_ID } from "@solus/client-core/known-host";
   import { attachmentUploads, uploadFileObjects } from "../input/lib/attachment-uploads.svelte";
+  import { attachmentFilesFromDataTransfer } from "../../lib/asset-upload";
   import {
     formatWaiting,
     inlineCodeParts,
@@ -27,7 +28,8 @@
   import { conversationIsVisible } from "./lib/conversation-visibility";
   import { presenceStore } from "../../contexts/presence/presence.store.svelte";
   import { canDriveSession } from "../../contexts/sharing/resource-roles";
-  import { othersTurnLabel } from "../presence/lib/actor-name";
+  import { answersTurn, othersTurnLabel } from "../presence/lib/actor-name";
+  import RemindTurnAuthor from "./RemindTurnAuthor.svelte";
   import { runHost } from "../../contexts/workspace/run-location";
   import { formatComboText } from "../../lib/keybindings/match";
 
@@ -60,7 +62,10 @@
   // Addressed to the turn's author (plan 004 F2): "Waiting on Alice" to everyone else.
   const self = $derived(sess ? presenceStore.currentUserId(runHost(sess.run)) : null);
   // A member who may only read the session reads the question but cannot answer it.
-  const canDrive = $derived(canDriveSession(runHost(sess?.run), sess?.id, "drive.approve"));
+  const mayApprove = $derived(canDriveSession(runHost(sess?.run), sess?.id, "drive.approve"));
+  // Only the turn's author answers: the answer continues the turn on their login.
+  const waitsOnAuthor = $derived(mayApprove && !answersTurn(request.turnAuthor, self));
+  const canDrive = $derived(mayApprove && !waitsOnAuthor);
   const serverId = $derived(runHost(sess?.run) ?? LOCAL_SERVER_ID);
   const canAttach = $derived(
     questionTakesAttachments(request) && !respond &&
@@ -483,6 +488,14 @@
               oninput={(e) => {
                 (request.remarks ??= {})[questionKey(currentQuestion)] = (e.target as HTMLTextAreaElement).value;
               }}
+              onpaste={(event) => {
+                if (!canAttach || closed) return;
+                const pasted = attachmentFilesFromDataTransfer(event.clipboardData);
+                if (pasted.length === 0) return;
+                event.preventDefault();
+                ensureState(currentQuestion).files.push(...pasted);
+                attachmentError = "";
+              }}
             />
             {#if canAttach}
               <input
@@ -553,6 +566,8 @@
       {/if}
       {#if request.expired}
         <span class="text-transcript-meta text-(--muted-foreground)" data-testid="question-expired">{requestExpiryText(request.expired)}</span>
+      {:else if waitsOnAuthor && request.turnAuthor}
+        <RemindTurnAuthor author={request.turnAuthor} remind={() => session.controls.remindTurnAuthor(tabId, request.questionId)} />
       {:else if !canDrive}
         <span class="text-transcript-meta text-(--muted-foreground)">Waiting for an editor</span>
       {:else}

@@ -16,7 +16,15 @@ release schedules the stop.
 
 A standalone host that stops for a Solus update (`solus:stop-for-update` from its
 supervisor) closes its sockets with `1012` too: the supervisor starts the new
-version next.
+version next. A cloud host supervisor sends `SIGUSR2` (`stop-for-update`) for a
+deploy or rolling upgrade, which also closes open sockets with `1012`.
+
+While a cloud host is paused for a deploy, waking from sleep, or booting a new
+image, its Durable Object holds incoming `/ws` upgrades on a waiting socket
+instead of blocking the handshake until the client times out. It sends
+`{ t: 'host-state', state: 'updating' | 'waking', phase }` frames as the boot
+moves forward, waits for `/health` on the container, and closes all waiting
+sockets with `1012` as soon as the server is healthy.
 
 While the new version starts and its supervisor has not confirmed it, the host
 answers only `hostUpdateStatus`. It refuses each socket upgrade with `503`, as it
@@ -35,13 +43,19 @@ treat that as a lost host, as before.
   once a second for two minutes (`RESTART_DIAL_WINDOW_MS`), then on the usual
   ladder. An update keeps a host down for tens of seconds; the ladder's waits of
   16 and 30 seconds would add as much again after it answers.
+- When a cloud host's waiting socket sends `host-state`, the client stays out of
+  `unreachable` for up to three minutes (`HOST_WAIT_GRACE_MS`), keeps cached host
+  facts and queued calls alive, and shows `Updating` or `Waking` instead of
+  `Offline`. When the waiting socket closes with `1012`, the client redials within
+  0–500 ms and connects straight to the ready container.
 - While the host is `ready`, nothing shows a reconnecting state, and the composer
   stays active. A call made in the gap, such as a prompt, waits in the transport's
   queue and goes on the new socket.
 - Host facts are not cleared. The new process is a fresh server session, so they
   reload when the client connects.
 - If the host does not answer within the grace (`UNREACHABLE_AFTER_MS`, 12 s from
-  the close), it becomes `unreachable`, its session is lost, and queued calls fail.
+  the close, or `HOST_WAIT_GRACE_MS` while a waiting socket stays open), it becomes
+  `unreachable`, its session is lost, and queued calls fail.
   This is the same time and state as an unplanned drop.
 
 Any other drop keeps its usual behavior: `reconnecting` for the grace, then

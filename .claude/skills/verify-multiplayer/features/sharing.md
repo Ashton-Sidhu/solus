@@ -1,15 +1,15 @@
 # Sharing and guests
 
-A person shares a work or a session with members at a role, or with anyone through a link. Each person can do what their role allows and nothing more; a guest with a link reaches only that resource. Regenerating or removing a link ends every guest at once; removing a member ends their access. Only the owner transfers ownership.
+A person shares a work or a session with members at a role, or with anyone through a link. Each person can do what their role allows and nothing more; a guest with a link reaches only that resource. Regenerating or removing a link ends every guest at once; removing a member ends their access. The creator owns a resource for good: ownership never moves to another person (plans/029 decision 2).
 
 ## Sub-features
 
 - `share-roles` gives each persona exactly the rights of their role on one work.
 - `share-guest` admits a guest with the link secret, at the link's role, inside that resource only.
 - `share-revoke` ends every guest socket within a second when the link is regenerated or removed; a removed member's next call fails and names who removed them.
-- `share-ownership` makes the creator the owner of a work and a session; only the owner transfers.
+- `share-ownership` makes the creator the owner of a work and a session for good; only the owner deletes.
 - `share-cloud` keeps shared resources readable on the Solus API with no runner, and keeps guests in their resource and organization.
-- `share-custom-roles` (docs/plans/custom-roles.md) lets the owner choose what a session link may do, leaf by leaf: the default link watches, sees changes, suggests, and attaches; prompting and approving are separate choices; a suggestion waits for someone who may prompt; a link expires.
+- `share-custom-roles` (docs/plans/custom-roles.md) lets the owner choose what a session link may do, leaf by leaf: the default link watches, sees changes, suggests, and attaches; a suggestion waits for someone who may prompt; a link expires. A session link never holds Prompt directly or Approve, and an editor link is stored as the custom role with everything a link can hold: a guest's turn would run on the sharer's login (docs/plans/provider-terms-compliance.md decision 1).
 
 ## How to get to it (user POV)
 
@@ -23,9 +23,9 @@ Preconditions:
 
 - **Roles.** `bun lab run share-matrix` — every persona against the role matrix on one work.
 - **Revoke.** `bun lab run guest-revoke` — sockets end within a second; the removed member is told who did it.
-- **Ownership.** `bun lab run ownership` — creator owns; only the owner transfers; a managed host has no owner person.
+- **Ownership.** `bun lab run ownership` — creator owns; only the owner deletes; a managed host has no owner person.
 - **Cloud.** `bun lab run cloud-sharing` — publication, history, comments, offline reads, refusals.
-- **Custom roles.** `bun lab run guest-roles` — the default link's refusals, a suggestion sent as the owner's turn, prompt without approve, then approve, a leaf change that keeps the socket, and expiry that ends the guest.
+- **Custom roles.** `bun lab run guest-roles` — the default link's refusals, a suggestion sent as the owner's turn (the owner's own client gets the message too, and each client gets `turn_started` before it), a guest's image on a suggestion and its link (`sessionAttachmentUrl`, nothing outside the session), a request for Prompt directly, Approve, or an editor link that leaves the link suggestion-only, a leaf change that keeps the socket, and expiry that ends the guest.
 - **Proof.** Each run's report has 0 failed checks.
 
 ## Gotchas

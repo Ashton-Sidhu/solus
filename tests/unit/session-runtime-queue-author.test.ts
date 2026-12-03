@@ -152,7 +152,10 @@ describe('queue author', () => {
     // (the one `watchSession` attaches; read directly, since attaching also
     // reconciles the run, which is not what is under test).
     const snapshot = plane.scheduler.queuedPromptsForSession('s1')
-    expect(snapshot.map((prompt) => [prompt.clientPromptId, prompt.author])).toEqual([['p-cara', cara], [undefined, undefined]])
+    expect(snapshot.map((prompt) => prompt.author)).toEqual([cara, undefined])
+    // Every queued turn has an id: the client's, or one the host gave it (docs/plans/turn-request.md decision 5).
+    expect(snapshot[0]?.clientPromptId).toBe('p-cara')
+    expect(snapshot[1]?.clientPromptId).toBeString()
   })
 
   // The provider's transcript keeps only the text of a prompt. In a session that
@@ -458,24 +461,19 @@ describe('whose turn asks, and what was chosen', () => {
     expect(decided()?.activity).toMatchObject({ kind: 'permission_decided', questionId: 'q1', tool: 'Bash', decision: 'approved_for_session', by: { kind: 'user', user: cara } })
   })
 
-  test('a link guest\'s request says it runs in Ask mode; the owner\'s does not', () => {
-    // WHY: a guest's turn runs in Ask mode whatever the session's mode is
-    // (host-sharing.md §4.1). Without the mark, an owner in full access sees an
-    // approval and cannot tell why it asks.
-    const guest = {
-      principal: { kind: 'guest', guestId: 'g1', displayName: 'Gail', deviceId: 'g1' },
-      user: { id: { kind: 'guest', guestId: 'g1' }, displayName: 'Gail' },
-    }
-    const runs = new Map([['s-guest', { actor: guest }], ['s-owner', { actor: actors.memberActor('bob', 'Bob') }]])
-    // SAFETY: `stampTurnAuthor` reads only the running turn's actor.
-    const requests = new inputRequestsModule.InputRequests({ activeRunRequests: runs } as never)
+  test('a card names the person whose login the turn runs on, also after the turn while background work holds it', () => {
+    // WHY (provider-terms-compliance.md decision 4): only that person may answer
+    // the card, so every client must read the same name the host checks.
+    const actors_ = new Map([['s-bob', actors.memberActor('bob', 'Bob')]])
+    // SAFETY: `stampTurnAuthor` reads only whom the session's turn acts for.
+    const requests = new inputRequestsModule.InputRequests({ actorOfSession: (sessionId: string) => actors_.get(sessionId) } as never)
     const request = (): Extract<NormalizedEvent, { type: 'permission_request' }> => ({ type: 'permission_request', questionId: 'q', toolName: 'Bash', options: [] })
-    const fromGuest = request()
-    requests.stampTurnAuthor('s-guest', fromGuest)
-    expect(fromGuest).toMatchObject({ guestTurn: true, turnAuthor: { displayName: 'Gail' } })
-    const fromMember = request()
-    requests.stampTurnAuthor('s-owner', fromMember)
-    expect(fromMember.guestTurn).toBeUndefined()
+    const fromBob = request()
+    requests.stampTurnAuthor('s-bob', fromBob)
+    expect(fromBob.turnAuthor).toEqual(actors.accountUser('bob', 'Bob'))
+    const fromHost = request()
+    requests.stampTurnAuthor('s-host-work', fromHost)
+    expect(fromHost.turnAuthor).toBeUndefined()
   })
 
   test('the decision is read from the option\'s kind; an option the request did not offer names none', () => {

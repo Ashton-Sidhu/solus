@@ -692,6 +692,19 @@ export class MockAgentBackend extends BaseAgentBackend implements AgentBackend {
     return 'Mock error'
   }
 
+  /**
+   * Input into the running turn. A real provider takes it while it works; the
+   * mock takes only a prompt that asks for it (`__MOCK_STEER__`) and answers null
+   * to any other, the answer of a turn that just ended. A steered prompt is
+   * recorded like a run's, so the Lab reads what the provider received.
+   */
+  async steerSession(threadId: string, options: { prompt: string }): Promise<RunHandle | null> {
+    const handle: (RunHandle & { request?: AgentRunRequest }) | undefined = this.activeRuns.get(threadId)
+    if (!handle?.request || !options.prompt.includes('__MOCK_STEER__')) return null
+    recordRun({ ...handle.request, prompt: options.prompt })
+    return handle
+  }
+
   async loadSession(sessionId: string, _projectPath?: string, limit?: number): Promise<SessionLoadMessage[]> {
     const rows = readTranscript(sessionId)
     return limit === undefined ? rows : rows.slice(-limit)

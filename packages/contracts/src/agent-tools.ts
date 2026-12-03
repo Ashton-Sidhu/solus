@@ -46,8 +46,6 @@ export const SOLUS_TOOL_GROUPS = [
     'comment_document',
     'reply_comment',
     'resolve_comment',
-    'publish_work',
-    'pull_work_upstream',
     'request_work_review',
   ] },
   { id: 'automations', label: 'Automations', tools: [

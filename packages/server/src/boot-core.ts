@@ -28,7 +28,7 @@ export interface BootCore {
   sessionRuntime: SessionRuntime
   /** Start the transcript index sweep, once. Needed only after `deferSessionIndex`. */
   startSessionIndex(): void
-  shutdown(): Promise<void>
+  shutdown(options?: { isRestarting?: boolean }): Promise<void>
 }
 
 export type BootCoreOptions = Omit<BootOptions, 'sessionRuntime' | 'agentIdFromContext'> & {
@@ -126,7 +126,7 @@ async function bootCoreAsHost(opts: BootCoreOptions): Promise<BootCore> {
     booted,
     sessionRuntime,
     startSessionIndex,
-    shutdown: () => {
+    shutdown: (options?: { isRestarting?: boolean }) => {
       if (shutdownPromise) return shutdownPromise
       shutdownPromise = (async () => {
         stopSessionIndexer()
@@ -135,7 +135,7 @@ async function bootCoreAsHost(opts: BootCoreOptions): Promise<BootCore> {
         // writes are coalesced and asynchronous; drain them before the process
         // is allowed to exit so the persisted file reflects the final state.
         await sessionRuntime.attention.flushPersist()
-        await booted.shutdown()
+        await booted.shutdown(options)
       })()
       return shutdownPromise
     },

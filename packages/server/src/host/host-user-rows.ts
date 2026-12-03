@@ -3,7 +3,7 @@ import { z } from 'zod'
 import type { HostOwnerIdentity } from '@solus/contracts/uplink'
 import type { Db } from '../db/database'
 import { createLogger } from '../logger'
-import { vault, type HostConnectionKey } from '../vault/vault'
+import { vault } from '../vault/vault'
 import { currentHostUser, hostUserKey, useHostUser } from './host-user'
 import { setHostUserSettings, type HostUserSettings } from './settings'
 
@@ -18,12 +18,12 @@ const log = createLogger('main', 'host-user')
  * none of them (docs/plans/cloud-vault.md §2.5).
  */
 
-const connectionRowSchema = z.object({ integration_id: z.string(), account_id: z.string() })
+const connectionRowSchema = z.object({ integration_id: z.string() })
 
-/** The connections the person holds, every account of each. */
-async function connectedIntegrations(db: Db, userKey: string): Promise<HostConnectionKey[]> {
-  return connectionRowSchema.array().parse(await db.all(sql`SELECT integration_id, account_id FROM integration_connection WHERE user_id = ${userKey}`))
-    .map((row) => ({ integrationId: row.integration_id, accountId: row.account_id }))
+/** The integrations the person holds a connection to. */
+async function connectedIntegrations(db: Db, userKey: string): Promise<string[]> {
+  return connectionRowSchema.array().parse(await db.all(sql`SELECT integration_id FROM integration_connection WHERE user_id = ${userKey}`))
+    .map((row) => row.integration_id)
 }
 
 let following: Promise<void> = Promise.resolve()

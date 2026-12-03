@@ -114,8 +114,18 @@ describe('seats at dispatch', () => {
     expect(started[0]?.seat?.envToken).toBeUndefined()
 
     seats.storeToken({ kind: 'user', userId: { kind: 'account', accountId: 'bob' } }, 'claude-code', 'bob-token')
-    await plane.dispatch.submitPrompt(ctx('s-guest'), { prompt: 'hi from a guest', clientPromptId: 'p-guest' }, { clientId: 'c2', actor: actorFor({ kind: 'guest', guestId: 'g1', displayName: 'Maya', deviceId: 'g1', share: { resource: { kind: 'session', id: 's-guest' }, role: 'editor', sharedByUserId: 'bob', linkSecretHash: 'h' }, expiresAt: 0, deviceLabel: 'Guest link' }) })
+    await plane.dispatch.submitPrompt(ctx('s-bob'), { prompt: 'hi from Bob', clientPromptId: 'p-bob' }, { clientId: 'c2', actor: memberActor('bob', 'Bob') })
     expect(started[1]?.seat).toMatchObject({ seat: { kind: 'user', userId: { kind: 'account', accountId: 'bob' } }, provider: 'claude-code', envToken: 'bob-token' })
+  })
+
+  test('a guest\'s prompt never runs on the login of the person who shared the link', async () => {
+    // WHY (provider-terms-compliance.md decision 2): a guest has no provider login,
+    // and a turn on Bob's would make his account available to another person.
+    const { plane, seats, started } = harness()
+    seats.storeToken({ kind: 'user', userId: { kind: 'account', accountId: 'bob' } }, 'claude-code', 'bob-token')
+    const guest = actorFor({ kind: 'guest', guestId: 'g1', displayName: 'Maya', deviceId: 'g1', share: { resource: { kind: 'session', id: 's-guest' }, role: 'custom', sharedByUserId: 'bob', linkSecretHash: 'h' }, expiresAt: 0, deviceLabel: 'Guest link' })
+    await expect(plane.dispatch.submitPrompt(ctx('s-guest'), { prompt: 'hi from a guest', clientPromptId: 'p-guest' }, { clientId: 'c2', actor: guest })).rejects.toThrow()
+    expect(started).toHaveLength(0)
   })
 
   test('a provider that refuses the member\'s login expires their seat, so the next prompt asks them to reconnect', async () => {
@@ -153,5 +163,39 @@ describe('seats at dispatch', () => {
     expect(await plane.dispatch.submitPrompt(ctx('s-second'), { prompt: 'second', clientPromptId: 'msg-1' }, owner)).toMatchObject({ disposition: 'started' })
     expect(await plane.dispatch.submitPrompt(ctx('s-first'), { prompt: 'first', clientPromptId: 'msg-1' }, owner)).toEqual({ disposition: 'duplicate' })
     expect(started).toHaveLength(2)
+  })
+})
+
+describe('a running turn keeps one login (provider-terms-compliance.md decision 3)', () => {
+  const owner = actorFor({ kind: 'owner', via: 'local', expiresAt: null, deviceId: null, deviceLabel: 'Mac' })
+
+  test('only a prompt on the same login goes into the running provider process', () => {
+    // WHY: a steer joins the provider process of the running turn, so Bob's words
+    // in Alice's turn would use Alice's subscription. Bob's prompt waits and
+    // starts a turn on his own seat instead.
+    const { plane } = harness()
+    plane.rememberSessionActor('s1', owner)
+    expect(plane.sharesRunSeat('s1', owner)).toBe(true)
+    // The host's own work runs on the host login too.
+    expect(plane.sharesRunSeat('s1', undefined)).toBe(true)
+    expect(plane.sharesRunSeat('s1', memberActor('bob', 'Bob'))).toBe(false)
+
+    plane.rememberSessionActor('s1', memberActor('bob', 'Bob'))
+    expect(plane.sharesRunSeat('s1', memberActor('bob', 'Bob'))).toBe(true)
+    expect(plane.sharesRunSeat('s1', memberActor('cara', 'Cara'))).toBe(false)
+    expect(plane.sharesRunSeat('s1', owner)).toBe(false)
+
+    // A turn for no person runs on the host login, whoever ran the turn before it.
+    plane.rememberSessionActor('s1', undefined)
+    expect(plane.sharesRunSeat('s1', owner)).toBe(true)
+    expect(plane.sharesRunSeat('s1', memberActor('bob', 'Bob'))).toBe(false)
+  })
+
+  test('a steer from another login is not sent: the caller queues it', async () => {
+    const { plane } = harness()
+    plane.rememberSessionActor('s1', owner)
+    const session = { sessionId: 's1', agentSessionId: 'thread-1', backendId: 'claude-code', status: 'running', pendingInputEvents: [], lastActivityAt: 0, promptCount: 1 }
+    const request = { sessionId: 's1', actor: memberActor('bob', 'Bob'), options: { prompt: 'and also this' }, input: { provider: 'claude-code' } }
+    expect(await plane.launcher.steerActiveTurn(request as never, 'thread-1', session as never)).toBeNull()
   })
 })

@@ -10,7 +10,6 @@
   import ProviderInstancesSettings from "./ProviderInstancesSettings.svelte";
   import { untrack } from "svelte";
   import { seatsStore } from "../../contexts";
-  import { usesCloudAgentSeats } from "../../contexts/seats/cloud-agent-seats.store.svelte";
   import SeatsSettings from "../seats/SeatsSettings.svelte";
   import ProviderPanel from "../servers/ProviderPanel.svelte";
   import { hostSetupStore } from "../servers/host-setup.store.svelte";
@@ -24,7 +23,7 @@
   let { serverId, projectCwd, scopeControl }: Props = $props();
 
   const setup = $derived(serverId ? hostSetupStore.sessionFor(serverId) : null);
-  const hasSeats = $derived(!!serverId && (usesCloudAgentSeats(serverId) || seatsStore.hasSeats.get(serverId) === true));
+  const hasSeats = $derived(!!serverId && seatsStore.hasSeats.get(serverId) === true);
 
   // Setup events belong to the host, so the page holds its subscription open
   // while it shows that host, and hands it back on the way out.

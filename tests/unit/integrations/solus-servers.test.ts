@@ -107,11 +107,11 @@ describe('Google sign-in for a Solus server', () => {
       options: { ...googleFormsServer.auth.sign, params: { ...googleFormsServer.auth.sign.params, client_id: 'attacker' } },
     })
     const params = new URL(url).searchParams
-    // WHY: `openid email` names the account, so several accounts read the same in every Google server.
+    // WHY: `openid email` names the account, so the person can tell their Google servers apart.
     expect(params.get('scope')?.split(' ')).toEqual(['openid', 'email', ...GOOGLE_FORMS_SCOPES])
     // WHY: Google returns a refresh token only for offline access on consent; without it the connection ends in an hour.
     expect(params.get('access_type')).toBe('offline')
-    // WHY: without the chooser, a browser signed in to one Google account connects it again on "Add another account".
+    // WHY: without the chooser, a browser signed in to one Google account connects it again when the person adds the server a second time.
     expect(params.get('prompt')).toBe('select_account consent')
     expect(params.has('resource')).toBe(false)
     // WHY: a server's parameters must not replace the protocol's own.
@@ -173,55 +173,6 @@ describe('the gateway and a solus integration', () => {
     // WHY: the session belongs to the person whose credential it was opened with (§4.1).
     expect(asked).toEqual(['member-1'])
     await gateway.close()
-  })
-})
-
-describe('several accounts on one integration (§13.3)', () => {
-  test('a read spans every account; a write needs one named', async () => {
-    const { IntegrationGateway } = await import('@solus/server/integrations/gateway')
-    const { withActingScope } = await import('@solus/server/vault/acting-scope')
-    const { HOST_IDENTITY } = await import('@solus/server/execution/seats/acting-identity')
-    const integration = {
-      id: 'int-forms2', organizationId: 'local', ownerKey: 'member-1', kind: 'solus' as const, slug: 'google-forms', name: 'Google Forms',
-      url: 'solus:google-forms', auth: { kind: 'oauth' as const, discover: googleFormsServer.auth.discover, registration: 'client-required' as const },
-      disabledTools: [], createdBy: null, createdAt: '', updatedAt: '',
-    }
-    const account = (accountId: string, label: string) => ({ integrationId: 'int-forms2', accountId, status: 'connected' as const, source: 'host' as const, label, info: null, error: null, updatedAt: '' })
-    const gateway = new IntegrationGateway({ get: () => integration, list: () => [integration] })
-    gateway.useCredentials({
-      authorizationFor: async (_id, _person, accountId) => `Bearer token-${accountId ?? 'default'}`,
-      markNeedsSignIn: () => {},
-      accountsFor: () => [account('default', 'work@example.com'), account('second', 'me@example.com')],
-    })
-    const seen: string[] = []
-    const realFetch = globalThis.fetch
-    globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
-      seen.push(new Headers(init?.headers).get('authorization') ?? '')
-      return Response.json({ formId: 'f1', items: [] })
-    }) as typeof fetch
-    const context = { provider: 'claude-code' as const, cwd: '/tmp', sessionId: () => undefined, abortSignal: new AbortController().signal, parentToolUseId: () => undefined, emit: () => {} }
-    const asMember = <T>(fn: () => T) => withActingScope({ identity: HOST_IDENTITY, personKey: 'member-1' }, fn)
-    try {
-      const read = await asMember(() => gateway.call('int-forms2', 'get_form', { formId: 'f1' }, context))
-      // WHY: a read the person did not narrow shows every account, each part named.
-      expect(seen.sort()).toEqual(['Bearer token-default', 'Bearer token-second'])
-      expect(read.text).toContain('## work@example.com')
-      expect(read.text).toContain('## me@example.com')
-
-      seen.length = 0
-      const unnamed = await asMember(() => gateway.call('int-forms2', 'delete_item', { formId: 'f1', index: 0 }, context))
-      // WHY: a write must never guess which account to change.
-      expect(unnamed.ok).toBe(false)
-      expect(unnamed.text).toContain('work@example.com, me@example.com')
-      expect(seen).toEqual([])
-
-      await asMember(() => gateway.call('int-forms2', 'delete_item', { formId: 'f1', index: 0, solus_account: 'me@example.com' }, context))
-      expect(seen).toEqual(['Bearer token-second'])
-      expect(gateway.accountChoices('int-forms2', 'member-1')).toEqual(['work@example.com', 'me@example.com'])
-    } finally {
-      globalThis.fetch = realFetch
-      await gateway.close()
-    }
   })
 })
 

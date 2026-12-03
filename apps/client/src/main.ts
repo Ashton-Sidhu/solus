@@ -31,7 +31,6 @@ import { registerServiceWorker } from './lib/service-worker'
 import { toasts } from '@solus/workspace-ui/lib/toasts'
 import { startScrollReveal } from '@solus/workspace-ui/lib/scroll-reveal'
 import WebToaster from './components/WebToaster.svelte'
-import { isStaleBuildError, reportStaleBuild } from './lib/stale-build'
 import { stylesheetsApplied } from './lib/page-styles'
 import { BOOT_SPLASH_ID } from '@solus/workspace-ui/lib/boot-splash'
 import { keepLoadingMarkInPhase } from '@solus/workspace-ui/lib/loading-mark'
@@ -46,19 +45,6 @@ const serviceWorkerMessageSchema = z.object({
 
 window.addEventListener('unhandledrejection', (event) => {
   if (event.reason instanceof TransportDisconnectedError) event.preventDefault()
-  else if (event.reason instanceof Error && isStaleBuildError(event.reason)) {
-    event.preventDefault()
-    revealPage()
-    reportStaleBuild()
-  }
-})
-
-// Vite's preload helper reports a chunk it could not fetch here; without a
-// listener it rethrows, and the surface that asked for the chunk stays blank.
-window.addEventListener('vite:preloadError', (event) => {
-  event.preventDefault()
-  revealPage()
-  reportStaleBuild()
 })
 
 window.addEventListener('solus:open-server-connect', () => webState.openServerSetup())
@@ -209,8 +195,7 @@ async function mountWorkspace(generation: number, servingHostPairAddress?: strin
   } catch (error) {
     if (generation !== connectionGeneration) return
     revealPage()
-    if (error instanceof Error && isStaleBuildError(error)) reportStaleBuild()
-    else toasts.error(error instanceof Error ? error.message : 'Workspace failed to load')
+    toasts.error(error instanceof Error ? error.message : 'Workspace failed to load')
   }
 }
 
@@ -458,8 +443,7 @@ async function connectGuest(link: GuestLink, opening: GuestOpening, displayName:
     solusApp = mount(GuestApp, { target: root, props: { serverId: GUEST_SERVER_ID, share } })
   } catch (error) {
     if (generation !== connectionGeneration || guestBoot.revoked) return
-    if (error instanceof Error && isStaleBuildError(error)) reportStaleBuild()
-    else guestBoot.fail(error instanceof Error ? error.message : 'The computer this was shared from did not answer')
+    guestBoot.fail(error instanceof Error ? error.message : 'The computer this was shared from did not answer')
   }
 }
 

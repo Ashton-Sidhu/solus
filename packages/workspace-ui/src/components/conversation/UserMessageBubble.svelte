@@ -67,10 +67,12 @@
     /** Who wrote a held prompt, as the host named them. A sent message carries
      *  its author on the message itself. */
     author?: User;
+    /** The guest whose suggestion a held prompt is; a sent message carries it on the message itself. */
+    suggestedBy?: User;
     /** A sent prompt's place in a burst of one person's messages. */
     burst?: UserBurst;
   }
-  let { message, content, attachments, deliveryState = 'sent', onEditSubmit, actions, tabId, author, burst }: Props = $props();
+  let { message, content, attachments, deliveryState = 'sent', onEditSubmit, actions, tabId, author, suggestedBy, burst }: Props = $props();
 
   // A transcript read as a cloud record (the console) has no workspace: its
   // attachments stay on the runner, and the routes below have nowhere to open.
@@ -528,7 +530,7 @@
         {#if !burst?.continuesBurst}
           <!-- Another person's prompt carries their name, held or sent; the
                reader's own do not. A burst names its author once. -->
-          <TurnAuthorLabel author={author ?? message?.author} serverId={imageServerId} />
+          <TurnAuthorLabel author={author ?? message?.author} suggestedBy={suggestedBy ?? message?.suggestedBy} serverId={imageServerId} />
         {/if}
         {#if isEditing}
           <!-- Editing keeps the prompt's slot in the queue, so it stays inside

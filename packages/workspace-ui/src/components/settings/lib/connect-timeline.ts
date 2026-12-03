@@ -38,10 +38,12 @@ export interface ConnectTimelineInput {
  */
 export function connectTimeline(input: ConnectTimelineInput): ConnectTimelineStep[] {
   const { step, isCommand, isStarting } = input
-  const isServerOpen = (step === 'source' || step === 'address' || step === 'command' || step === 'method') && !isStarting
+  const isServerOpen = (step === 'source' || step === 'address' || step === 'command' || step === 'method' || step === 'name') && !isStarting
   const isToolsOpen = step === 'tools'
   const server: ConnectTimelineStep = step === 'method'
     ? { key: 'server', title: 'How to connect', hint: '', state: 'current' }
+    : step === 'name'
+      ? { key: 'server', title: 'Name', hint: 'Optional. Agents read this name, so say which account it is.', state: 'current' }
     : isServerOpen
       ? { key: 'server', title: 'Server', hint: 'A URL, a command, or the JSON from a server’s setup page.', state: 'current' }
       : { key: 'server', title: input.server.name, hint: input.server.where, state: 'done' }

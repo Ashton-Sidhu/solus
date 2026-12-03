@@ -155,3 +155,10 @@ export function queuedEntryModel(
   const label = modelName(prompt.provider, prompt.modelConfig?.modelId) ?? providerName(prompt.provider)
   return label ? { mark: providerMark(prompt.provider), label } : null
 }
+
+/** Whether a held prompt offers Edit. A guest's suggestion keeps the guest's
+ *  words, so it can be removed but not rewritten; the host refuses the edit too
+ *  (docs/plans/turn-request.md §4). */
+export function canEditQueuedPrompt(prompt: Pick<OutboundPrompt, 'suggestedBy'>): boolean {
+  return !prompt.suggestedBy
+}

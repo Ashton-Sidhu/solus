@@ -180,6 +180,43 @@ describe('mentions', () => {
   })
 })
 
+describe('a card that waits on its turn\'s author', () => {
+  // WHY (provider-terms-compliance.md decision 4): only the person whose login runs
+  // a turn answers its cards. A teammate who waits on one tells that person, once,
+  // in their notifications; nobody else is told, and nobody is told about their own card.
+  async function waitingCard() {
+    const { InputRequests } = await import('@solus/server/execution/sessions/input-requests')
+    const event = { type: 'permission_request' as const, questionId: 'q1', toolName: 'Bash', options: [], turnAuthor: user('bob') }
+    // SAFETY: `remindTurnAuthor` reads only the pending card, the session's organization, and its name.
+    const requests = new InputRequests({
+      activeSessions: new Map([['s1', { backendId: 'claude-code', pendingInputEvents: [event] }]]),
+      backends: new Map([['claude-code', {}]]),
+      turnOrganization: async () => 'org1',
+      history: { sessionInfoOrRecord: async () => ({ customTitle: 'Fix the parser' }) },
+    } as never)
+    requests.questionIdToSession.set('q1', 's1')
+    return requests
+  }
+  const actorOf = (userId: string) => ({ principal: memberPrincipal(userId), user: user(userId) })
+
+  test('a teammate reminds the author once; the author cannot remind themselves', async () => {
+    const requests = await waitingCard()
+    expect(await requests.remindTurnAuthor('s1', 'q1', actorOf('cara'))).toBe(true)
+    expect(await requests.remindTurnAuthor('s1', 'q1', actorOf('cara'))).toBe(true)
+    const rows = await inbox('bob')
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ facts: { kind: 'session.answer_requested', request: 'permission' }, resource: { kind: 'session', sessionId: 's1' }, summary: { title: 'Fix the parser' } })
+    expect(await requests.remindTurnAuthor('s1', 'q1', actorOf('bob'))).toBe(false)
+    expect(await inbox('cara')).toHaveLength(0)
+  })
+
+  test('a card that is no longer pending reminds nobody', async () => {
+    const requests = await waitingCard()
+    expect(await requests.remindTurnAuthor('s1', 'gone', actorOf('cara'))).toBe(false)
+    expect(await inbox('bob')).toHaveLength(0)
+  })
+})
+
 describe('automation results', () => {
   const action: AutomationAction = { prompt: 'Check CI.', agentProvider: 'codex', modelId: null, reasoningEffort: 'medium', cwd: '/repo' }
 

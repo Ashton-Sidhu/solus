@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { generateMachineName } from '@solus/contracts/machine-name'
 import {
   cloudMachinePackagesProblem,
   readCloudMachineAnswer,
@@ -12,6 +13,7 @@ import {
   directoryResponseSchema,
   enrollmentTicketResponseSchema,
   formatLinkCode,
+  managedHostIdleTimeoutSchema,
   managedHostRestartResponseSchema,
   managedHostSpecResponseSchema,
   managedHostStartResponseSchema,
@@ -330,10 +332,11 @@ const NO_CATALOG: ManagedHostCatalog = { sizes: [], defaultSize: null, supportsP
 
 const createFields = {
   organization: z.string().max(200).optional().describe('An organization id or name. Leave it out when the person did not say: a card asks when they have several.'),
-  name: z.string().trim().min(1).max(120).optional(),
+  name: z.string().trim().min(1).max(120).optional().describe('Optional name for the machine. Leave it out unless the person asked for a specific name: Solus picks a generated two-noun name.'),
   size: z.string().max(64).optional().describe('A size id from list_hosts; the default when absent.'),
   packages: packagesField.describe('apt packages to install, e.g. ["docker.io"].'),
   setup_script: setupScriptField.describe('A shell script that runs at the first boot, after the packages.'),
+  idle_timeout_minutes: managedHostIdleTimeoutSchema.optional().describe('Minutes of inactivity before the machine sleeps (5-1440, or 0 for never). Defaults to 15.'),
   reason: reasonField,
 }
 
@@ -355,7 +358,7 @@ export const createHostAgentTool: AgentTool<typeof createFields> = {
     if (organizations.length === 0) return failed('You are in no organization. A cloud machine belongs to an organization.')
     const chosen = chosenOrganization(person, organizations, input.organization)
     if ('problem' in chosen) return failed(chosen.problem)
-    let choice: CloudMachineChoice = { name: input.name, size: input.size, packages: input.packages, setupScript: input.setup_script }
+    let choice: CloudMachineChoice = { name: input.name, size: input.size, packages: input.packages, setupScript: input.setup_script, idleTimeoutMinutes: input.idle_timeout_minutes }
     if (chosen.organization) choice.organizationId = chosen.organization.id
     else {
       const draft = Object.fromEntries(Object.entries(choice).filter(([, value]) => value !== undefined))
@@ -363,9 +366,11 @@ export const createHostAgentTool: AgentTool<typeof createFields> = {
       if ('ok' in onCard) return onCard
       choice = onCard
     }
-    const request: CreateManagedHostRequest = { organizationId: choice.organizationId! }
-    if (choice.name) request.label = choice.name
-    const spec = { size: choice.size, packages: choice.packages, setupScript: choice.setupScript }
+    const request: CreateManagedHostRequest = {
+      organizationId: choice.organizationId!,
+      label: choice.name ?? generateMachineName({ avoid: directory.value.hosts.map((host) => host.label) }),
+    }
+    const spec = { size: choice.size, packages: choice.packages, setupScript: choice.setupScript, idleTimeoutMinutes: choice.idleTimeoutMinutes }
     if (Object.values(spec).some((value) => value !== undefined)) request.spec = Object.fromEntries(Object.entries(spec).filter(([, value]) => value !== undefined))
     const created = await cloudRequest(person, '/v1/hosts', createManagedHostResponseSchema, { method: 'POST', body: request })
     if (!created.ok) return failed(created.text)
@@ -375,12 +380,13 @@ export const createHostAgentTool: AgentTool<typeof createFields> = {
   },
 }
 
-/** The change of packages and script; null when it changes nothing. */
-export function specChange(packages: string[] | undefined, setupScript: string | undefined): ManagedHostSpecChangeRequest | null {
-  if (packages === undefined && setupScript === undefined) return null
+/** The change of packages, script, and idle timeout; null when it changes nothing. */
+export function specChange(packages: string[] | undefined, setupScript: string | undefined, idleTimeoutMinutes?: number): ManagedHostSpecChangeRequest | null {
+  if (packages === undefined && setupScript === undefined && idleTimeoutMinutes === undefined) return null
   const change: ManagedHostSpecChangeRequest = {}
   if (packages !== undefined) change.packages = packages
   if (setupScript !== undefined) change.setupScript = setupScript
+  if (idleTimeoutMinutes !== undefined) change.idleTimeoutMinutes = idleTimeoutMinutes
   return change
 }
 
@@ -390,11 +396,16 @@ export async function changeOnCard(context: AgentToolContext, person: CloudPerso
   if (!current.ok) return failed(current.text)
   const size = current.value.size
   const label = size ? directory.managedHostCatalog?.sizes.find((offered) => offered.id === size)?.label ?? size : null
+  const currentSpec: Extract<CloudMachineAsk, { mode: 'edit' }>['current'] = {
+    packages: current.value.packages,
+    setupScript: current.value.setupScript,
+  }
+  if (current.value.idleTimeoutMinutes !== undefined) currentSpec.idleTimeoutMinutes = current.value.idleTimeoutMinutes
   return choiceOnCard(context, {
     mode: 'edit',
     reason,
     host: { hostId: host.hostId, name: host.label, state: host.managedState ?? null, size: label },
-    current: { packages: current.value.packages, setupScript: current.value.setupScript },
+    current: currentSpec,
   })
 }
 
@@ -417,7 +428,27 @@ function lifecycleTool(name: string, action: 'start' | 'stop' | 'restart', descr
   }
 }
 
-export const startHostAgentTool = lifecycleTool('start_host', 'start', 'Start a stopped cloud machine that Solus runs. It keeps its disk. It is ready for start_sessions when list_hosts shows "ready".', managedHostStartResponseSchema)
+const startFields = {
+  host: hostField,
+  idle_timeout_minutes: managedHostIdleTimeoutSchema.optional().describe('Optional minutes of inactivity before the machine sleeps (5-1440, or 0 for never).'),
+}
+
+export const startHostAgentTool: AgentTool<typeof startFields> = {
+  name: 'start_host',
+  description: 'Start a stopped cloud machine that Solus runs. It keeps its disk. It is ready for start_sessions when list_hosts shows "ready".',
+  inputFields: startFields,
+  requiresApproval: false,
+  isOffered: isCloudPersonOffered,
+  async execute(input, context) {
+    const found = await personAndHost(context, input.host)
+    if ('ok' in found) return found
+    if (!found.host.hasManagedCompute) return failed(NOT_MADE_BY_SOLUS)
+    const body = input.idle_timeout_minutes !== undefined ? { idleTimeoutMinutes: input.idle_timeout_minutes } : undefined
+    const result = await cloudRequest(found.person, hostPath(found.host.hostId, 'start'), managedHostStartResponseSchema, { method: 'POST', body })
+    if (!result.ok) return failed(result.text)
+    return answered({ machine: { ...machineFacts(found.host), state: result.value.lifecycle } })
+  },
+}
 export const stopHostAgentTool = lifecycleTool('stop_host', 'stop', 'Stop a cloud machine that Solus runs, to save cost. It keeps its disk; start_host brings it back. Never this host.', managedHostStopResponseSchema)
 export const restartHostAgentTool = lifecycleTool('restart_host', 'restart', 'Restart a running cloud machine that Solus runs, e.g. when it does not answer. Its disk stays. Never this host.', managedHostRestartResponseSchema)
 

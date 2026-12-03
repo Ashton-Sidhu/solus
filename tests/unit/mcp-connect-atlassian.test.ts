@@ -196,3 +196,27 @@ describe('Connect on the row of the Atlassian CLI server', () => {
     expect(atlassian.created).toEqual([])
   })
 })
+
+describe('a new server from the catalog', () => {
+  test('is named before anything is added, and keeps the server\'s name and prefix before the person\'s words', async () => {
+    // WHY: the slug is the prefix of its tools and cannot change after the add.
+    await host('named')
+    const installs: Array<{ name: string; url: string; slug?: string }> = []
+    const catalog = {
+      installs: new Map(),
+      dismiss: () => {},
+      install: async (name: string, url: string, _auth: unknown, _place: unknown, slug?: string) => { installs.push({ name, url, slug }); return null },
+    } as unknown as Catalog
+    const request = { name: 'Gmail', url: 'https://gmail.example/mcp', nameBase: { name: 'Gmail', slug: 'gmail' } }
+    const connect = new McpConnect('named', request, catalog)
+    await connect.start()
+    expect(connect.step).toBe('name')
+    expect(installs).toEqual([])
+    await connect.confirmName(' ashton1994 ')
+    expect(installs).toEqual([{ name: 'Gmail ashton1994', url: 'https://gmail.example/mcp', slug: 'gmail-ashton1994' }])
+
+    const plain = new McpConnect('named', request, catalog)
+    await plain.confirmName('')
+    expect(installs.at(-1)).toEqual({ name: 'Gmail', url: 'https://gmail.example/mcp', slug: 'gmail' })
+  })
+})

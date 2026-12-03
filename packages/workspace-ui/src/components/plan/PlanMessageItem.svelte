@@ -16,7 +16,6 @@
   import type { IssueLinkTarget } from "@solus/contracts/task-types";
   import TaskLinkControl from "../tasks/link-control/TaskLinkControl.svelte";
   import type { TaskLinkContext } from "../tasks/link-control/lib/task-link-control";
-  import WorkPublishMenu from "../work/WorkPublishMenu.svelte";
   import { planTypeLabel } from "./lib/plan-type-label";
 
   interface Props {
@@ -103,9 +102,6 @@
     {/snippet}
     {#snippet rail()}{documentMeta}{/snippet}
     {#snippet menu()}
-      {#if ref.id}
-        <WorkPublishMenu workId={ref.id} triggerVariant="conversation-card" />
-      {/if}
       {@render taskLink()}
     {/snippet}
   </TranscriptCard>

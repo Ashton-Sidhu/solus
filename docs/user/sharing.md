@@ -12,12 +12,12 @@ Share a session with people in your organization, a team, the whole organization
 ## Share
 
 1. Choose **Share** in the session header. In a narrow window, choose the faces beside it, then **Who can open…**.
-2. To add a person, type a name or an email in **Add people by name or email**. A person that you add can edit.
+2. To add a person, type a name or an email in **Add people from** your organization. Use the arrow keys to select a person, choose a role (**Can edit** at the start), then press Enter or choose **Invite**. You can add only people in your organization. To add a person who is not in it, invite them to the organization on Solus Cloud first. If you are the only person in the organization, the dialog shows **Invite to** your organization, which opens that page.
 3. Under **Who has access**, choose the general access:
    - **Only you**: nobody else can open it, except the people that you added by name.
    - **A team** or **Everyone in your organization**, with a role.
    - **Anyone with the link**: anyone on the internet who has the link.
-4. To send the link, choose **Copy link**.
+4. To send the link, choose **Copy link** at the top of the dialog, beside its title.
 
 To change the role of a person, choose their role and select a different one. To remove a person, choose their role, then **Remove access**. To stop all sharing, remove each person, and set the general access to **Only you**.
 
@@ -27,10 +27,12 @@ To change the role of a person, choose their role and select a different one. To
 | --- | --- |
 | **Can view** | Watch the session |
 | **Can edit** | Watch and drive the session, and share it |
-| **Custom** | Only the actions that you choose. Only a link can have this role, and a session link starts with it. |
+| **Custom** | Only the actions that you choose. Only a link can have this role, and a session link starts with it. A session link with **Can edit** becomes **Custom** with every action that a link can have. |
 | **Owner** | Everything. The person who started the session is its owner. |
 
 Only the owner and editors can change who has access. A viewer can see that a link exists, but cannot copy it.
+
+A turn runs on the login of the person who started it. While it runs, only that person can add to it or answer its questions and approvals. A message from another editor waits in the queue, and then starts a new turn on that editor's own login. When a card waits on another person, choose **Remind** to send them a notice. They get one notice for each card from each person.
 
 ## What a link lets people do
 
@@ -38,18 +40,15 @@ Open **Advanced** under the link to choose the actions:
 
 | Action | At the start |
 | --- | --- |
-| **Watch the session**: the conversation, the agent's work, and its plans | On, always |
+| **Watch the session**: the conversation with the images and files attached to its messages, the agent's work, and its plans | On, always |
 | **See changes**: the diffs that the agent made | On |
 | **Suggest messages**: someone who can prompt sends or dismisses each one | On |
-| **Attach files**, with a suggestion or a prompt | On |
+| **Attach files**, with a suggestion | On |
 | **See files**: every file in the checkout of the session | Off |
-| **Prompt directly**: send turns, stop them, and change the queue | Off |
-| **Approve tools and answer questions** | Off |
-| **Use devices**: simulators and phones connected to the computer | Off |
-| **Use app panels** from the agent's tools | Off |
 
-- Turns that a guest sends with **Prompt directly** run on your login.
-- **Approve tools and answer questions** lets the guest run commands on your computer. Turn it on only for a person you trust.
+- A guest never starts a turn. Each message that a guest writes goes to you as a suggestion. When you send it, it runs on your own login, as your turn. A guest has no login of their own, and the terms of Claude, Codex, and Antigravity do not let you make your account available to another person.
+- When you send a suggestion, the conversation shows the guest's words under the guest's name. The suggestion card goes away. While a guest's suggestion waits, the guest sees it as a faint message of their own, marked "Waiting to be sent". The agent gets the words after a line that says who wrote them and who sent them.
+- If you send a suggestion while the agent works, it waits in the queue under the guest's name. You can remove it from the queue, but you cannot edit it: its words stay the guest's.
 - Everything that the agent prints is visible to anyone who can watch. Share only a session that you are comfortable to show.
 
 **Expires** sets how long the link works: 1 hour, 1 day (the default), 7 days, or never. To end a link, choose a different general access. The link and its guests stop at once. If you choose the link again, Solus makes a new link.

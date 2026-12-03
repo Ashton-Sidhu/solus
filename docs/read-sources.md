@@ -39,7 +39,9 @@ first is the setting **Save sessions to Solus Cloud** (`sessionCloudSync`,
 The rule is in `client-core/src/session-home.ts` (`readsSessionsFromSolusApi`,
 `answersForOwnSessions`, `sessionHomeId`). A client knows the setting before it
 reads anything: the directory gives it for each organization
-(`DirectoryWorkspace.sessionCloudSync`).
+(`DirectoryWorkspace.sessionCloudSync`). That value is `false` when the
+organization's policy turns the setting off, or when the control plane keeps
+no session copies (`SESSION_CLOUD_SYNC`).
 
 A session of no organization is read from its machine.
 

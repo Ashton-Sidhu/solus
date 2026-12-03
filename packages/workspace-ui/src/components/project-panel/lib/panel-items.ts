@@ -9,7 +9,8 @@ import { DEFAULT_PERSONAL_SETTINGS } from "@solus/contracts/settings"
  *
  * Every section can hide, and so can each kind of row in it. A section shows
  * while it is on and at least one of its rows is. Webhooks lists one row per
- * webhook, so it has no row kinds to choose.
+ * webhook, so it has no row kinds to choose. The Usage row can also hide the
+ * quota of one provider: `environment.usage.<provider id>`.
  */
 
 export const PROJECT_PANEL_SECTIONS = [
@@ -63,7 +64,20 @@ export const PROJECT_PANEL_SECTIONS = [
 export type PanelSection = (typeof PROJECT_PANEL_SECTIONS)[number]
 export type PanelSectionId = PanelSection["id"]
 export type PanelRowId = PanelSection["rows"][number]["id"]
-export type ProjectPanelItemId = PanelSectionId | PanelRowId
+/** The quota of one provider in the Usage row, by provider id. */
+export type UsageProviderItemId = `environment.usage.${string}`
+export type ProjectPanelItemId = PanelSectionId | PanelRowId | UsageProviderItemId
+
+const USAGE_PROVIDER_PREFIX = 'environment.usage.'
+
+export function usageProviderItemId(provider: string): UsageProviderItemId {
+  return `${USAGE_PROVIDER_PREFIX}${provider}`
+}
+
+/** The provider ids whose quota the person hid in the Usage row. */
+export function hiddenUsageProviders(hidden: readonly string[]): string[] {
+  return hidden.filter((id) => id.startsWith(USAGE_PROVIDER_PREFIX)).map((id) => id.slice(USAGE_PROVIDER_PREFIX.length))
+}
 
 export function projectPanelSections(showDesktopSections: boolean): readonly PanelSection[] {
   return showDesktopSections ? PROJECT_PANEL_SECTIONS : PROJECT_PANEL_SECTIONS.filter((section) => section.id !== "agents")

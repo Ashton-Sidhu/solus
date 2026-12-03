@@ -52,12 +52,10 @@ describe('Solus toolbox', () => {
     expect(solusToolbox.sessions.stop.requiresApproval).toBe(false)
   })
 
-  test('works owns publish and pull without an external document tool group', () => {
-    expect(Object.keys(solusToolbox)).not.toContain('docs')
-    expect(solusToolbox.works.publish.name).toBe('publish_work')
-    expect(solusToolbox.works.pullUpstream.name).toBe('pull_work_upstream')
-    expect(Object.keys(solusToolbox.works.pullUpstream.inputFields)).toEqual(['work_id', 'url'])
-    expect(SOLUS_AGENT_TOOL_NAMES.some(name => name.includes('external_doc'))).toBe(false)
+  test('does not offer retired document sync tools', () => {
+    const names = Object.values(solusToolbox.works).map((tool) => tool.name)
+    expect(names).not.toContain('publish_work')
+    expect(names).not.toContain('pull_work_upstream')
   })
 
   test('requires an explicit automation worktree choice', () => {

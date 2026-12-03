@@ -48,5 +48,5 @@ Status is the result of the last full run (2026-10-13). A failing scenario is th
 | [Cloud vault](./vault.md) | `vault`, `account-reads`, `profile-across-hosts` | cloud | PASS (2026-10-14) |
 | [Member users](./member-users.md) | `member-users` (managed) | Lab issuer | PASS (2026-10-15) |
 | [Work Git storage](./work-git-storage.md) | `work-git-storage` | Lab issuer; optional real Cloudflare | PASS (2026-10-15): 49 local checks, 50 with Cloudflare |
-| [Portable sessions](./portable-sessions.md) | `portable-sessions` | cloud | PARTIAL: cloud transfer passes; host fallback needs a dialable Lab route |
+| [Portable sessions](./portable-sessions.md) | `portable-sessions`, `sessions-without-cloud-copy` | cloud; the second with `SESSION_CLOUD_SYNC=false` | PARTIAL: cloud transfer passes; host fallback needs a dialable Lab route; refused push not covered (Gotchas) |
 | [Continue on another host](./continue-on-host.md) | `continue-on-host` | cloud (`SOLUS_SESSION_STORAGE=off`) | PASS (2026-11-30): 53 checks; shared-checkout edits not covered (Gotchas) |

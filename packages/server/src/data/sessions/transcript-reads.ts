@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { historyPageIsFull, historyPageMustCut, startsHistoryTurn, type HistoryFindRequest, type SessionHistoryPage, type WireSessionLoadMessage, type SessionMessageWindow, type SessionMessageWindowRequest } from '@solus/contracts/session-history'
 import { activitySchema } from '@solus/contracts/activity'
+import { userSchema } from '@solus/contracts/user'
 import { getDatabase } from '../../db/database'
 import type { RecordScope } from '../../admission/principal'
 import { scopeClause } from '../scope'
@@ -29,6 +30,9 @@ export const messageSchema: z.ZodType<WireSessionLoadMessage> = z.object({
   sourceProvider: agentIdSchema.optional(),
   role: z.string(),
   content: z.string(),
+  /** Who asked for a user turn, and whose suggestion it is (docs/plans/turn-request.md decision 7). */
+  author: userSchema.optional(),
+  suggestedBy: userSchema.optional(),
   imageAttachments: z.array(z.object({ mimeType: z.string(), dataUrl: z.string() })).optional(),
   toolName: z.string().optional(),
   toolId: z.string().optional(),

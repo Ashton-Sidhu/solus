@@ -890,6 +890,114 @@ describe('large text frames', () => {
       setWebSocketFactory(null)
     }
   })
+
+  test('WsTransport reports host-state waiting frames and treats a 1012 close on a waiting socket as ready to redial', () => {
+    const listeners = new Map<string, (event?: { data?: string; code?: number; reason?: string }) => void>()
+    const outcomes: DialOutcome[] = []
+    setWebSocketFactory(() => ({
+      readyState: 1,
+      send: () => {},
+      close: () => {},
+      addEventListener: (type: string, listener: (event?: { data?: string; code?: number; reason?: string }) => void) => { listeners.set(type, listener) },
+    }))
+    try {
+      const client = new WsTransport({
+        serverUrl: 'http://host.test',
+        onDialOutcome: (outcome) => outcomes.push(outcome),
+      })
+      cleanups.push(() => client.destroy())
+      client.start()
+      listeners.get('open')?.()
+      listeners.get('message')?.({ data: JSON.stringify({ t: 'host-state', state: 'updating', phase: 'restoring' }) })
+      listeners.get('close')?.({ code: HOST_SOCKET_CLOSE.restarting, reason: 'ready' })
+      expect(outcomes).toEqual([
+        { kind: 'host-waiting', state: 'updating', phase: 'restoring' },
+        { kind: 'dial-failed', isRestart: true },
+      ])
+    } finally {
+      setWebSocketFactory(null)
+    }
+  })
+
+  test('HostSocket resets its silence timer on normal inbound frames and pauses silence timeout while the document is hidden', () => {
+    const realSetTimeout = globalThis.setTimeout
+    const realClearTimeout = globalThis.clearTimeout
+    const realDocument = (globalThis as { document?: unknown }).document
+    const listeners = new Map<string, (event?: { data?: string }) => void>()
+    const docListeners = new Map<string, Set<() => void>>()
+    let visibilityState: 'visible' | 'hidden' = 'visible'
+    let now = 0
+    let nextTimer = 1
+    const timers = new Map<number, { at: number; run: () => void }>()
+    const runDue = () => {
+      for (const [id, timer] of [...timers]) {
+        if (timer.at > now) continue
+        timers.delete(id)
+        timer.run()
+      }
+    }
+    ;(globalThis as { document?: unknown }).document = {
+      get visibilityState() { return visibilityState },
+      addEventListener: (type: string, fn: () => void) => {
+        const set = docListeners.get(type) ?? new Set()
+        set.add(fn)
+        docListeners.set(type, set)
+      },
+      removeEventListener: (type: string, fn: () => void) => {
+        docListeners.get(type)?.delete(fn)
+      },
+    }
+    setWebSocketFactory(() => ({
+      readyState: 1,
+      send: () => {},
+      close: () => {},
+      addEventListener: (type: string, listener: (event?: { data?: string }) => void) => { listeners.set(type, listener) },
+    }))
+    globalThis.setTimeout = ((run: () => void, delay: number) => {
+      timers.set(nextTimer, { at: now + delay, run })
+      return nextTimer++
+    }) as unknown as typeof setTimeout
+    globalThis.clearTimeout = ((id: number) => { timers.delete(id) }) as unknown as typeof clearTimeout
+    try {
+      const closes: number[] = []
+      const socket = new HostSocket('http://host.test', {
+        welcome: () => {},
+        refused: () => {},
+        closed: (close) => closes.push(close.code),
+        result: () => {},
+      })
+      listeners.get('open')?.()
+      const silenceMs = HOST_SOCKET_PING_INTERVAL_MS + HOST_SOCKET_PING_TIMEOUT_MS
+      // Normal inbound traffic resets the silence clock before timeout.
+      now += silenceMs - 1_000
+      runDue()
+      listeners.get('message')?.({ data: JSON.stringify({ t: 'result', id: '1', result: null }) })
+      now += silenceMs - 1_000
+      runDue()
+      expect(closes).toEqual([])
+
+      // Hiding the browser tab pauses silence timeout even across long suspensions.
+      visibilityState = 'hidden'
+      for (const fn of docListeners.get('visibilitychange') ?? []) fn()
+      now += silenceMs * 10
+      runDue()
+      expect(closes).toEqual([])
+
+      // Returning to foreground re-arms silence enforcement.
+      visibilityState = 'visible'
+      for (const fn of docListeners.get('visibilitychange') ?? []) fn()
+      now += silenceMs
+      runDue()
+      expect(closes).toEqual([HOST_SOCKET_CLOSE.silent])
+      socket.close()
+    } finally {
+      globalThis.setTimeout = realSetTimeout
+      globalThis.clearTimeout = realClearTimeout
+      if (realDocument === undefined) delete (globalThis as { document?: unknown }).document
+      else (globalThis as { document?: unknown }).document = realDocument
+      setWebSocketFactory(null)
+    }
+  })
 })
 
 /** The text messages that answer one RPC on a raw socket admitted with these hello fields. */

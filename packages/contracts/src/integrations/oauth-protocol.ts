@@ -73,7 +73,12 @@ export class OAuthSignInError extends Error {
  */
 export class OAuthClientRequiredError extends OAuthSignInError {}
 
-/** The token endpoint refused the grant (400 or 401): the person must sign in again. */
+/**
+ * The token endpoint refused the grant (`invalid_grant`, or a 400 or 401 that
+ * names no error): the person must sign in again. A refusal of the client
+ * (`invalid_client`, `invalid_request`, and the others in RFC 6749 §5.2) is a
+ * fault in the client, not the person's, so it is a plain error.
+ */
 export class OAuthGrantRefusedError extends Error {
   constructor(message: string) {
     super(message)
@@ -145,6 +150,12 @@ const tokenResponseSchema = z.object({
   expires_in: z.coerce.number().positive().optional(),
   refresh_token: z.string().min(1).optional(),
   scope: z.string().optional(),
+})
+
+/** A token endpoint's error answer (RFC 6749 §5.2). */
+const tokenErrorSchema = z.object({
+  error: z.string().min(1),
+  error_description: z.string().optional(),
 })
 
 function base64url(bytes: Uint8Array): string {
@@ -282,7 +293,7 @@ export class McpOAuth {
     return this.token(exchange.tokenEndpoint, body, exchange.client, undefined)
   }
 
-  /** `OAuthGrantRefusedError` when the server ended the sign-in; any other error is the server being unreachable or broken. */
+  /** `OAuthGrantRefusedError` when the server ended the sign-in; any other error is the server being unreachable or broken, or refusing the client. */
   refresh(refresh: OAuthRefresh): Promise<OAuthToken> {
     const body = new URLSearchParams({ grant_type: 'refresh_token', refresh_token: refresh.refreshToken })
     if (refresh.resource) body.set('resource', refresh.resource)
@@ -364,10 +375,18 @@ export class McpOAuth {
   /** The token endpoint's answer as a token. `previousRefresh` is kept when a refresh answer omits a new one. */
   private async token(target: URL, body: URLSearchParams, client: OAuthClient, previousRefresh: string | undefined): Promise<OAuthToken> {
     const response = await this.post(target, body, client)
-    const parsed = response.ok ? tokenResponseSchema.safeParse(await response.json().catch(() => null)) : null
+    const document: unknown = await response.json().catch(() => null)
+    const parsed = response.ok ? tokenResponseSchema.safeParse(document) : null
     if (!parsed?.success) {
-      await response.body?.cancel().catch(() => undefined)
-      if (response.status === 400 || response.status === 401) throw new OAuthGrantRefusedError(`token endpoint refused the grant (${response.status})`)
+      if (response.status === 400 || response.status === 401) {
+        // RFC 6749 §5.2. The code and description name no secret; they say why, in the log.
+        const refusal = tokenErrorSchema.safeParse(document)
+        const code = refusal.success ? refusal.data.error : undefined
+        const reason = refusal.success ? [code, refusal.data.error_description?.slice(0, 200)].filter(Boolean).join(': ') : ''
+        const detail = reason ? `${response.status} ${reason}` : `${response.status}`
+        if (code === undefined || code === 'invalid_grant') throw new OAuthGrantRefusedError(`token endpoint refused the grant (${detail})`)
+        throw new Error(`token endpoint refused the client (${detail})`)
+      }
       throw new Error(`token endpoint answered ${response.status}`)
     }
     const token: OAuthToken = { accessToken: parsed.data.access_token, tokenType: parsed.data.token_type, clientId: client.clientId }

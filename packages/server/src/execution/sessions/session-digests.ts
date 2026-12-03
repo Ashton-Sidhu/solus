@@ -67,9 +67,8 @@ export class SessionDigests {
     this.now = deps.now ?? Date.now
   }
 
-  /** Read one session event. An event sent to one client alone is a replay or
-   *  an echo, not the session's own; one sent to every client but its sender is. */
-  observe(sessionId: string, event: NormalizedEvent, to?: { only?: string; except?: string }): void {
+  /** Read one session event. An event sent to one client alone is a replay, not the session's own. */
+  observe(sessionId: string, event: NormalizedEvent, to?: { only?: string }): void {
     if (to?.only || !READ_EVENTS.has(event.type)) return
     if (event.type === 'background_task_progress' && !event.workflow) return
     if (event.type === 'background_task_started' && !event.toolUseId && !event.lineageTask) return

@@ -15,6 +15,7 @@ import {
   type AssetFindUrlResult,
   type AssetUploadRequest,
   type AssetUploadResult,
+  type SessionAttachmentUrlRequest,
 } from '@solus/contracts/rpc'
 import type { IpcContext } from '@solus/contracts/types'
 import { isRasterImage, mediaTypeFor } from '@solus/contracts/media-types'
@@ -118,6 +119,15 @@ export function verifyAssetToken(token: string, secret: Buffer, now = Date.now()
   if (!isAbsolute(payload.path) || payload.expiresAt <= now) return null
   if (!ASSET_ID.test(basename(payload.path)) && !mediaTypeFor(payload.path) && !payload.mime) return null
   return payload
+}
+
+interface SignOptions { secret?: Buffer; now?: number; ttlMs?: number }
+
+/** Sign one file the caller resolved and checked: the one signer of an asset URL for a host file. */
+function signAssetUrl(payload: Omit<AssetTokenPayload, 'expiresAt'>, options: SignOptions): AssetCreateUrlResult {
+  const expiresAt = (options.now ?? Date.now()) + (options.ttlMs ?? ASSET_URL_TTL_MS)
+  const token = signToken({ ...payload, expiresAt } satisfies AssetTokenPayload, options.secret ?? getAssetSigningSecret())
+  return { relativeUrl: `/api/assets/${token}`, expiresAt }
 }
 
 function decodeUploadedAsset(request: AssetUploadRequest): Buffer {
@@ -274,18 +284,61 @@ export async function createAssetUrl(
     }
   }
 
-  const expiresAt = (options.now ?? Date.now()) + (options.ttlMs ?? ASSET_URL_TTL_MS)
-  const payload: AssetTokenPayload = {
-    path: target,
-    expiresAt,
-    downloadName: assetId || mediaType?.kind === 'video' ? request.name : undefined,
-    mime: hostMime,
-    ...(hostMime === 'application/octet-stream' && { uploadFile: { dev: targetStat.dev, ino: targetStat.ino } }),
-  }
-  const token = signToken(payload, options.secret ?? getAssetSigningSecret())
   return {
-    relativeUrl: `/api/assets/${token}`, expiresAt,
+    ...signAssetUrl({
+      path: target,
+      downloadName: assetId || mediaType?.kind === 'video' ? request.name : undefined,
+      mime: hostMime,
+      ...(hostMime === 'application/octet-stream' && { uploadFile: { dev: targetStat.dev, ino: targetStat.ino } }),
+    }, options),
     ...await imageFrame(target, hostMime ?? mediaType?.mime),
+  }
+}
+
+/** A path that names no file uploaded to the session: an access refusal, not a failure. */
+export class NotAttachedError extends Error {
+  constructor() {
+    super('This file is not attached to this session.')
+    this.name = 'NotAttachedError'
+  }
+}
+
+/** The real file a path names, when it is a file in the session's upload folder. */
+async function sessionUploadOf(sessionId: string, path: string, attachmentsDir: string) {
+  const notAttached = new NotAttachedError()
+  if (!sessionId || !isAbsolute(path)) throw notAttached
+  const folder = await realpath(join(attachmentsDir, uploadFolderName(sessionId))).catch(() => null)
+  const target = folder ? await realpath(path).catch(() => null) : null
+  if (!folder || !target || target === folder || !isInsideRoot(folder, target)) throw notAttached
+  const file = await stat(target)
+  if (!file.isFile()) throw notAttached
+  return { target, file }
+}
+
+/**
+ * Sign a URL for one file uploaded to a session: an image, a video, or a file a
+ * message attached. Its transcript names the file, so anyone who may read the
+ * transcript, a guest of a link included, may open it. Only a file whose real
+ * path is inside that session's upload folder is signed, so neither `..` nor a
+ * symbolic link reaches another file. The URL is bound to the file signed.
+ */
+export async function createSessionAttachmentUrl(
+  sessionId: string,
+  request: SessionAttachmentUrlRequest,
+  options: SignOptions & { attachmentsDir?: string } = {},
+): Promise<AssetCreateUrlResult> {
+  const { target, file } = await sessionUploadOf(sessionId, request.path, options.attachmentsDir ?? attachmentsRoot())
+  const mediaType = request.download ? null : mediaTypeFor(target)
+  const sniffed = request.download || mediaType ? null : await sniffRasterImageMime(target)
+  const mime = mediaType ? undefined : sniffed ?? 'application/octet-stream'
+  return {
+    ...signAssetUrl({
+      path: target,
+      mime,
+      downloadName: mime === 'application/octet-stream' || mediaType?.kind === 'video' ? request.name ?? basename(target) : undefined,
+      uploadFile: { dev: file.dev, ino: file.ino },
+    }, options),
+    ...await imageFrame(target, sniffed ?? mediaType?.mime),
   }
 }
 
@@ -347,12 +400,10 @@ export async function createFileDownloadUrl(
   }
   const file = await stat(target)
   if (!file.isFile()) throw new Error('Only files can be downloaded.')
-  const expiresAt = (options.now ?? Date.now()) + ASSET_URL_TTL_MS
-  const token = signToken({
-    path: target, expiresAt, mime: 'application/octet-stream',
+  return signAssetUrl({
+    path: target, mime: 'application/octet-stream',
     downloadName: request.name ?? basename(path), uploadFile: { dev: file.dev, ino: file.ino },
-  } satisfies AssetTokenPayload, options.secret ?? getAssetSigningSecret())
-  return { relativeUrl: `/api/assets/${token}`, expiresAt }
+  }, options)
 }
 
 /** Serve the first candidate that `createAssetUrl` accepts, in one round trip.

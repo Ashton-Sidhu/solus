@@ -462,7 +462,8 @@ export const directoryWorkspaceSchema = z.object({
   hostRules: hostRulesSchema,
   /**
    * `false`: the organization's policy keeps the conversations of its sessions
-   * on their hosts (`sessions.limits.sessionCloudSync`). A client then reads
+   * on their hosts (`sessions.limits.sessionCloudSync`), or the control plane
+   * keeps no session copies (`DirectoryResponse.sessionCloudSync`). A client then reads
    * these sessions from their hosts, and not from this service
    * (`client-core/src/session-home.ts`). Absent means `true`.
    */
@@ -481,6 +482,12 @@ export const directoryResponseSchema = z.object({
    * them without `GET /v1/account` (plans/035-cloud-machine-tools.md §4).
    */
   managedHostCatalog: z.lazy(() => managedHostCatalogSchema).optional().catch(undefined),
+  /**
+   * `false`: this control plane keeps no session copies (its deployment config
+   * `SESSION_CLOUD_SYNC`), so every host keeps its conversations to itself and a
+   * client reads them from their hosts. Absent means `true`.
+   */
+  sessionCloudSync: z.boolean().optional(),
 })
 export type DirectoryResponse = z.infer<typeof directoryResponseSchema>
 
@@ -631,6 +638,29 @@ export const MANAGED_HOST_PACKAGE_PATTERN = /^[a-z0-9][a-z0-9+.-]{0,127}$/
 export const MAX_MANAGED_HOST_PACKAGES = 64
 /** 16 KiB: a setup script, not a payload. */
 export const MAX_MANAGED_HOST_SETUP_SCRIPT_LENGTH = 16_384
+/** Default minutes of inactivity before a managed cloud host sleeps. */
+export const DEFAULT_MANAGED_HOST_IDLE_TIMEOUT_MINUTES = 15
+export const MIN_MANAGED_HOST_IDLE_TIMEOUT_MINUTES = 5
+export const MAX_MANAGED_HOST_IDLE_TIMEOUT_MINUTES = 1_440
+/** Preset inactivity sleep choices in minutes (`0` disables inactivity sleep). */
+export const MANAGED_HOST_IDLE_TIMEOUT_OPTIONS = [15, 30, 60, 120, 240, 0] as const
+
+/** Minutes of inactivity before a managed host sleeps; `0` disables inactivity sleep. */
+export const managedHostIdleTimeoutSchema = z.union([
+  z.literal(0),
+  z.number().int().min(MIN_MANAGED_HOST_IDLE_TIMEOUT_MINUTES).max(MAX_MANAGED_HOST_IDLE_TIMEOUT_MINUTES),
+])
+
+/** Human label for an inactivity timeout in minutes. */
+export function formatManagedHostIdleTimeout(minutes: number): string {
+  if (minutes === 0) return 'Never'
+  if (minutes < 60) return `${minutes} min`
+  if (minutes % 60 === 0) {
+    const hours = minutes / 60
+    return hours === 1 ? '1 hour' : `${hours} hours`
+  }
+  return `${minutes} min`
+}
 
 /**
  * What a person asks of a managed host: a generic Linux machine. Every field is
@@ -647,18 +677,19 @@ export const managedHostSpecRequestSchema = z.object({
     .max(MAX_MANAGED_HOST_PACKAGES)
     .optional(),
   setupScript: z.string().max(MAX_MANAGED_HOST_SETUP_SCRIPT_LENGTH).optional(),
+  idleTimeoutMinutes: managedHostIdleTimeoutSchema.optional(),
 })
 export type ManagedHostSpecRequest = z.infer<typeof managedHostSpecRequestSchema>
 
 /**
  * `PATCH /v1/hosts/<hostId>/spec` with the account session: an organization owner changes
- * a managed host's packages or setup script. The size is the machine's own and is not
- * part of a change. An absent field keeps its value; `packages: []` or `setupScript: ""`
- * clears it. The new spec applies on the host's next boot, and a running host restarts
- * after the answer to take it.
+ * a managed host's packages, setup script, or inactivity timeout. The size is the machine's
+ * own and is not part of a change. An absent field keeps its value; `packages: []` or
+ * `setupScript: ""` clears it. The new spec applies on the host's next boot, and a running
+ * host restarts after the answer to take it.
  */
 export const managedHostSpecChangeRequestSchema = managedHostSpecRequestSchema
-  .pick({ packages: true, setupScript: true })
+  .pick({ packages: true, setupScript: true, idleTimeoutMinutes: true })
   .strict()
 export type ManagedHostSpecChangeRequest = z.infer<typeof managedHostSpecChangeRequestSchema>
 
@@ -676,8 +707,15 @@ export const managedHostSpecResponseSchema = z.object({
   size: z.string().min(1).nullable(),
   packages: z.array(z.string()),
   setupScript: z.string(),
+  idleTimeoutMinutes: managedHostIdleTimeoutSchema.optional(),
 })
 export type ManagedHostSpecResponse = z.infer<typeof managedHostSpecResponseSchema>
+
+/** Optional body for `POST /v1/hosts/<hostId>/start` to set the inactivity timeout when starting. */
+export const managedHostStartRequestSchema = z.object({
+  idleTimeoutMinutes: managedHostIdleTimeoutSchema.optional(),
+}).strict()
+export type ManagedHostStartRequest = z.infer<typeof managedHostStartRequestSchema>
 
 /** One size a managed host may have. CPU and memory are absent when the machine grows on its own. */
 export const managedHostSizeSchema = z.object({
@@ -702,12 +740,29 @@ export const managedHostCatalogSchema = z.object({
 })
 export type ManagedHostCatalog = z.infer<typeof managedHostCatalogSchema>
 
+/** The longest name a host can have in the Solus Cloud directory. */
+export const HOST_CLOUD_LABEL_MAX_LENGTH = 120
+
+/**
+ * `PATCH /v1/hosts/<hostId>` with the account session: its owner renames a personal host,
+ * or any member of its organization renames a cloud machine.
+ */
+export const renameHostRequestSchema = z.object({
+  label: z.string().trim().min(1).max(HOST_CLOUD_LABEL_MAX_LENGTH),
+}).strict()
+export type RenameHostRequest = z.infer<typeof renameHostRequestSchema>
+
+export const renameHostResponseSchema = z.object({
+  label: z.string().min(1),
+})
+export type RenameHostResponse = z.infer<typeof renameHostResponseSchema>
+
 /** `POST /v1/hosts` with the account session: a member creates a cloud machine of the
- *  organization on the deployment's compute provider. The label defaults to "Cloud host";
- *  an absent spec is the default one. */
+ *  organization on the deployment's compute provider. The label defaults to a generated
+ *  two-noun name; an absent spec is the default one. */
 export const createManagedHostRequestSchema = z.object({
   organizationId: z.string().min(1),
-  label: z.string().trim().min(1).max(120).optional(),
+  label: z.string().trim().min(1).max(HOST_CLOUD_LABEL_MAX_LENGTH).optional(),
   spec: managedHostSpecRequestSchema.optional(),
 })
 export type CreateManagedHostRequest = z.infer<typeof createManagedHostRequestSchema>
@@ -833,6 +888,13 @@ export const hostOrganizationsResponseSchema = z.object({
   pausedWebhookIds: z.array(z.string().min(1)).optional(),
   /** The organization whose host policy holds the `host` section on this host (plans/030 §3); null when none. */
   hostOwnerOrganizationId: z.string().min(1).nullable(),
+  /**
+   * `false`: this control plane keeps no session copies (its deployment config
+   * `SESSION_CLOUD_SYNC`), so the host sends no transcript rows, turn diffs,
+   * Insights texts, or session repository (docs/session-cloud-copy.md). Absent
+   * from an older control plane, and then it does.
+   */
+  sessionCloudSync: z.boolean().optional(),
 })
 export type HostOrganizationsResponse = z.infer<typeof hostOrganizationsResponseSchema>
 
@@ -1267,4 +1329,6 @@ export interface UplinkDirectory {
   directoryUrl: string
   hosts: DirectoryHost[]
   workspaces: DirectoryWorkspace[]
+  /** As `DirectoryResponse.sessionCloudSync`. */
+  sessionCloudSync?: boolean
 }

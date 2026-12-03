@@ -189,7 +189,7 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
             run: { id: RunId.make(entry.queueId), freshContext: false },
             text: entry.text,
             messageId: message.messageId,
-            context: undefined,
+            context: message.context,
             message: null,
             attachments: message.hostQueue.attachments,
           };

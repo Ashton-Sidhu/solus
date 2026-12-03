@@ -1,5 +1,5 @@
 import type { Message } from '@solus/contracts/types'
-import { sameUser } from '@solus/contracts/user'
+import { sameUser, type User } from '@solus/contracts/user'
 import { hostNoticeKind } from '@solus/client-core/host-notice'
 import type { Turn } from './turns'
 
@@ -30,10 +30,14 @@ function isBare(turn: Turn): boolean {
   return turn.body.length === 0 && turn.tail.length === 0 && turn.images.length === 0 && turn.end === null
 }
 
-/** Two messages share a burst when one person sent both. An unstamped author matches only another. */
+/** Two messages share a burst when one person sent both, and both are that person's words or one guest's suggestions. An unstamped person matches only another. */
 function sameAuthor(a: Message, b: Message): boolean {
-  if (!a.author || !b.author) return !a.author && !b.author
-  return sameUser(a.author.id, b.author.id)
+  return samePerson(a.author, b.author) && samePerson(a.suggestedBy, b.suggestedBy)
+}
+
+function samePerson(a: User | undefined, b: User | undefined): boolean {
+  if (!a || !b) return !a && !b
+  return sameUser(a.id, b.id)
 }
 
 function joins(previous: Turn | undefined, next: Turn | undefined): boolean {

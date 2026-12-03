@@ -40,8 +40,16 @@ const directorySchema = z.object({
     hasManagedCompute: z.boolean().optional(),
     managedState: z.string().optional(),
   })),
+  sessionCloudSync: z.boolean().optional(),
 })
 export type DirectoryEntry = z.infer<typeof directorySchema>['hosts'][number]
+
+/** Whether the local cloud keeps session copies (`SESSION_CLOUD_SYNC`), as the person's directory says. */
+export async function cloudKeepsSessions(stack: LocalCloudStack, signedIn: SignedIn): Promise<boolean> {
+  const response = await accountApi(stack, signedIn, '/v1/hosts')
+  if (!response.ok) throw new Error(`The directory answered ${response.status}`)
+  return directorySchema.parse(await response.json()).sessionCloudSync !== false
+}
 
 /** The person's host directory (`GET /v1/hosts`). */
 export async function directory(stack: LocalCloudStack, signedIn: SignedIn): Promise<DirectoryEntry[]> {
@@ -206,7 +214,7 @@ export function deferVaultRemoval(ctx: CloudScenarioContext, alice: SignedIn, la
  */
 export async function accountMcpServer(ctx: CloudScenarioContext, alice: SignedIn): Promise<AccountMcp> {
   const mcp = await profileMcpServer(ctx, alice)
-  const ref: McpRef = { kind: 'mcp', serverUrl: mcp.url }
+  const ref: McpRef = { kind: 'mcp', slug: mcp.slug, serverUrl: mcp.url }
   const saveKey: VaultSaveKeyRequest = { ref, key: mcp.key }
   const connected = await accountApi(ctx.stack, alice, VAULT_PATH, { method: 'PUT', body: saveKey })
   if (!connected.ok) throw new Error(`Connecting the key answered ${connected.status}: ${await connected.text()}`)

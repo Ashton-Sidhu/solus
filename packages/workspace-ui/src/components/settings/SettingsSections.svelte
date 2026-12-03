@@ -101,19 +101,15 @@
   {:catch}
     {@render loadError()}
   {/await}
-{:else if session.settingsTab === "organization"}
-  {#await settingsSection("organization")}
+{:else if session.settingsTab === "cloud" || session.settingsTab === "organization" || session.settingsTab === "policy"}
+  {#await settingsSection("cloud")}
     {@render loading()}
-  {:then { default: SettingsTabOrganization }}
-    <SettingsTabOrganization searchQuery={pageQuery} />
-  {:catch}
-    {@render loadError()}
-  {/await}
-{:else if session.settingsTab === "policy"}
-  {#await settingsSection("policy")}
-    {@render loading()}
-  {:then { default: PolicyPage }}
-    <PolicyPage searchQuery={pageQuery} serverId={selectedSettingsHost?.serverId ?? null} />
+  {:then { default: SolusCloudPage }}
+    <SolusCloudPage
+      section={session.settingsTab}
+      serverId={selectedSettingsHost?.serverId ?? null}
+      searchQuery={pageQuery}
+    />
   {:catch}
     {@render loadError()}
   {/await}
@@ -234,16 +230,6 @@
       {@render loading()}
     {:then { default: SharingAccessPage }}
       <SharingAccessPage serverId={selectedSettingsHost.serverId} />
-    {:catch}
-      {@render loadError()}
-    {/await}
-  {/key}
-{:else if session.settingsTab === "cloud" && selectedSettingsHost}
-  {#key selectedSettingsHost.serverId}
-    {#await settingsSection("cloud")}
-      {@render loading()}
-    {:then { default: SolusCloudPage }}
-      <SolusCloudPage serverId={selectedSettingsHost.serverId} />
     {:catch}
       {@render loadError()}
     {/await}

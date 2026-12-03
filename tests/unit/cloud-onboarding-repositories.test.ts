@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import type { ProviderRepository } from '@solus/contracts/providers'
 import { repositoryKeyOf } from '@solus/contracts/repository-key'
 import { repositoryRows, REPOSITORY_ROWS } from '@solus/workspace-ui/components/onboarding/lib/onboarding-repositories'
+import { chosenRepositoriesSummary } from '@solus/workspace-ui/components/onboarding/lib/repository-preparation'
 
 // The project stage (docs/plans/cloud-onboarding.md §3.4): a project is a repository,
 // named by the same key project identity uses everywhere.
@@ -41,5 +42,13 @@ describe('cloud onboarding: choosing a project', () => {
   test('the list stays short enough to read', () => {
     const many = Array.from({ length: 20 }, (_, index) => repository('acme', `repo-${index}`, null))
     expect(repositoryRows([], many, '')).toHaveLength(REPOSITORY_ROWS)
+  })
+})
+
+describe('cloud onboarding: the chosen repositories', () => {
+  test('the step names every chosen repository, and the first one the chat opens in', () => {
+    expect(chosenRepositoriesSummary([])).toBeNull()
+    expect(chosenRepositoriesSummary(['github.com/acme/web'])).toBe('Clones web.')
+    expect(chosenRepositoriesSummary(['github.com/acme/web', 'github.com/acme/api'])).toBe('Clones web, api. The new chat opens in web.')
   })
 })

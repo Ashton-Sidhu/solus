@@ -44,9 +44,10 @@ export interface FakeServers {
   /**
    * Whether the authorization server offers dynamic registration, and whether
    * it reads Client ID Metadata Documents. `anonymous`: the MCP server takes
-   * calls without a header, and still advertises its OAuth.
+   * calls without a header, and still advertises its OAuth. `refuseRefreshClient`:
+   * a refresh is refused for the client, as Google refuses one sent without its secret.
    */
-  options: { registration: boolean; metadataDocument: boolean; refuseRefresh: boolean; expiresIn: number; anonymous: boolean }
+  options: { registration: boolean; metadataDocument: boolean; refuseRefresh: boolean; refuseRefreshClient: boolean; expiresIn: number; anonymous: boolean }
   issueCode(challenge: string, resource: string | null, redirectUri: string | null): string
   close(): Promise<void>
 }
@@ -83,7 +84,7 @@ export async function startFakeServers(): Promise<FakeServers> {
       for (const listener of modernListeners) listener.write(`data: ${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/tools/list_changed', params: {} })}\n\n`)
     },
     modernTtlMs: 60_000,
-    options: { registration: true, metadataDocument: false, refuseRefresh: false, expiresIn: 3600, anonymous: false },
+    options: { registration: true, metadataDocument: false, refuseRefresh: false, refuseRefreshClient: false, expiresIn: 3600, anonymous: false },
     issueCode(challenge, resource, redirectUri) {
       const code = `code-${++counter}`
       codes.set(code, { challenge, resource, redirectUri })
@@ -110,6 +111,7 @@ export async function startFakeServers(): Promise<FakeServers> {
       return issueToken(res)
     }
     if (form.get('grant_type') === 'refresh_token') {
+      if (fake.options.refuseRefreshClient) return json(res, 400, { error: 'invalid_request', error_description: 'client_secret is missing.' })
       if (fake.options.refuseRefresh || !refreshTokens.has(form.get('refresh_token') ?? '')) return json(res, 400, { error: 'invalid_grant' })
       return issueToken(res)
     }

@@ -1,13 +1,16 @@
 <script lang="ts">
-  /** The fields of a cloud machine: a name, a size from the catalog, and the
-   *  packages and setup script. "Create a cloud machine" on the Add machine page
-   *  and the machine card in a conversation both use them. With `setupOnly`, only
-   *  the packages and the setup script show, open: the machine card's edit. */
-  import { untrack } from "svelte";
-  import { ChevronRight } from "@lucide/svelte";
-  import type { ManagedHostCatalog } from "@solus/contracts/uplink";
+  /** The fields of a cloud machine: a name, a size from the catalog, and inactivity sleep.
+   *  "Create a cloud machine" on the Add machine and Solus Cloud pages uses them;
+   *  with `setupOnly`, the machine card's edit mode shows its packages, setup script, and inactivity sleep. */
+  import {
+    DEFAULT_MANAGED_HOST_IDLE_TIMEOUT_MINUTES,
+    MANAGED_HOST_IDLE_TIMEOUT_OPTIONS,
+    formatManagedHostIdleTimeout,
+    type ManagedHostCatalog,
+  } from "@solus/contracts/uplink";
   import { defaultSize } from "../onboarding/lib/cloud-compute";
   import { Input } from "../ui/input";
+  import * as Select from "../ui/select";
   import { Textarea } from "../ui/textarea";
 
   interface Props {
@@ -15,10 +18,12 @@
     name?: string;
     /** Null selects the catalog's default size. */
     sizeId?: string | null;
-    packages: string;
-    setupScript: string;
+    idleTimeoutMinutes?: number;
+    packages?: string;
+    setupScript?: string;
     setupOnly?: boolean;
     namePlaceholder?: string;
+    autofocusName?: boolean;
     disabled?: boolean;
     packagesInvalid?: boolean;
     setupScriptInvalid?: boolean;
@@ -28,42 +33,56 @@
     catalog,
     name = $bindable(""),
     sizeId = $bindable(null),
-    packages = $bindable(),
-    setupScript = $bindable(),
+    idleTimeoutMinutes = $bindable(DEFAULT_MANAGED_HOST_IDLE_TIMEOUT_MINUTES),
+    packages = $bindable(""),
+    setupScript = $bindable(""),
     setupOnly = false,
     namePlaceholder = "Cloud host",
+    autofocusName = true,
     disabled = false,
     packagesInvalid = false,
     setupScriptInvalid = false,
   }: Props = $props();
 
   const selectedSizeId = $derived(catalog?.sizes.find((entry) => entry.id === sizeId)?.id ?? defaultSize(catalog)?.id ?? null);
-  const takesPackages = $derived(setupOnly || !!catalog?.supportsPackages);
-  const takesSetupScript = $derived(setupOnly || !!catalog?.supportsSetupScript);
-  // Prefilled packages or a prefilled script open the disclosure once; after that the person opens and closes it.
-  let isSetupOpen = $state(untrack(() => !!packages.trim() || !!setupScript.trim()));
 </script>
 
-{#snippet setupFields()}
-  <div class={["flex flex-col gap-2", !setupOnly && "mt-2"]}>
-    {#if takesPackages}
-      <Input name="cloud-machine-packages" bind:value={packages} dictation={false} placeholder="apt packages, for example postgresql-client ripgrep" aria-label="Packages"
-        aria-invalid={packagesInvalid} {disabled} class="font-mono text-chrome-dense" />
-    {/if}
-    {#if takesSetupScript}
-      <Textarea name="cloud-machine-setup" bind:value={setupScript} rows={3} dictation={false} placeholder="A script that runs when the machine starts" aria-label="Setup script"
-        aria-invalid={setupScriptInvalid} {disabled} class="font-mono text-chrome-dense" />
-    {/if}
+{#snippet idleTimeoutField()}
+  <div class="flex flex-col gap-1.5">
+    <span class="text-[0.8125rem] text-(--solus-text-secondary)">Sleep after inactivity</span>
+    <Select.Root
+      type="single"
+      value={String(idleTimeoutMinutes)}
+      onValueChange={(value) => { idleTimeoutMinutes = Number(value); }}
+      {disabled}
+    >
+      <Select.Trigger aria-label="Sleep after inactivity" class="w-full max-w-56 text-workspace-chrome">
+        <span>{formatManagedHostIdleTimeout(idleTimeoutMinutes)}</span>
+      </Select.Trigger>
+      <Select.Content class="text-workspace-chrome">
+        {#each MANAGED_HOST_IDLE_TIMEOUT_OPTIONS as minutes (minutes)}
+          <Select.Item value={String(minutes)} label={formatManagedHostIdleTimeout(minutes)} />
+        {/each}
+      </Select.Content>
+    </Select.Root>
   </div>
 {/snippet}
 
-{#if !setupOnly}
+{#if setupOnly}
+  <div class="flex flex-col gap-2">
+    <Input name="cloud-machine-packages" bind:value={packages} dictation={false} placeholder="apt packages, for example postgresql-client ripgrep" aria-label="Packages"
+      aria-invalid={packagesInvalid} {disabled} class="font-mono text-chrome-dense" />
+    <Textarea name="cloud-machine-setup" bind:value={setupScript} rows={3} dictation={false} placeholder="A script that runs when the machine starts" aria-label="Setup script"
+      aria-invalid={setupScriptInvalid} {disabled} class="font-mono text-chrome-dense" />
+    {@render idleTimeoutField()}
+  </div>
+{:else}
   <label class="flex flex-col gap-1.5">
     <span class="text-[0.8125rem] text-(--solus-text-secondary)">Name</span>
     <Input
       name="cloud-machine-name"
       bind:value={name}
-      autofocus
+      autofocus={autofocusName}
       placeholder={namePlaceholder}
       {disabled}
       class="text-workspace-chrome"
@@ -88,14 +107,5 @@
       </div>
     </fieldset>
   {/if}
-  {#if takesPackages || takesSetupScript}
-    <details class="group text-[0.8125rem]" bind:open={isSetupOpen}>
-      <summary class="flex w-fit cursor-pointer list-none items-center gap-1 text-(--solus-text-secondary) hover:text-foreground">
-        <ChevronRight size={12} class="transition-transform group-open:rotate-90 motion-reduce:transition-none" />Packages and setup script
-      </summary>
-      {@render setupFields()}
-    </details>
-  {/if}
-{:else}
-  {@render setupFields()}
+  {@render idleTimeoutField()}
 {/if}

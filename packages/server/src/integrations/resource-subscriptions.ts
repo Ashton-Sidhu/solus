@@ -45,7 +45,6 @@ export interface WatchRequest {
   /** The resource's name as the server listed it, when the list has it. */
   name?: string
   personKey: string | null
-  accountId: string
   context: AgentToolContext
   starter: CommandStarter
 }

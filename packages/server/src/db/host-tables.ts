@@ -376,12 +376,11 @@ export const integration = defineTable('integration', {
 export const integrationServerFacts = defineTable('integration_server_facts', {
   integration_id: text({ notNull: true }),
   user_id: text({ notNull: true }),
-  account_id: text({ notNull: true }),
   verdict: json(),
   verdict_at: bigint(),
   facts: json(),
   stored_at: bigint({ notNull: true }),
-}, { primaryKey: ['integration_id', 'user_id', 'account_id'] })
+}, { primaryKey: ['integration_id', 'user_id'] })
 
 /**
  * The icon an integration's server names in its `serverInfo` (MCP `Implementation.icons`),
@@ -409,7 +408,6 @@ export const mcpTask = defineTable('mcp_task', {
   session_id: text({ notNull: true }),
   integration_id: text({ notNull: true }),
   user_id: text({ notNull: true }),
-  account_id: text({ notNull: true }),
   tool: text({ notNull: true }),
   upstream_task_id: text({ notNull: true }),
   status: text({ notNull: true }),
@@ -436,7 +434,6 @@ export const integrationResourceWatch = defineTable('integration_resource_watch'
   session_id: text({ notNull: true }),
   integration_id: text({ notNull: true }),
   user_id: text({ notNull: true }),
-  account_id: text({ notNull: true }),
   uri: text({ notNull: true }),
   name: text({ notNull: true }),
   status: text({ notNull: true }),
@@ -454,14 +451,13 @@ export const integrationResourceWatch = defineTable('integration_resource_watch'
 export const integrationConnection = defineTable('integration_connection', {
   integration_id: text({ notNull: true }),
   user_id: text(),
-  account_id: text({ notNull: true, default: 'default' }),
   status: text({ notNull: true }),
   source: text({ notNull: true, default: 'host' }),
   label: text(),
   info: json(),
   error: text(),
   updated_at: text({ notNull: true }),
-}, { primaryKey: ['integration_id', 'user_id', 'account_id'] })
+}, { primaryKey: ['integration_id', 'user_id'] })
 
 export const notificationPrObservations = defineTable('notification_pr_observations', {
   authority: text({ notNull: true }),

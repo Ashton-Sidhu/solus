@@ -75,8 +75,6 @@ export const TOOL_ACCESS = {
   comment_document: { action: 'comment', resource: commentTarget },
   reply_comment: { action: 'comment', resource: commentTarget },
   resolve_comment: { action: 'comment', resource: commentTarget },
-  publish_work: work('edit'),
-  pull_work_upstream: work('edit'),
   request_work_review: work('edit'),
   // Automations: listing and creating are host-wide; a list is filtered to what its person reaches.
   // The rule of each action, as the RPC method for it has: a list or a new one needs host use; one automation, its verb.

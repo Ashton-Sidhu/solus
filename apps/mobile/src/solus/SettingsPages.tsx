@@ -11,7 +11,6 @@ import {
   useNavigation,
 } from "@react-navigation/native";
 import type { EnvironmentId } from "@t3tools/contracts";
-import { cloudHostSettingsUrl } from "@solus/client-core/known-host";
 import { AGENT_AUTO_UPDATES_LABEL } from "@solus/client-core/provider-update-text";
 import { organizationInsightsPagePath } from "@solus/contracts/organization-insights";
 import { parseVoiceDictionary } from "@solus/contracts/voice-dictionary";
@@ -342,7 +341,6 @@ export function SolusHostDetail({
   const directory = useSolusWorkspace();
   const host = directory.hostsById[id];
   const uplink = solus.registry.host(id)?.uplink;
-  const cloudSettingsUrl = cloudHostSettingsUrl(uplink);
   const canRename = solus.registry.canRename(id);
   const [renaming, setRenaming] = useState(false);
   const policies = useHostSettingsPolicies(id);
@@ -376,15 +374,7 @@ export function SolusHostDetail({
   return (
     <SettingsPage title={host?.environmentLabel ?? "Environment"}>
       <SettingsSection title="Connection">
-        {cloudSettingsUrl ? (
-          <SettingsRow
-            label="Rename in Solus Cloud"
-            icon="pencil"
-            onPress={() => void tryOpenExternalUrl(cloudSettingsUrl).then((opened) => {
-              if (!opened) Alert.alert("Could not open host settings in Solus Cloud");
-            })}
-          />
-        ) : canRename ? (
+        {canRename ? (
           <SettingsRow
             label={renaming ? "Saving host name…" : "Rename host"}
             icon="pencil"
@@ -446,7 +436,6 @@ export function SolusHostDetail({
         ) : (
           (
             [
-              ["sessionCloudSync", "Save sessions to Solus Cloud"],
               [
                 "continueSessionsAfterHostRestart",
                 "Continue sessions after restart",

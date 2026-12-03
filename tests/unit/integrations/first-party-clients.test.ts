@@ -104,6 +104,33 @@ describe('a signed-out sign-in to a Google Workspace server', () => {
     expect(params.get('access_type')).toBe('offline')
     expect(params.has('resource')).toBe(false)
   })
+
+  test('a refresh sends the build\'s Workspace secret, and only for a token of that client', async () => {
+    const { IntegrationOAuth } = await import('@solus/server/integrations/oauth')
+    const { googleWorkspaceAuth } = await import('@solus/server/integrations/google-workspace')
+    const url = 'https://gmailmcp.googleapis.com/mcp/v1'
+    const gmail: Integration = { ...GITHUB_MCP, id: 'int-gmail', slug: 'gmail', name: 'Gmail', url, auth: googleWorkspaceAuth(url)! }
+    const refreshes: URLSearchParams[] = []
+    const oauth = new IntegrationOAuth({
+      // SAFETY: a refresh reads the saved client (none), the record, and discovery, then saves the new token.
+      connections: { get: () => null } as never, integrations: { get: () => gmail }, vault: { save: () => {} }, clients: { client: () => null } as never,
+      events: { connectionChanged: () => {}, authFinished: () => {} },
+      fetch: async (input, init) => {
+        if (String(input) !== 'https://oauth2.googleapis.com/token') return Response.json({ issuer: 'https://accounts.google.com', authorization_endpoint: 'https://accounts.google.com/o/oauth2/v2/auth', token_endpoint: 'https://oauth2.googleapis.com/token', response_types_supported: ['code'] })
+        refreshes.push(new URLSearchParams(String(init?.body)))
+        return Response.json({ access_token: 'new', token_type: 'Bearer', expires_in: 3600 })
+      },
+    })
+    const expired = { accessToken: 'old', tokenType: 'Bearer', refreshToken: 'r', expiresAt: 0, issuer: 'https://accounts.google.com' }
+    expect(await oauth.refreshIfDue(gmail.id, 'local:owner', { ...expired, clientId: 'solus-workspace' })).toMatchObject({ accessToken: 'new' })
+    // WHY: the app is a confidential client: Google refuses its refresh without the secret it signed in with, and the person is asked to sign in every hour.
+    expect(refreshes.at(-1)?.get('client_id')).toBe('solus-workspace')
+    expect(refreshes.at(-1)?.get('client_secret')).toBe('workspace-desktop-secret')
+    // WHY: the build's secret goes only with the client it belongs to.
+    await oauth.refreshIfDue(gmail.id, 'local:owner', { ...expired, clientId: 'another-client' })
+    expect(refreshes.at(-1)?.get('client_id')).toBe('another-client')
+    expect(refreshes.at(-1)?.has('client_secret')).toBe(false)
+  })
 })
 
 describe('first-party clients on this host', () => {
@@ -168,10 +195,10 @@ describe('GitHub through the Solus GitHub connection', () => {
     const { IntegrationConnections } = await import('@solus/server/integrations/connections')
     const rows: Array<{ integrationId: string; status: string; label: string | null | undefined }> = []
     const store = {
-      get: () => (rowStatus ? { integrationId: 'int-gh', accountId: 'default', status: rowStatus, source: 'host' as const, label: null, info: null, error: null, updatedAt: '' } : null),
+      get: () => (rowStatus ? { integrationId: 'int-gh', status: rowStatus, source: 'host' as const, label: null, info: null, error: null, updatedAt: '' } : null),
       upsert: (integrationId: string, _person: string, write: { status: string; label?: string | null }) => {
         rows.push({ integrationId, status: write.status, label: write.label })
-        return { integrationId, accountId: 'default', status: 'connected' as const, source: 'host' as const, label: write.label ?? null, info: null, error: null, updatedAt: '' }
+        return { integrationId, status: 'connected' as const, source: 'host' as const, label: write.label ?? null, info: null, error: null, updatedAt: '' }
       },
     }
     const asked: string[] = []

@@ -1,3 +1,4 @@
+import type { HostReadiness } from '@solus/contracts/types'
 import type { OnboardingStep } from './onboarding-model'
 
 /**
@@ -21,7 +22,7 @@ export interface GetStartedItem {
 export interface GetStartedFacts {
   /** A machine the account can run agents on: its cloud host, its own, or a shared one. */
   hasMachine: boolean
-  /** Some machine the account can use reports a coding agent signed in; null while unknown. */
+  /** Some machine the account can use has a coding agent signed in for this person; null while unknown. */
   hasSignedInAgent: boolean | null
   /** GitHub on the account; null while the workspace service has not answered. */
   githubConnected: boolean | null
@@ -32,17 +33,14 @@ export interface GetStartedFacts {
 /**
  * The open items, in the order onboarding asks them. An unknown fact is not
  * shown as open: an item that appears and then vanishes when the answer comes
- * is worse than one that appears a moment late. Account agent seats can be
- * connected before a machine is chosen; a project waits for GitHub because the
- * code step lists GitHub repositories.
+ * is worse than one that appears a moment late. An agent signs in on a machine,
+ * so it waits for one; a project waits for GitHub because the code step lists
+ * GitHub repositories.
  */
 export function getStartedItems(facts: GetStartedFacts): GetStartedItem[] {
   const items: GetStartedItem[] = []
   if (!facts.hasMachine) {
     items.push({ id: 'machine', label: 'Choose a computer', detail: 'The cloud host or your own computer', step: 'machine' })
-  }
-  if (facts.hasSignedInAgent === false) {
-    items.push({ id: 'agents', label: 'Connect an agent', detail: 'Connect Claude Code or Codex to your account', step: 'agents' })
   }
   if (facts.githubConnected === false) {
     items.push({ id: 'github', label: 'Connect GitHub', detail: 'Repositories and pull requests', step: 'code' })
@@ -51,5 +49,24 @@ export function getStartedItems(facts: GetStartedFacts): GetStartedItem[] {
   if (facts.githubConnected === true && facts.hasProject === false) {
     items.push({ id: 'project', label: 'Add a project', detail: 'A repository your team shares', step: 'code' })
   }
+  if (facts.hasSignedInAgent === false) {
+    items.push({ id: 'agents', label: 'Connect an agent', detail: 'Sign in to Claude Code or Codex on your computer', step: 'agents' })
+  }
   return items
+}
+
+/**
+ * Whether one of the machines has a coding agent signed in for this person. Each
+ * machine keeps its own logins (docs/plans/provider-terms-compliance.md §3.5), so
+ * the answer comes from each machine's readiness. Null while no machine answered,
+ * or while a reachable machine has not answered and none says yes.
+ */
+export function hasSignedInAgentOn(
+  machines: readonly { id: string; readiness: string }[],
+  readinessByHost: Readonly<Record<string, HostReadiness>>,
+): boolean | null {
+  const answers = machines.flatMap((machine) => readinessByHost[machine.id] ?? [])
+  if (answers.some((readiness) => Object.values(readiness.agents).some((agent) => agent.signedIn))) return true
+  if (answers.length === 0) return null
+  return machines.some((machine) => machine.readiness === 'ready' && !readinessByHost[machine.id]) ? null : false
 }

@@ -192,6 +192,9 @@ export async function startLocalCloud(): Promise<LocalCloudStack> {
       INTEGRATION_VAULT_KEY: randomBytes(32).toString('base64'),
       SOLUS_API_URL: solusApiUrl,
       DEVELOPMENT_ACCESS_TOKEN_TTL_SECONDS: String(LAB_ACCESS_TOKEN_TTL_SECONDS),
+      // `SESSION_CLOUD_SYNC=false bun lab up --cloud` starts a cloud that keeps no session
+      // copies, for `scenarios/cloud/sessions-without-cloud-copy.ts`. Unset: it keeps them.
+      SESSION_CLOUD_SYNC: process.env.SESSION_CLOUD_SYNC ?? '',
       // Development defaults, named so a reader sees them: console mail, stub tunnels, in-memory managed hosts.
       RESEND_API_KEY: '',
       CLOUDFLARE_ACCOUNT_ID: '',

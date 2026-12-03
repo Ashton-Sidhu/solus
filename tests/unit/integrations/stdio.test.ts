@@ -443,7 +443,7 @@ describe('who may add a command (§7.2)', () => {
     expect(created.auth).toEqual({ kind: 'env', names: ['TOKEN'] })
     expect(created.url).toBe(stdioServerAddress({ command: 'npx', args: ['-y', '@modelcontextprotocol/server-filesystem', '/data dir'] }))
     expect(changed).toEqual([{ integrationId: created.id, change: 'created' }])
-    expect(await server.handle('integrationConnectStart', [{ id: created.id }], TEST_HANDLER_CTX)).toEqual({ kind: 'env', integrationId: created.id, accountId: 'default', names: ['TOKEN'] })
+    expect(await server.handle('integrationConnectStart', [{ id: created.id }], TEST_HANDLER_CTX)).toEqual({ kind: 'env', integrationId: created.id, names: ['TOKEN'] })
   })
 
   test('a shell operator in the line is refused with the reason', async () => {
@@ -457,7 +457,7 @@ describe('new environment names (§7.6)', () => {
     // WHY: an open Settings page must not show a person as connected with values the host no longer has.
     installTestIdentities()
     const { integration } = command({ auth: { kind: 'env', names: ['API_TOKEN'] } })
-    const changes: Array<{ personKey: string; integrationId: string; accountId?: string; connection: unknown }> = []
+    const changes: Array<{ personKey: string; integrationId: string; connection: unknown }> = []
     const connections = new IntegrationConnections({
       store: new IntegrationConnectionStore(), integrations: store, vault: new Vault({ secrets: memorySecretStore() }), clients: memoryClients(), oauth: {} as never,
       events: { connectionChanged: (personKey, event) => changes.push({ personKey, ...event }), authFinished: () => undefined },
@@ -481,7 +481,7 @@ describe('new environment names (§7.6)', () => {
     })
 
     await server.handle('integrationUpdate', [{ id: integration.id, envNames: ['API_KEY'] }], TEST_HANDLER_CTX)
-    expect(changes).toEqual([{ personKey: OWNER, integrationId: integration.id, accountId: 'default', connection: null }])
+    expect(changes).toEqual([{ personKey: OWNER, integrationId: integration.id, connection: null }])
     expect(connections.environmentFor(integration.id, OWNER)).toBeNull()
   })
 })

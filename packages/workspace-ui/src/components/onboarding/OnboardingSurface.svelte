@@ -16,7 +16,6 @@
   import { getKeybindingsContext } from "../../lib/keybindings/dispatcher.svelte";
   import { requestInputFocus } from "../../lib/inputFocus";
   import AgentsStep from "./AgentsStep.svelte";
-  import CloudAgentsStep from "./CloudAgentsStep.svelte";
   import CodeStep from "./CodeStep.svelte";
   import MachineStep from "./MachineStep.svelte";
   import AccountStep from "./AccountStep.svelte";
@@ -123,7 +122,7 @@
     if (store.flow === "cloud") {
       // Reopened from a "Get started" row: the person is already in the workspace.
       const wasReopened = cloud.reopenedAt !== null;
-      if (store.isReady && cloud.chosenRepositoryKey) cloud.openChosenRepository(workspace);
+      if (store.isReady && cloud.firstChosenRepositoryKey) cloud.openChosenRepository(workspace);
       else if (!wasReopened) {
         cloud.chooseDefaultHost();
         cloud.landInChat(workspace);
@@ -213,7 +212,11 @@
             {:else if entry.step === "link"}
               <LinkStep />
             {:else if entry.step === "agents"}
-              {#if store.flow === "cloud"}<CloudAgentsStep />{:else}<AgentsStep setup={store.setup} machineNoun={facts.machineNoun} />{/if}
+              {#if store.agentsWait}
+                <p class="m-0 flex min-h-12 items-center pl-8.5 text-[13px] leading-4.5 text-(--solus-text-tertiary)" role="status">{store.agentsWait}</p>
+              {:else}
+                <AgentsStep setup={store.setup} machineNoun={facts.machineNoun} />
+              {/if}
             {:else if entry.step === "projects"}
               <ProjectsStep machineNoun={facts.machineNoun} />
             {:else if entry.step === "phone"}

@@ -352,10 +352,10 @@ describe('AcpBackend forms', () => {
       const asked = await askedForm(events)
       expect(asked.agentAnswerableForm).toEqual({ requiredFields: [] })
       expect(asked.questions[0]).toMatchObject({
-        id: 'q0', multiSelect: true, options: [{ label: '1', description: 'Postgres' }, { label: '2', description: 'SQLite' }],
+        id: 'q0', multiSelect: true, options: [{ label: 'Postgres' }, { label: 'SQLite' }],
       })
       expect(asked.questions).toHaveLength(1)
-      expect(backend.permissions.respondToQuestion(asked.questionId, { q0: '1, 2' })).toBe(true)
+      expect(backend.permissions.respondToQuestion(asked.questionId, { q0: 'Postgres, SQLite' })).toBe(true)
       await handle.runPromise
       expect(answers).toEqual([{ action: 'accept', content: { q0: ['1', '2'] } }])
     } finally { backend.shutdown() }
@@ -363,7 +363,7 @@ describe('AcpBackend forms', () => {
 
   // agy pairs each choice question with a `<id>_other` text field. The card's own
   // "Something else…" field answers it, so it is never a second question.
-  function otherForm(required: string[] = []) {
+  function otherForm(required: string[] = [], titles = ['Postgres', 'SQLite']) {
     return formTurn({}, {
       sessionId: 'thread-1',
       mode: 'form',
@@ -371,7 +371,7 @@ describe('AcpBackend forms', () => {
       requestedSchema: {
         type: 'object',
         properties: {
-          q0: { type: 'string', title: 'Which database?', anyOf: [{ const: '1', title: 'Postgres' }, { const: '2', title: 'SQLite' }] },
+          q0: { type: 'string', title: 'Which database?', anyOf: titles.map((title, index) => ({ const: String(index + 1), title })) },
           q0_other: { type: 'string', title: 'Other' },
         },
         required,
@@ -394,9 +394,22 @@ describe('AcpBackend forms', () => {
     const { backend, handle, answers, events } = otherForm(['q0'])
     try {
       const asked = await askedForm(events)
-      expect(backend.permissions.respondToQuestion(asked.questionId, { q0: formatAnswer('2', 'only for tests') })).toBe(true)
+      expect(backend.permissions.respondToQuestion(asked.questionId, { q0: formatAnswer('SQLite', 'only for tests') })).toBe(true)
       await handle.runPromise
       expect(answers).toEqual([{ action: 'accept', content: { q0: '2', q0_other: 'only for tests' } }])
+    } finally { backend.shutdown() }
+  })
+
+  // agy numbers its options and puts each option's words in the title. The card
+  // shows the words, and the form gets the number back, also when the words hold commas.
+  test('Antigravity\'s option words are the choice, and its number is the answer', async () => {
+    const { backend, handle, answers, events } = otherForm(['q0'], ['Combine Cloud, Organization, and Policy', 'Keep Policy apart'])
+    try {
+      const asked = await askedForm(events)
+      expect(asked.questions[0].options).toEqual([{ label: 'Combine Cloud, Organization, and Policy' }, { label: 'Keep Policy apart' }])
+      expect(backend.permissions.respondToQuestion(asked.questionId, { q0: 'Combine Cloud, Organization, and Policy' })).toBe(true)
+      await handle.runPromise
+      expect(answers).toEqual([{ action: 'accept', content: { q0: '1' } }])
     } finally { backend.shutdown() }
   })
 

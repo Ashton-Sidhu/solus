@@ -6,11 +6,11 @@ import { vendorJson, type SolusServerDefinition, type SolusServerTool, type Solu
  * What every Google product's Solus MCP server shares
  * (docs/plans/mcp-integrations.md §13.6): Google's sign-in through Solus's
  * Google app (§13.1), and the account's email as the connection label, so
- * several accounts (§13.3) read the same in every Google server. One server
+ * a person tells their Google servers apart by account. One server
  * per product, so each sign-in asks only for that product's scopes.
  */
 
-/** Google returns a refresh token only for offline access, and again only on consent; the chooser lets "Add another account" pick another account. */
+/** Google returns a refresh token only for offline access, and again only on consent; the chooser lets a server added again pick another account. */
 const GOOGLE_SIGN_IN_PARAMS = { access_type: 'offline', prompt: 'select_account consent' }
 
 /** Every Google server also asks who signed in, for the label. */

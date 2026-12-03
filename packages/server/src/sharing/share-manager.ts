@@ -22,7 +22,7 @@ import {
   type ShareSummary,
 } from '@solus/contracts/sharing'
 import { sessionActionLeafSchema, type ResourceStanding, type SessionActionLeaf } from '@solus/contracts/permissions'
-import { DEFAULT_LINK_ACTIONS, customRoleActions } from '@solus/contracts/shareable-actions'
+import { DEFAULT_LINK_ACTIONS, LINK_ACTIONS, customRoleActions, linkRoleActions } from '@solus/contracts/shareable-actions'
 import type { Db } from '../db/database'
 import { createLogger } from '../logger'
 import { isHostOwner, isOrganizationSpace, organizationForNew, type Principal } from '../admission/principal'
@@ -139,6 +139,24 @@ function actionsOf(row: Pick<EntryRow, 'role' | 'actions' | 'resource_id'>): Ses
 interface StoredRole {
   role: ShareRole
   actions: string | null
+}
+
+/**
+ * The role a link may hold. A guest never runs a turn: each message they write
+ * goes to a person who can prompt, as a suggestion (docs/plans/provider-terms-compliance.md
+ * decision 1). So a session's link never holds Prompt directly, and an editor
+ * link is the custom role with everything a link can hold.
+ */
+interface RequestedRole {
+  role: ShareRole
+  actions?: readonly SessionActionLeaf[]
+}
+
+function linkRole(resource: ShareResource, role: ShareRole, actions: readonly SessionActionLeaf[] | undefined): RequestedRole {
+  if (resource.kind !== 'session') return { role, actions }
+  if (role === 'editor') return { role: 'custom', actions: LINK_ACTIONS }
+  if (role === 'custom') return { role, actions: linkRoleActions(actions ?? DEFAULT_LINK_ACTIONS) }
+  return { role }
 }
 
 function storedRole(resource: ShareResource, role: ShareRole, actions: readonly SessionActionLeaf[] | undefined): StoredRole {
@@ -807,7 +825,8 @@ export class ShareManager {
       log.info('share_link_removed', { kind: resource.kind, resourceId: resource.id })
       return { changed: true, guestsRevoked: true, link: null }
     }
-    const { role, actions } = storedRole(resource, request.role, request.actions)
+    const asked = linkRole(resource, request.role, request.actions)
+    const { role, actions } = storedRole(resource, asked.role, asked.actions)
     const now = this.now()
     const lifetime = request.expiresInMs === undefined ? (existing ? undefined : DEFAULT_LINK_LIFETIME_MS) : request.expiresInMs
     const expiresAt = lifetime === undefined ? existing?.expires_at ?? null : lifetime === null ? null : now + lifetime
@@ -943,7 +962,9 @@ export class ShareManager {
         DELETE FROM ${aclEntry}
         WHERE resource_kind = ${resource.kind} AND resource_id = ${resource.id} AND organization_id = ${organizationId}
       `)
-      for (const row of rows) {
+      for (const sent of rows) {
+        // A link from the Solus API is held to the same rule as one made here.
+        const row = sent.subjectKind === 'everyone' ? { ...sent, ...linkRole(resource, sent.role, leavesOf(sent.actions ?? [], { resourceId: resource.id })) } : sent
         const actions = row.role === 'custom' ? JSON.stringify(leavesOf(row.actions ?? [], { resourceId: resource.id })) : null
         await db.run(sql`
           INSERT INTO ${aclEntry} (id, resource_kind, resource_id, subject_kind, subject_id, role, actions, expires_at, link_secret_hash, link_secret, created_by, created_at, granted_at, granted_by_name, organization_id)

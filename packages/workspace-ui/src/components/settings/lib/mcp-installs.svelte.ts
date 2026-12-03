@@ -26,7 +26,7 @@ export class McpInstalls {
    * (docs/plans/mcp-add-server.md) skips the check here: the host decides.
    * With `place`, the server is available in that project or codebase only.
    */
-  async install(name: string, url: string, auth?: IntegrationAuthChoice, place?: IntegrationPlace): Promise<Integration | null> {
+  async install(name: string, url: string, auth?: IntegrationAuthChoice, place?: IntegrationPlace, slug?: string): Promise<Integration | null> {
     const running = this.installs.get(url)
     if (running && running.kind !== 'failed') return null
     this.installs.set(url, { kind: 'checking' })
@@ -40,6 +40,7 @@ export class McpInstalls {
     this.installs.set(url, { kind: 'adding' })
     const requestAuth = auth && requestAuthOf(auth)
     const request: IntegrationUrlCreateRequest = { name: name.trim() || urlHost(url), url }
+    if (slug) request.slug = slug
     if (requestAuth) request.auth = requestAuth
     if (place) Object.assign(request, place)
     const integration = await mcpStore.integrations.create(this.serverId, request)

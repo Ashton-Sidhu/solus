@@ -4,12 +4,13 @@ import type { Session } from '@solus/contracts/types'
 import { folderLocation } from '@solus/workspace-ui/contexts/workspace/run-location'
 import type { SessionActiveTurn } from '@solus/contracts/presence'
 import {
+  answersTurn,
+  busyPlaceholder,
   callTitle,
   limitTitle,
   needsLabel,
   otherPerson,
   permissionDecisionNotice,
-  steerPlaceholder,
   waitingOnLabel,
 } from '@solus/workspace-ui/components/presence/lib/actor-name'
 import { othersTurnTitle } from '@solus/workspace-ui/components/conversation/lib/interrupt'
@@ -53,13 +54,25 @@ describe('whose turn, for the reader', () => {
     expect(limitTitle('', ALICE, SELF_ALICE)).toBe('Reached the usage limit')
   })
 
-  test('the composer names a teammate\'s turn it would steer, and the keys only where there are keys', () => {
-    // The room's active turn carries its author as a `User` (plans/012 §1).
+  test('the composer steers the reader\'s own turn and queues after a teammate\'s, naming the keys only where there are keys', () => {
+    // WHY (provider-terms-compliance.md decision 3): a teammate's turn runs on their
+    // login, so the host queues the reader's message. A placeholder that says
+    // "steer" there would promise what the host will not do.
     const turn: SessionActiveTurn = { author: ALICE, provider: 'codex' }
     const queueKey = isMac ? '⌥Enter' : 'Alt+Enter'
-    expect(steerPlaceholder(otherPerson(turn.author, READER), true)).toBe(`Enter to steer Alice's turn · ${queueKey} to queue next`)
-    expect(steerPlaceholder(otherPerson(turn.author, READER), false)).toBe('Send to steer Alice\'s turn...')
-    expect(steerPlaceholder(otherPerson(turn.author, SELF_ALICE), true)).toBe(`Enter to steer now · ${queueKey} to queue next`)
+    expect(busyPlaceholder(otherPerson(turn.author, READER), true)).toBe('Enter to queue after Alice\'s turn')
+    expect(busyPlaceholder(otherPerson(turn.author, READER), false)).toBe('Send to queue after Alice\'s turn...')
+    expect(busyPlaceholder(otherPerson(turn.author, SELF_ALICE), true)).toBe(`Enter to steer now · ${queueKey} to queue next`)
+  })
+
+  test('only the turn\'s author answers its cards; a card that names no one is the host\'s to decide', () => {
+    // WHY (provider-terms-compliance.md decision 4): an answer continues the turn on
+    // its author's login, so a teammate's answer would use an account that is not theirs.
+    expect(answersTurn(ALICE, SELF_ALICE)).toBe(true)
+    expect(answersTurn(ALICE, READER)).toBe(false)
+    // A reader the host has not identified yet keeps the answers; the host refuses a wrong one.
+    expect(answersTurn(ALICE, null)).toBe(true)
+    expect(answersTurn(undefined, READER)).toBe(true)
   })
 
   test('a decision reads as what was chosen, and a plan card states only its state', () => {

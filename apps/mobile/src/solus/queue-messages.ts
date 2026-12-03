@@ -1,4 +1,4 @@
-import { CommandId, MessageId, RunId, type EnvironmentId, type ThreadId } from "@t3tools/contracts";
+import { CommandId, GuestMessageId, MessageId, RunId, type EnvironmentId, type OrchestrationMessageContext, type ThreadId } from "@t3tools/contracts";
 import type { QueueAttachment, SessionQueueMutation } from "@solus/contracts/session-queue";
 import type { QueuedPromptSnapshot } from "@solus/contracts/types";
 import type { ConversationStore } from "@solus-mobile/features/conversation/conversation-store";
@@ -29,12 +29,28 @@ function hostQueueAttachments(entry: QueuedPromptSnapshot): readonly QueueAttach
   );
 }
 
+/** A queued suggestion as T3's guest message: the queue names the guest, and
+ *  offers Remove but no Edit (docs/plans/turn-request.md §4). */
+function hostQueueContext(entry: QueuedPromptSnapshot): OrchestrationMessageContext | undefined {
+  if (!entry.suggestedBy) return undefined;
+  return {
+    version: 1,
+    guest: {
+      guestMessageId: GuestMessageId.make(entry.clientPromptId ?? entry.queueId),
+      name: entry.suggestedBy.displayName,
+      text: entry.text,
+    },
+    records: [],
+  };
+}
+
 export function hostQueueMessage(
   environmentId: EnvironmentId,
   threadId: ThreadId,
   entry: QueuedPromptSnapshot,
   resolvePath: (path: string, refresh?: boolean) => Promise<string>,
 ) {
+  const context = hostQueueContext(entry);
   return {
     environmentId,
     threadId,
@@ -43,6 +59,7 @@ export function hostQueueMessage(
     text: entry.text,
     createdAt: new Date(entry.enqueuedAt).toISOString(),
     attachments: [],
+    ...(context && { context }),
     hostQueue: {
       queueId: entry.queueId,
       revision: entry.revision ?? 0,
@@ -81,7 +98,8 @@ export function beginHostQueuedRunEdit(
   const meta = store.metaSnapshotOf();
   if (meta.questions.some((question) => !question.expired)) return false;
   const entry = meta.queue.entries.find((item) => item.queueId === queueId);
-  if (!entry) return false;
+  // A guest's suggestion keeps the guest's words; the host refuses its edit too.
+  if (!entry || entry.suggestedBy) return false;
   const threadKey = scopedThreadKey(environmentId, threadId);
   if (getQueuedRunEdit(threadKey)?.runId === queueId) return false;
   const message = hostQueueMessage(environmentId, threadId, entry, resolvePath);

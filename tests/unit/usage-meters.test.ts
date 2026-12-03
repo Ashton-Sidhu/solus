@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { providerUsage, signInCommand, usageByProvider } from '@solus/workspace-ui/components/project-panel/lib/usage-meters'
+import { providerUsage, signInCommand, usageByProvider, usageProviderChoices } from '@solus/workspace-ui/components/project-panel/lib/usage-meters'
 import type { AgentMetadata, AgentUsageLimits } from '@solus/contracts/types'
 
 const NOW = 1_700_000_000_000
@@ -181,6 +181,24 @@ describe('providerUsage', () => {
       codex: limits('codex', { fiveHour: null, weekly: null, usageMode: 'signed_out' }),
     }, NOW)
     expect(rows).toEqual([])
+  })
+
+  // The person chose to hide one provider's quota in the project panel; the
+  // others still show.
+  test('leaves out a provider the person hid', () => {
+    const usage = { 'claude-code': limits('claude-code'), codex: limits('codex') }
+    const rows = providerUsage([agent('claude-code'), agent('codex')], usage, NOW, null, false, ['codex'])
+    expect(rows.map((row) => row.provider)).toEqual(['claude-code'])
+  })
+
+  test('offers a choice only for available providers that report quota', () => {
+    const choices = usageProviderChoices([
+      agent('claude-code'),
+      agent('codex', { available: false }),
+      agent('antigravity', { label: 'Google Antigravity' }),
+      agent('replay', { label: 'Replay' }),
+    ])
+    expect(choices).toEqual([{ id: 'claude-code', label: 'Claude' }, { id: 'antigravity', label: 'Antigravity' }])
   })
 
   test('usageByProvider prefers the built-in primary instance over extra configured instances', () => {

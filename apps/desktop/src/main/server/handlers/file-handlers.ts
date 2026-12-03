@@ -23,6 +23,7 @@ import {
   isValidRemotePath,
   localShellCommand,
   remoteDirName,
+  remoteEditorFolderArgs,
   remoteExecCommand,
   remoteShellCommand,
   resolveRemoteSshTarget,
@@ -366,10 +367,13 @@ export function registerFileHandlers(server: SolusServer, deps: FileDeps): void 
       sessionId = action.sessionId
     } else if (action.kind === 'editor') {
       const app = editorApp(action.editorId)
-      if (!app?.isTerminal || !action.filePaths.every((p) => isValidRemotePath(p, isWindows))) {
+      const editorArgs = app && !app.isTerminal ? remoteEditorFolderArgs(app.id, sshTarget, action.filePaths, isWindows) : null
+      if (!app || (!app.isTerminal && !editorArgs) || !action.filePaths.every((p) => isValidRemotePath(p, isWindows))) {
         log.warn('remote_open_unsupported_editor', { editorId: action.editorId })
         return false
       }
+      // A GUI editor runs here and reaches the host over SSH itself, with every folder in one window.
+      if (editorArgs) return desktopPlatform.editors.open(app, editorArgs, await warmCliPath())
       const cwd = action.cwd && isValidRemotePath(action.cwd, isWindows) ? action.cwd : remoteDirName(action.filePaths[0], isWindows)
       remoteCommand = remoteExecCommand(cwd, [app.bin, ...(app.args ?? []), ...action.filePaths], isWindows)
     }

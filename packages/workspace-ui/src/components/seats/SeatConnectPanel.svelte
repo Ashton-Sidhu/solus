@@ -6,7 +6,6 @@
    */
   import type { SeatProvider } from "@solus/contracts/seats";
   import { seatsStore } from "../../contexts/seats/seats.store.svelte";
-  import { cloudAgentSeatsStore as cloudSeats, usesCloudAgentSeats } from "../../contexts/seats/cloud-agent-seats.store.svelte";
   import { ExternalLink as ExternalLinkIcon } from "@lucide/svelte";
   import { Button } from "../ui/button";
   import { Input } from "../ui/input";
@@ -31,7 +30,6 @@
   let { serverId, provider, autofocus = false, compact = false, signInAgain = false, signInLabel }: Props = $props();
 
   const label = $derived(seatLabel(provider));
-  const cloud = $derived(usesCloudAgentSeats(serverId));
   const status = $derived(seatsStore.statusFor(serverId, provider));
   const verification = $derived(seatsStore.verificationFor(serverId, provider));
   const busy = $derived(seatsStore.isBusy(serverId, provider));
@@ -39,9 +37,6 @@
 
   let showToken = $state(false);
   let token = $state("");
-  $effect(() => {
-    if (cloud) return cloudSeats.watch();
-  });
 
   async function submitToken(event: SubmitEvent) {
     event.preventDefault();
@@ -53,17 +48,7 @@
 </script>
 
 <div class="flex flex-col gap-2">
-  {#if cloud}
-    {#if signInLabel}
-      <Button class="self-start bg-foreground text-background hover:bg-foreground/85 pointer-coarse:min-h-11" onclick={() => cloudSeats.connect()}>
-        <ExternalLinkIcon aria-hidden="true" />{signInLabel}
-      </Button>
-    {:else}
-      <Button size="sm" variant={compact ? "ghost" : "outline"} class="pointer-coarse:min-h-11" onclick={() => cloudSeats.connect()}>
-        {cloudSeats.connected(provider) ? "Manage cloud connection" : `Connect ${label}`}
-      </Button>
-    {/if}
-  {:else if status?.state === "connecting" && verification}
+  {#if status?.state === "connecting" && verification}
     <SignInSteps
       {label}
       {verification}

@@ -132,10 +132,7 @@
     {#if onAttachFolder}
       <DropdownMenu.Item onSelect={() => choose(onAttachFolder)}>
         <FolderPlusIcon class="size-4 text-(--solus-text-tertiary)" />
-        <span class="flex min-w-0 flex-1 flex-col">
-          <span>Attach folder…</span>
-          <span class="text-xs text-(--solus-text-tertiary)">Share its path on this machine</span>
-        </span>
+        <span class="flex-1">Attach folder…</span>
       </DropdownMenu.Item>
     {/if}
     {#if onScreenshot}

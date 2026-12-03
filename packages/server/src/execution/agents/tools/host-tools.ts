@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { managedHostSpecChangeResponseSchema, type DirectoryHost, type DirectoryResponse } from '@solus/contracts/uplink'
+import { managedHostIdleTimeoutSchema, managedHostSpecChangeResponseSchema, type DirectoryHost, type DirectoryResponse } from '@solus/contracts/uplink'
 import type { ListedRemoteHost } from '../../orchestration/remote-hosts'
 import {
   NOT_THIS_HOST,
@@ -218,6 +218,7 @@ const updateFields = {
   release: z.boolean().optional().describe('true: install the newest Solus release. Any host.'),
   packages: packagesField.describe('The full list of apt packages; [] clears it. Only a cloud machine that Solus runs.'),
   setup_script: setupScriptField.describe('The full setup script; "" clears it. Only a cloud machine that Solus runs.'),
+  idle_timeout_minutes: managedHostIdleTimeoutSchema.optional().describe('Minutes of inactivity before the machine sleeps (5-1440, or 0 for never). Only a cloud machine that Solus runs.'),
   reason: reasonField,
 }
 
@@ -250,11 +251,11 @@ async function updateSetup(input: z.output<z.ZodObject<typeof updateFields>>, co
   const { person, host, directory } = found
   const problem = specProblem(input.packages, undefined)
   if (problem) return failed(problem)
-  let change = specChange(input.packages, input.setup_script)
+  let change = specChange(input.packages, input.setup_script, input.idle_timeout_minutes)
   if (!change) {
     const onCard = await changeOnCard(context, person, host, directory, input.reason.trim())
     if ('ok' in onCard) return onCard
-    change = specChange(onCard.packages, onCard.setupScript)
+    change = specChange(onCard.packages, onCard.setupScript, onCard.idleTimeoutMinutes)
     if (!change) return answered({ changed: false, note: 'The person chose nothing to change.' })
   }
   const result = await cloudRequest(person, hostPath(host.hostId, 'spec'), managedHostSpecChangeResponseSchema, { method: 'PATCH', body: change })
@@ -271,7 +272,7 @@ export const updateHostAgentTool: AgentTool<typeof updateFields> = {
   requiresApproval: false,
   async execute(input, context) {
     if (namesThisHost(input.host)) return failed(NOT_THIS_HOST)
-    const changesSetup = input.packages !== undefined || input.setup_script !== undefined
+    const changesSetup = input.packages !== undefined || input.setup_script !== undefined || input.idle_timeout_minutes !== undefined
     if (input.release && changesSetup) return failed('Give release, or packages and setup_script, in one call: each change restarts the host.')
     if (input.release) return updateRelease(input.host, context)
     // A setup change, or no change named: both need the machine in the person's directory.

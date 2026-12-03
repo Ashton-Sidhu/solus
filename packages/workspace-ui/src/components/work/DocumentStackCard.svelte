@@ -15,7 +15,6 @@
   import TranscriptCardRow from "../conversation/TranscriptCardRow.svelte";
   import TaskLinkControl from "../tasks/link-control/TaskLinkControl.svelte";
   import type { TaskLinkContext } from "../tasks/link-control/lib/task-link-control";
-  import WorkPublishMenu from "./WorkPublishMenu.svelte";
 
   interface Props {
     entries: DocumentStackEntry[];
@@ -94,7 +93,6 @@
         {entry.title}
       </span>
     {/if}
-    <WorkPublishMenu workId={entry.workId} triggerVariant="conversation-card" />
     <TaskLinkControl
       target={{ kind: "work", targetScope: "", targetKey: entry.workId }}
       title={entry.title}

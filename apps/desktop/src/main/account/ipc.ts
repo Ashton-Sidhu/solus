@@ -6,7 +6,7 @@ import type { SettingsRequestFailure } from '@solus/contracts/host-api'
 import { accountAgentProfilePatchRequestSchema } from '@solus/contracts/agent-profile'
 import { vaultSaveKeyRequestSchema, vaultConnectRequestSchema, vaultDisconnectRequestSchema } from '@solus/contracts/vault'
 import { accountSettingsPatchRequestSchema } from '@solus/contracts/settings'
-import { createManagedHostRequestSchema, managedHostSpecChangeRequestSchema } from '@solus/contracts/uplink'
+import { createManagedHostRequestSchema, managedHostSpecChangeRequestSchema, renameHostRequestSchema } from '@solus/contracts/uplink'
 import type { CreateManagedHostOutcome } from '@solus/contracts/account-types'
 import type { CloudAddressChange, CloudAddressState } from '@solus/contracts/cloud-address'
 import { hostPolicyAssignRequestSchema, hostPolicyCreateRequestSchema, organizationSettingsPatchRequestSchema, policyWriteRequestSchema } from '@solus/contracts/policy-api'
@@ -29,6 +29,7 @@ import {
   loadOrganizationDirectory,
   readAccount,
   removeHost,
+  renameHost,
   restartManagedHost,
   startManagedHost,
   stopManagedHost,
@@ -55,6 +56,7 @@ export const ACCOUNT_CHANNELS = {
   uplinkCreateManagedHost: 'solus:uplink-create-managed-host',
   uplinkReadAccount: 'solus:uplink-read-account',
   uplinkRemoveHost: 'solus:uplink-remove-host',
+  uplinkRenameHost: 'solus:uplink-rename-host',
   uplinkTicket: 'solus:uplink-enrollment-ticket',
   uplinkOrganizationDirectory: 'solus:uplink-organization-directory',
   accountSettingsGet: 'solus:account-settings-get',
@@ -170,6 +172,11 @@ export function registerAccountIpc(broadcast: (channel: string, payload: Account
   ipcMain.handle(ACCOUNT_CHANNELS.uplinkRemoveHost, (_event, rawHostId) => {
     const hostId = hostIdSchema.safeParse(rawHostId)
     return hostId.success ? removeHost(session, hostId.data) : false
+  })
+  ipcMain.handle(ACCOUNT_CHANNELS.uplinkRenameHost, (_event, rawHostId, rawLabel) => {
+    const hostId = hostIdSchema.safeParse(rawHostId)
+    const body = renameHostRequestSchema.safeParse({ label: rawLabel })
+    return hostId.success && body.success ? renameHost(session, hostId.data, body.data.label) : false
   })
   ipcMain.handle(ACCOUNT_CHANNELS.uplinkTicket, () => issueEnrollmentTicket(session))
   ipcMain.handle(ACCOUNT_CHANNELS.uplinkOrganizationDirectory, (_event, rawOrganizationId) => {

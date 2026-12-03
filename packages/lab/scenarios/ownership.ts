@@ -4,16 +4,16 @@ import { ORGANIZATION_ID, PERSONAS } from '../src/personas'
 
 /**
  * Phase 1 exit (plan §9, §3.4 ownership): the creator owns a resource, sessions
- * included; only the owner transfers or deletes; a member is an editor through the
+ * included, and ownership never moves to another person (plans/029 decision 2);
+ * only the owner deletes; a member is an editor through the
  * organization row (a cloud machine starts a resource with one, a personal host
  * needs the owner to share; decision 2026-09-16); a cloud machine has no owner person.
  */
-export default scenario('ownership: the creator owns a work and a session; transfer is the owner\'s alone', async (ctx) => {
+export default scenario('ownership: the creator owns a work and a session, and only the owner deletes', async (ctx) => {
   const alice = await ctx.as('alice')
   const bob = await ctx.as('bob')
   const cara = await ctx.as('cara')
   const bobUserId = PERSONAS.bob.kind === 'org-member' ? PERSONAS.bob.userId : ''
-  const caraUserId = PERSONAS.cara.kind === 'org-member' ? PERSONAS.cara.userId : ''
 
   ctx.step('bob creates a work: he owns it; shared with the organization, every member opens it')
   const work = await bob.records.createWork('Bob\'s doc', 'doc', 'mine', 'mine', undefined, 'claude-code', ctx.cwd)
@@ -23,19 +23,10 @@ export default scenario('ownership: the creator owns a work and a session; trans
   }
   await checkOwnership(ctx, resource, bobUserId, { bob: true, cara: true, alice: true })
   await expectOk(ctx, 'the organization owner opens it on either flavor', alice.api.request('getWork', { id: work.id }))
-  if (ctx.hostKind === 'cloud') {
-    // A cloud machine's organization owner is a member like any other, not the owner person (§3.4, §13).
-    await expectRefused(ctx, 'the organization owner cannot transfer a member\'s work on a cloud machine', alice.rpc('shareTransfer', { resource, toUserId: caraUserId }))
-  }
 
-  ctx.step('only the owner transfers; the transfer target becomes the owner')
-  await expectRefused(ctx, 'cara, an editor through membership, cannot transfer', cara.rpc('shareTransfer', { resource, toUserId: caraUserId }))
-  await expectRefused(ctx, 'nor delete', cara.records.deleteWork(work.id), 'NOT_FOUND')
-  const transferred = await bob.rpc('shareTransfer', { resource, toUserId: caraUserId })
-  ctx.check('cara owns it now', transferred.ownerKey === caraUserId)
-  await checkOwnership(ctx, resource, caraUserId, { cara: true, bob: true, alice: true })
-  await expectOk(ctx, 'bob, no longer owner, still opens it as a member', bob.api.request('getWork', { id: work.id }))
-  await expectRefused(ctx, 'but bob can no longer transfer it', bob.rpc('shareTransfer', { resource, toUserId: bobUserId }))
+  ctx.step('only the owner deletes; an editor through membership cannot')
+  await expectRefused(ctx, 'cara, an editor through membership, cannot delete', cara.records.deleteWork(work.id), 'NOT_FOUND')
+  await checkOwnership(ctx, resource, bobUserId, { bob: true, cara: true, alice: true })
 
   ctx.step('a session is owned by whoever started it; members may watch and stop it')
   // A member's turn runs on their own seat (Step 2): bob needs one before he can start a session.

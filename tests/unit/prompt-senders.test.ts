@@ -102,7 +102,7 @@ describe('prompt senders', () => {
 
   test('the record is never a history row of its own', async () => {
     const base = 5_000_000_000
-    await senders.recordPromptSender('local', 's5', lead, 'Go')
+    await senders.recordPromptSender('local', 's5', lead, { agentText: 'Go' })
     const kept = await activity.activityFor('local', { kind: 'session', id: 's5' })
     expect(kept).toHaveLength(1)
     expect(kept[0]!.by).toEqual(lead)
@@ -139,12 +139,37 @@ describe('prompt senders', () => {
     expect(rows.map((row) => row.sender)).toEqual([undefined, undefined, lead])
   })
 
-  test('a prompt with attached files finds its author from the words the person typed', async () => {
-    // The host keeps the hash of the typed text; the provider row has the attached-file lines before it.
-    await senders.recordPromptSender('local', 's8', { kind: 'user', user: joe }, 'What does this log say?')
+  test('a prompt with attached files finds its author from the agent text', async () => {
+    // The host keeps the hash of the agent text without its file lines, as a record
+    // kept before did; the provider row has the attached-file lines before the words.
+    await senders.recordPromptSender('local', 's8', { kind: 'user', user: joe }, { agentText: '[Attached file: /tmp/build.log]\n\nWhat does this log say?' })
     const [record] = await activity.activityFor('local', { kind: 'session', id: 's8' }, { kind: 'prompt_sent' })
     const rows = [user('[Attached file: /tmp/build.log]\n\nWhat does this log say?', record!.at + 40)]
     await senders.withPromptSenders('local', 's8', rows)
     expect(rows[0]!.author).toEqual(joe)
+  })
+
+  test('a reload shows a sent suggestion as its guest\'s words, named as theirs and sent by its sender', async () => {
+    // docs/plans/turn-request.md decision 7: the provider row keeps the line that names
+    // the guest for the agent. People read the words and the people the record keeps.
+    const maya: User = { id: { kind: 'guest', guestId: 'g1' }, displayName: 'Maya' }
+    const prompt = '[Attached file: /tmp/notes.md]\n\nMessage from guest Maya, sent by Joe:\n\nTry the other fix'
+    await senders.recordPromptSender('local', 's9', { kind: 'user', user: joe }, { agentText: prompt, turnId: 'turn-9', shown: 'Try the other fix', suggestedBy: maya })
+    const [record] = await activity.activityFor('local', { kind: 'session', id: 's9' }, { kind: 'prompt_sent' })
+    expect(record).toMatchObject({ turnId: 'turn-9', suggestedBy: maya, shown: 'Try the other fix' })
+    const rows = [user(prompt, record!.at + 40)]
+    await senders.withPromptSenders('local', 's9', rows)
+    expect(rows[0]).toMatchObject({ author: joe, suggestedBy: maya, content: '[Attached file: /tmp/notes.md]\n\nTry the other fix' })
+  })
+
+  test('the record keeps the shown words of a suggestion only: a typed prompt\'s row already holds them', async () => {
+    await senders.recordPromptSender('local', 's10', { kind: 'user', user: joe }, { agentText: 'Fix it\n\n[Referenced Work: W]', turnId: 'turn-10' })
+    const [record] = await activity.activityFor('local', { kind: 'session', id: 's10' }, { kind: 'prompt_sent' })
+    expect(record).toMatchObject({ turnId: 'turn-10' })
+    expect(record && 'shown' in record).toBe(false)
+    // The provider row holds the whole agent text, references included: the record finds it.
+    const rows = [user('Fix it\n\n[Referenced Work: W]', record!.at + 40)]
+    await senders.withPromptSenders('local', 's10', rows)
+    expect(rows[0]).toMatchObject({ author: joe, content: 'Fix it\n\n[Referenced Work: W]' })
   })
 })

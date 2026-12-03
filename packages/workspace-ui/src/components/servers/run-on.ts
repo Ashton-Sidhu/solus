@@ -92,12 +92,17 @@ export interface RunOnPickerVisibility {
   selectedHostId: string | null | undefined
 }
 
-/** Show a host choice only when there is another machine to run on. */
+/**
+ * Show a host choice on web always, and on desktop only when there is another
+ * machine to run on.
+ */
 export function shouldShowRunOnPicker(input: RunOnPickerVisibility): boolean {
+  // Web has no machine of its own, so the picker always names the host that
+  // runs the agent, even when it is the only connected host.
+  if (!input.localHostId) return true
   if (input.connectedRemoteIds.some((hostId) => hostId !== input.selectedHostId)) return true
   // Desktop can return to its own machine, including from a forgotten host.
-  // Web has no local machine: its sole connected host is not an extra choice.
-  return !!input.localHostId && !!input.selectedHostId && input.selectedHostId !== input.localHostId
+  return !!input.selectedHostId && input.selectedHostId !== input.localHostId
 }
 
 /** Explains why this checkout cannot create a worktree. */

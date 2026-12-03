@@ -129,8 +129,8 @@ describe('integration store', () => {
     expect(store.list('org-a', null)).toEqual([])
     expect(store.getOwned(alices.id, 'org-a', 'bob')).toBeNull()
     expect(store.getOwned(alices.id, 'org-a', 'alice')?.id).toBe(alices.id)
-    expect(store.findByUrl('https://mcp.deepwiki.com/mcp', 'org-a', 'alice')?.id).toBe(alices.id)
-    expect(store.findByUrl('https://mcp.deepwiki.com/mcp', 'org-a', 'bob')?.id).toBe(bobs.id)
+    expect(store.getBySlug('deepwiki', 'org-a', 'alice')?.id).toBe(alices.id)
+    expect(store.getBySlug('deepwiki', 'org-a', 'bob')?.id).toBe(bobs.id)
     // A second record of hers with the same name gets the suffix among hers.
     expect(store.create(input('Again'), 'org-a', 'alice').slug).toBe('deepwiki-2')
   })

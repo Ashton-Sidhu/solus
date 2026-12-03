@@ -56,6 +56,13 @@ describe('user message bursts', () => {
     expect(notice[0]!.groupedWithNext).toBe(false)
   })
 
+  test('a guest\'s suggestion that the owner sent does not join the owner\'s own prompt, so the guest\'s name shows', () => {
+    const owner = person('ada')
+    const guest: User = { id: { kind: 'guest', guestId: 'g1' }, displayName: 'Maya' }
+    const result = bursts([msg({ role: 'user', author: owner }), msg({ role: 'user', author: owner, suggestedBy: guest })])
+    expect(result[1]!.continuesBurst).toBe(false)
+  })
+
   test('a second prompt that arrives live joins the first one', () => {
     const first = msg({ role: 'user' })
     expect(bursts([first], true)[0]!.groupedWithNext).toBe(false)

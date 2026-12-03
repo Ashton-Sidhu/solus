@@ -5,8 +5,9 @@ import type { SettingsTab } from '../../../contexts/workspace/routing/route-regi
  * Agents, Code, and Connections, and the rarely opened pages last. A group with a
  * hidden heading is set apart by space alone. Account & sync is a page of More;
  * sign-in lives in the session sidebar's account footer, not in Settings.
+ * Organization and Policy live inside the unified Solus Cloud page.
  */
-export const SETTINGS_NAV_GROUPS = ['Preferences', 'Agents', 'Code', 'Connections', 'Organization', 'More'] as const
+export const SETTINGS_NAV_GROUPS = ['Preferences', 'Agents', 'Code', 'Connections', 'More'] as const
 export type SettingsNavGroup = (typeof SETTINGS_NAV_GROUPS)[number]
 
 const HIDDEN_HEADINGS: ReadonlySet<SettingsNavGroup> = new Set(['Preferences', 'More'])
@@ -17,18 +18,19 @@ export interface SettingsNavPage<Tab extends { id: SettingsTab; group: SettingsN
   items: Tab[]
 }
 
-/** True when the page shows for this person. Organization and Solus Cloud are for a signed-in person only. */
-export function settingsTabShown(tabId: SettingsTab, isSignedIn: boolean): boolean {
-  return (tabId !== 'organization' && tabId !== 'cloud') || isSignedIn
+/** The sidebar item that owns a settings route: Organization and Policy live inside Solus Cloud. */
+export function settingsNavTabId(tabId: SettingsTab): SettingsTab {
+  return tabId === 'organization' || tabId === 'policy' ? 'cloud' : tabId
 }
 
-/**
- * The group a page is in. Signed in, Policy is beside Organization, because most of
- * its policies are the organization's. Signed out, it keeps only this host's policy,
- * so it stays with the connections.
- */
-export function settingsTabGroup(tab: { id: SettingsTab; group: SettingsNavGroup }, isSignedIn: boolean): SettingsNavGroup {
-  return tab.id === 'policy' && isSignedIn ? 'Organization' : tab.group
+/** True when the page has its own sidebar row. Organization and Policy live inside Solus Cloud. */
+export function settingsTabShown(tabId: SettingsTab, _isSignedIn: boolean): boolean {
+  return tabId !== 'organization' && tabId !== 'policy'
+}
+
+/** The group a page is in. */
+export function settingsTabGroup(tab: { id: SettingsTab; group: SettingsNavGroup }, _isSignedIn: boolean): SettingsNavGroup {
+  return tab.group
 }
 
 /** The sidebar groups of these pages, in the order above, without empty groups. */

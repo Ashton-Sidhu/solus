@@ -6,11 +6,13 @@ import {
 import {
   PROJECT_PANEL_SECTIONS,
   allPanelItemsHidden,
+  hiddenUsageProviders,
   isDefaultPanelHiddenItems,
   isGitActionRowShown,
   isPanelItemShown,
   isSectionShown,
   projectPanelSections,
+  usageProviderItemId,
   withPanelItemShown,
 } from '../../packages/workspace-ui/src/components/project-panel/lib/panel-items'
 
@@ -99,5 +101,16 @@ describe('project panel items', () => {
     expect(hidden).not.toContain('agents')
     expect(allPanelItemsHidden(hidden, false)).toBe(true)
     expect(allPanelItemsHidden(hidden, true)).toBe(false)
+  })
+
+  // Each provider's quota in the Usage row is a choice of its own, kept in the
+  // same synced list, so hiding Codex leaves the Usage row and Claude shown.
+  test('hiding one provider in Usage keeps the row and the other providers', () => {
+    const hidden = withPanelItemShown([], usageProviderItemId('codex'), false)
+    expect(hidden).toEqual(['environment.usage.codex'])
+    expect(isPanelItemShown(hidden, 'environment.usage')).toBe(true)
+    expect(hiddenUsageProviders(hidden)).toEqual(['codex'])
+    expect(hiddenUsageProviders(['environment.usage', 'git', ...hidden])).toEqual(['codex'])
+    expect(hiddenUsageProviders(withPanelItemShown(hidden, usageProviderItemId('codex'), true))).toEqual([])
   })
 })

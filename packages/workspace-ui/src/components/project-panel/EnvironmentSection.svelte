@@ -45,6 +45,7 @@
   import { isPanelItemShown } from "./lib/panel-items";
   import { hasSessionStarted } from "../../lib/sessionUtils";
   import { PLAIN_MEMBER_LINKS_NOTE } from "../input/lib/worktree-repositories";
+  import MarkdownAlert from "../ui/MarkdownAlert.svelte";
   import EnvironmentFoldersMenu from "./EnvironmentFoldersMenu.svelte";
 
   interface Props {
@@ -243,7 +244,8 @@
     />
     <!-- A folder of a task folder with no repository holds links to the files of its original. -->
     {#if hasStarted && isTaskFolderPath(env.cwd) && !env.repoRoot}
-      <p class="m-0 text-pretty px-2 pb-1 pl-8 text-chrome-dense leading-snug text-(--solus-text-tertiary)">{PLAIN_MEMBER_LINKS_NOTE}</p>
+      {#snippet plainFolderNote()}<p class="m-0 text-pretty">{PLAIN_MEMBER_LINKS_NOTE}</p>{/snippet}
+      <div class="px-2 pb-1 text-chrome-dense"><MarkdownAlert alertType="note" content={plainFolderNote} /></div>
     {/if}
   {/if}
   <div class="menu-list">
@@ -335,6 +337,7 @@
       serverId={detailServerId}
       {active}
       {sourceId}
+      {hiddenItems}
       antigravityModelId={sectionRun?.provider === "antigravity" ? sectionRun.modelConfig.modelId : null}
     />
   {/if}

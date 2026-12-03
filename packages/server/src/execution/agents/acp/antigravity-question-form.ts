@@ -1,4 +1,4 @@
-import { ANSWER_REMARK_SEPARATOR } from '@solus/contracts/question-answer'
+import { ANSWER_REMARK_SEPARATOR, chosenLabels } from '@solus/contracts/question-answer'
 import type { QuestionItem } from '@solus/contracts/types'
 
 /**
@@ -36,7 +36,7 @@ export function unfoldOtherAnswers(questions: QuestionItem[], shown: QuestionIte
 }
 
 function splitAnswer(answer: string, labels: string[]): { choice: string; remark: string } {
-  const isChoice = (text: string) => text.split(',').map((label) => label.trim()).filter(Boolean).every((label) => labels.includes(label))
+  const isChoice = (text: string) => chosenLabels(text, labels) !== null
   if (isChoice(answer)) return { choice: answer, remark: '' }
   const at = answer.indexOf(ANSWER_REMARK_SEPARATOR)
   if (at > 0 && isChoice(answer.slice(0, at))) return { choice: answer.slice(0, at), remark: answer.slice(at + ANSWER_REMARK_SEPARATOR.length) }

@@ -70,6 +70,15 @@ export class CloudAccountClient {
     }
   }
 
+  /** Renames a host in the Solus Cloud directory (owner for personal, any member for cloud). */
+  async renameHost(accessToken: string, hostId: string, label: string): Promise<void> {
+    await this.call(accessToken, `/v1/hosts/${encodeURIComponent(hostId)}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ label }),
+    })
+  }
+
   /** A one-use ticket a host redeems with `uplinkLink` to link itself to this account. */
   async enrollmentTicket(accessToken: string): Promise<UplinkEnrollmentTicket> {
     const response = await this.call(accessToken, '/v1/enrollment-tickets', { method: 'POST' })

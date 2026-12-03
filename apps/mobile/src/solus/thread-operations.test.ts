@@ -7,7 +7,7 @@ import type { QueuedPromptSnapshot } from "@solus/contracts/types";
 import type { QueuedRunEdit } from "../state/queued-run-edit";
 import { hostApprovalCard, hostApprovalResponder, sendHostApprovalFeedback } from "./approval-requests";
 import { hostComposerDelivery } from "./composer-delivery";
-import { beginHostQueuedRunEdit, hostQueuedEditMutation } from "./queue-messages";
+import { beginHostQueuedRunEdit, hostQueuedEditMutation, hostQueueMessage } from "./queue-messages";
 
 const queue = vi.hoisted(() => ({
   begin: vi.fn(),
@@ -70,6 +70,26 @@ describe("host queue edits", () => {
     } finally {
       queue.current = null;
     }
+  });
+
+  // docs/plans/turn-request.md §4: a queued suggestion keeps the guest's words,
+  // so the queue names the guest (T3's guest message) and does not open it for editing.
+  it("names the guest of a queued suggestion and opens no edit for it", () => {
+    queue.begin.mockClear();
+    const suggestion: QueuedPromptSnapshot = {
+      ...queuedPrompt,
+      author: { id: { kind: "account", accountId: "alice" }, displayName: "Alice" },
+      suggestedBy: { id: { kind: "account", accountId: "gina" }, displayName: "Gina" },
+    };
+    const store = {
+      controller: { mayDrive: true, hostId: "host", run: { sessionId: "thread" } },
+      metaSnapshotOf: () => ({ queue: { entries: [suggestion] }, questions: [] }),
+    } as unknown as ConversationStore;
+    const resolvePath = async (path: string) => path;
+    expect(hostQueueMessage(target.environmentId, target.threadId, suggestion, resolvePath).context?.guest).toMatchObject({ name: "Gina", text: "Original" });
+    expect(hostQueueMessage(target.environmentId, target.threadId, queuedPrompt, resolvePath)).not.toHaveProperty("context");
+    expect(beginHostQueuedRunEdit(store, target, suggestion.queueId, resolvePath)).toBe(false);
+    expect(queue.begin).not.toHaveBeenCalled();
   });
 
   it("keeps the opened revision and saves attachment-only edits using T3's prompt", () => {

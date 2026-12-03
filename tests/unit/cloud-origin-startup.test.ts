@@ -51,14 +51,16 @@ test('the first setup checklist uses the account boot read, and later opens refr
   const end = store.indexOf('  /** The first load', begin)
   const method = new Bun.Transpiler({ loader: 'ts' }).transformSync(`const methods = { ${store.slice(begin, end)} };`)
   const projects = { load: mock(() => Promise.resolve()) }
-  const seats = { refresh: mock(() => Promise.resolve()) }
+  const setup = { probeUnprobedOnline: mock(() => Promise.resolve()) }
   const refreshGithub = mock(() => Promise.resolve())
-  const checklist = new Function('workspaceProjectsStore', 'cloudAgentSeatsStore', `${method}\nreturn methods;`)(projects, seats)
-  Object.assign(checklist, { workspaceServerId: 'workspace', refreshGithub })
+  const checklist = new Function('workspaceProjectsStore', 'hostSetupStore', `${method}\nreturn methods;`)(projects, setup)
+  const machines = [{ id: 'cloud-host', readiness: 'ready' }]
+  Object.assign(checklist, { workspaceServerId: 'workspace', refreshGithub, machines })
   checklist.refreshGetStarted()
   expect(refreshGithub).not.toHaveBeenCalled()
   expect(projects.load).toHaveBeenCalledWith('workspace')
-  expect(seats.refresh).toHaveBeenCalledTimes(1)
+  // Each machine answers for its own logins: the account holds none.
+  expect(setup.probeUnprobedOnline).toHaveBeenCalledWith(machines)
   checklist.refreshGetStarted()
   expect(refreshGithub).toHaveBeenCalledTimes(1)
 })

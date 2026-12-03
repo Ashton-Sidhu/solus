@@ -1,14 +1,11 @@
-import { randomUUID } from 'node:crypto'
 import { atlassianCliSetupRequestSchema } from '@solus/contracts/atlassian-cli'
 import type { AtlassianCliSetups } from '../../integrations/atlassian-cli/atlassian-cli-setup'
 import {
-  DEFAULT_INTEGRATION_ACCOUNT,
   integrationCatalogListRequestSchema,
   integrationConnectCancelRequestSchema,
   integrationConnectStartRequestSchema,
   integrationConnectSubmitRequestSchema,
   integrationCreateRequestSchema,
-  integrationAccountRequestSchema,
   integrationIdRequestSchema,
   integrationProbeRequestSchema,
   integrationProcessStartRequestSchema,
@@ -420,10 +417,6 @@ export function registerIntegrationHandlers(server: SolusServer, deps: {
     const request = integrationConnectStartRequestSchema.parse(args[0])
     const integration = requireIntegration(request.id, ctx.actor)
     const user = requirePersonKey()
-    // One more account gets a name of its own, or the one its waiting sign-in has; it lives on this host (§13.3).
-    const accountId = request.newAccount
-      ? oauth.pendingAddedAccount(integration.id, user) ?? randomUUID().slice(0, 12)
-      : request.accountId ?? DEFAULT_INTEGRATION_ACCOUNT
     switch (integration.auth.kind) {
       case 'none':
         return { kind: 'connected' as const, connection: connections.connectAnonymous(integration, user) }
@@ -431,21 +424,19 @@ export function registerIntegrationHandlers(server: SolusServer, deps: {
       case 'cli':
         return { kind: 'cli' as const, integrationId: integration.id }
       case 'bearer':
-        return { kind: 'token' as const, integrationId: integration.id, accountId }
+        return { kind: 'token' as const, integrationId: integration.id }
       // A server's headers are given as a command's values are: the card asks for one value for each name.
       case 'env':
       case 'headers':
-        return { kind: 'env' as const, integrationId: integration.id, accountId, names: integration.auth.names }
+        return { kind: 'env' as const, integrationId: integration.id, names: integration.auth.names }
       case 'oauth': {
         // The person's Solus GitHub connection is the credential: no sign-in here (§13.1).
         if (new IntegrationSignIn(integration).usesSolusGithub) {
-          // That connection is one GitHub account, so there is no other to add.
-          if (accountId !== DEFAULT_INTEGRATION_ACCOUNT) throw new Error(`${integration.name} uses your Solus GitHub connection, which is one GitHub account.`)
           return { kind: 'connected' as const, connection: await connections.connectFirstParty(integration, user) }
         }
         const { host, port } = deps.getServerInfo()
         try {
-          return await oauth.start(integration, { callbackBaseUrl: request.callbackBaseUrl, fallbackHost: host, fallbackPort: port }, accountId)
+          return await oauth.start(integration, { callbackBaseUrl: request.callbackBaseUrl, fallbackHost: host, fallbackPort: port })
         } catch (error) {
           if (error instanceof OAuthClientRequiredError) await needsOwnerClient(integration)
           throw error
@@ -461,9 +452,9 @@ export function registerIntegrationHandlers(server: SolusServer, deps: {
       await oauth.submitRedirect(request.flowId, request.value)
     } else if (request.id !== undefined) {
       const integration = requireIntegration(request.id, ctx.actor)
-      if (request.values !== undefined && integration.auth.kind === 'headers') await connections.submitHeaders(integration, requirePersonKey(), request.values, request.accountId)
-      else if (request.values !== undefined) connections.submitEnvironment(integration, requirePersonKey(), request.values, request.accountId)
-      else if (request.value !== undefined) await connections.submitKey(integration, requirePersonKey(), request.value, request.accountId)
+      if (request.values !== undefined && integration.auth.kind === 'headers') await connections.submitHeaders(integration, requirePersonKey(), request.values)
+      else if (request.values !== undefined) connections.submitEnvironment(integration, requirePersonKey(), request.values)
+      else if (request.value !== undefined) await connections.submitKey(integration, requirePersonKey(), request.value)
     }
     return { submitted: true as const }
   })
@@ -507,7 +498,7 @@ export function registerIntegrationHandlers(server: SolusServer, deps: {
   })
 
   server.register('integrationDisconnect', async (args, ctx) => {
-    const { id, accountId } = integrationAccountRequestSchema.parse(args[0])
-    return { disconnected: await connections.disconnect(requireIntegration(id, ctx.actor), requirePersonKey(), accountId) }
+    const { id } = integrationIdRequestSchema.parse(args[0])
+    return { disconnected: await connections.disconnect(requireIntegration(id, ctx.actor), requirePersonKey()) }
   })
 }

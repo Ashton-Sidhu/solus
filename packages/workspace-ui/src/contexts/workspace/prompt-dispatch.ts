@@ -38,6 +38,19 @@ import { reviewGuideStore } from '../../components/review/review-guide.store.sve
 import { directReviewRequest } from '../../components/review/lib/direct-review-command'
 import { resolveReviewAgent } from '../../lib/reviewAgent'
 import { attachmentUploads } from '../../components/input/lib/attachment-uploads.svelte'
+import { presenceStore } from '../presence/presence.store.svelte'
+import { otherPerson } from '../../components/presence/lib/actor-name'
+
+/**
+ * A teammate's turn runs on their login: a message waits for it instead of
+ * steering it, as the host would decide anyway (docs/plans/provider-terms-compliance.md
+ * decision 3). Saying so here keeps the queued chip true from the first frame.
+ */
+function deliveryFor(session: Session, asked: PromptDelivery): PromptDelivery {
+  if (asked !== 'steer') return asked
+  const host = runHost(session.run)
+  return otherPerson(presenceStore.sessionRoom(host, session.id)?.activeTurn?.author, presenceStore.currentUserId(host)) ? 'queue' : asked
+}
 import type { WorkspaceContext } from './workspace.context.svelte'
 import { checkoutGit, homeHost, runDirectoryName, isDispatch, openFolder, pendingClone, projectHome, runHost, worktreeBaseBranch } from './run-location'
 
@@ -492,9 +505,10 @@ export class PromptDispatch {
     session: Session,
     prompt: string,
     resolvedPath: string,
-    delivery: PromptDelivery,
+    asked: PromptDelivery,
   ): boolean {
     const isBusy = isSessionBusyStatus(session.status) || !!session.queueHeld || session.outboundPrompts.some((entry) => !!entry.queueId)
+    const delivery = deliveryFor(session, asked)
     const input = session.prompt
     const directReview = directReviewRequest(prompt)
     if (directReview) {

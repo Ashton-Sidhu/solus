@@ -124,6 +124,45 @@ An installed command opens as a card in the Installed list.
   access. Search is an icon until the person opens it. Turn all off and Turn all
   on are in the server menu.
 
+## A second account
+
+One server record has one account for each person. To use a second account of
+a server, the person adds the server again from the catalog: a catalog entry
+that is connected shows its check and **Add**.
+
+Every add from the catalog (Connect of a new server, and **Add**) and of an
+address typed in the search field starts with **Name**: the server's name (the
+catalog's, or the address's host), then a field for the words that tell it
+apart, such as the account. The server keeps that name and its tool prefix
+before the words: `Gmail ashton1994` and `gmail-ashton1994__search_threads`
+(`serverName`, `serverSlug`). The prefix is the one the first server at that
+address has, else the one the name makes. With no words, the server is
+`Gmail` / `gmail__` while that prefix is free, else the first free number
+(`Gmail 2`, `gmail-2__`; `defaultServerLabel`). The step shows the tool prefix,
+and refuses words whose prefix one of the person's servers has. Each record
+has its own sign-in, its own tools that are on, and its own tool prefix. The
+Atlassian entry asks how to connect first and has no Name step; the Add server
+dialog for an address not in the catalog names the server in its own field.
+
+The agent tells the servers apart by name and by account. Each tool's
+description starts with the server's name and, when the person is connected,
+the account the server reported: `Gmail ashton1994 (ash@example.com): Search
+threads…` (`IntegrationGateway.accountOf`). The account is the person's own,
+in their own run. Rename changes the name in the descriptions, never the slug.
+
+The slug is the key of the server everywhere a server crosses a host: the
+agent profile entry (`integration:<slug>`) and the account vault ref
+(`{ kind: 'mcp', slug, serverUrl }`, key `mcp:<slug>`). A host applies a
+profile entry to its own record with the same slug, never to a record at the
+same address. Two servers at one address are two records, two credentials,
+and two accounts. One OAuth client still serves every record at one address;
+each sign-in is its own grant.
+
+Earlier hosts had "Add another account" on one record (several accounts under
+one integration, chosen with a `solus_account` tool input). The migration
+`0027_integration_one_account` keeps the first account of each person and
+removes the others. A person adds the server again to use those accounts.
+
 ## Mobile
 
 Mobile has no MCP add dialog and no card for an unlisted server. Its agent

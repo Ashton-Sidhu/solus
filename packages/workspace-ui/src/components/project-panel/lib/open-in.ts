@@ -36,28 +36,30 @@ export interface EditorFolders {
  * The folders that "Open in" gives an editor: the working folder, then each
  * other folder of the session that is not inside it. A container and a task
  * folder hold their repositories, so they open as one folder. A link to a
- * remote host names one folder, and some editors open one folder in a window:
- * those get the working folder only.
+ * remote host names one folder (the desktop app runs the editor's command
+ * instead when it can), and some editors open one folder in a window: those
+ * get the working folder only.
  */
 export function editorFolders(input: {
   workingFolder: string
   otherFolders: readonly string[]
   editorId: EditorId
-  isRemote: boolean
+  /** The editor opens through a link to another host, which names one folder. */
+  opensByLink: boolean
 }): EditorFolders {
   const paths = [input.workingFolder]
   for (const path of input.otherFolders) {
     if (!paths.some((each) => isInsideHostPath(each, path))) paths.push(path)
   }
-  const opensMany = !input.isRemote && MANY_FOLDER_EDITOR_IDS.some((id) => id === input.editorId)
+  const opensMany = !input.opensByLink && MANY_FOLDER_EDITOR_IDS.some((id) => id === input.editorId)
   return opensMany ? { paths, leftOut: 0 } : { paths: [input.workingFolder], leftOut: paths.length - 1 }
 }
 
 /** One line for the "Open in" row: which folders it opens, and why it leaves some out. Undefined for one folder. */
-export function editorFoldersTooltip(folders: EditorFolders, input: { editorName: string; isRemote: boolean }): string | undefined {
+export function editorFoldersTooltip(folders: EditorFolders, input: { editorName: string; opensByLink: boolean }): string | undefined {
   const names = folders.paths.map(hostPathBaseName)
   if (folders.leftOut > 0) {
-    const reason = input.isRemote ? 'a link to a different host opens one folder' : `${input.editorName} opens one folder in a window`
+    const reason = input.opensByLink ? 'a link to a different host opens one folder' : `${input.editorName} opens one folder in a window`
     return `Opens ${names[0]} only: ${reason}. The folders menu opens the others.`
   }
   return names.length > 1 ? `Opens ${names.join(', ')}` : undefined

@@ -124,10 +124,14 @@ export class Turns {
   private readonly newest = new Map<string, Turn>()
   private readonly runs = new WeakMap<RunHandle, Turn>()
 
+  /** `onBegin` tells the watchers that a turn began (`turn_started`). */
+  constructor(private readonly onBegin: (sessionId: string, turn: Turn) => void = () => {}) {}
+
   /** A new turn replaces the one before it as the session's newest turn. */
   begin(sessionId: string, options: { id?: string; phase?: 'starting' | 'running' } = {}): Turn {
     const turn = new Turn(options.id ?? crypto.randomUUID(), options.phase ?? 'starting')
     this.newest.set(sessionId, turn)
+    this.onBegin(sessionId, turn)
     return turn
   }
 

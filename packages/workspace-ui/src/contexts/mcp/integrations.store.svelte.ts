@@ -1,4 +1,4 @@
-import { connectionNeedsAttention, isFirstIntegrationAccount } from '@solus/contracts/integration-types'
+import { connectionNeedsAttention } from '@solus/contracts/integration-types'
 import { showsFactsOnRow } from '@solus/contracts/integrations/command-server'
 import { CommandProcesses } from '@solus/client-core/command-processes'
 import type { CatalogCategoryId, CatalogPage, Integration, IntegrationCatalogListRequest, IntegrationChangedEvent, IntegrationConnectionChangedEvent, IntegrationCreateRequest, IntegrationFacts, IntegrationOAuthClientInput, IntegrationProbeResult, IntegrationUpdateRequest } from '@solus/contracts/integration-types'
@@ -47,10 +47,7 @@ export class IntegrationsStore extends IntegrationSignIns {
       releases.get(server.id)?.()
       releases.delete(server.id)
       // A removed host's connections must not stay in the count.
-      if (!this.watches.has(server.id)) {
-        this.states.delete(server.id)
-        this.accounts.forget(server.id)
-      }
+      if (!this.watches.has(server.id)) this.states.delete(server.id)
     })
     return () => {
       stopCreated()
@@ -63,7 +60,7 @@ export class IntegrationsStore extends IntegrationSignIns {
 
   /** The caller's connections, on every host, that need them to act: the number beside MCP in Settings. */
   get attentionCount(): number {
-    let count = this.accounts.count(connectionNeedsAttention)
+    let count = 0
     for (const state of this.states.values()) {
       for (const connection of state.connections.values()) if (connectionNeedsAttention(connection)) count++
     }
@@ -242,11 +239,9 @@ export class IntegrationsStore extends IntegrationSignIns {
     this.connectionEventsDuringLoad.set(serverId, changed)
     if (state.connectionsStatus !== 'loaded') this.states.set(serverId, { ...state, connectionsStatus: 'loading' })
     try {
-      const all = await serverConnections.apiFor(serverId).integrationConnectionList()
+      const list = await serverConnections.apiFor(serverId).integrationConnectionList()
       const current = this.states.get(serverId)
       if (!current || this.connectionRevisions.get(serverId) !== revision) return
-      this.accounts.load(serverId, all)
-      const list = all.filter(isFirstIntegrationAccount)
       for (const id of current.connections.keys()) {
         if (!changed.has(id) && !list.some((connection) => connection.integrationId === id)) current.connections.delete(id)
       }
@@ -321,15 +316,11 @@ export class IntegrationsStore extends IntegrationSignIns {
     const state = this.states.get(serverId)
     if (!state) return
     const { integrationId, connection } = event
-    const accountId = connection?.accountId ?? event.accountId
-    const previous = accountId && !isFirstIntegrationAccount({ accountId })
-      ? this.accounts.accounts(serverId, integrationId).find((account) => account.accountId === accountId)
-      : state.connections.get(integrationId)
+    const previous = state.connections.get(integrationId)
     if (previous?.status === 'connected' && connection?.status === 'needs-sign-in') {
       const name = state.integrations?.find((integration) => integration.id === integrationId)?.name ?? 'An MCP server'
       this.onSignInExpired?.(serverId, name)
     }
-    if (this.accounts.apply(serverId, event)) return
     this.connectionEventsDuringLoad.get(serverId)?.add(integrationId)
     if (connection) state.connections.set(integrationId, connection)
     else state.connections.delete(integrationId)

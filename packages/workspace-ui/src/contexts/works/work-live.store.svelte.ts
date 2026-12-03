@@ -1,5 +1,4 @@
 import { serverConnections } from '@solus/client-core/server-connections'
-import type { WorkType } from '@solus/contracts/types'
 import type { LiveHost, WorkLiveDoc } from './work-live-doc.svelte'
 
 /**
@@ -10,11 +9,6 @@ import type { LiveHost, WorkLiveDoc } from './work-live-doc.svelte'
 export interface WorkLiveLease {
   readonly live: Promise<WorkLiveDoc>
   release(): void
-}
-
-/** Whether people edit this kind of work live: documents, never a Google-linked one. */
-export function isLiveEditable(type: WorkType, googleLinked: boolean): boolean {
-  return type === 'doc' && !googleLinked
 }
 
 function liveHost(serverId: string): LiveHost {

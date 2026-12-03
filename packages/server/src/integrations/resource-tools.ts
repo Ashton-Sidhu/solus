@@ -1,5 +1,4 @@
 import { z } from 'zod'
-import { DEFAULT_INTEGRATION_ACCOUNT } from '@solus/contracts/integration-types'
 import { HOST_USE } from '@solus/contracts/permissions'
 import type { AgentTool, AgentToolResult } from '../execution/agents/tools/agent-tool'
 import { currentPersonKey } from '../vault/acting-scope'
@@ -136,7 +135,7 @@ export function resourceAgentTools(servers: ResourceServer[], watchServers: Reso
       // The listed name, when the list has it; a watch of an unlisted URI shows the URI.
       const listed = await gateway.resourcesFor(server.id, personKey, starter).catch(() => null)
       const resource = listed?.resources.find((entry) => entry.uri === input.uri)
-      return owner.watch({ integration: server, uri: input.uri, name: resource?.title ?? resource?.name, personKey, accountId: DEFAULT_INTEGRATION_ACCOUNT, context, starter })
+      return owner.watch({ integration: server, uri: input.uri, name: resource?.title ?? resource?.name, personKey, context, starter })
     },
   }
   return [list, read, watch]

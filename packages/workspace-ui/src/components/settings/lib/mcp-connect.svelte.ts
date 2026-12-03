@@ -7,7 +7,7 @@ import { SvelteSet } from 'svelte/reactivity'
 import { mcpStore } from '../../../contexts/mcp'
 import { INTEGRATION_OAUTH_LOOPBACK_URL } from '@solus/contracts/integrations/oauth-callback'
 import { ATLASSIAN_CLI_NAME, ATLASSIAN_CLI_SLUG, type AtlassianConnectionMethod } from '../atlassian-cli/lib/cli-setup-steps'
-import { IntegrationLabels, type ConnectStep } from './integration-labels'
+import { IntegrationLabels, serverName, serverSlug, type ConnectStep, type ServerNameBase } from './integration-labels'
 import { McpAddressForm } from './mcp-address-form.svelte'
 import type { McpCatalog } from './mcp-catalog.svelte'
 import { envNamesOf, McpCommandForm } from './mcp-command.svelte'
@@ -37,6 +37,12 @@ export interface ConnectRequest {
    * through the Atlassian CLI.
    */
   asksConnectionMethod?: boolean
+  /**
+   * A new server from the catalog (docs/plans/mcp-add-server.md): the first
+   * step asks for the words that tell it apart, such as the account. The
+   * server keeps this name and tool prefix before them.
+   */
+  nameBase?: ServerNameBase
 }
 
 /**
@@ -82,6 +88,10 @@ export class McpConnect {
   isCommandStarted = $state(false)
   /** How the Atlassian entry connects, once the person chose. Null while the first step asks, and for each other server. */
   method = $state<AtlassianConnectionMethod | null>(null)
+  /** The person named the new server, when the request asks (`nameBase`). */
+  private isNamed = $state(false)
+  /** The slug of the server the person named: the base's, then their words. */
+  private namedSlug: string | undefined
   /** The add of the Atlassian CLI server runs. */
   isAddingCliServer = $state(false)
   /** Why the add of the Atlassian CLI server stopped. */
@@ -119,6 +129,7 @@ export class McpConnect {
 
   get step(): ConnectStep {
     if (this.request.asksConnectionMethod && !this.method) return 'method'
+    if (this.request.nameBase && !this.isNamed && !this.integrationId) return 'name'
     if (this.addForm === 'source' && !this.isCommandStarted) return this.sourceKind === 'command' ? 'command' : 'source'
     if (this.addForm === 'url') return 'address'
     const integration = this.integration
@@ -387,14 +398,14 @@ export class McpConnect {
 
   /** Adds the server when the dialog opened for a catalog entry, or the person gave its address. */
   async start(): Promise<void> {
-    if (this.addForm || this.step === 'method') return
+    if (this.addForm || this.step === 'method' || this.step === 'name') return
     if (this.integrationId) {
       // The dialog opened for a server that runs a CLI: its setup starts with the person's click on Connect.
       if (this.step === 'cli') await mcpStore.cliSetups.start(this.serverId, this.integrationId)
       return
     }
     if (this.method === 'cli') return this.startCliServer()
-    const integration = await this.catalog.install(this.target.name, this.target.url, this.pendingAuth, this.request.place?.place)
+    const integration = await this.catalog.install(this.target.name, this.target.url, this.pendingAuth, this.request.place?.place, this.namedSlug)
     if (!integration) return
     this.addedHere = true
     this.integrationId = integration.id
@@ -404,6 +415,16 @@ export class McpConnect {
     this.pendingValues = []
     // A failed save leaves the values flow open with the reason, in the sign-in step.
     if (values.length > 0) await mcpStore.integrations.submitValues(this.serverId, integration.id, values)
+  }
+
+  /** Names the new server with the person's words after the base name and prefix, then adds it. */
+  async confirmName(label: string): Promise<void> {
+    const base = this.request.nameBase
+    if (!base) return
+    this.target = { ...this.target, name: serverName(base, label) }
+    this.namedSlug = serverSlug(base, label)
+    this.isNamed = true
+    await this.start()
   }
 
   setTool(toolName: string, isOn: boolean): void {

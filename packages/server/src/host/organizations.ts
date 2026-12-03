@@ -38,6 +38,8 @@ export interface HostStanding {
   pausedWebhookIds?: string[]
   /** The organization whose host policy holds `host` on this host (plans/030 §3). */
   hostOwnerOrganizationId: string | null
+  /** `false`: the control plane keeps no session copies (`SESSION_CLOUD_SYNC`). Absent from an older control plane. */
+  sessionCloudSync?: boolean
   /** When the control plane last answered (epoch ms). */
   refreshedAt: number
 }

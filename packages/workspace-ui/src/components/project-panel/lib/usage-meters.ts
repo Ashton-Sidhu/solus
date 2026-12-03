@@ -155,6 +155,21 @@ function groupedMeters(groups: AgentUsageModelGroup[], modelId: string | null, n
   return { visible, claudeAndGpt, checkedAt }
 }
 
+/** The providers that report subscription quota: Claude, Codex, and Antigravity. */
+const QUOTA_PROVIDERS: ReadonlySet<string> = new Set(['claude-code', 'codex', 'antigravity'])
+
+/** The name of a provider in the Usage row and in its choice in the panel menu. */
+export function usageProviderLabel(agent: Pick<AgentMetadata, 'id' | 'label'>): string {
+  return agent.id === 'antigravity' ? 'Antigravity' : agent.label
+}
+
+/** The providers the person can hide in the Usage row: the available ones that report quota. */
+export function usageProviderChoices(agents: readonly AgentMetadata[]): { id: string; label: string }[] {
+  return agents
+    .filter((agent) => agent.available !== false && QUOTA_PROVIDERS.has(agent.id))
+    .map((agent) => ({ id: agent.id, label: usageProviderLabel(agent) }))
+}
+
 /** A host's primary snapshot by provider (prefers the built-in instance over extra custom instances). */
 export function usageByProvider(snapshots: readonly AgentUsageLimits[]) {
   const ordered = [...snapshots].sort((left, right) => {
@@ -172,13 +187,14 @@ export function providerUsage(
   now: number,
   antigravityModelId: string | null = null,
   disconnected = false,
+  hiddenProviders: readonly string[] = [],
 ): ProviderUsage[] {
   const rows: ProviderUsage[] = []
   for (const agent of agents) {
-    if (agent.available === false) continue
+    if (agent.available === false || hiddenProviders.includes(agent.id)) continue
     const limits = usage[agent.id]
     if (!limits || limits.usageMode === 'api' || limits.usageMode === 'signed_out') continue
-    const label = agent.id === 'antigravity' ? 'Antigravity' : agent.label
+    const label = usageProviderLabel(agent)
     if (limits.modelGroups?.length) {
       const stale = limits.stale || disconnected
       const checkedAt = stale && limits.fetchedAt > 0 ? new Date(limits.fetchedAt).toLocaleString() : null

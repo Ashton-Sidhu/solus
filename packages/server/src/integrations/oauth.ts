@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { hostForUrl } from '@solus/contracts/entrypoint'
 import {
-  DEFAULT_INTEGRATION_ACCOUNT,
   type Integration,
   type IntegrationAuth,
   type IntegrationAuthFinishedEvent,
@@ -121,8 +120,6 @@ interface PendingFlow {
   tokenEndpoint: URL
   resource?: string
   client: OAuthClient
-  /** Which of the person's accounts this sign-in becomes (§13.3). */
-  accountId: string
   /** Whose connection this becomes (§4.1 rule 1). */
   personKey: string
 }
@@ -206,7 +203,7 @@ export class IntegrationOAuth {
   }
 
   /** Starts the acting person's sign-in, or returns the one they already have open for this integration and origin. */
-  async start(integration: Integration, options: IntegrationOAuthStartOptions, accountId: string = DEFAULT_INTEGRATION_ACCOUNT): Promise<IntegrationConnectStartResult> {
+  async start(integration: Integration, options: IntegrationOAuthStartOptions): Promise<IntegrationConnectStartResult> {
     const retired = retiredGoogleConnectorMessage(integration.url)
     if (retired) throw new Error(retired)
     if (integration.auth.kind !== 'oauth') throw new Error('This integration does not sign in with OAuth.')
@@ -215,9 +212,9 @@ export class IntegrationOAuth {
     const base = callbackBase(options.callbackBaseUrl)
     const startedFrom = base ?? ''
     for (const [state, flow] of this.flows) {
-      if (flow.integrationId !== integration.id || flow.personKey !== personKey || flow.accountId !== accountId) continue
+      if (flow.integrationId !== integration.id || flow.personKey !== personKey) continue
       if (flow.startedFrom === startedFrom) return waiting(flow)
-      // One flow per person, integration, and account: a start from another origin replaces it.
+      // One flow per person and integration: a start from another origin replaces it.
       this.flows.delete(state)
     }
     let metadata: OAuthMetadata
@@ -251,7 +248,6 @@ export class IntegrationOAuth {
       tokenEndpoint: metadata.tokenEndpoint,
       resource,
       client,
-      accountId,
       personKey,
     }
     this.flows.set(state, flow)
@@ -362,31 +358,18 @@ export class IntegrationOAuth {
    * minute left. Null when a refresh failed; a refused refresh marks the
    * connection `needs-sign-in`.
    */
-  refreshIfDue(integrationId: string, personKey: string, token: OAuthToken, accountId: string = DEFAULT_INTEGRATION_ACCOUNT): Promise<OAuthToken | null> {
+  refreshIfDue(integrationId: string, personKey: string, token: OAuthToken): Promise<OAuthToken | null> {
     if (!this.protocol.isRefreshDue(token)) return Promise.resolve(token)
     if (!token.refreshToken) {
-      this.record(integrationId, personKey, 'needs-sign-in', 'The sign-in expired. Sign in again.', accountId)
+      this.record(integrationId, personKey, 'needs-sign-in', 'The sign-in expired. Sign in again.')
       return Promise.resolve(null)
     }
-    const key = `${integrationId}\u0000${personKey}\u0000${accountId}`
+    const key = `${integrationId}\u0000${personKey}`
     const pending = this.refreshing.get(key)
     if (pending) return pending
-    const refreshed = this.refresh(integrationId, personKey, token, token.refreshToken, accountId).finally(() => this.refreshing.delete(key))
+    const refreshed = this.refresh(integrationId, personKey, token, token.refreshToken).finally(() => this.refreshing.delete(key))
     this.refreshing.set(key, refreshed)
     return refreshed
-  }
-
-  /**
-   * The account of an "Add another account" sign-in the person still has
-   * waiting on this integration, so a second click reuses it instead of a new
-   * account and a second flow (§13.3).
-   */
-  pendingAddedAccount(integrationId: string, personKey: string): string | undefined {
-    this.dropExpired()
-    for (const flow of this.flows.values()) {
-      if (flow.integrationId === integrationId && flow.personKey === personKey && flow.accountId !== DEFAULT_INTEGRATION_ACCOUNT) return flow.accountId
-    }
-    return undefined
   }
 
   /** Revokes a token at the server when its metadata names a revocation endpoint. Best effort: a failure is logged. */
@@ -400,7 +383,7 @@ export class IntegrationOAuth {
     }
     try {
       if (!(await this.acceptsToken(integration, token))) return
-      const status = await this.protocol.revoke(await this.metadata(integration), this.clientForToken(integration.id, token), token)
+      const status = await this.protocol.revoke(await this.metadata(integration), this.clientForToken(integration, token), token)
       if (status !== null) log.info('integration_token_revoked', { integrationId: integration.id, status })
     } catch (error) {
       log.warn('integration_token_revoke_failed', { integrationId: integration.id, error: errorText(error) })
@@ -464,11 +447,19 @@ export class IntegrationOAuth {
     return token.issuer === (await this.metadata(integration)).issuer
   }
 
-  /** The client that issued a token: the saved one when it is the same, else a public client by its ID. */
-  clientForToken(integrationId: string, token: OAuthToken): OAuthClient {
-    const saved = token.issuer ? this.deps.clients.client(integrationId, token.issuer) : null
+  /**
+   * The client that received a token, for its refresh, revocation, and upload:
+   * the saved one when it is the same, else Solus's app for this vendor when the
+   * token names it (that app is never saved, and its secret is in the build),
+   * else a public client by its ID.
+   */
+  clientForToken(integration: Integration, token: OAuthToken): OAuthClient {
+    const saved = token.issuer ? this.deps.clients.client(integration.id, token.issuer) : null
     if (saved && (!token.clientId || saved.clientId === token.clientId)) return saved
     if (!token.clientId) throw new Error('the token names no client')
+    const firstPartyId = new IntegrationSignIn(integration).firstParty
+    const firstParty = firstPartyId ? firstPartyOAuthClient(firstPartyId) : null
+    if (firstParty?.clientId === token.clientId) return firstParty
     return { clientId: token.clientId }
   }
 
@@ -509,20 +500,13 @@ export class IntegrationOAuth {
       const token = await this.protocol.exchange({ tokenEndpoint: flow.tokenEndpoint, client: flow.client, code, redirectUri: flow.redirectUri, verifier: flow.verifier, resource: flow.resource })
       token.issuer = flow.issuer
       const label = await identityLabel(integration, token.accessToken, this.fetch)
-      // A browser already signed in to one account can skip the chooser; one account never becomes two (§13.3).
-      const duplicate = label && this.deps.connections.accounts(integrationId, user).find((account) => account.accountId !== flow.accountId && account.label === label)
-      if (duplicate) {
-        // Not revoked: the token is the same person's grant to the same client as
-        // the connected account, and many servers revoke that whole grant.
-        return failed(400, 'Account already connected', `${label} is already connected to ${integration.name}. Sign in again and choose another account.`)
-      }
-      this.deps.vault.save(user, mcpCredentialRef(integration, flow.accountId), token)
+      this.deps.vault.save(user, mcpCredentialRef(integration), token)
       const connection = this.deps.connections.upsert(integrationId, user, {
         status: 'connected',
         label,
         info: label ? { displayName: label } : null,
         error: null,
-      }, flow.accountId)
+      })
       this.deps.events.connectionChanged(user, { integrationId, connection })
       this.deps.events.authFinished(user, { flowId, integrationId, outcome: 'connected' })
       log.info('integration_oauth_connected', { integrationId, flowId, personKey: user })
@@ -534,35 +518,35 @@ export class IntegrationOAuth {
     }
   }
 
-  private async refresh(integrationId: string, personKey: string, token: OAuthToken, refreshToken: string, accountId: string): Promise<OAuthToken | null> {
+  private async refresh(integrationId: string, personKey: string, token: OAuthToken, refreshToken: string): Promise<OAuthToken | null> {
     const integration = this.deps.integrations.get(integrationId, ANY_ORGANIZATION)
     if (!integration) return null
     try {
       const metadata = await this.metadata(integration)
       if (token.issuer !== metadata.issuer) {
-        this.record(integrationId, personKey, 'needs-sign-in', 'The sign-in server changed. Sign in again.', accountId)
+        this.record(integrationId, personKey, 'needs-sign-in', 'The sign-in server changed. Sign in again.')
         return null
       }
-      const refreshed = await this.protocol.refresh({ tokenEndpoint: metadata.tokenEndpoint, client: this.clientForToken(integrationId, token), refreshToken, resource: signInFor(integration).resource })
+      const refreshed = await this.protocol.refresh({ tokenEndpoint: metadata.tokenEndpoint, client: this.clientForToken(integration, token), refreshToken, resource: signInFor(integration).resource })
       refreshed.issuer = metadata.issuer
       try {
-        this.deps.vault.save(personKey, mcpCredentialRef(integration, accountId), refreshed)
+        this.deps.vault.save(personKey, mcpCredentialRef(integration), refreshed)
       } catch (error) {
         // A refresh cannot ask anyone; the token in hand still works for this call.
         log.warn('integration_token_persist_failed', { integrationId, error: errorText(error) })
       }
       log.info('integration_token_refreshed', { integrationId, personKey })
       // An earlier failed refresh said it tries again; this try worked.
-      if (this.deps.connections.get(integrationId, personKey, accountId)?.status === 'error') {
-        const connection = this.deps.connections.upsert(integrationId, personKey, { status: 'connected', error: null }, accountId)
+      if (this.deps.connections.get(integrationId, personKey)?.status === 'error') {
+        const connection = this.deps.connections.upsert(integrationId, personKey, { status: 'connected', error: null })
         this.deps.events.connectionChanged(personKey, { integrationId, connection })
       }
       return refreshed
     } catch (error) {
       log.warn('integration_token_refresh_failed', { integrationId, personKey, error: errorText(error) })
       // A refused grant needs the person; an unreachable server is tried again on the next call.
-      if (error instanceof OAuthGrantRefusedError) this.record(integrationId, personKey, 'needs-sign-in', 'The server ended the sign-in. Sign in again.', accountId)
-      else this.record(integrationId, personKey, 'error', 'Solus could not renew the sign-in. It tries again on the next call.', accountId)
+      if (error instanceof OAuthGrantRefusedError) this.record(integrationId, personKey, 'needs-sign-in', 'The server ended the sign-in. Sign in again.')
+      else this.record(integrationId, personKey, 'error', 'Solus could not renew the sign-in. It tries again on the next call.')
       return null
     }
   }
@@ -647,8 +631,8 @@ export class IntegrationOAuth {
     return client
   }
 
-  private record(integrationId: string, personKey: string, status: 'needs-sign-in' | 'error', error: string, accountId: string = DEFAULT_INTEGRATION_ACCOUNT): void {
-    const connection = this.deps.connections.upsert(integrationId, personKey, { status, error }, accountId)
+  private record(integrationId: string, personKey: string, status: 'needs-sign-in' | 'error', error: string): void {
+    const connection = this.deps.connections.upsert(integrationId, personKey, { status, error })
     this.deps.events.connectionChanged(personKey, { integrationId, connection })
   }
 }

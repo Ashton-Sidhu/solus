@@ -2,6 +2,7 @@ import { serverConnections } from '@solus/client-core/server-connections'
 import type { IpcContext } from '@solus/contracts/types'
 import { untrack } from 'svelte'
 import { assetUrlCache } from '../components/artifact/lib/asset-url'
+import { assetSignerFor } from './host-asset-signer'
 
 /** A file on a host that a client wants to show: a path or a stored asset. */
 export interface HostMediaRequest {
@@ -35,7 +36,7 @@ export async function resolveHostMediaUrl(request: HostMediaRequest): Promise<st
     name: request.name,
     download: request.download,
     origin: serverConnections.httpOriginFor(request.serverId),
-    api: serverConnections.apiFor(request.serverId),
+    api: await assetSignerFor(request.serverId, serverConnections.apiFor(request.serverId)),
     ctx: request.ctx,
     refresh: request.refresh,
   })

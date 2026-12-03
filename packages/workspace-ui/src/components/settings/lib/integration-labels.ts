@@ -1,7 +1,8 @@
 import { firstPartyClientById } from '@solus/contracts/first-party-clients'
-import { integrationUrlSchema, solusServerIdOf, type IntegrationConnection, type IntegrationProbeResult } from '@solus/contracts/integration-types'
+import { integrationSlug, integrationUrlSchema, solusServerIdOf, type IntegrationConnection, type IntegrationProbeResult } from '@solus/contracts/integration-types'
 import { IntegrationSignIn } from '@solus/contracts/integrations/integration-sign-in'
 import { commandValuesText } from '@solus/contracts/integrations/command-values'
+import { googleWorkspaceIcon } from '@solus/contracts/integrations/google-workspace'
 
 type UndeterminedReason = Extract<IntegrationProbeResult, { outcome: 'undetermined' }>['reason']
 
@@ -39,7 +40,7 @@ export function readyToolsText(count: number): string {
  * that runs a vendor's CLI has the steps of its setup in place of a sign-in
  * (`cli`, docs/plans/atlassian-cli-server.md §13).
  */
-export type ConnectStep = 'source' | 'address' | 'method' | 'adding' | 'command' | 'oauth-client' | 'cli' | 'sign-in' | 'tools'
+export type ConnectStep = 'source' | 'address' | 'method' | 'name' | 'adding' | 'command' | 'oauth-client' | 'cli' | 'sign-in' | 'tools'
 
 export interface IntegrationStatusText {
   text: string
@@ -181,7 +182,7 @@ export class IntegrationLabels extends IntegrationSignIn {
  * `bindings.mcp.cloudflare.com` to its service.
  */
 export function serverIconUrl(url: string): string {
-  return `https://integrations.sh/logo/${encodeURIComponent(URL.canParse(url) ? new URL(url).hostname : url)}`
+  return googleWorkspaceIcon(url) ?? `https://integrations.sh/logo/${encodeURIComponent(URL.canParse(url) ? new URL(url).hostname : url)}`
 }
 
 /**
@@ -192,4 +193,29 @@ export function monogramHue(name: string): number {
   let hash = 0
   for (const char of name.toLowerCase()) hash = (hash * 31 + char.codePointAt(0)!) >>> 0
   return hash % 360
+}
+
+/** The name and tool prefix a new server keeps, before the words the person adds: the catalog's name, or the first server's prefix at that address. */
+export interface ServerNameBase {
+  name: string
+  slug: string
+}
+
+/** The server's name, then the person's words when they give some: `Gmail`, `Gmail ashton1994`. */
+export function serverName(base: ServerNameBase, label: string): string {
+  return label.trim() ? `${base.name} ${label.trim()}` : base.name
+}
+
+/** The server's tool prefix, then the person's words when they give some: `gmail`, `gmail-ashton1994`. */
+export function serverSlug(base: ServerNameBase, label: string): string {
+  return integrationSlug(label.trim() ? `${base.slug} ${label}` : base.slug)
+}
+
+/** The words when the person gives none: none while the prefix is free, else `2`, then `3`, the first whose prefix no server here has. */
+export function defaultServerLabel(base: ServerNameBase, takenSlugs: readonly string[]): string {
+  const taken = new Set(takenSlugs)
+  if (!taken.has(serverSlug(base, ''))) return ''
+  for (let number = 2; ; number++) {
+    if (!taken.has(serverSlug(base, String(number)))) return String(number)
+  }
 }

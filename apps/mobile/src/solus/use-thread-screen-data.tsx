@@ -69,7 +69,8 @@ import { File } from "expo-file-system";
 import { KeyboardController } from "react-native-keyboard-controller";
 import { useNavigation } from "@react-navigation/native";
 import { CommandId, EnvironmentId, MessageId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
-import { AGENT_LABELS, isSessionBusyStatus, isSteerableStatus, requestExpiryText } from "@solus/contracts/types";
+import { AGENT_LABELS, isSessionBusyStatus, isSteerableStatus, requestExpiryText, type SessionStatus } from "@solus/contracts/types";
+import { queueAfterTurnPlaceholder } from "@solus-mobile/features/conversation/lib/turn-author";
 import { seatProviderSchema } from "@solus/contracts/seats";
 import { connectionNeededIn, sendsOrConnects } from "@solus/client-core/agent-connection";
 import { useHostMachine } from "./use-host-machine";
@@ -315,7 +316,10 @@ export function useThreadScreenData({
       : current.attachments.length + current.uploading + current.failedAttachments.length) +
       getComposerDraftSnapshot(composerKey).attachments.length;
   };
-  const question = meta.questions.find(q => !q.expired && !hasOwnCard(q));
+  const openQuestion = meta.questions.find(q => !q.expired && !hasOwnCard(q));
+  // Another person's question shows in a Solus panel: the reader cannot answer it, and the composer stays open to queue a message.
+  const waitingQuestion = openQuestion && controller.requestWaitsOn(openQuestion) ? openQuestion : undefined;
+  const question = waitingQuestion ? undefined : openQuestion;
   const isAsyncQuestion = question?.responseMode === "message";
   const takesAttachments = question ? questionTakesAttachments(question) : false;
   const pending = question
@@ -409,12 +413,15 @@ export function useThreadScreenData({
     }
   };
   const displayedPermission = meta.permissions.find((item) => !item.expired) ?? meta.permissions[0];
-  const projectedApproval = displayedPermission ? hostApprovalCard(displayedPermission) : null;
+  const permissionWaitsOn = displayedPermission ? controller.requestWaitsOn(displayedPermission) : null;
+  const projectedApproval = displayedPermission && !permissionWaitsOn ? hostApprovalCard(displayedPermission) : null;
   const approval = projectedApproval ? { ...projectedApproval.approval, createdAt: shell.updatedAt } : null;
   const respondToApproval = hostApprovalResponder(
     projectedApproval?.optionIds ?? new Map(),
     respondToPermission,
   );
+  const othersRunningTurn = (status: SessionStatus) =>
+    isSessionBusyStatus(status) ? controller.othersTurnAuthor : null;
   const fillOpeningHistory = meta.canFillOpeningHistory ? controller.fillOpeningHistory : undefined;
   const historyControls = useMemo(() => {
     const history = meta.history;
@@ -502,18 +509,20 @@ export function useThreadScreenData({
     onOpenConnectionEditor: () => navigation.navigate("SettingsEnvironments"),
     requestPanels:
       Boolean(displayedPermission && !approval) ||
+      waitingQuestion ||
       meta.pendingPlan ||
       meta.agentPlans.length > 0 ? (
         <RequestPanels
           store={store}
           meta={meta}
           showPermission={approval === null}
+          waitingQuestion={waitingQuestion}
           respondToPermission={respondToPermission}
           respondingPermissionId={respondingPermissionId}
         />
       ) : null,
     composerCards: <RequestCards store={store} meta={meta} draft={showingDraft} />,
-    privateInputActive: meta.questions.some(q => !q.expired && q.kind === "secret"),
+    privateInputActive: meta.questions.some(q => !q.expired && q.kind === "secret" && !controller.requestWaitsOn(q)),
     mayAnswerRequests: controller.mayApprove,
     activePendingApproval: approval,
     activePendingApprovals: approval ? [approval] : [],
@@ -571,10 +580,11 @@ export function useThreadScreenData({
       }
       if (
         (!draft.text.trim() && !draft.context?.records.length && !draft.attachments.length && !controller.attachments.length && !controller.uploading) ||
-        store.metaSnapshotOf().questions.some((question) => !question.expired)
+        store.metaSnapshotOf().questions.some((question) => !question.expired && !controller.requestWaitsOn(question))
       )
         return null;
-      const permission = store.metaSnapshotOf().permissions.find((item) => !item.expired);
+      // Another person's card does not take the composer's text: the message queues after their turn.
+      const permission = store.metaSnapshotOf().permissions.find((item) => !item.expired && !controller.requestWaitsOn(item));
       if (before) {
         if (permission && approval?.requestId !== permission.questionId) return null;
         const proceed = await confirmComposerDispatch(
@@ -601,7 +611,10 @@ export function useThreadScreenData({
         text: draft.text.trim(),
         context: draft.context,
         attachments: draft.attachments,
-        dispatchMode: hostComposerDelivery(store.metaSnapshotOf().status, followUpBehavior, action),
+        // The host queues a message during another person's turn (docs/plans/provider-terms-compliance.md decision 3).
+        dispatchMode: othersRunningTurn(store.metaSnapshotOf().status)
+          ? "queue"
+          : hostComposerDelivery(store.metaSnapshotOf().status, followUpBehavior, action),
       };
       const report = (error: unknown) => {
         if (isCurrent()) Alert.alert("Send failed", error instanceof Error ? error.message : String(error));
@@ -633,8 +646,9 @@ export function useThreadScreenData({
     selectedThreadQueueCount: meta.queue.entries.length,
     showToolCalls: showToolCalls,
     followUpBehavior,
-    canSteerActiveTurn: isSteerableStatus(meta.status) ||
-      (approval?.supportsFeedback === true && approval.responseCapability === "live"),
+    canSteerActiveTurn: !othersRunningTurn(meta.status) && (isSteerableStatus(meta.status) ||
+      (approval?.supportsFeedback === true && approval.responseCapability === "live")),
+    composerPlaceholder: queueAfterTurnPlaceholder(othersRunningTurn(meta.status)),
     onResumeQueue: meta.queue.held && controller.mayDrive
       ? () => controller.changeQueue({ kind: "resume" })
       : null,

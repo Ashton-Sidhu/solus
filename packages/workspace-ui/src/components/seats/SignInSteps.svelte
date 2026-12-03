@@ -10,6 +10,7 @@
   import type { SeatConnectStartResult } from "@solus/contracts/seats";
   import { ExternalLink as ExternalLinkIcon, LoaderCircle as SpinnerIcon } from "@lucide/svelte";
   import CopyButton from "../ui/CopyButton.svelte";
+  import DeviceCode from "../device-code/DeviceCode.svelte";
   import { Button } from "../ui/button";
   import { Input } from "../ui/input";
   import { signInCodeFlowOf, signInSteps, type SignInCodeFlow } from "@solus/client-core/sign-in-steps";
@@ -94,10 +95,7 @@
   <StepRail {steps}>
     {#snippet detail(step)}
       {#if step.state === "current" && verification && flow === "enter" && verification.userCode}
-        <div class="mt-2 flex items-center gap-2">
-          <code class="font-sans text-base font-semibold tracking-[0.2em] tabular-nums text-(--solus-text-primary)">{verification.userCode}</code>
-          <CopyButton text={verification.userCode} title="Copy the code" />
-        </div>
+        <div class="mt-2"><DeviceCode code={verification.userCode} /></div>
       {:else if step.state === "current" && verification && flow !== "enter" && !sent}
         <form class="mt-2 flex items-center gap-2" onsubmit={submit}>
           <Input

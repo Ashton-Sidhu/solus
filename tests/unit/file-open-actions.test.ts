@@ -83,7 +83,7 @@ mock.module('@solus/workspace-ui/lib/toasts', () => ({
 }))
 
 const { fileOpenRoute, openFileAction } = await import('@solus/workspace-ui/components/files/lib/file-open-actions')
-const { openWorkspaceAgentSession, openWorkspaceTerminal, workspaceOpenState } = await import('@solus/workspace-ui/lib/workspace-open')
+const { openWorkspaceAgentSession, openWorkspaceEditor, openWorkspaceTerminal, workspaceOpenState } = await import('@solus/workspace-ui/lib/workspace-open')
 const { remoteEditorLink, remoteSshCommandLine, savedEditorSshTarget } = await import('@solus/workspace-ui/lib/remote-editor-link')
 const target = {
   serverId: 'remote', cwd: '/work', path: 'src/app.ts',
@@ -333,4 +333,25 @@ test('desktop browsers can use the advertised SSH target and phone browsers keep
     if (original) Object.defineProperty(navigator, 'userAgent', original)
     else Reflect.deleteProperty(navigator, 'userAgent')
   }
+})
+
+// WHY: an SSH link names one folder, so a remote codebase opened only its
+// working folder. The desktop app runs the editor's command with all of them.
+test('several remote folders go to the editor command on the desktop; one folder keeps the SSH link', async () => {
+  const folders = ['/srv/solus', '/srv/solus-cloud']
+  expect(await openWorkspaceEditor({ serverId: 'remote', editorId: 'cursor', filePaths: folders, isFolder: true })).toBe(true)
+  expect(openWorkspaceTarget.mock.calls[0]?.[0]).toMatchObject({
+    location: { kind: 'remote', installationId: 'remote' },
+    action: { kind: 'editor', editorId: 'cursor', filePaths: folders },
+  })
+  expect(openExternal).not.toHaveBeenCalled()
+
+  expect(await openWorkspaceEditor({ serverId: 'remote', editorId: 'cursor', filePaths: ['/srv/solus'], isFolder: true })).toBe(true)
+  expect(openExternal.mock.calls).toEqual([['cursor://vscode-remote/ssh-remote+dev%40box.tail.ts.net/srv/solus?windowId=_blank']])
+
+  // Without its command on this device, the editor opens by link: the working folder only.
+  deviceEditors = [{ id: 'cursor', name: 'Cursor', isTerminal: false, binPath: null }]
+  expect(await openWorkspaceEditor({ serverId: 'remote', editorId: 'cursor', filePaths: folders, isFolder: true })).toBe(true)
+  expect(openExternal.mock.calls[1]).toEqual(['cursor://vscode-remote/ssh-remote+dev%40box.tail.ts.net/srv/solus?windowId=_blank'])
+  expect(openWorkspaceTarget).toHaveBeenCalledTimes(1)
 })

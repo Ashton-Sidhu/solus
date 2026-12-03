@@ -54,6 +54,15 @@ export interface AssetCreateUrlRequest {
   name?: string
 }
 
+/** A file uploaded to the session the call names: what its transcript shows, signed for anyone who may read that transcript. */
+export interface SessionAttachmentUrlRequest {
+  /** The host path the transcript names, in the session's upload folder. */
+  path: string
+  /** Suggested filename for a download or a video. */
+  name?: string
+  download?: boolean
+}
+
 export interface AssetCreateUrlResult {
   imageDimensions?: { width: number; height: number }
   relativeUrl: string
@@ -143,6 +152,7 @@ export const RPC_INVOKE_METHODS = [
   'decidePendingPlan',
   'answerSessionRequest',
   'releaseSessionRateLimit',
+  'sessionRequestRemind',
 
   // Permission / interaction
   'respondPermission',
@@ -173,6 +183,7 @@ export const RPC_INVOKE_METHODS = [
   'assetUpload',
   'assetCreateUrl',
   'assetFindUrl',
+  'sessionAttachmentUrl',
   'takeScreenshot',
   'pasteImage',
   'transcribeAudio',

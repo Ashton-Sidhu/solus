@@ -1,6 +1,6 @@
 import { cloudShareUrl, isGuestLinkResource, type ShareList, type ShareRole, type ShareSetRequest } from '@solus/contracts/sharing'
-import { SESSION_ACTION_LEAVES, type SessionActionLeaf } from '@solus/contracts/permissions'
-import { DEFAULT_LINK_ACTIONS, SHAREABLE_SESSION_ACTIONS, customRoleActions, type ShareableAction } from '@solus/contracts/shareable-actions'
+import type { SessionActionLeaf } from '@solus/contracts/permissions'
+import { DEFAULT_LINK_ACTIONS, LINK_ACTIONS, SHAREABLE_SESSION_ACTIONS, linkRoleActions, type ShareableAction } from '@solus/contracts/shareable-actions'
 import { parseUserKey, userKey, type User } from '@solus/contracts/user'
 import { memberByKey, type OrganizationPeople } from '../../users/lib/organization-people'
 
@@ -348,10 +348,10 @@ export interface CustomActionRow {
   isLocked: boolean
 }
 
-/** Every shareable leaf in table order, as the dialog draws it. */
+/** Every leaf a link can hold, in table order, as the dialog draws it. */
 export function customActionRows(actions: readonly SessionActionLeaf[]): CustomActionRow[] {
   const held = new Set(actions)
-  return SESSION_ACTION_LEAVES.map((leaf) => {
+  return LINK_ACTIONS.map((leaf) => {
     const row: ShareableAction = SHAREABLE_SESSION_ACTIONS[leaf]
     return { leaf, row, isOn: held.has(leaf), isLocked: !!row.locked }
   })
@@ -359,19 +359,18 @@ export function customActionRows(actions: readonly SessionActionLeaf[]): CustomA
 
 /**
  * The leaves after one row is turned on or off, held to the same rules the host
- * applies. Turning a row on turns on what it needs (Approve brings Prompt
- * directly), so no switch is ever stuck off; turning a row off turns off what
- * needed it.
+ * applies. Turning a row on turns on what it needs (Attach brings Suggest), so
+ * no switch is ever stuck off; turning a row off turns off what needed it.
  */
 export function toggledActions(actions: readonly SessionActionLeaf[], leaf: SessionActionLeaf, on: boolean): SessionActionLeaf[] {
-  if (!on) return customRoleActions(actions.filter((held) => held !== leaf))
+  if (!on) return linkRoleActions(actions.filter((held) => held !== leaf))
   const next = [...actions, leaf]
   const row: ShareableAction = SHAREABLE_SESSION_ACTIONS[leaf]
   // The first of what it needs is the narrower one: Attach brings Suggest, not Prompt.
   const needs = row.requiresAny ?? []
   const needed = needs[0]
   if (needed && !needs.some((other) => actions.includes(other))) next.push(needed)
-  return customRoleActions(next)
+  return linkRoleActions(next)
 }
 
 /** The link's lifetimes the dialog offers, with their words; null never expires. */
@@ -419,9 +418,7 @@ export function linkSettingsSummary(link: NonNullable<ShareList['link']>, now: n
  * height changes only when the role does.
  */
 export function presetLinkSummary(role: ShareRole, kind: ShareList['resource']['kind']): string {
-  if (role === 'editor') return kind === 'session'
-    ? 'Anyone with the link can do everything, approvals included. Their turns run on your login.'
-    : 'Anyone with the link can edit it.'
+  if (role === 'editor') return 'Anyone with the link can edit it.'
   if (role === 'commenter') return 'Anyone with the link can read it and comment.'
   return kind === 'session'
     ? 'Anyone with the link can watch the session and read its changes and files.'

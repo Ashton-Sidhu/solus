@@ -30,17 +30,12 @@ export interface MeasuredAnchor {
 export function measureAnchors(
   scrollContainer: HTMLElement | null,
   comments: PlanComment[],
-  externalThreadIds: string[] = [],
 ): MeasuredAnchor[] {
   if (!scrollContainer) return []
   const containerRect = scrollContainer.getBoundingClientRect()
   const measured: MeasuredAnchor[] = []
   for (const comment of comments) {
     const anchor = measureOne(scrollContainer, containerRect, comment.id, `mark[data-plan-comment="${comment.id}"]`)
-    if (anchor) measured.push(anchor)
-  }
-  for (const threadId of externalThreadIds) {
-    const anchor = measureOne(scrollContainer, containerRect, threadId, `[data-external-comment="${threadId}"]`)
     if (anchor) measured.push(anchor)
   }
   return measured

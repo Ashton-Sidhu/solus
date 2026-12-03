@@ -74,7 +74,6 @@ describe('host config', () => {
       'previewTunnelEnabled',
       'publicAddress',
       'reviewWarmingByProject',
-      'sessionCloudSync',
       'solusTools',
       'unfiledRecordingRetentionDays',
     ])
@@ -421,7 +420,6 @@ describe('the agent write policy', () => {
       'previewTunnelEnabled',
       'publicAddress',
       'reviewWarmingByProject',
-      'sessionCloudSync',
       'solusTools',
       'unfiledRecordingRetentionDays',
     ])

@@ -26,6 +26,8 @@ import type { HostRegistry } from './host-registry'
 
 /** How long a `/health` read for a host's identity may take. */
 const HEALTH_TIMEOUT_MS = 5_000
+/** Foreground lease heartbeat, matching web/desktop (`activity-lease.ts`). */
+const ACTIVITY_LEASE_HEARTBEAT_MS = 10_000
 
 /** The part of `WsTransport` this layer drives; tests pass a fake. */
 export interface HostTransport extends LinkTransport, Pick<WsTransport, 'onServerRequest' | 'frames' | 'hasUntriedSessionToken'> {
@@ -126,6 +128,8 @@ export class HostConnection {
       unreachableReason: readiness === 'unreachable' ? 'no-answer' : null,
       refusedReason: readiness === 'refused' ? this.link.refusedReason : null,
       lastSeenAt: this.link.lastSeenAt,
+      waitState: this.link.waitState,
+      waitPhase: this.link.waitPhase,
       attempt: this.link.attempt,
       sessionGeneration: this.link.sessionGeneration,
     }
@@ -152,6 +156,7 @@ export class HostConnections {
   readonly pairingsChanged = new Listeners()
   pairingsRevision = (): number => this.pairingsRevisionValue
   private hiddenAt: number | null = null
+  private activityLeaseTimer: ReturnType<typeof setInterval> | null = null
   /** Introduces the hosts this phone owns to each other (docs/plans/host-reach.md §4). */
   private readonly introducer = new HostIntroducer(() => this.ownedHosts())
 
@@ -220,6 +225,10 @@ export class HostConnections {
         connection.syncState()
         if (outcome.kind === 'accepted') {
           connection.notifyAccepted()
+          if (this.inForeground) {
+            this.ensureActivityLease()
+            void connection.api.activityLease?.(true)?.catch(() => {})
+          }
           this.introducer.run()
           connection.pairings?.refresh()
         }
@@ -490,6 +499,8 @@ export class HostConnections {
   /** The app left the foreground. */
   suspend(now: number): void {
     this.hiddenAt = now
+    this.stopActivityLease()
+    this.sendActivityLeases(false)
   }
 
   /** The app returned. A long suspension is a resume: the socket did not
@@ -497,7 +508,30 @@ export class HostConnections {
   resume(now: number): void {
     const suspendedMs = this.hiddenAt === null ? 0 : now - this.hiddenAt
     this.hiddenAt = null
+    this.ensureActivityLease()
+    this.sendActivityLeases(true)
     this.wake(classifyVisibilityReturn(suspendedMs))
+  }
+
+  private ensureActivityLease(): void {
+    if (this.activityLeaseTimer !== null || !this.inForeground || this.connections.size === 0) return
+    const timer = setInterval(() => this.sendActivityLeases(true), ACTIVITY_LEASE_HEARTBEAT_MS)
+    // SAFETY: Node timers expose `unref()` while browser/Hermes numeric timer handles do not.
+    if (timer && 'unref' in Object(timer)) (timer as { unref?: () => void }).unref?.()
+    this.activityLeaseTimer = timer
+  }
+
+  private stopActivityLease(): void {
+    if (this.activityLeaseTimer === null) return
+    clearInterval(this.activityLeaseTimer)
+    this.activityLeaseTimer = null
+  }
+
+  private sendActivityLeases(foreground: boolean): void {
+    for (const connection of this.connections.values()) {
+      if (connection.link.readiness !== 'ready') continue
+      void connection.api.activityLease?.(foreground)?.catch(() => {})
+    }
   }
 
   wake(signal: WakeSignal): void {
@@ -518,6 +552,7 @@ export class HostConnections {
   }
 
   disposeAll(): void {
+    this.stopActivityLease()
     for (const hostId of Array.from(this.connections.keys())) this.dispose(hostId)
   }
 

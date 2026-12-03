@@ -1,16 +1,230 @@
 <script lang="ts">
-  /** Settings → Solus Cloud: the host chosen in the page's host picker and Solus
-   *  Cloud — its registration, its link to the internet, and where it stands in
-   *  each organization. The nav shows the page only to a signed-in person; a link
-   *  that opens it signed out sends the person to Account & sync to sign in. */
+  /** Settings → Solus Cloud: the unified place for Solus Cloud hosts, the selected
+   *  host's cloud link, your organization, and policies. Sub-tabs switch cleanly
+   *  between Cloud, Organization, and Policy while keeping deep links working. */
+  import { onMount } from "svelte";
+  import { Plus, X } from "@lucide/svelte";
+  import { accountStore, getWorkspaceContext, managedHostsStore, serversStore, uplinkStore } from "../../contexts";
+  import AddCloudMachine from "../fleet/AddCloudMachine.svelte";
+  import CloudMachineActions from "../fleet/CloudMachineActions.svelte";
+  import { activeCloudHostStartSteps } from "../onboarding/lib/cloud-compute";
+  import { managedHostStateLabel } from "../servers/lib/managed-host";
+  import { settingsSection } from "../settings/lib/settings-section-loaders";
+  import { wordsMatch } from "../settings/lib/settings-search";
+  import { organizationSearchWords, policySearchWords, solusCloudSearchWords } from "../settings/lib/settings-search-data";
+  import SettingsRow from "../settings/SettingsRow.svelte";
+  import SettingsSection from "../settings/SettingsSection.svelte";
+  import SettingsSectionSkeleton from "../settings/SettingsSectionSkeleton.svelte";
+  import StepRail from "../steps/StepRail.svelte";
+  import { Button } from "../ui/button";
+  import * as Tabs from "../ui/tabs";
+  import * as Tooltip from "../ui/tooltip";
+  import { connectionsNav } from "./connections-nav.svelte";
   import UplinkSection from "./UplinkSection.svelte";
-  import OrganizationsSection from "./OrganizationsSection.svelte";
 
-  let { serverId }: { serverId: string } = $props();
+  type CloudSection = "cloud" | "organization" | "policy";
+
+  let {
+    section = "cloud",
+    serverId = null,
+    searchQuery = "",
+  }: {
+    section?: CloudSection;
+    serverId?: string | null;
+    searchQuery?: string;
+  } = $props();
+
+  const workspace = getWorkspaceContext();
+  const account = $derived(accountStore.state);
+  const isSignedIn = $derived(accountStore.isSignedIn);
+  const isSigningIn = $derived(account.kind === "signing-in");
+  let signInFailed = $state(false);
+  const isHostRegistered = $derived(serverId ? uplinkStore.statusFor(serverId)?.registration?.registered === true : false);
+  const activeSection = $derived.by((): CloudSection => {
+    const requested: CloudSection = section === "organization" && !isSignedIn ? "cloud" : section;
+    if (!searchQuery) return requested;
+    if (requested === "cloud" && !wordsMatch(searchQuery, solusCloudSearchWords)) {
+      if (isSignedIn && wordsMatch(searchQuery, organizationSearchWords)) return "organization";
+      if (wordsMatch(searchQuery, policySearchWords)) return "policy";
+    }
+    return requested;
+  });
+  const cloudHosts = $derived(serversStore.servers.filter((server) => server.uplink?.kind === "cloud"));
+  let isCreatingCloudHost = $state(false);
+  const showsCreateForm = $derived(isCreatingCloudHost || (isSignedIn && cloudHosts.length === 0));
+
+  onMount(() => {
+    if (serverId) void uplinkStore.refresh(serverId);
+    if (isSignedIn) {
+      void managedHostsStore.loadCatalog();
+      void serversStore.refreshDirectory();
+    }
+  });
+
+  async function signIn() {
+    signInFailed = false;
+    const ended = await accountStore.signIn();
+    if (ended === "approved") {
+      await Promise.all([managedHostsStore.loadCatalog(), serversStore.refreshDirectory()]);
+    } else if (ended === "error") {
+      signInFailed = true;
+    }
+  }
+
+  function selectSection(next: string) {
+    if (next === "cloud" || next === "organization" || next === "policy") {
+      workspace.selectSettingsTab(next);
+    }
+  }
+
+  function openHost(hostId: string) {
+    workspace.selectSettingsTab("api-access");
+    connectionsNav.open(hostId);
+  }
+
+  function handleCreated() {
+    isCreatingCloudHost = false;
+  }
+
+  function hostStatus(host: (typeof cloudHosts)[number]): string {
+    return managedHostStateLabel(host.uplink) ?? serversStore.readinessLabelFor(host.id);
+  }
+
+  function startStepsFor(host: (typeof cloudHosts)[number]) {
+    const busyAction = managedHostsStore.busy?.serverId === host.id ? managedHostsStore.busy.action : null;
+    return activeCloudHostStartSteps({
+      host,
+      isCreating: false,
+      isStarting: busyAction === "start" || managedHostsStore.startingServerId === host.id,
+      wasCreated: managedHostsStore.createdServerId === host.id,
+      hasError: managedHostsStore.busy === null && !!managedHostsStore.error,
+      connectLabel: "Connect this device",
+    });
+  }
 </script>
 
-<UplinkSection {serverId} />
+{#snippet loading()}
+  <div role="status" aria-label="Loading settings section" class="animate-in fade-in fill-mode-backwards duration-200 delay-150">
+    <SettingsSectionSkeleton />
+  </div>
+{/snippet}
 
-<!-- Where this host stands in each organization, and its Insights choice
-     (organization-scope §6.1). The page is keyed by host, so another host is read afresh. -->
-<OrganizationsSection {serverId} />
+{#snippet loadError()}
+  <p role="alert" class="text-workspace-chrome text-muted-foreground">Could not load this section. Reload Solus and try again.</p>
+{/snippet}
+
+<Tabs.Root value={activeSection} onValueChange={selectSection}>
+  <Tabs.List variant="line" class="w-full justify-start gap-5 border-b border-border p-0 group-data-horizontal/tabs:h-auto">
+    <Tabs.Trigger value="cloud" class="h-auto flex-none rounded-none px-0 pt-0 pb-2.5 text-workspace-chrome group-data-[orientation=horizontal]/tabs:after:bottom-[-1px] group-data-[orientation=horizontal]/tabs:after:h-px data-active:text-foreground">Cloud</Tabs.Trigger>
+    {#if isSignedIn}
+      <Tabs.Trigger value="organization" class="h-auto flex-none rounded-none px-0 pt-0 pb-2.5 text-workspace-chrome group-data-[orientation=horizontal]/tabs:after:bottom-[-1px] group-data-[orientation=horizontal]/tabs:after:h-px data-active:text-foreground">Organization</Tabs.Trigger>
+    {/if}
+    <Tabs.Trigger value="policy" class="h-auto flex-none rounded-none px-0 pt-0 pb-2.5 text-workspace-chrome group-data-[orientation=horizontal]/tabs:after:bottom-[-1px] group-data-[orientation=horizontal]/tabs:after:h-px data-active:text-foreground">Policy</Tabs.Trigger>
+  </Tabs.List>
+
+  <Tabs.Content value="cloud" class="mt-5 flex flex-col gap-5">
+    {#if !isSignedIn && !isHostRegistered}
+      <SettingsSection>
+        <SettingsRow
+          label={account.kind === "unavailable" ? "Account unavailable" : "Sign in to Solus Cloud"}
+          description={account.kind === "unavailable"
+            ? "The system keychain is unavailable, so an account cannot be stored on this computer."
+            : accountStore.isAvailable
+              ? "Create cloud hosts, connect your machines across devices, manage organizations, and sync policies."
+              : "Open Solus from your Solus Cloud account, or use the desktop app, to sign in."}
+        >
+          {#snippet control()}
+            {#if accountStore.isAvailable && account.kind !== "unavailable"}
+              <Button variant="outline" size="sm" class="pointer-coarse:min-h-11" disabled={isSigningIn} onclick={() => void signIn()}>
+                {isSigningIn ? "Waiting for the browser…" : "Sign in"}
+              </Button>
+            {/if}
+          {/snippet}
+        </SettingsRow>
+        {#if signInFailed}
+          <p class="px-4 pb-3 text-chrome-dense text-(--solus-status-error)" role="alert">Solus could not sign you in. Try again.</p>
+        {/if}
+      </SettingsSection>
+    {:else}
+      {#if isSignedIn}
+        <SettingsSection label="Cloud hosts" description="Managed Linux machines that Solus runs for your organization.">
+          {#snippet action()}
+            {#if cloudHosts.length > 0}
+              <Tooltip.Root>
+                <Tooltip.Trigger>
+                  {#snippet child({ props })}
+                    <Button
+                      {...props}
+                      variant={isCreatingCloudHost ? "ghost" : "outline"}
+                      size="icon-sm"
+                      class="pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+                      aria-label={isCreatingCloudHost ? "Cancel new cloud host" : "New cloud host"}
+                      onclick={() => (isCreatingCloudHost = !isCreatingCloudHost)}
+                    >
+                      {#if isCreatingCloudHost}<X size={14} />{:else}<Plus size={14} />{/if}
+                    </Button>
+                  {/snippet}
+                </Tooltip.Trigger>
+                <Tooltip.Content value={isCreatingCloudHost ? "Cancel" : "New cloud host"} />
+              </Tooltip.Root>
+            {/if}
+          {/snippet}
+
+          {#each cloudHosts as host (host.id)}
+            {@const hostStartSteps = startStepsFor(host)}
+            <SettingsRow label={host.label} description={hostStatus(host)} bodyVisible={!!hostStartSteps}>
+              {#snippet control()}
+                <CloudMachineActions
+                  serverId={host.id}
+                  label={host.label}
+                  hasManagedCompute={host.uplink?.hasManagedCompute === true}
+                  managedState={host.uplink?.managedState}
+                  onOpen={() => openHost(host.id)}
+                />
+              {/snippet}
+              {#snippet body()}
+                {#if hostStartSteps}
+                  <StepRail steps={hostStartSteps} />
+                {/if}
+              {/snippet}
+            </SettingsRow>
+          {/each}
+
+          {#if showsCreateForm}
+            <div class="px-4 py-4">
+              <AddCloudMachine autofocusName={isCreatingCloudHost} onCreated={handleCreated} />
+            </div>
+          {/if}
+        </SettingsSection>
+      {/if}
+
+      {#if serverId}
+        {#key serverId}
+          <UplinkSection {serverId} />
+        {/key}
+      {/if}
+    {/if}
+  </Tabs.Content>
+
+  {#if isSignedIn}
+    <Tabs.Content value="organization" class="mt-5 flex flex-col gap-5">
+      {#await settingsSection("organization")}
+        {@render loading()}
+      {:then { default: SettingsTabOrganization }}
+        <SettingsTabOrganization {searchQuery} />
+      {:catch}
+        {@render loadError()}
+      {/await}
+    </Tabs.Content>
+  {/if}
+
+  <Tabs.Content value="policy" class="mt-5 flex flex-col gap-5">
+    {#await settingsSection("policy")}
+      {@render loading()}
+    {:then { default: PolicyPage }}
+      <PolicyPage {searchQuery} {serverId} />
+    {:catch}
+      {@render loadError()}
+    {/await}
+  </Tabs.Content>
+</Tabs.Root>

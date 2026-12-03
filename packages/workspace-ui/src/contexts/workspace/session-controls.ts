@@ -83,6 +83,21 @@ export class SessionControls {
     return true
   }
 
+  /**
+   * A teammate waits on a card that only its turn's author can answer: tell the
+   * author. The host records one notice for each card and teammate. False when
+   * the card is gone; an error goes to a toast.
+   */
+  async remindTurnAuthor(tabId: string, questionId: string): Promise<boolean> {
+    const ctx = this.workspace.ctxFor(tabId)
+    try {
+      return await this.workspace.apiFor(tabId).sessionRequestRemind(ctx.session.sessionId, questionId)
+    } catch (error) {
+      toasts.error(error instanceof Error ? error.message : 'Solus could not send the reminder')
+      return false
+    }
+  }
+
   async respondQuestion(tabId: string, questionId: string, answers: Record<string, string>): Promise<boolean> {
     const ctx = this.workspace.ctxFor(tabId)
     let answered: boolean

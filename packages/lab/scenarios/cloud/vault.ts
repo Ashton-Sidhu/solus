@@ -26,7 +26,8 @@ import { cookieOf, LAB_PROVIDER_CLIENT } from '../../src/local-cloud'
  * cloud's provider fixture in place of GitHub), reaches her host's GitHub reads. When
  * the account removes the host, the host keeps nothing for her. A token that is not a
  * person's delegated token (the hosts token the host worker sends) reads no provider
- * and no TypeSafe ref.
+ * and no TypeSafe ref. The vault takes no agent login: Claude Code, Codex, and
+ * Antigravity sign in on each machine.
  */
 
 const GITHUB: CredentialRef = { kind: 'provider', provider: 'github' }
@@ -83,7 +84,7 @@ export default cloudModeScenario('vault: signed in means the account', async (ct
 
   ctx.step('alice\'s MCP server is in her profile; no key for it is in her vault')
   const mcp = await profileMcpServer(ctx, alice)
-  const mcpRef: CredentialRef = { kind: 'mcp', serverUrl: mcp.url }
+  const mcpRef: CredentialRef = { kind: 'mcp', slug: mcp.slug, serverUrl: mcp.url }
   deferVaultRemoval(ctx, alice, 'the MCP key leaves alice\'s vault', mcpRef)
   deferVaultRemoval(ctx, alice, 'the TypeSafe key leaves alice\'s vault', TYPESAFE)
   ctx.check('her vault holds no key for the server and no TypeSafe key before the link', !holds(await vaultOf(ctx, alice), (ref) => (ref.kind === 'mcp' && ref.serverUrl === mcp.url) || ref.kind === 'typesafe'))
@@ -160,6 +161,15 @@ export default cloudModeScenario('vault: signed in means the account', async (ct
     })
     ctx.check(`the executor route refuses the hosts token for ${ref.kind}`, response.status === 401, String(response.status))
   }
+
+  // A provider subscription login stays on the machine where the person signed in
+  // (docs/plans/provider-terms-compliance.md §3.5): the vault takes no agent login.
+  ctx.step('the vault keeps no agent login')
+  ctx.check('her vault has no agent login', (await vaultOf(ctx, alice)).every((connection) => ['provider', 'mcp', 'typesafe'].includes(connection.ref.kind)))
+  const seatSave = await accountApi(ctx.stack, alice, VAULT_PATH, { method: 'PUT', body: { ref: { kind: 'seat', provider: 'claude-code' }, key: '{}' } })
+  ctx.check('the vault refuses a seat ref', seatSave.status >= 400 && seatSave.status < 500, String(seatSave.status))
+  const seatRoute = await fetch(new URL('/v1/vault/seats', ctx.stack.origin), { headers: { authorization: 'Bearer lab-hosts-token' } })
+  ctx.check('Solus Cloud serves no seat route to the host worker', !seatRoute.ok, String(seatRoute.status))
 
   ctx.step('the account removes host A; after its restart it keeps nothing for alice')
   ownerA.close()

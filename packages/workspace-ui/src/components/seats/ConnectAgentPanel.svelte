@@ -9,7 +9,6 @@
    */
   import type { SeatProvider } from "@solus/contracts/seats";
   import { seatsStore } from "../../contexts/seats/seats.store.svelte";
-  import { cloudAgentSeatsStore as cloudSeats, usesCloudAgentSeats } from "../../contexts/seats/cloud-agent-seats.store.svelte";
   import ProviderMark from "../ui/ProviderMark.svelte";
   import { providerMark } from "../insights/lib/provider";
   import { connectPanelCopy } from "./lib/seat-copy";
@@ -27,13 +26,12 @@
   let { serverId, provider, agentLabel, modelLabels }: Props = $props();
 
   const copy = $derived(connectPanelCopy(provider, agentLabel, modelLabels));
-  const cloud = $derived(usesCloudAgentSeats(serverId));
-  const error = $derived(cloud ? cloudSeats.error : seatsStore.verificationFor(serverId, provider) ? undefined : seatsStore.errorFor(serverId, provider));
+  const error = $derived(seatsStore.verificationFor(serverId, provider) ? undefined : seatsStore.errorFor(serverId, provider));
   let panel: HTMLElement | null = $state(null);
 
   // The connect flow reads the seat's state: where a sign-in stands, and its code steps.
   $effect(() => {
-    if (!cloud) void seatsStore.refreshFor(serverId);
+    void seatsStore.refreshFor(serverId);
   });
 
   function controls(): HTMLElement[] {

@@ -127,6 +127,7 @@ const nativeApi: NativeSolusAPI = {
   uplinkCreateManagedHost: (organizationId: string, options: { label?: string; spec?: ManagedHostSpecRequest }) => ipcRenderer.invoke('solus:uplink-create-managed-host', organizationId, options),
   uplinkReadAccount: () => ipcRenderer.invoke('solus:uplink-read-account'),
   uplinkRemoveHost: (hostId: string) => ipcRenderer.invoke('solus:uplink-remove-host', hostId),
+  uplinkRenameHost: (hostId: string, label: string) => ipcRenderer.invoke('solus:uplink-rename-host', hostId, label),
   accountSettingsGet: () => ipcRenderer.invoke('solus:account-settings-get'),
   accountSettingsPatch: (request: AccountSettingsPatchRequest) => ipcRenderer.invoke('solus:account-settings-patch', request),
   accountSettingsDelete: () => ipcRenderer.invoke('solus:account-settings-delete'),

@@ -5,10 +5,6 @@
   import { Button } from "../ui/button";
   import { PAGE_PILL_ICON_BTN } from "../../lib/page-chrome";
   import DocumentShell from "../document-shell/DocumentShell.svelte";
-  import { googleQuoteRange } from "../work/lib/google-comment-quote";
-  import { ExternalCommentHighlights, updateExternalCommentHighlights, externalCommentRange } from "../work/lib/external-comment-highlights";
-  import { formatExternalThreadsForAgent, localCommentsForDisplay } from "../work/lib/external-comments-view";
-  import type { DocCommentThread } from "@solus/contracts/work-comments";
   import { uuid } from "@solus/contracts/uuid";
   import WorkHeaderActions from "../work/WorkHeaderActions.svelte";
   import type { WorkExportFormat, WorkExportRequest } from "../work/lib/work-export";
@@ -131,7 +127,6 @@
   // The threads' own visibility. Its toggle lives in the header, because the
   // count is one of the few things the design keeps on screen at every width.
   let railOpen = $state(true);
-  const mirroredReadOnly = $derived(workId ? session.worksStore.get(workId)?.mirroredDoc?.provider === "gdrive" : false);
   // A viewer or a commenter on the share list (docs/plans/multiplayer-sharing.md
   // §3.4) reads; the host would refuse the save anyway, so the editor says so
   // before a keystroke. A commenter still comments and reviews.
@@ -140,53 +135,10 @@
     const serverId = session.worksStore.hostFor(workId);
     return serverId ? sharesStore.listFor(serverId, { kind: "work", id: workId })?.callerRole ?? null : null;
   });
-  const viewerReadOnly = $derived(callerRole === "viewer" || callerRole === "commenter");
-  const readOnly = $derived(mirroredReadOnly || viewerReadOnly);
-  const readOnlyReason = $derived(
-    mirroredReadOnly
-      ? "Edit in Google Docs, then Pull latest. Comments remain available."
-      : callerRole === "commenter"
-        ? "Shared with you to comment and review."
-        : "Shared with you to view.",
-  );
-  const hasExternalDoc = $derived(workId ? !!session.worksStore.get(workId)?.mirroredDoc : false);
-  const externalSnapshot = $derived(workId && hasExternalDoc ? session.worksStore.externalComments.stateFor(workId) : undefined);
-  // Deleted threads are the provider's own tombstones; nothing reads them here.
-  const externalThreads = $derived(externalSnapshot?.threads.filter(thread => !thread.deleted) ?? []);
-
-  $effect(() => {
-    if (workId && hasExternalDoc) return session.worksStore.externalComments.watch(workId);
-  });
-
-  $effect(() => {
-    if (tiptapEditor && !tiptapEditor.isDestroyed) updateExternalCommentHighlights(tiptapEditor, externalSnapshot, workId);
-  });
-
-  function locateExternalQuote(quote: string, threadId: string): boolean {
-    if (!tiptapEditor || tiptapEditor.isDestroyed) return false;
-    const range = externalCommentRange(tiptapEditor, threadId) ?? googleQuoteRange(tiptapEditor.state.doc, quote);
-    if (!range) return false;
-    tiptapEditor.chain().focus().setTextSelection(range).scrollIntoView().run();
-    return true;
-  }
-
-  async function askPrivately(thread: DocCommentThread) {
-    if (!workId || !workspace) return;
-    const id = workId;
-    const comment: PlanComment = { id: uuid(), externalThreadId: thread.id, selectedText: thread.quote, comment: `Review this external comment privately: ${thread.text}` };
-    await session.worksStore.addAnnotationComment(id, comment);
-    await workspace.openChatForWork(id, 'new');
-    if (!workspace.leadingInput.text) workspace.leadingInput.text = `Please review local comment ${comment.id} on work ${id}. Keep the discussion in Solus. Do not post to the external document.`;
-    requestInputFocus();
-  }
-
-  const localComments = $derived(workId ? session.worksStore.annotationComments(workId) : []);
-  // Only these threads are highlighted: the comment layer shows exactly the
-  // set it is given, so a thread folded into its external one has none.
-  const comments = $derived(localCommentsForDisplay(localComments, externalSnapshot));
-  // The count is the whole surface, which holds both kinds of thread: the
-  // header reads it, and the send bar sends exactly what it counts.
-  const openThreadCount = $derived(openThreads(comments).length + externalThreads.filter(thread => !thread.resolved).length);
+  const readOnly = $derived(callerRole === "viewer" || callerRole === "commenter");
+  const readOnlyReason = $derived(callerRole === "commenter" ? "Shared with you to comment and review." : "Shared with you to view.");
+  const comments = $derived(workId ? session.worksStore.annotationComments(workId) : []);
+  const openThreadCount = $derived(openThreads(comments).length);
   // Published by the comment layer, read by the outline's per-section counts.
   let threadAnchors = $state<{ id: string; pos: number }[]>([]);
   // Load the threads whenever the open work changes, and re-read them while it
@@ -258,12 +210,8 @@
   async function sendCommentsToAgent() {
     if (!workId || !workspace) return;
     const unresolved = openThreads(comments);
-    // The rail holds both kinds of thread, so the button sends both. The
-    // external ones travel as context the agent may not answer upstream.
-    const external = externalSnapshot ? formatExternalThreadsForAgent(externalSnapshot.threads, externalSnapshot.provider) : "";
-    if (unresolved.length === 0 && !external) return;
-    const body = unresolved.length > 0 ? formatInlineComments(unresolved) : "There are no open Solus comments.";
-    const msg = `Please address these comments on "${doc.title}" (work_id: ${workId}):\n${body}${external}`;
+    if (unresolved.length === 0) return;
+    const msg = `Please address these comments on "${doc.title}" (work_id: ${workId}):\n${formatInlineComments(unresolved)}`;
 
     const sent = await workspace.sendMessageToNewWorkSession(workId, msg);
     if (!sent) return;
@@ -381,10 +329,6 @@
     {/snippet}
     {#if workId}
       <CommentLayer
-        externalWorkId={hasExternalDoc ? workId : undefined}
-        externalThreads={hasExternalDoc ? externalThreads : []}
-        onAskExternalPrivately={workspace ? askPrivately : undefined}
-        onLocateExternalQuote={locateExternalQuote}
         bind:this={commentLayer}
         editor={tiptapEditor}
         railFolded={folded}
@@ -401,7 +345,7 @@
         bind:canComment
         bind:railOpen
         bind:threadAnchors
-        footer={workspace && !viewerReadOnly ? sendBar : undefined}
+        footer={workspace && !readOnly ? sendBar : undefined}
       />
     {/if}
   {/snippet}

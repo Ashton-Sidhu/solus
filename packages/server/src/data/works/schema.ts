@@ -44,7 +44,7 @@ export const works = defineTable('works', {
   comment_position: integer({ notNull: true, default: 0 }),
   /** `WorkExternalComments` JSON: the linked document's threads and the
    *  operations sent to it (plans/029 §5.2). Never read by a list or a work
-   *  row projection; `loadWorkAnnotations` and `work-comments.ts` read it. */
+   *  row projection; `loadWorkAnnotations` reads it. */
   external_comments: json(),
   /** Advanced by every write of `external_comments`; a refresh that read an older state is refused. */
   external_comments_version: integer({ notNull: true, default: 0 }),

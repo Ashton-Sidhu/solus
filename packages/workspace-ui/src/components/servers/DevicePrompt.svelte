@@ -5,7 +5,7 @@
    *  already — the Open action is the fallback for when it wasn't, or landed
    *  behind another window. */
   import { ExternalLink as ArrowSquareOutIcon, LoaderCircle as CircleNotchIcon } from "@lucide/svelte";
-  import CopyButton from "../ui/CopyButton.svelte";
+  import DeviceCode from "../device-code/DeviceCode.svelte";
   import { Button } from "../ui/button";
   import { Input } from "../ui/input";
   import StepRail from "../steps/StepRail.svelte";
@@ -61,10 +61,7 @@
     <StepRail {steps}>
       {#snippet detail(_step, index)}
         {#if index === 1 && code}
-          <div class="mt-2 flex items-center gap-2">
-            <code class="font-sans text-sm font-medium tracking-wider tabular-nums text-(--solus-text-primary)">{code}</code>
-            <CopyButton text={code} />
-          </div>
+          <div class="mt-2"><DeviceCode {code} /></div>
         {:else if index === 1 && requiresCodeInput && submitState === "sent"}
           <span class="mt-2 flex items-center gap-2 text-xs text-(--muted-foreground)" role="status">
             <CircleNotchIcon size={12} class="shrink-0 animate-spin text-(--solus-accent)" />

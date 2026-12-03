@@ -1,7 +1,7 @@
 <script lang="ts">
   import { DEFAULT_PERSONAL_SETTINGS } from "@solus/contracts/settings";
   import { requestInputFocus } from "../../lib/inputFocus";
-  import { getSettingsContext } from "../../contexts";
+  import { getAgentContext, getSettingsContext } from "../../contexts";
   import { getClientShellContext } from "../../contexts/app/client-shell.svelte";
   import * as DropdownMenu from "../ui/dropdown-menu";
   import {
@@ -9,10 +9,12 @@
     isDefaultPanelHiddenItems,
     isPanelItemShown,
     shownRowCount,
+    usageProviderItemId,
     withPanelItemShown,
     type PanelMenuAnchor,
     type ProjectPanelItemId,
   } from "./lib/panel-items";
+  import { usageProviderChoices } from "./lib/usage-meters";
 
   /** The choice of what the project panel shows: the panel's own menu and the
    *  Settings row open this one. A change applies at once. */
@@ -32,6 +34,11 @@
   const settings = getSettingsContext();
   const sections = projectPanelSections(getClientShellContext().supportsNativeSettings);
   const hidden = $derived(settings.projectPanelHiddenItems);
+  const agent = getAgentContext();
+  const usageProviders = $derived(usageProviderChoices(agent.agents));
+  const shownUsageProviders = $derived(
+    usageProviders.filter((provider) => isPanelItemShown(hidden, usageProviderItemId(provider.id))).length,
+  );
 </script>
 
 {#snippet checkbox(id: ProjectPanelItemId, label: string, disabled: boolean)}
@@ -83,7 +90,29 @@
             {@render checkbox(section.id, `Show ${section.label}`, false)}
             <DropdownMenu.Separator />
             {#each section.rows as row (row.id)}
-              {@render checkbox(row.id, row.label, !sectionShown)}
+              {#if row.id === "environment.usage" && usageProviders.length > 0}
+                <!-- Usage shows one meter per provider; each can hide on its own. -->
+                {@const usageShown = sectionShown && isPanelItemShown(hidden, row.id)}
+                <DropdownMenu.Sub>
+                  <DropdownMenu.SubTrigger disabled={!sectionShown}>
+                    <span class="min-w-0 flex-1 truncate">{row.label}</span>
+                    <span class="shrink-0 tabular-nums text-(--solus-text-tertiary)">
+                      {usageShown
+                        ? `${shownUsageProviders} of ${usageProviders.length}`
+                        : "Hidden"}
+                    </span>
+                  </DropdownMenu.SubTrigger>
+                  <DropdownMenu.SubContent class="w-[min(16rem,calc(100vw-2rem))]">
+                    {@render checkbox(row.id, `Show ${row.label}`, !sectionShown)}
+                    <DropdownMenu.Separator />
+                    {#each usageProviders as provider (provider.id)}
+                      {@render checkbox(usageProviderItemId(provider.id), provider.label, !usageShown)}
+                    {/each}
+                  </DropdownMenu.SubContent>
+                </DropdownMenu.Sub>
+              {:else}
+                {@render checkbox(row.id, row.label, !sectionShown)}
+              {/if}
             {/each}
           </DropdownMenu.SubContent>
         </DropdownMenu.Sub>

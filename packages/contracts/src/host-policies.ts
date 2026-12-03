@@ -126,17 +126,6 @@ export class HostPolicies {
   }
 }
 
-export interface SessionCloudSyncSwitchState { checked: boolean; lockedBy: string | null }
-
-/** The host-wide switch shows an MDM ban. Organization limits apply to their work only. */
-export function sessionCloudSyncSwitchState(policies: HostPolicies, enabled: boolean): SessionCloudSyncSwitchState {
-  const rule = policies.forWork(LOCAL_POLICY_ORGANIZATION_ID).sessionCloudSync()
-  return {
-    checked: rule?.value === false ? false : enabled,
-    lockedBy: rule?.value === false ? settingManagedMessage('Save sessions to Solus Cloud', rule.source) : null,
-  }
-}
-
 /**
  * What governs one organization's work on one host: the MDM policy, then the
  * organization's host policy for this host, then its organization policy — first

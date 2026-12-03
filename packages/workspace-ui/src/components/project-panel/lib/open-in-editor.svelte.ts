@@ -7,6 +7,7 @@ import { toasts } from '../../../lib/toasts'
 import {
   openWorkspaceEditor,
   openWorkspaceTerminal,
+  workspaceEditorOpensByLink,
   workspaceOpenState,
   workspaceOpenUnavailableMessage,
 } from '../../../lib/workspace-open'
@@ -59,14 +60,16 @@ export class OpenInEditor {
       .map((member) => member.path)
   })
 
+  /** A remote editor opens by link, unless the desktop app can run its command (`workspaceEditorOpensByLink`). */
+  readonly #opensByLink = $derived(!this.isLocal && workspaceEditorOpensByLink(this.#state, this.editor))
   /** The folders that the main action gives the chosen editor. */
   readonly folders = $derived(
     this.target === 'terminal' || !this.workingFolder
       ? { paths: this.workingFolder ? [this.workingFolder] : [], leftOut: 0 }
-      : editorFolders({ workingFolder: this.workingFolder, otherFolders: this.#otherFolders, editorId: this.target, isRemote: !this.isLocal }),
+      : editorFolders({ workingFolder: this.workingFolder, otherFolders: this.#otherFolders, editorId: this.target, opensByLink: this.#opensByLink }),
   )
   readonly foldersTooltip = $derived(
-    this.target === 'terminal' ? undefined : editorFoldersTooltip(this.folders, { editorName: this.editor?.name ?? this.target, isRemote: !this.isLocal }),
+    this.target === 'terminal' ? undefined : editorFoldersTooltip(this.folders, { editorName: this.editor?.name ?? this.target, opensByLink: this.#opensByLink }),
   )
 
   /** Whether this person may open the target on the host. */

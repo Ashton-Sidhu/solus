@@ -901,30 +901,12 @@ export type IntegrationConnectionStatus = z.infer<typeof integrationConnectionSt
 
 /**
  * The caller's own connection to one integration. It never carries the token:
- * the token stays in the host secret store (§4.1 rule 3).
+ * the token stays in the host secret store (§4.1 rule 3). One integration has
+ * one account for each person; to use a second account, the person adds the
+ * server again.
  */
-/** The account every person's first connection to an integration is (§13.3). */
-/**
- * The input Solus adds to a tool when the person has several accounts (§13.3).
- * Prefixed, so a server's own `account` argument still reaches the server.
- */
-export const ACCOUNT_INPUT = 'solus_account'
-
-export const DEFAULT_INTEGRATION_ACCOUNT = 'default'
-
-/** True for the person's first account. A host from before §13.3 sends no `accountId`: its one connection is the first. */
-export function isFirstIntegrationAccount(connection: { accountId?: string }): boolean {
-  return !connection.accountId || connection.accountId === DEFAULT_INTEGRATION_ACCOUNT
-}
-
 export const integrationConnectionSchema = z.object({
   integrationId: z.string().min(1),
-  /**
-   * Which of the person's accounts on this integration (§13.3): `default` for
-   * the first, a minted id for each one added after it. A host from before
-   * this field sends none.
-   */
-  accountId: z.string().min(1).max(64).default(DEFAULT_INTEGRATION_ACCOUNT),
   status: integrationConnectionStatusSchema,
   /**
    * Where the credential lives (plans/020-agent-profile.md §5): on this host, or
@@ -971,14 +953,13 @@ export const integrationConnectStartResultSchema = z.discriminatedUnion('kind', 
     input: z.enum(['callback', 'redirect-url']),
     expiresAt: z.string(),
   }),
-  /** `accountId`: the account the key is for, so the submit names it (§13.3). */
-  z.object({ kind: z.literal('token'), integrationId: z.string().min(1), accountId: z.string().min(1).optional() }),
+  z.object({ kind: z.literal('token'), integrationId: z.string().min(1) }),
   /**
    * A `stdio` integration with `auth.kind: 'env'` (mcp-first-class.md §7.6): the card asks
    * for one value for each name and calls `integrationConnectSubmit` with `id`
    * and `values`. A saved value is never read back.
    */
-  z.object({ kind: z.literal('env'), integrationId: z.string().min(1), accountId: z.string().min(1).optional(), names: z.array(z.string().min(1)) }),
+  z.object({ kind: z.literal('env'), integrationId: z.string().min(1), names: z.array(z.string().min(1)) }),
   /**
    * A `cli` integration (docs/plans/atlassian-cli-server.md §13): its setup has
    * steps of its own, which the client reads and drives with `integrationCliSetup`.
@@ -992,10 +973,6 @@ export type IntegrationConnectStartResult = z.infer<typeof integrationConnectSta
 export const integrationConnectStartRequestSchema = z.object({
   id: z.string().min(1),
   callbackBaseUrl: z.string().min(1).max(4096).optional(),
-  /** The account to sign in again; left out, the first. */
-  accountId: z.string().min(1).max(64).optional(),
-  /** True to connect one more account (§13.3); the host names it. */
-  newAccount: z.boolean().optional(),
 }).strict()
 export type IntegrationConnectStartRequest = z.infer<typeof integrationConnectStartRequestSchema>
 
@@ -1015,8 +992,6 @@ export type IntegrationEnvValue = z.infer<typeof integrationEnvValueSchema>
 export const integrationConnectSubmitRequestSchema = z.object({
   flowId: z.string().min(1).optional(),
   id: z.string().min(1).optional(),
-  /** With `id`: the account the key or the values are for; left out, the first. */
-  accountId: z.string().min(1).max(64).optional(),
   value: z.string().trim().min(1).max(8192).optional(),
   values: z.array(integrationEnvValueSchema).max(64).optional(),
 }).strict()
@@ -1028,21 +1003,12 @@ export type IntegrationConnectSubmitRequest = z.infer<typeof integrationConnectS
 export const integrationConnectCancelRequestSchema = z.object({ flowId: z.string().min(1) }).strict()
 export type IntegrationConnectCancelRequest = z.infer<typeof integrationConnectCancelRequestSchema>
 
-/** One of the caller's accounts on an integration (§13.3); left out, the first. */
-export const integrationAccountRequestSchema = z.object({
-  id: z.string().min(1),
-  accountId: z.string().min(1).max(64).optional(),
-}).strict()
-export type IntegrationAccountRequest = z.infer<typeof integrationAccountRequestSchema>
-
 /**
- * The caller's connection changed. `connection` is null after a disconnect,
- * and `accountId` then names the account that went. Delivered to that
- * person's clients only.
+ * The caller's connection changed. `connection` is null after a disconnect.
+ * Delivered to that person's clients only.
  */
 export interface IntegrationConnectionChangedEvent {
   integrationId: string
-  accountId?: string
   connection: IntegrationConnection | null
 }
 

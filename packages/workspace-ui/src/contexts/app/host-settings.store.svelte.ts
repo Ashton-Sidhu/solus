@@ -11,7 +11,6 @@ import { settingsSyncStore } from './settings-sync.store.svelte'
  * two hosts is not the same project. No personal value is cached here.
  */
 export interface HostSettingsState {
-  sessionCloudSync: boolean
   previewTunnelEnabled: boolean | undefined
   agentAutoUpdates: boolean
   /** The https origin of the person's own ingress for outside apps; empty for none (plans/035 §0.8). */
@@ -79,11 +78,6 @@ class HostSettingsStore {
     await this.write(serverId, { analyticsEnabled: enabled }, { analyticsEnabled: enabled })
   }
 
-  async setSessionCloudSync(serverId: string, enabled: boolean): Promise<void> {
-    if (!this.states.get(serverId)) return
-    await this.write(serverId, { sessionCloudSync: enabled }, { sessionCloudSync: enabled })
-  }
-
   async setPreviewTunnelEnabled(serverId: string, enabled: boolean): Promise<void> {
     await this.write(serverId, { previewTunnelEnabled: enabled }, { previewTunnelEnabled: enabled })
   }
@@ -125,7 +119,6 @@ class HostSettingsStore {
 
   private adopt(serverId: string, snapshot: HostConfigSnapshot): void {
     this.states.set(serverId, {
-      sessionCloudSync: snapshot.config.sessionCloudSync,
       previewTunnelEnabled: snapshot.config.previewTunnelEnabled,
       agentAutoUpdates: snapshot.config.agentAutoUpdates ?? false,
       publicAddress: snapshot.config.publicAddress ?? '',

@@ -14,19 +14,16 @@
   import { Button } from "../ui/button";
   import { Input } from "../ui/input";
   import { Switch } from "../ui/switch";
-  import EditorField from "../code-editor/EditorField.svelte";
   import { consolePageUrl } from "../session/lib/account-menu";
   import { organizationSearchWords as searchWords } from "./lib/settings-search-data";
   import {
     canManageOrganization,
     changedHostRules,
     organizationConsoleUrl,
-    packagesFromText,
     INSIGHTS_VISIBILITY_CHOICES,
     type OrganizationConsolePage,
   } from "./organization/lib/organization-settings";
   import { organizationSettingsStore as store } from "./organization/organization-settings.store.svelte";
-  import SettingsCloudProjects from "./SettingsCloudProjects.svelte";
   import SettingsRow from "./SettingsRow.svelte";
   import SettingsSection from "./SettingsSection.svelte";
   import SettingsSelect from "./SettingsSelect.svelte";
@@ -57,8 +54,6 @@
 
   // Drafts of the typed fields. Each starts from what Solus Cloud holds and saves on leave or Enter.
   let nameDraft = $state<string | null>(null);
-  let packagesDraft = $state<string | null>(null);
-  let scriptDraft = $state<string | null>(null);
 
   function openConsole(page: OrganizationConsolePage) {
     if (origin && organizationId) void localApi.openExternal(organizationConsoleUrl(origin, organizationId, page));
@@ -74,21 +69,9 @@
     return store.saveHostRules(origin, organizationId, changedHostRules(ready.settings.hostRules, change));
   }
 
-  async function savePackages() {
-    if (packagesDraft === null) return;
-    if (await saveRules({ defaultPackages: packagesFromText(packagesDraft) })) packagesDraft = null;
-  }
-
-  async function saveScript() {
-    const sent = scriptDraft;
-    if (sent === null) return;
-    // Typing goes on while the save is out; only the text that was sent becomes the saved one.
-    if (await saveRules({ defaultSetupScript: sent }) && scriptDraft === sent) scriptDraft = null;
-  }
-
   function selectOrganization(id: string) {
     store.selectedOrganizationId = id;
-    nameDraft = packagesDraft = scriptDraft = null;
+    nameDraft = null;
     requestInputFocus();
   }
 </script>
@@ -173,8 +156,10 @@
       <SettingsSection label="{settingsDefinitions['organization.section-members'].label} ({ready.settings.members.length})">
         {#snippet action()}
           {#if isOwner}
-            <Button variant="outline" size="sm" class="pointer-coarse:min-h-11" onclick={() => openConsole("invite")}>Invite people</Button>
-            <Button variant="outline" size="sm" class="pointer-coarse:min-h-11" onclick={() => openConsole("members")}>Manage</Button>
+            <div class="flex items-center gap-2">
+              <Button variant="outline" size="sm" class="pointer-coarse:min-h-11" onclick={() => openConsole("invite")}>Invite people</Button>
+              <Button variant="outline" size="sm" class="pointer-coarse:min-h-11" onclick={() => openConsole("members")}>Manage</Button>
+            </div>
           {/if}
         {/snippet}
         {#each ready.settings.members as person (person.userId)}
@@ -205,50 +190,6 @@
               onCheckedChange={(next) => void saveRules({ allowPersonalHosts: next })}
               aria-label="Allow personal hosts"
             />
-          {/snippet}
-        </SettingsRow>
-        <SettingsRow {...settingsDefinitions["organization.default-packages"]}>
-          {#snippet body()}
-            {#if isOwner}
-              <Input
-                class="font-mono text-xs"
-                aria-label="Default packages"
-                placeholder="postgresql-client ripgrep"
-                dictation={false}
-                disabled={ready.isSaving}
-                value={packagesDraft ?? ready.settings.hostRules.defaultPackages.join(" ")}
-                oninput={(event) => (packagesDraft = event.currentTarget.value)}
-                onblur={() => void savePackages()}
-                onkeydown={(event) => { if (event.key === "Enter") void savePackages(); }}
-              />
-            {:else}
-              <p class="font-mono text-xs text-(--solus-text-secondary)">{ready.settings.hostRules.defaultPackages.join(" ") || "None"}</p>
-            {/if}
-          {/snippet}
-        </SettingsRow>
-        <SettingsRow {...settingsDefinitions["organization.default-setup-script"]}>
-          {#snippet body()}
-            {#if isOwner}
-              <EditorField
-                label="Default setup script"
-                language="shell"
-                fileName="setup.sh"
-                value={scriptDraft ?? ready.settings.hostRules.defaultSetupScript ?? ""}
-                onChange={(text) => (scriptDraft = text)}
-                placeholder="bun install --frozen-lockfile"
-                onBlur={() => void saveScript()}
-              />
-            {:else if ready.settings.hostRules.defaultSetupScript}
-              <EditorField
-                label="Default setup script"
-                language="shell"
-                fileName="setup.sh"
-                value={ready.settings.hostRules.defaultSetupScript}
-                readOnlyReason="Set by an owner"
-              />
-            {:else}
-              <p class="text-xs text-(--solus-text-secondary)">None</p>
-            {/if}
           {/snippet}
         </SettingsRow>
       </SettingsSection>
@@ -305,5 +246,3 @@
     {/if}
   {/if}
 {/if}
-
-<SettingsCloudProjects />

@@ -7,7 +7,6 @@ import { shutdownOtel } from '@solus/server/otel'
 import { coerceGitCredentialAction, runGitCredentialHelper, useServerEntry, type GitCredentialAction, type GitCredentialSource } from '@solus/server/providers/github/git-credential'
 import { bestEndpoint, extractGitCredentialAction, formatPairBlock, hostForUrl, parseFlags, parsePort } from '@solus/contracts/entrypoint'
 import { LINK_CODE_ENV, type HostRegistration } from '@solus/contracts/uplink'
-import type { BootCore } from '@solus/server/boot-core'
 
 const log = createLogger('main', 'standalone')
 
@@ -264,9 +263,12 @@ async function main(): Promise<void> {
   }
 }
 
-function installShutdownHandlers(core: Pick<BootCore, 'shutdown'>, closeBrowserHost: (() => Promise<void>) | null): () => void {
+function installShutdownHandlers(
+  core: { shutdown(options?: { isRestarting?: boolean }): Promise<void> },
+  closeBrowserHost: (() => Promise<void>) | null,
+): () => void {
   let shuttingDown = false
-  const shutdown = async (signal: NodeJS.Signals) => {
+  const shutdown = async (signal: NodeJS.Signals, isRestarting = false) => {
     if (shuttingDown) return
     shuttingDown = true
     process.stdout.write(`\nReceived ${signal}; shutting down Solus server...\n`)
@@ -276,7 +278,7 @@ function installShutdownHandlers(core: Pick<BootCore, 'shutdown'>, closeBrowserH
         // already closing. A Chromium that outlives this process is the worst
         // kind of leak: nothing left is holding its pid.
         if (closeBrowserHost) await closeBrowserHost()
-        await core.shutdown()
+        await core.shutdown(isRestarting ? { isRestarting: true } : undefined)
       } finally {
         await Promise.all([shutdownAnalytics(), shutdownOtel()])
       }
@@ -291,7 +293,9 @@ function installShutdownHandlers(core: Pick<BootCore, 'shutdown'>, closeBrowserH
 
   process.once('SIGINT', (signal) => void shutdown(signal))
   process.once('SIGTERM', (signal) => void shutdown(signal))
-  return () => { void shutdown('SIGTERM') }
+  // A managed host supervisor sends SIGUSR2 when stopping for a release, so clients get close code 1012.
+  if (process.platform !== 'win32') process.once('SIGUSR2', (signal) => void shutdown(signal, true))
+  return () => { void shutdown('SIGTERM', true) }
 }
 
 // Before boot: a crash in a timer or a dropped promise must reach the log file, not only stderr.

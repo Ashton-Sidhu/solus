@@ -181,12 +181,6 @@ export class IntegrationStore {
     return row ? integrationFromRow(row) : null
   }
 
-  /** The person's first record with this URL. */
-  findByUrl(url: string, scope: RecordScope, ownerKey: string | null): Integration | null {
-    const row = firstRow(sql`SELECT ${INTEGRATION_COLUMNS} FROM integration WHERE ${scopeClause(scope)} AND ${ownerClause(ownerKey)} AND url = ${url} ORDER BY created_at LIMIT 1`, integrationRowSchema)
-    return row ? integrationFromRow(row) : null
-  }
-
   /** A new record of `ownerKey`, who made it: `created_by`. */
   create(input: IntegrationCreateInput, organizationId: string, ownerKey: string): Integration {
     const now = new Date().toISOString()

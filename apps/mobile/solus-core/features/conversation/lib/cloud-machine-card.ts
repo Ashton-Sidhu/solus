@@ -1,3 +1,4 @@
+import { generateMachineName } from '@solus/contracts/machine-name'
 import {
   cloudMachineAnswers,
   cloudMachinePackagesProblem,
@@ -6,7 +7,13 @@ import {
   type CloudMachineAsk,
   type CloudMachineChoice,
 } from '@solus/contracts/cloud-machine-card'
-import { MAX_MANAGED_HOST_SETUP_SCRIPT_LENGTH, type ManagedHostLifecycle, type ManagedHostSize } from '@solus/contracts/uplink'
+import {
+  DEFAULT_MANAGED_HOST_IDLE_TIMEOUT_MINUTES,
+  MAX_MANAGED_HOST_SETUP_SCRIPT_LENGTH,
+  formatManagedHostIdleTimeout,
+  type ManagedHostLifecycle,
+  type ManagedHostSize,
+} from '@solus/contracts/uplink'
 
 /**
  * The rules of the phone's machine card (plans/035-cloud-machine-tools.md §6). The
@@ -19,6 +26,7 @@ export interface CloudMachineFields {
   organizationId: string | null
   name: string
   size: string | null
+  idleTimeoutMinutes?: number
   packagesText: string
   setupScript: string
 }
@@ -31,9 +39,6 @@ export interface CloudMachineFact {
   /** The row shows the machine state as a chip. */
   state?: ManagedHostLifecycle | null
 }
-
-/** The name that Solus Cloud gives a new machine without one. */
-const DEFAULT_MACHINE_NAME = 'Cloud host'
 
 export function cardTitle(ask: CloudMachineAsk): string {
   if (ask.mode === 'create') return 'Create a cloud machine'
@@ -103,44 +108,55 @@ function initialSize(ask: Extract<CloudMachineAsk, { mode: 'create' }>): string 
 /** The sheet's values before the person changes them: the agent's draft, or the machine's current setup. */
 export function initialFields(ask: CloudMachineAsk): CloudMachineFields {
   if (ask.mode === 'edit') {
-    return {
+    const fields: CloudMachineFields = {
       organizationId: null,
       name: '',
       size: null,
       packagesText: ask.current.packages.join(' '),
       setupScript: ask.current.setupScript,
     }
+    if (ask.current.idleTimeoutMinutes !== undefined) fields.idleTimeoutMinutes = ask.current.idleTimeoutMinutes
+    return fields
   }
   if (ask.mode === 'join') {
     return { organizationId: initialOrganization(ask), name: '', size: null, packagesText: '', setupScript: '' }
   }
-  return {
+  const fields: CloudMachineFields = {
     organizationId: initialOrganization(ask),
     name: ask.draft.name ?? '',
     size: initialSize(ask),
     packagesText: (ask.draft.packages ?? []).join(' '),
     setupScript: ask.draft.setupScript ?? '',
   }
+  if (ask.draft.idleTimeoutMinutes !== undefined) fields.idleTimeoutMinutes = ask.draft.idleTimeoutMinutes
+  return fields
 }
 
 /** The facts the card shows for the values in `fields`. */
-export function cardFacts(ask: CloudMachineAsk, fields: CloudMachineFields): CloudMachineFact[] {
+export function cardFacts(ask: CloudMachineAsk, fields: CloudMachineFields, defaultName?: string): CloudMachineFact[] {
   if (ask.mode === 'edit') {
-    return [
+    const facts: CloudMachineFact[] = [
       { label: 'Machine', value: ask.host.name },
       { label: 'State', value: stateLabel(ask.host.state), state: ask.host.state },
       { label: 'Packages', value: packagesFact(parseCloudMachinePackages(fields.packagesText)) },
       { label: 'Setup script', value: scriptLines(fields.setupScript) },
     ]
+    if (fields.idleTimeoutMinutes !== undefined) {
+      facts.push({ label: 'Sleep after inactivity', value: formatManagedHostIdleTimeout(fields.idleTimeoutMinutes) })
+    }
+    return facts
   }
   const organization = ask.organizations.find((row) => row.id === fields.organizationId)
   const organizationFact: CloudMachineFact = organization
     ? { label: 'Organization', value: organization.name }
     : { label: 'Organization', value: 'Choose one', missing: true }
   if (ask.mode === 'join') return [{ label: 'Address', value: ask.address }, organizationFact]
-  const facts: CloudMachineFact[] = [organizationFact, { label: 'Name', value: fields.name.trim() || DEFAULT_MACHINE_NAME }]
+  const facts: CloudMachineFact[] = [organizationFact, { label: 'Name', value: fields.name.trim() || defaultName || generateMachineName() }]
   const size = ask.catalog.sizes.find((row) => row.id === fields.size)
   if (size) facts.push({ label: 'Size', value: `${size.label} · ${sizeDetail(size)}` })
+  if (fields.idleTimeoutMinutes !== undefined) {
+    facts.push({ label: 'Sleep after inactivity', value: formatManagedHostIdleTimeout(fields.idleTimeoutMinutes) })
+  }
   if (ask.catalog.supportsPackages) {
     facts.push({ label: 'Packages', value: packagesFact(parseCloudMachinePackages(fields.packagesText)) })
   }
@@ -162,9 +178,14 @@ export function sheetOffers(ask: CloudMachineAsk) {
   return {
     packages: offersPackages(ask),
     setupScript: offersSetupScript(ask),
+    idleTimeout: ask.mode !== 'join',
     name: ask.mode === 'create',
     sizes: ask.mode === 'create' && ask.catalog.sizes.length > 1,
   }
+}
+
+export function effectiveIdleTimeoutMinutes(fields: Pick<CloudMachineFields, 'idleTimeoutMinutes'>): number {
+  return fields.idleTimeoutMinutes ?? DEFAULT_MANAGED_HOST_IDLE_TIMEOUT_MINUTES
 }
 
 /** The problem of the packages field, else null. */
@@ -200,6 +221,7 @@ export function chosenAnswers(ask: CloudMachineAsk, fields: CloudMachineFields):
   }
   if (offersPackages(ask)) choice.packages = parseCloudMachinePackages(fields.packagesText)
   if (offersSetupScript(ask)) choice.setupScript = fields.setupScript
+  if (ask.mode !== 'join' && fields.idleTimeoutMinutes !== undefined) choice.idleTimeoutMinutes = fields.idleTimeoutMinutes
   return cloudMachineAnswers({ status: 'chosen', choice })
 }
 

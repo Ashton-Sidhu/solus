@@ -4,7 +4,7 @@ import { agentProfileCloudRequests, type AgentProfileHttpRequest } from '@solus/
 // docs/plans/cloud-vault.md §2.3: every client reaches the person's account vault
 // through the account routes, never the old per-provider or MCP-only routes.
 
-const LINEAR = { kind: 'mcp', serverUrl: 'https://linear.example/mcp' } as const
+const LINEAR = { kind: 'mcp', slug: 'linear', serverUrl: 'https://linear.example/mcp' } as const
 const CONNECTED = { ref: LINEAR, material: 'key', status: 'connected', label: 'Ada', updatedAt: 1 } as const
 
 function account(answer: (request: AgentProfileHttpRequest) => Response | null | 'signed-out') {

@@ -55,6 +55,7 @@ export const RPC_PLANES = {
   decidePendingPlan: 'execution',
   answerSessionRequest: 'execution',
   releaseSessionRateLimit: 'execution',
+  sessionRequestRemind: 'execution',
 
   // Permission / interaction
   respondPermission: 'execution',
@@ -85,6 +86,7 @@ export const RPC_PLANES = {
   assetUpload: 'execution',
   assetCreateUrl: 'execution',
   assetFindUrl: 'execution',
+  sessionAttachmentUrl: 'execution',
   takeScreenshot: 'execution',
   pasteImage: 'execution',
   transcribeAudio: 'execution',

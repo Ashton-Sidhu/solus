@@ -21,7 +21,7 @@ mock.module('@solus/server/atlassian/client-id', () => ({ ATLASSIAN_CLIENT_ID: '
 mock.module('@solus/server/atlassian/client-secret', () => ({ ATLASSIAN_CLIENT_SECRET: 'test-secret' }))
 
 // The adapters are imported directly rather than through the registry: bun's
-// module mocks are process-wide, and work-sync.test.ts stubs the registry for
+// module mocks are process-wide, and plan-sync.test.ts stubs the registry for
 // its own run. What is worth asserting lives in the adapters anyway — the
 // registry only asks each one whether it owns a URL.
 let confluence: InstanceType<typeof import('@solus/server/docs/confluence/adapter')['ConfluenceDocAdapter']>

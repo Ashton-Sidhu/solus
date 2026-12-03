@@ -22,17 +22,19 @@ let queue: typeof import('@solus/server/sync/delivery-queue')
 let records: typeof import('@solus/server/data/sessions/session-records')
 let dbModule: typeof import('@solus/server/db')
 let hostUser: typeof import('@solus/server/host/host-user')
-let settings: typeof import('@solus/server/host/settings')
 let policy: typeof import('@solus/server/host/policy/host-policy-store')
 
-/** The policy of org1 as this host knows it, beside an org2 that sets no limit; null when the host has received no policy. */
-function organizationPolicy(limits: { sessionCloudSync?: boolean } | null): void {
+/**
+ * The policy of org1 as this host knows it, beside an org2 that sets no limit; null when the host
+ * has received no policy. `cloudKeepsSessions` is the control plane's `SESSION_CLOUD_SYNC`.
+ */
+function organizationPolicy(limits: { sessionCloudSync?: boolean } | null, cloudKeepsSessions = true): void {
   const organization = (organizationId: string, sessionLimits: { sessionCloudSync?: boolean }) => ({
     organizationId, name: organizationId, shared: false, hostRules: { allowsCloudHosts: true, allowsPersonalHosts: true },
     policy: { schemaVersion: 1 as const, organization: { name: organizationId }, sessions: { limits: sessionLimits } }, hostPolicy: null,
   })
   policy.useHostPolicyStore(new policy.HostPolicyStore({ mdm: null, standing: () => limits && {
-    hostId: 'host-1', kind: 'personal', owner: null, hostOwnerOrganizationId: null, refreshedAt: 1,
+    hostId: 'host-1', kind: 'personal', owner: null, hostOwnerOrganizationId: null, refreshedAt: 1, sessionCloudSync: cloudKeepsSessions,
     organizations: [organization('org1', limits), organization('org2', {})],
   } }))
 }
@@ -48,7 +50,6 @@ beforeAll(async () => {
   records = await import('@solus/server/data/sessions/session-records')
   dbModule = await import('@solus/server/db')
   hostUser = await import('@solus/server/host/host-user')
-  settings = await import('@solus/server/host/settings')
   policy = await import('@solus/server/host/policy/host-policy-store')
   organizationPolicy({})
 })
@@ -176,10 +177,10 @@ describe('transcript mirror', () => {
     producer.dispose()
   })
 
-  test('a personal session is mirrored to its owner\'s own scope, with their account as the deliverer, and only while cloud sync is on', async () => {
+  test('a personal session is mirrored to its owner\'s own scope, with their account as the deliverer, and only while the control plane keeps session copies', async () => {
     // WHY: the mirror is the one store a reader with no host online reads. One
-    // switch (`sessionCloudSync`) gives a personal session its cloud copy and its
-    // mirror; with it off nothing of the session may leave the machine.
+    // decision (`SESSION_CLOUD_SYNC` of the control plane) gives a personal session its
+    // cloud copy and its mirror; with it off nothing of the session may leave the machine.
     hostUser.useHostUser({ localId: 'mac-1', account: { accountId: 'acct-ashton' } })
     try {
       await session('mine', 'local')
@@ -215,18 +216,18 @@ describe('transcript mirror', () => {
       store.run('mine', 'repo-mine')
       expect(await TranscriptMirrorModule.listUnmirroredCloudSessions()).toEqual([{ sessionId: 'older', provider: 'claude-code', projectPath: '-repo' }])
 
-      settings.setHostConfig({ sessionCloudSync: false })
+      organizationPolicy({}, false)
       expect(await TranscriptMirrorModule.mirrorDestination('mine')).toBeNull()
-      transcripts.set('mine', [message('private'), message('after the switch went off')])
+      transcripts.set('mine', [message('private'), message('after the control plane stopped keeping copies')])
       producer.touch('mine', { provider: 'claude-code' })
       expect(await producer.flushNow('mine')).toBe(0)
       expect(queue.deliveryDestinations()).toEqual([])
       expect(rememberedPositions('mine')).toEqual([0])
-      // The switch is one setting for the host: a published session sends nothing either.
+      // The control plane keeps no copy of any session: a published session sends nothing either.
       expect(await TranscriptMirrorModule.mirrorDestination('s1')).toBeNull()
       producer.dispose()
     } finally {
-      settings.setHostConfig({ sessionCloudSync: true })
+      organizationPolicy({})
       hostUser.useHostUser(null)
     }
   })
@@ -288,19 +289,19 @@ describe('transcript mirror', () => {
     }
   })
 
-  test('the host switch stops the rows of a published session too', async () => {
-    // WHY: "Save sessions to Solus Cloud" is one setting. A person who turns it off on
-    // their host sends no conversation from that host, an organization session included.
+  test('a control plane that keeps no session copies stops the rows of a published session too', async () => {
+    // WHY: `SESSION_CLOUD_SYNC=false` on the control plane means that it keeps no
+    // conversation, an organization session included.
     await session('switch-off', 'published')
     const producer = mirror()
-    settings.setHostConfig({ sessionCloudSync: false })
+    organizationPolicy({}, false)
     try {
       transcripts.set('switch-off', [message('stays here')])
       producer.touch('switch-off', { provider: 'claude-code' })
       expect(await producer.flushNow('switch-off')).toBe(0)
       expect(queue.deliveryDestinations()).toEqual([])
     } finally {
-      settings.setHostConfig({ sessionCloudSync: true })
+      organizationPolicy({})
       producer.dispose()
     }
   })

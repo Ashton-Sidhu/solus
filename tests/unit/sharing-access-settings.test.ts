@@ -88,13 +88,19 @@ describe('Settings → Solus Cloud', () => {
     expect(parseRef(serializeRef(route))).toEqual(route)
   })
 
-  test('the Solus Cloud link of a host is on its own page, not on Sharing & access', () => {
-    // WHY: signing in and registering are Solus Cloud's; Sharing & access is how a host is reached on your network.
+  test('the Solus Cloud page unifies cloud hosts, host link, organization, and policy', () => {
+    // WHY: signing in, cloud hosts, organization, and policy belong in one Solus Cloud page; Sharing & access is how a host is reached on your network.
     const read = (file: string) => readFileSync(join(import.meta.dir, '../../packages/workspace-ui/src/components/connections', file), 'utf8')
     expect(read('HostDetailAccess.svelte')).not.toContain('UplinkSection')
     expect(read('HostDetailAccess.svelte')).not.toContain('OrganizationsSection')
-    expect(read('SolusCloudPage.svelte')).toContain('<UplinkSection')
-    expect(read('SolusCloudPage.svelte')).toContain('<OrganizationsSection')
+    const cloudPage = read('SolusCloudPage.svelte')
+    expect(cloudPage).toContain('<AddCloudMachine')
+    expect(cloudPage).toContain('<UplinkSection')
+    expect(cloudPage).not.toContain('<OrganizationsSection')
+    expect(cloudPage).toContain('SettingsTabOrganization')
+    expect(cloudPage).toContain('PolicyPage')
+    const organizationPage = readFileSync(join(import.meta.dir, '../../packages/workspace-ui/src/components/settings/SettingsTabOrganization.svelte'), 'utf8')
+    expect(organizationPage).not.toContain('<SettingsCloudProjects')
     expect(read('HostDetail.svelte')).toContain('next === "cloud" ? openHostSettings(workspace.router, host.id, "cloud")')
   })
 })

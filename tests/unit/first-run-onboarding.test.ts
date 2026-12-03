@@ -65,8 +65,10 @@ describe('the steps of each flow', () => {
     expect(stepsFor('link', { alreadyOnboarded: true })).toEqual(['link'])
   })
 
-  test('the web flow is where agents run, the agents, and the code (decision 5)', () => {
-    expect(stepsFor('cloud')).toEqual(['machine', 'agents', 'code'])
+  test('the web flow is where agents run, the code, then the agents (decision 5)', () => {
+    // WHY: an agent signs in on the machine itself (provider-terms-compliance.md §3.5), so
+    // Agents waits for the machine; the code step runs while the machine starts.
+    expect(stepsFor('cloud')).toEqual(['machine', 'code', 'agents'])
   })
 
   test('Skip on step 1 keeps everything on this machine; elsewhere it only moves on (decision 3)', () => {
@@ -125,14 +127,14 @@ describe('the timeline', () => {
   })
 
   test('a done step whose work goes on in the background keeps a spinner marker', () => {
-    const entries = timeline({ steps: stepsFor('cloud'), open: 'agents', done: new Set(['machine']), working: new Set(['machine']), failed: NONE, signingIn: false })
+    const entries = timeline({ steps: stepsFor('cloud'), open: 'code', done: new Set(['machine']), working: new Set(['machine']), failed: NONE, signingIn: false })
     expect(entries[0]).toMatchObject({ step: 'machine', status: 'done', marker: 'spinner' })
   })
 
   test('a done step whose background work failed shows the failure, not a spinner or a check', () => {
     // WHY: a cloud host that did not start spun forever, and the person went
     // on to a workspace where nothing could run.
-    const entries = timeline({ steps: stepsFor('cloud'), open: 'agents', done: new Set(['machine']), working: NONE, failed: new Set(['machine']), signingIn: false })
+    const entries = timeline({ steps: stepsFor('cloud'), open: 'code', done: new Set(['machine']), working: NONE, failed: new Set(['machine']), signingIn: false })
     expect(entries[0]).toMatchObject({ step: 'machine', status: 'done', marker: 'failed' })
   })
 
@@ -140,7 +142,7 @@ describe('the timeline', () => {
     const steps = stepsFor('desktop')
     expect(progressLine(steps, 'agents')).toBe('Step 2 of 4.')
     expect(progressLine(steps, 'phone')).toBe('Last step, and it’s optional.')
-    expect(progressLine(stepsFor('cloud'), 'code')).toBe('Step 3 of 3.')
+    expect(progressLine(stepsFor('cloud'), 'agents')).toBe('Step 3 of 3.')
     expect(progressLine(stepsFor('cloud'), null)).toBe('is ready.')
   })
 })
@@ -282,7 +284,7 @@ describe('a step with nothing left to do folds as done (decision 10)', () => {
   const now = Date.UTC(2026, 10, 26)
   const NOTHING: AlreadyDoneFacts = {
     flow: 'desktop', isSignedIn: false, hasEveryHostAgent: false, history: null, now,
-    hasPageHost: false, hasAccountAgent: false, hasCloudProject: false,
+    hasPageHost: false, hasMachineAgent: false, hasCloudProject: false,
   }
   const folder = (isProject: boolean, daysAgo = 0): AgentHistoryProject => ({
     path: `/Users/a/${isProject ? 'added' : 'new'}-${daysAgo}`, name: 'x', sources: ['codex'], threadCount: 1,
@@ -300,8 +302,8 @@ describe('a step with nothing left to do folds as done (decision 10)', () => {
   })
 
   test('one agent signed in is not enough to fold the desktop Agents step', () => {
-    // WHY: the step is where the second agent signs in on this Mac; the account cannot do it.
-    expect(isAlreadyDone('agents', { ...NOTHING, hasAccountAgent: true })).toBe(false)
+    // WHY: the step is where the second agent signs in on this Mac.
+    expect(isAlreadyDone('agents', { ...NOTHING, hasMachineAgent: true })).toBe(false)
   })
 
   test('Projects folds only when every recent folder is a project already, never for a first-time person', () => {
@@ -310,8 +312,8 @@ describe('a step with nothing left to do folds as done (decision 10)', () => {
     expect(isAlreadyDone('projects', { ...NOTHING, history: [folder(true), folder(false, 60)] })).toBe(true)
   })
 
-  test('the cloud steps fold on what the account already has, except where its agents run (decision 5)', () => {
-    const cloud = { ...NOTHING, flow: 'cloud' as const, hasAccountAgent: true, hasCloudProject: true }
+  test('the cloud steps fold on what the account and the chosen machine already have, except where its agents run (decision 5)', () => {
+    const cloud = { ...NOTHING, flow: 'cloud' as const, hasMachineAgent: true, hasCloudProject: true }
     expect((['agents', 'code'] as const).every((step) => isAlreadyDone(step, cloud))).toBe(true)
     // WHY: step 1 shows the hosts the account can use, so the person sees them and chooses.
     expect(isAlreadyDone('machine', cloud)).toBe(false)

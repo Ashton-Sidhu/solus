@@ -83,6 +83,9 @@ export class SessionEventReducer {
   // immediately deliver another block without a tool call between them, so keep
   // that boundary until the next prose run and render it as a Markdown paragraph.
   private assistantMessageBoundaries = new Set<string>()
+  // A turn began and has shown no prose yet: its first prose is a new reply,
+  // never text joined to the turn before (docs/plans/turn-request.md decision 8).
+  private turnStarts = new Set<string>()
   // Extended thinking is never a message of its own: its duration and text are
   // carried onto the next tool call or prose block, so the activity block can
   // say "Thought for 6s" and open what the agent thought.
@@ -327,7 +330,7 @@ export class SessionEventReducer {
 
     // Stop marks the session interrupted before the run exits, so the exit's
     // `background_work` (the work ended with the run) comes after; it must land.
-    if (session.status === 'interrupted' && !['task_complete', 'turn_settled', 'checkpoint', 'session_init', 'user_message', 'status_change', 'git_context', 'git_status', 'session_folders', 'session_codebase', 'goal_updated', 'goal_cleared', 'activity', 'background_work'].includes(event.type)) {
+    if (session.status === 'interrupted' && !['task_complete', 'turn_started', 'turn_settled', 'checkpoint', 'session_init', 'user_message', 'status_change', 'git_context', 'git_status', 'session_folders', 'session_codebase', 'goal_updated', 'goal_cleared', 'activity', 'background_work'].includes(event.type)) {
       return
     }
 
@@ -616,7 +619,9 @@ export class SessionEventReducer {
       case 'assistant_message': {
         const lastUserIdx = findLastUserIndex(session.messages)
         let hasStreamedText = false
-        if (lastUserIdx >= 0) {
+        // A turn that has shown no prose streamed none, whatever came before it.
+        const isTurnsFirstProse = !!event.text && this.turnStarts.delete(sessionId)
+        if (!isTurnsFirstProse && lastUserIdx >= 0) {
           for (let i = lastUserIdx + 1; i < session.messages.length; i++) {
             const m = session.messages[i]
             if (m.role === 'assistant' && !m.toolName) { hasStreamedText = true; break }
@@ -734,7 +739,9 @@ export class SessionEventReducer {
         if (event.result) {
           const lastUserIdx2 = findLastUserIndex(session.messages)
           let hasAnyText = false
-          if (lastUserIdx2 >= 0) {
+          // A turn that has shown no prose answers with its result.
+          const hasTurnShownProse = !this.turnStarts.delete(sessionId)
+          if (hasTurnShownProse && lastUserIdx2 >= 0) {
             for (let i = lastUserIdx2 + 1; i < session.messages.length; i++) {
               const m = session.messages[i]
               if (m.role === 'assistant' && !m.toolName) { hasAnyText = true; break }
@@ -756,6 +763,11 @@ export class SessionEventReducer {
             session.permissionDenied = null
           }
         }
+        break
+
+      case 'turn_started':
+        this.turnStarts.add(sessionId)
+        this.assistantMessageBoundaries.delete(sessionId)
         break
 
       case 'turn_settled':
@@ -1053,6 +1065,7 @@ export class SessionEventReducer {
         if (event.sender) message.sender = event.sender
         // The host names the author; the bubble shows it when it is someone else.
         if (event.author) message.author = event.author
+        if (event.suggestedBy) message.suggestedBy = event.suggestedBy
         session.messages.push(message)
         break
       }
@@ -1079,6 +1092,7 @@ export class SessionEventReducer {
           existing.rateLimitType = event.rateLimitType
           existing.images = event.images
           if (event.author) existing.author = event.author
+          if (event.suggestedBy) existing.suggestedBy = event.suggestedBy
           // Only for a client that did not queue this prompt: the sender's own
           // attachments already carry its local browsers.
           if (!existing.attachments) existing.attachments = imageRefAttachments(event.imageRefs)
@@ -1096,6 +1110,7 @@ export class SessionEventReducer {
             attachments: imageRefAttachments(event.imageRefs),
             // The host names who is waiting, so the queue reads as a roster.
             author: event.author,
+            suggestedBy: event.suggestedBy,
           })
         }
         break
@@ -1593,6 +1608,7 @@ export class SessionEventReducer {
 
   private appendAssistantText(sessionId: string, session: Session, text: string): void {
     if (!text) return
+    const startsTurn = this.turnStarts.delete(sessionId)
     const startsNewAssistantMessage = this.assistantMessageBoundaries.delete(sessionId)
     const lastMessage = session.messages[session.messages.length - 1]
     const separator = startsNewAssistantMessage &&
@@ -1608,6 +1624,7 @@ export class SessionEventReducer {
     // A thought between two prose blocks starts a new message, so it renders
     // where it happened — and the transcript reloads the same way.
     if (
+      !startsTurn &&
       !this.hasPendingThoughts(session) &&
       lastMessage?.role === 'assistant' &&
       !lastMessage.toolName &&

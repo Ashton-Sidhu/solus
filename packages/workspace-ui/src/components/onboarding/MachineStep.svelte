@@ -6,6 +6,7 @@
    * Under either, "Install Solus on it" opens Add a computer (decision 11).
    */
   import { Search as SearchIcon } from "@lucide/svelte";
+  import { MANAGED_HOST_IDLE_TIMEOUT_OPTIONS, formatManagedHostIdleTimeout } from "@solus/contracts/uplink";
   import { onMount } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { serversStore } from "../../contexts";
@@ -108,17 +109,27 @@
   {:else if store.machineTargets.cloud}
     <div class="flex items-start gap-3.5 py-3">
       <div class="flex min-w-0 flex-1 flex-col gap-0.75">
-        <span class="text-[14px] leading-5 font-medium text-(--solus-text-primary)">{cloud.choices.cloudHost?.label ?? "Cloud host"}</span>
+        <span class="text-[14px] leading-5 font-medium text-(--solus-text-primary)">{cloud.choices.cloudHost?.label ?? store.cloudHostDefaultName}</span>
         <span class="text-[13px] leading-4.75 text-(--solus-text-tertiary)">Solus runs it. Your agents work while you’re away.</span>
       </div>
-      {#if !cloud.choices.cloudHost && sizes.length > 1 && size}
-        <div class="flex w-30 shrink-0 justify-end">
-          <Select.Root type="single" value={size.id} onValueChange={(value) => (store.sizeId = value)}>
-            <Select.Trigger aria-label="Cloud host size" class="h-7.5 rounded-md px-3 text-[13px]">{sizeSummary(size)}</Select.Trigger>
-            <!-- The onboarding page is a z-[10005] layer; the menu opens above it. -->
+      {#if !cloud.choices.cloudHost}
+        <div class="flex shrink-0 flex-wrap items-center justify-end gap-2">
+          {#if sizes.length > 1 && size}
+            <Select.Root type="single" value={size.id} onValueChange={(value) => (store.sizeId = value)}>
+              <Select.Trigger aria-label="Cloud host size" class="h-7.5 rounded-md px-3 text-[13px]">{sizeSummary(size)}</Select.Trigger>
+              <!-- The onboarding page is a z-[10005] layer; the menu opens above it. -->
+              <Select.Content class="z-[10010]">
+                {#each sizes as entry (entry.id)}
+                  <Select.Item value={entry.id} label={sizeSummary(entry)} />
+                {/each}
+              </Select.Content>
+            </Select.Root>
+          {/if}
+          <Select.Root type="single" value={String(store.idleTimeoutMinutes)} onValueChange={(value) => (store.idleTimeoutMinutes = Number(value))}>
+            <Select.Trigger aria-label="Sleep after inactivity" class="h-7.5 rounded-md px-3 text-[13px]">Sleep: {formatManagedHostIdleTimeout(store.idleTimeoutMinutes)}</Select.Trigger>
             <Select.Content class="z-[10010]">
-              {#each sizes as entry (entry.id)}
-                <Select.Item value={entry.id} label={sizeSummary(entry)} />
+              {#each MANAGED_HOST_IDLE_TIMEOUT_OPTIONS as minutes (minutes)}
+                <Select.Item value={String(minutes)} label={formatManagedHostIdleTimeout(minutes)} />
               {/each}
             </Select.Content>
           </Select.Root>

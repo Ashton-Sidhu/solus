@@ -1947,6 +1947,7 @@
             }
           }
         },
+        "deprecated": true,
         "x-required-scope": "works:write",
         "requestBody": {
           "required": true,
@@ -2157,6 +2158,7 @@
             }
           }
         },
+        "deprecated": true,
         "x-required-scope": "works:write",
         "requestBody": {
           "required": true,
@@ -3277,6 +3279,7 @@
             }
           }
         },
+        "deprecated": true,
         "x-required-scope": "works:write",
         "requestBody": {
           "required": true,
@@ -14145,7 +14148,8 @@
                 "mention",
                 "session.shared",
                 "session.unshared",
-                "app.signal"
+                "app.signal",
+                "session.answer_requested"
               ]
             }
           },
@@ -14400,6 +14404,27 @@
                                 "required": [
                                   "kind",
                                   "signal"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "session.answer_requested"
+                                  },
+                                  "request": {
+                                    "type": "string",
+                                    "enum": [
+                                      "permission",
+                                      "question"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "request"
                                 ],
                                 "additionalProperties": false
                               }
@@ -24339,6 +24364,86 @@
                     },
                     "promptHash": {
                       "type": "string"
+                    },
+                    "suggestedBy": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "const": "account"
+                                },
+                                "accountId": {
+                                  "type": "string",
+                                  "minLength": 1
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "accountId"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "const": "local"
+                                },
+                                "localId": {
+                                  "type": "string",
+                                  "minLength": 1
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "localId"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "const": "guest"
+                                },
+                                "guestId": {
+                                  "type": "string",
+                                  "minLength": 1
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "guestId"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "displayName": {
+                          "type": "string"
+                        },
+                        "email": {
+                          "type": "string"
+                        },
+                        "avatarUrl": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "displayName"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "shown": {
+                      "type": "string"
                     }
                   },
                   "required": [
@@ -26323,6 +26428,27 @@
                 "required": [
                   "kind",
                   "signal"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "session.answer_requested"
+                  },
+                  "request": {
+                    "type": "string",
+                    "enum": [
+                      "permission",
+                      "question"
+                    ]
+                  }
+                },
+                "required": [
+                  "kind",
+                  "request"
                 ],
                 "additionalProperties": false
               }

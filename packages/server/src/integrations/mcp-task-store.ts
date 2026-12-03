@@ -15,7 +15,6 @@ export interface McpTaskRow {
   sessionId: string
   integrationId: string
   personKey: string
-  accountId: string
   tool: string
   /** The server's task id. It can act as a bearer token: it never leaves the host. */
   upstreamTaskId: string
@@ -34,7 +33,6 @@ const rowSchema = z.object({
   session_id: z.string(),
   integration_id: z.string(),
   user_id: z.string(),
-  account_id: z.string(),
   tool: z.string(),
   upstream_task_id: z.string(),
   status: z.enum(MCP_TASK_STATUSES),
@@ -50,7 +48,6 @@ const rowSchema = z.object({
   sessionId: row.session_id,
   integrationId: row.integration_id,
   personKey: row.user_id,
-  accountId: row.account_id,
   tool: row.tool,
   upstreamTaskId: row.upstream_task_id,
   status: row.status,
@@ -65,9 +62,9 @@ const rowSchema = z.object({
 export class McpTaskStore {
   insert(row: McpTaskRow): void {
     runSql(sql`
-      INSERT INTO mcp_task (id, organization_id, session_id, integration_id, user_id, account_id, tool, upstream_task_id,
+      INSERT INTO mcp_task (id, organization_id, session_id, integration_id, user_id, tool, upstream_task_id,
         status, status_message, traceparent, created_at, updated_at, expires_at, delivered_at)
-      VALUES (${row.id}, ${row.organizationId}, ${row.sessionId}, ${row.integrationId}, ${row.personKey}, ${row.accountId}, ${row.tool}, ${row.upstreamTaskId},
+      VALUES (${row.id}, ${row.organizationId}, ${row.sessionId}, ${row.integrationId}, ${row.personKey}, ${row.tool}, ${row.upstreamTaskId},
         ${row.status}, ${row.statusMessage}, ${row.traceparent}, ${row.createdAt}, ${row.updatedAt}, ${row.expiresAt}, ${row.deliveredAt})
     `)
   }

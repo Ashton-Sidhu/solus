@@ -20,6 +20,8 @@ export interface DirectoryAnswer {
   directoryUrl: string
   hosts: readonly DirectoryHost[]
   workspaces: readonly KnownWorkspace[]
+  /** As `DirectoryResponse.sessionCloudSync`. */
+  sessionCloudSync?: boolean
 }
 
 /** What this client learned about a host while it runs; never written to the device. */

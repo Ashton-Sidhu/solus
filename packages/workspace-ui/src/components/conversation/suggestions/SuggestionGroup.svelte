@@ -54,14 +54,45 @@
   <section class="flex flex-col gap-2 pt-3 pb-1.5" aria-label="Suggestions" data-testid="session-suggestions">
     {#each rows as row (row.suggestion.id)}
       {@const suggestion = row.suggestion}
+      {#if row.isOwnPending}
+        <!-- The reader's own and nothing in it needs them: a faint message on their side, not a card. -->
+        <article class="flex max-w-[85%] flex-col items-end gap-1 self-end" data-testid="session-suggestion" data-state={suggestion.state}>
+          <p class="rounded-2xl border-[0.0625rem] border-dashed border-border px-3.5 py-2 text-pretty whitespace-pre-wrap break-words text-(--solus-text-secondary)">{suggestion.text}</p>
+          {#if suggestion.attachments.length > 0}
+            <ul class="flex flex-wrap justify-end gap-1.5 text-transcript-meta text-(--solus-text-tertiary)">
+              {#each suggestion.attachments as attachment (attachment.hostPath)}
+                <li class="flex max-w-60 min-w-0 items-center gap-1 overflow-hidden rounded-md bg-muted px-1.5 py-0.5"><PaperclipIcon size={12} class="shrink-0" /><span class="truncate">{attachment.name}</span></li>
+              {/each}
+            </ul>
+          {/if}
+          <span class="flex items-center gap-1.5 text-transcript-meta text-(--solus-text-tertiary)">
+            {row.caption}
+            {#if row.canWithdraw}
+              <span aria-hidden="true">·</span>
+              <button type="button" class="rounded-sm hover:text-(--solus-text-secondary) focus-visible:text-(--solus-text-secondary) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 pointer-coarse:tap-area" disabled={busyId !== null} onclick={() => void act(suggestion.id, "withdraw")} data-testid="suggestion-withdraw">Withdraw</button>
+            {/if}
+          </span>
+        </article>
+      {:else}
       <article
-        class="flex flex-col gap-2 rounded-xl border-[0.0625rem] border-border bg-muted/30 px-3.5 py-3 {suggestion.state === 'waiting' ? '' : 'opacity-70'}"
+        class="flex flex-col gap-1.5 rounded-xl border-[0.0625rem] border-border px-3.5 py-2.5 {suggestion.state === 'waiting' ? '' : 'opacity-70'}"
         data-testid="session-suggestion"
         data-state={suggestion.state}
       >
-        <header class="flex min-w-0 items-center gap-2 text-transcript-meta text-(--solus-text-tertiary)">
+        <header class="flex min-h-7 min-w-0 items-center gap-2 text-transcript-meta text-(--solus-text-tertiary)">
           <SuggestionIcon size={14} class="shrink-0" />
           <span class="truncate">{row.caption}</span>
+          {#if row.canDecide || row.canWithdraw}
+            <div class="ml-auto flex shrink-0 items-center gap-1">
+              {#if row.canWithdraw}
+                <Button variant="ghost" size="sm" class="pointer-coarse:tap-area" disabled={busyId !== null} onclick={() => void act(suggestion.id, "withdraw")} data-testid="suggestion-withdraw">Withdraw</Button>
+              {/if}
+              {#if row.canDecide}
+                <Button variant="ghost" size="sm" class="pointer-coarse:tap-area" disabled={busyId !== null} onclick={() => void act(suggestion.id, "dismiss")} data-testid="suggestion-dismiss">Dismiss</Button>
+                <Button size="sm" class="pointer-coarse:tap-area" disabled={busyId !== null} onclick={() => void act(suggestion.id, "send")} data-testid="suggestion-send">Send</Button>
+              {/if}
+            </div>
+          {/if}
         </header>
         <p class="text-pretty whitespace-pre-wrap break-words text-foreground">{suggestion.text}</p>
         {#if suggestion.attachments.length > 0}
@@ -71,18 +102,8 @@
             {/each}
           </ul>
         {/if}
-        {#if row.canDecide || row.canWithdraw}
-          <div class="flex items-center justify-end gap-2">
-            {#if row.canWithdraw}
-              <Button variant="ghost" size="sm" class="pointer-coarse:tap-area" disabled={busyId !== null} onclick={() => void act(suggestion.id, "withdraw")} data-testid="suggestion-withdraw">Withdraw</Button>
-            {/if}
-            {#if row.canDecide}
-              <Button variant="ghost" size="sm" class="pointer-coarse:tap-area" disabled={busyId !== null} onclick={() => void act(suggestion.id, "dismiss")} data-testid="suggestion-dismiss">Dismiss</Button>
-              <Button size="sm" class="pointer-coarse:tap-area" disabled={busyId !== null} onclick={() => void act(suggestion.id, "send")} data-testid="suggestion-send">Send</Button>
-            {/if}
-          </div>
-        {/if}
       </article>
+      {/if}
     {/each}
   </section>
 {/if}

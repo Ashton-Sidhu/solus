@@ -34,8 +34,8 @@ import type { AgentId, AgentMetadata, BackendSession, NormalizedEvent, IpcContex
 import { isSessionBusyStatus, isSteerableStatus, projectScopeOf } from '@solus/contracts/types'
 import { activityLeases } from './activity-leases'
 import { SessionEmitter } from './observability/session-emitter'
-import { isSeatProvider, type SeatStore, type TurnSeat } from './seats/seat-manager'
-import type { Seat } from '@solus/contracts/seats'
+import { isSeatProvider, seatKey, type SeatStore, type TurnSeat } from './seats/seat-manager'
+import { HOST_LOGIN_SEAT, type Seat } from '@solus/contracts/seats'
 import { attributionOf, HOST_ACTOR, seatFor, type Actor, type AgentVia } from '../admission/actor'
 import type { Activity, ActivityKind, ActivitySubject } from '@solus/contracts/activity'
 import { appendActivity, newActivity } from '../data/activity/activity'
@@ -103,8 +103,9 @@ export interface SessionRunRequest {
    *  map in SessionRuntime is keyed by, and the only one a run has before the
    *  provider answers with a thread of its own. */
   sessionId: string
-  /** The client that submitted, so its optimistic bubble is not echoed back to
-   *  it. Unset for a run nobody is waiting on (automation, MCP, queue drain). */
+  /** The client that submitted. Unset for a run nobody is waiting on
+   *  (automation, MCP, queue drain). Every client gets the user message, this one
+   *  too (docs/plans/turn-request.md decision 5). */
   sourceClientId?: string
   /** Set when this run serves a drained queue entry, so a settle can resolve
    *  exactly the agent exchange that queued it. */
@@ -134,8 +135,13 @@ export interface SessionRunRequest {
   /** The name the starter gave the new session: saved at its first init as is,
    *  never generated. Set only on a run that makes a session. */
   title?: string
-  /** Who asked and whose provider seat the turn runs on (Step 2 plan §3.3). Unset
-   *  for the host's own work: automations, agent follow-ups, and local prompts. */
+  /** Who asked, and the authority the turn runs as (Step 2 plan §3.3;
+   *  docs/plans/turn-request.md §1). Its `user` is the turn's author: the person
+   *  whose turn it is, and the sender of a suggestion, whose guest is
+   *  `options.suggestedBy`. Its principal decides the seat and the organization:
+   *  a link guest's turn runs as the person who shared the link
+   *  (`turn-organization.ts`, `seatFor`). Unset for the host's own work:
+   *  automations, agent follow-ups, and local prompts. */
   actor?: Actor
   /** The repository to copy before the run starts: a Run on send to a host
    *  that has no checkout yet. Kept only in memory, as it can hold a credential. */
@@ -194,14 +200,26 @@ export class SessionRuntime extends EventEmitter {
    */
   private readonly sessionActors = new Map<string, Actor>()
 
-  /** Remember whom a session's turn acts for. */
-  rememberSessionActor(sessionId: string, actor: Actor): void {
-    this.sessionActors.set(sessionId, actor)
+  /** Remember whom a session's turn acts for. A turn for no person is the host's own work. */
+  rememberSessionActor(sessionId: string, actor: Actor | undefined): void {
+    if (actor) this.sessionActors.set(sessionId, actor)
+    else this.sessionActors.delete(sessionId)
   }
 
   /** Whom a session acts for: its running turn's person, else its latest turn's. */
   actorOfSession(sessionId: string): Actor | undefined {
     return this.activeRunRequests.get(sessionId)?.actor ?? this.sessionActors.get(sessionId)
+  }
+
+  /**
+   * Whether a prompt from `actor` may go into the provider process of the
+   * session's latest turn: only when it runs on the same login. Another person's
+   * prompt starts a turn on their own seat (docs/plans/provider-terms-compliance.md
+   * decision 3). A turn for no person runs on the host login.
+   */
+  sharesRunSeat(sessionId: string, actor: Actor | undefined): boolean {
+    const running = this.actorOfSession(sessionId)
+    return seatKey(running ? seatFor(running) : HOST_LOGIN_SEAT) === seatKey(actor ? seatFor(actor) : HOST_LOGIN_SEAT)
   }
   /**
    * Every event the in-flight turn has broadcast, in order, per session, from
@@ -263,8 +281,9 @@ export class SessionRuntime extends EventEmitter {
   readonly backgroundTasks = new BackgroundTasks((sessionId, event) => this.publish(sessionId, event))
   readonly inputRequests = new InputRequests(this)
   readonly launcher = new RunLauncher(this)
-  /** The turn of each session and of each run (plans/037-turn-owned-session-status.md). */
-  readonly turns = new Turns()
+  /** The turn of each session and of each run (plans/037-turn-owned-session-status.md).
+   *  Each turn's first event tells every watcher it began (docs/plans/turn-request.md decision 8). */
+  readonly turns = new Turns((sessionId, turn) => this.publish(sessionId, { type: 'turn_started', turnId: turn.id, startedAt: Date.now() }))
   readonly watchers = new SessionWatchers(this)
   readonly history = new SessionHistory(this)
   readonly handoffs: ProviderHandoffs
@@ -581,14 +600,21 @@ export class SessionRuntime extends EventEmitter {
 
   /**
    * The seat a turn runs under, or null for the host's login. Throws
-   * `SeatRequiredError` when the author has none. Asynchronous because a runner
-   * in an organization leases a member's credential from the vault (§5).
+   * `SeatRequiredError` when the author has none. A seat is the login the member
+   * made on this machine; no login comes from another machine or a vault
+   * (docs/plans/provider-terms-compliance.md decision 5).
    */
   async seatForTurn(actor: Actor | undefined, provider: AgentId): Promise<TurnSeat | null> {
     // A turn with no actor is the host's own work. Automations run as their
     // creator, and an agent's follow-up as the person its session works for
     // (plans/019-acting-identity.md), so they arrive with one.
-    if (!this.seats || !actor) return null
+    if (!actor) return null
+    // A guest has no provider login, and a turn on the sharer's would make that
+    // account available to another person. A guest's messages reach a session only
+    // as suggestions, which run on the seat of whoever sends them
+    // (docs/plans/provider-terms-compliance.md decision 2), so this is a guard.
+    if (actor.principal.kind === 'guest') throw new Error('A guest\'s message runs only when a person who can prompt sends it.')
+    if (!this.seats) return null
     return this.seats.resolveForTurn(seatFor(actor), provider)
   }
 
@@ -663,6 +689,10 @@ export class SessionRuntime extends EventEmitter {
     }
     if (removedRecovery) this.scheduler.publishQueue(request.sessionId)
     request.runId ??= crypto.randomUUID()
+    // The turn's id (docs/plans/turn-request.md decision 5): every client gets the
+    // user message and swaps its own copy by it. A queued, steered, or retried
+    // copy of the request keeps the one minted here.
+    if (!request.options.clientPromptId) request.options = { ...request.options, clientPromptId: crypto.randomUUID() }
     // Count before the first await: a concurrent update must see setup and
     // accepted queued work, not just an already-running provider process.
     this.updateWorkCount++
@@ -723,7 +753,6 @@ export class SessionRuntime extends EventEmitter {
         }
 
         const hasQueuedForSession = queued.length > 0
-        const wasRunningAtDispatch = session.status === 'running'
         if (isSessionBusyStatus(session.status)) {
           if (request.options.delivery !== 'queue' && !isOtherProvider) {
             const steered = session.agentSessionId && isSteerableStatus(session.status)
@@ -737,11 +766,6 @@ export class SessionRuntime extends EventEmitter {
             const currentSession = this.activeSessions.get(sessionId)
             const hasQueuedAfterSteer = (this.scheduler.requestQueue.get(sessionId)?.length ?? 0) > 0
             if ((!currentSession || !isSessionBusyStatus(currentSession.status)) && !hasQueuedAfterSteer && !this.statuses.isStoppingProviderRun(sessionId)) {
-              // Legacy senders withheld their bubble for a steer verdict but
-              // cannot match the normal confirmation without a prompt id.
-              if (request.sourceClientId && wasRunningAtDispatch && !request.options.clientPromptId) {
-                this.publish(sessionId, this.launcher.userMessageEvent(request.options, undefined, request.actor), { only: request.sourceClientId })
-              }
               return this.launcher.startRunLifecycle(request)
             }
           }
@@ -762,6 +786,8 @@ export class SessionRuntime extends EventEmitter {
         // any prompt goes into the query that the background work keeps open,
         // held or not.
         if (hasOpenBackgroundQuery(session, this.backgroundTasks) && session.agentSessionId && !isOtherProvider) {
+          // Another person's prompt waits for that query to close, then runs on their own seat.
+          if (!this.sharesRunSeat(sessionId, request.actor)) return this.scheduler.enqueueRequest(request, { sessionId, reason: 'busy', deviceId })
           const steered = await this.launcher.steerActiveTurn(request, session.agentSessionId, session)
           if (steered) return steered
         }
@@ -1024,25 +1050,18 @@ export class SessionRuntime extends EventEmitter {
 
   /**
    * The whole routing surface. One publish per watching client — two panes on
-   * one renderer are one client and get one payload. `except` drops the client
-   * whose optimistic bubble is already on screen; `only` narrows to the client
-   * that asked (a reattach replay, or a sender's own withheld echo).
+   * one renderer are one client and get one payload. `only` narrows to the
+   * client that asked (a reattach replay).
    */
-  publish(sessionId: string, event: NormalizedEvent, to?: { only?: string; except?: string }): void {
+  publish(sessionId: string, event: NormalizedEvent, to?: { only?: string }): void {
     if (!to) this.restarts.recordRestartToolEvent(sessionId, event)
     if (!to) {
       for (const chunk of this.responseText.beforeEvent(sessionId, event)) this.publish(sessionId, chunk)
     }
-    // An emit to one client is a replay or a private echo; logging it would
-    // duplicate it for the next joiner. Everything else is the turn — a prompt
-    // that skips its sender's optimistic bubble included.
+    // An emit to one client is a replay; logging it would duplicate it for the
+    // next joiner. Everything else is the turn.
     // Progress is live only (docs/plans/mcp-first-class.md §5): a client that joins sees the call running, with no old number.
     if (!to?.only && event.type !== 'tool_progress') this._recordTurnEvent(sessionId, event)
-    // The client a prompt skipped holds its own copy: a resume would replay it a second time.
-    if (to?.except || (to?.only && event.type === 'user_message' && !this.eventCursors.has(event))) {
-      const log = this.turnLog.get(sessionId)
-      if (log) this.turnEpochs.delete(log)
-    }
     this.emit('event', sessionId, event, to)
   }
 

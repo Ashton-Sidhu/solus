@@ -219,12 +219,12 @@ describe('Codex', () => {
   })
 })
 
-/** A gateway stand-in: the toolbox reads the records, their tool lists, the accounts, and the facts. */
+/** A gateway stand-in: the toolbox reads the records, their tool lists, and the facts. */
 function gatewayWith(integrations: Integration[], tools: Record<string, UpstreamTool[]>) {
   return {
     store: { list: () => integrations, get: (id: string) => integrations.find((integration) => integration.id === id) ?? null },
     toolsFor: async (id: string) => tools[id] ?? [],
-    accountChoices: () => [],
+    accountOf: () => null,
     factsFor: async () => ({ instructions: null, capabilities: { prompts: false, resources: false, resourceSubscribe: false, tasks: false } }),
   }
 }

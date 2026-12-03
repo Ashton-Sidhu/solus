@@ -3,7 +3,7 @@ import { StreamableHTTPClientTransport, SdkHttpError } from '@modelcontextprotoc
 import { InMemoryTransport } from '@modelcontextprotocol/client'
 import type { Transport } from '@modelcontextprotocol/client'
 import { SdkError, SdkErrorCode, type CallToolRequest, type Prompt, type Tool } from '@modelcontextprotocol/client'
-import { DEFAULT_INTEGRATION_ACCOUNT, type Integration, type IntegrationEnvValue, type IntegrationFacts } from '@solus/contracts/integration-types'
+import { type Integration, type IntegrationEnvValue, type IntegrationFacts } from '@solus/contracts/integration-types'
 import { loopbackServerPort } from '@solus/contracts/integrations/local-servers'
 import { hostDisplayName } from '../platform/host-display-name'
 import { atlassianCliMcpServer, DISCONNECTED_CLI_CALLS, type AtlassianCliCalls } from './atlassian-cli/atlassian-cli-server'
@@ -65,12 +65,10 @@ export interface ActiveCall {
   resumeTimeout: () => void
 }
 
-/** Which upstream session: one person's, of one integration, signed in as one of their accounts (§13.3). */
+/** Which upstream session: one person's, of one integration. */
 export interface UpstreamAddress {
   integrationId: string
   personKey: string | null
-  /** Which of the person's accounts the session signs in as (§13.3). */
-  accountId: string
 }
 
 export interface UpstreamSession extends UpstreamAddress {
@@ -106,38 +104,32 @@ export interface ServerFacts {
   expiresAt: number | null
 }
 
-/** One session per integration, person, and account (§13.3); the first account keeps the key it always had. */
-export function sessionKey({ integrationId, personKey, accountId }: UpstreamAddress): string {
-  const base = `${integrationId}\u0000${personKey ?? ''}`
-  return accountId === DEFAULT_INTEGRATION_ACCOUNT ? base : `${base}\u0000${accountId}`
-}
-
-/** The address of a person's first account, where the gateway lists their tools, prompts, and resources. */
-export function firstAccount(integrationId: string, personKey: string | null): UpstreamAddress {
-  return { integrationId, personKey, accountId: DEFAULT_INTEGRATION_ACCOUNT }
+/** One session per integration and person. */
+export function sessionKey({ integrationId, personKey }: UpstreamAddress): string {
+  return `${integrationId}\u0000${personKey ?? ''}`
 }
 
 export function sameUpstream(a: UpstreamAddress, b: UpstreamAddress): boolean {
-  return a.integrationId === b.integrationId && a.personKey === b.personKey && a.accountId === b.accountId
+  return a.integrationId === b.integrationId && a.personKey === b.personKey
 }
 
 /** The connection's private headers and any values it read from this host. */
 export async function httpCredentialFor(
   integration: Integration,
-  { personKey, accountId }: UpstreamAddress,
+  { personKey }: UpstreamAddress,
   credentials: IntegrationCredentials | null,
   store: Partial<Pick<IntegrationStore, 'hostCredentialReferences'>>,
 ) {
   const { auth } = integration
   if (auth.kind !== 'headers') {
-    const authorization = personKey === null || auth.kind === 'none' ? null : await credentials?.authorizationFor(integration.id, personKey, accountId)
+    const authorization = personKey === null || auth.kind === 'none' ? null : await credentials?.authorizationFor(integration.id, personKey)
     return { credential: authorization ? { Authorization: authorization } : null, hostCredential: null }
   }
-  const saved = personKey === null ? null : credentials?.headersFor?.(integration.id, personKey, accountId) ?? null
+  const saved = personKey === null ? null : credentials?.headersFor?.(integration.id, personKey) ?? null
   const references = store.hostCredentialReferences?.(integration.id, integration.organizationId) ?? []
   const unresolved = references.filter(([header]) => !Object.hasOwn(saved ?? {}, header))
   if (!unresolved.length) return { credential: saved, hostCredential: null }
-  if (personKey !== integration.ownerKey || accountId !== DEFAULT_INTEGRATION_ACCOUNT) throw new ConnectionRequiredError()
+  if (personKey !== integration.ownerKey) throw new ConnectionRequiredError()
   if (auth.names.some((name) => !Object.hasOwn(saved ?? {}, name) && !unresolved.some(([header]) => header === name))) throw new ConnectionRequiredError()
   const hostCredential = await resolveHostCredentials(unresolved)
   const credential = { ...saved, ...Object.fromEntries(hostCredential.values.map(({ name, value }) => [name, value])) }
@@ -162,7 +154,6 @@ export function upstreamTransport(
   integration: Integration,
   personKey: string | null,
   credential: Record<string, string> | null,
-  accountId: string,
   environment: IntegrationEnvValue[],
   credentials: IntegrationCredentials | null,
   cliCalls: AtlassianCliCalls | null = null,
@@ -173,7 +164,7 @@ export function upstreamTransport(
   if (integration.auth.kind === 'cli') {
     const [clientEnd, serverEnd] = InMemoryTransport.createLinkedPair()
     void atlassianCliMcpServer(cliCalls ?? DISCONNECTED_CLI_CALLS, {
-      onRefused: (message) => { if (personKey !== null) credentials?.markNeedsSignIn(integration.id, personKey, message, accountId) },
+      onRefused: (message) => { if (personKey !== null) credentials?.markNeedsSignIn(integration.id, personKey, message) },
     }).connect(serverEnd)
     return clientEnd
   }
@@ -181,8 +172,8 @@ export function upstreamTransport(
   if (server) {
     const [clientEnd, serverEnd] = InMemoryTransport.createLinkedPair()
     void solusMcpServer(server, {
-      authorization: async () => (personKey === null ? null : (await credentials?.authorizationFor(integration.id, personKey, accountId)) ?? null),
-      onRefused: (error) => { if (personKey !== null) credentials?.markNeedsSignIn(integration.id, personKey, error.message, accountId) },
+      authorization: async () => (personKey === null ? null : (await credentials?.authorizationFor(integration.id, personKey)) ?? null),
+      onRefused: (error) => { if (personKey !== null) credentials?.markNeedsSignIn(integration.id, personKey, error.message) },
     }).connect(serverEnd)
     return clientEnd
   }

@@ -38,7 +38,7 @@
   logo={PROVIDER_LOGOS.google}
   description={needsDriveReadScope
     ? "Reconnect to let Solus search and read Google Docs it did not create."
-    : "Publish and update Google Docs from works and plans."}
+    : "Publish plans to Google Docs."}
   {isConnected}
   testId="connections-row-google"
 >

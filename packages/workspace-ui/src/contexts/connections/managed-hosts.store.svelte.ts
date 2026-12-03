@@ -30,6 +30,10 @@ export class ManagedHostsStore {
   catalog = $state<ManagedHostCatalog | null>(null)
   /** The machine an action runs on now, and which action; null when idle. */
   busy = $state<{ serverId: string | null; action: ManagedHostAction } | null>(null)
+  /** The most recently created cloud host in this session, so its boot rail shows "Create" steps until ready. */
+  createdServerId = $state<string | null>(null)
+  /** The most recently started cloud host in this session, so its boot rail stays visible while connecting. */
+  startingServerId = $state<string | null>(null)
   /** Why the last action failed, in one sentence for the person; null after a success. */
   error = $state<string | null>(null)
   /** The account's organizations at its last read: the fallback before the directory lists any. */
@@ -88,6 +92,7 @@ export class ManagedHostsStore {
       return null
     }
     this.busy = { serverId: null, action: 'create' }
+    this.createdServerId = null
     this.error = null
     try {
       const outcome = await source.createManagedHost(organizationId, options)
@@ -101,6 +106,7 @@ export class ManagedHostsStore {
         await serversStore.refreshDirectory()
         const listed = serversStore.servers.find((server) => server.uplink?.hostId === outcome.hostId)
         if (listed) {
+          this.createdServerId = listed.id
           // Watch the new machine settle with fast polling and dial it as soon as the
           // directory reports ready, matching onboarding's reach flow.
           if (listed.readiness !== 'ready') void serversStore.startManagedHost(listed.id)
@@ -118,6 +124,7 @@ export class ManagedHostsStore {
 
   /** Starts a stopped machine and waits until this client reaches it (`serversStore.startManagedHost`). */
   start(serverId: string): Promise<boolean> {
+    this.startingServerId = serverId
     return this.run(serverId, 'start', async () => {
       return (await serversStore.startManagedHost(serverId)) || 'Solus Cloud did not start the machine, or it did not come up in time.'
     })
@@ -125,6 +132,8 @@ export class ManagedHostsStore {
 
   /** Stops a machine; it keeps its disk, and `start` brings it back. */
   stop(serverId: string): Promise<boolean> {
+    if (this.createdServerId === serverId) this.createdServerId = null
+    if (this.startingServerId === serverId) this.startingServerId = null
     return this.run(serverId, 'stop', async (source, hostId) => {
       return (await source.stopManagedHost(hostId)) !== null || 'Solus Cloud did not stop the machine.'
     })
@@ -155,6 +164,8 @@ export class ManagedHostsStore {
    * (`serversStore.remove`).
    */
   delete(serverId: string): Promise<boolean> {
+    if (this.createdServerId === serverId) this.createdServerId = null
+    if (this.startingServerId === serverId) this.startingServerId = null
     return this.run(serverId, 'delete', async (source, hostId) => {
       if (!(await source.deleteManagedHost(hostId))) return 'Solus Cloud did not remove the machine. Only an organization owner can.'
       // The machine is gone, so edits that only it could take are gone with it.

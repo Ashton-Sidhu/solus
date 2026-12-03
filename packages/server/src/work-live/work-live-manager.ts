@@ -106,7 +106,7 @@ export class WorkLiveManager {
   async open(input: { clientId: string; principal?: Principal; scope: RecordScope; request: WorkLiveOpenRequest; canEdit: boolean }): Promise<WorkLiveOpenResult> {
     const { clientId, request } = input
     const work = await Work.byId(input.scope, request.workId)
-    if (!isLiveWorkType(work.type) || work.mirroredDoc?.provider === 'gdrive') return { mode: 'unsupported' }
+    if (!isLiveWorkType(work.type)) return { mode: 'unsupported' }
     return this.serial(request.workId, async () => {
       const room = this.rooms.get(request.workId) ?? await this.load(work.id, work.organizationId, work.content, work.contentVersion)
       const schemaMatches = request.schemaVersion === DOCUMENT_SCHEMA_VERSION
@@ -240,7 +240,7 @@ export class WorkLiveManager {
       const stored = await loadLiveDoc(workId)
       if (!stored) return
       const work = await Work.find(stored.organizationId, workId)
-      if (!work || !isLiveWorkType(work.type) || work.mirroredDoc?.provider === 'gdrive') return
+      if (!work || !isLiveWorkType(work.type)) return
       const doc = new Y.Doc()
       try {
         Y.applyUpdate(doc, stored.state)

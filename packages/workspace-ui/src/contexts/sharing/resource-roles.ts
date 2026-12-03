@@ -6,7 +6,7 @@ import { shareResourceKindSchema, type ResourceRole, type ShareList, type ShareR
 export const VIEW_ONLY_REASON = 'Shared with you to view.'
 
 /** What the composer says to a guest whose link lets them suggest, not prompt (docs/plans/custom-roles.md §7). */
-export const SUGGEST_ONLY_REASON = 'Suggest a message. Someone who can prompt sends it.'
+export const SUGGEST_ONLY_REASON = 'Suggest a message…'
 
 /** Why a control that changes a resource is off: the reader's role on it does not allow the change. */
 export const NOT_YOURS_REASON = 'Only its owner or an administrator can change this.'

@@ -2,30 +2,18 @@
   import type { Snippet } from 'svelte'
   import { X as CloseIcon } from '@lucide/svelte'
   import type { PlanComment } from '@solus/contracts/types'
-  import type { DocCommentThread } from '@solus/contracts/work-comments'
   import CommentThreadCard from '../comments/CommentThreadCard.svelte'
-  import ExternalCommentCard from '../work/ExternalCommentCard.svelte'
   import SettingsSelect from '../settings/SettingsSelect.svelte'
   import type { MeasuredAnchor } from '../comments/lib/anchors'
   import { layoutThreads, type ThreadAnchor } from '../comments/lib/rail-layout'
-  import { openThreads, railThreads, resolvedThreads, type RailThread } from '../comments/lib/thread'
+  import { openThreads, resolvedThreads } from '../comments/lib/thread'
 
   interface Props {
-    externalWorkId?: string
     comments: PlanComment[]
     /** Local threads whose highlight is not in this text any more — the quote
      *  was edited away, or never anchored. They have no line, so they belong
-     *  to the Page view with the external threads that have none. */
+     *  to the Page view. */
     pageComments?: PlanComment[]
-    /** External threads the highlight plugin placed in this text. They share
-     *  the margin with the local ones, each on the line it annotates. */
-    externalThreads?: DocCommentThread[]
-    /** External threads with no line to sit beside: comments on the document as
-     *  a whole, detached ones, and quotes this copy no longer holds. They are
-     *  a second view of the same rail rather than cards crowding the margin. */
-    pageThreads?: DocCommentThread[]
-    onAskExternalPrivately?: (thread: DocCommentThread) => void
-    onLocateExternalQuote?: (quote: string, threadId: string) => boolean
     activeCommentId?: string | null
     editingCommentId?: string | null
     /** Guidance shown in the empty state; lets each host surface its own shortcut. */
@@ -60,13 +48,8 @@
   }
 
   let {
-    externalWorkId,
     comments,
     pageComments = [],
-    externalThreads = [],
-    pageThreads = [],
-    onAskExternalPrivately,
-    onLocateExternalQuote,
     activeCommentId = null,
     editingCommentId = null,
     emptyHint = 'Select text in the plan to add one.',
@@ -88,35 +71,27 @@
   const anchorById = $derived(new Map(anchors.map((a) => [a.id, a])))
 
   // Two views of one rail. Inline is the margin: every thread that annotates a
-  // passage, local and external alike, on its own line. Page is the list of
+  // passage on its own line. Page is the list of
   // threads that annotate the document rather than a passage — they have no
   // line, and crowding them into the margin pushes the anchored cards off the
   // end of it. The toggle only appears when there is a second view to show.
   let view = $state<'inline' | 'page'>('inline')
-  const inline = $derived(railThreads(comments, externalThreads))
-  const page = $derived(railThreads(pageComments, pageThreads))
   // Never show an empty view while the other one holds the threads: a document
   // whose only comments are on the page as a whole opens on them.
   const activeView = $derived(
     view === 'page'
-      ? page.length > 0
+      ? pageComments.length > 0
         ? 'page'
         : 'inline'
-      : inline.length > 0 || page.length === 0
+      : comments.length > 0 || pageComments.length === 0
         ? 'inline'
         : 'page',
   )
-  const threads = $derived(activeView === 'page' ? page : inline)
+  const threads = $derived(activeView === 'page' ? pageComments : comments)
   const anchored = $derived(placement === 'anchored' && activeView === 'inline')
 
-  const shownLocal = $derived(activeView === 'page' ? pageComments : comments)
-  const shownExternal = $derived(activeView === 'page' ? pageThreads : externalThreads)
-  const open = $derived(
-    openThreads(shownLocal).length + shownExternal.filter((thread) => !thread.resolved).length,
-  )
-  const resolved = $derived(
-    resolvedThreads(shownLocal).length + shownExternal.filter((thread) => thread.resolved).length,
-  )
+  const open = $derived(openThreads(threads).length)
+  const resolved = $derived(resolvedThreads(threads).length)
 
   // One clock for the whole rail rather than a timer per card.
   let now = $state(Date.now())
@@ -193,7 +168,6 @@
 
   function threadProps(comment: PlanComment) {
     return {
-      externalWorkId,
       comment,
       focused: activeCommentId === comment.id,
       anchorVisible: placement === 'anchored' ? (anchorById.get(comment.id)?.visible ?? true) : true,
@@ -224,20 +198,8 @@
   })
 </script>
 
-{#snippet railCard(thread: RailThread)}
-  {#if thread.kind === 'local'}
-    <CommentThreadCard {...threadProps(thread.comment)} />
-  {:else if externalWorkId}
-    <ExternalCommentCard
-      workId={externalWorkId}
-      thread={thread.thread}
-      focused={activeCommentId === thread.id}
-      moving={placement === 'anchored' && !settled}
-      onFocus={() => onScrollTo(thread.id)}
-      onAskPrivately={onAskExternalPrivately ?? (() => {})}
-      onLocateQuote={onLocateExternalQuote ?? (() => false)}
-    />
-  {/if}
+{#snippet railCard(thread: PlanComment)}
+  <CommentThreadCard {...threadProps(thread)} />
 {/snippet}
 
 <!-- Threads in the margin, not a panel: the same page as the prose, with no
@@ -256,12 +218,12 @@
     >
     <!-- Only when the document has threads of both kinds: with one kind there
          is nothing to switch between, and the count says what you are reading. -->
-    {#if page.length > 0}
+    {#if pageComments.length > 0}
       <div class="ml-auto shrink-0">
         <SettingsSelect
           options={[
-            { value: 'inline', label: `Inline (${inline.length})` },
-            { value: 'page', label: `Page (${page.length})` },
+            { value: 'inline', label: `Inline (${comments.length})` },
+            { value: 'page', label: `Page (${pageComments.length})` },
           ]}
           value={activeView}
           onSelect={(next) => (view = next)}
@@ -274,7 +236,7 @@
       <button
         type="button"
         class="plan-comments-rail__close"
-        class:plan-comments-rail__close--alone={page.length === 0}
+        class:plan-comments-rail__close--alone={pageComments.length === 0}
         onclick={onClose}
         title="Hide comments"
         aria-label="Hide comments"

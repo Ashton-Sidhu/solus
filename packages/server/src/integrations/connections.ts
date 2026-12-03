@@ -1,4 +1,4 @@
-import { DEFAULT_INTEGRATION_ACCOUNT, type Integration, type IntegrationConnection, type IntegrationEnvValue } from '@solus/contracts/integration-types'
+import { type Integration, type IntegrationConnection, type IntegrationEnvValue } from '@solus/contracts/integration-types'
 import { IntegrationSignIn } from '@solus/contracts/integrations/integration-sign-in'
 import type { UploadMaterial, VaultConnection } from '@solus/contracts/vault'
 import { ANY_ORGANIZATION } from '../admission/principal'
@@ -17,31 +17,28 @@ const log = createLogger('integrations', 'connections.ts')
 /** What the gateway asks for one call (docs/plans/mcp-integrations.md §4.1 rules 3 and 4). */
 export interface IntegrationCredentials {
   /**
-   * The Authorization header value for this integration, person, and account
-   * (the first when left out, §13.3), refreshed when due; null when there is no
-   * usable connection. Never throws for "not connected".
+   * The Authorization header value for this integration and person, refreshed
+   * when due; null when there is no usable connection. Never throws for "not connected".
    */
-  authorizationFor(integrationId: string, personKey: string, accountId?: string): Promise<string | null>
+  authorizationFor(integrationId: string, personKey: string): Promise<string | null>
   /** The server refused the credential (401/403): record `needs-sign-in` and publish the change. */
-  markNeedsSignIn(integrationId: string, personKey: string, message: string, accountId?: string): void
+  markNeedsSignIn(integrationId: string, personKey: string, message: string): void
   /** The header stopped working, though the person may still be connected: the next read asks its source again, not a copy. */
-  forgetCached?(integrationId: string, personKey: string, accountId?: string): void
+  forgetCached?(integrationId: string, personKey: string): void
   /** The person's own connection row, for `connection_status`; never another person's. */
   statusFor?(integrationId: string, personKey: string): IntegrationConnection | null
-  /** Every account the person connected to the integration, the first first (§13.3). */
-  accountsFor?(integrationId: string, personKey: string): IntegrationConnection[]
   /**
-   * The person's environment values for one account of a `stdio` integration
+   * The person's environment values for a `stdio` integration
    * (docs/plans/mcp-first-class.md §7.1), for that server's process only; null
    * when they gave none.
    */
-  environmentFor?(integrationId: string, personKey: string, accountId?: string): IntegrationEnvValue[] | null
+  environmentFor?(integrationId: string, personKey: string): IntegrationEnvValue[] | null
   /**
-   * The person's header values for one account of a `headers` server
+   * The person's header values for a `headers` server
    * (docs/plans/mcp-add-server.md), sent on every request to it; null when they
    * gave none, or the server refused them.
    */
-  headersFor?(integrationId: string, personKey: string, accountId?: string): Record<string, string> | null
+  headersFor?(integrationId: string, personKey: string): Record<string, string> | null
   /**
    * The calls of a `cli` integration's tools for the person
    * (docs/plans/atlassian-cli-server.md §12.5); null when they have no
@@ -126,10 +123,10 @@ export class IntegrationConnections implements IntegrationCredentials {
 
   constructor(private readonly deps: IntegrationConnectionsDeps) {}
 
-  async authorizationFor(integrationId: string, personKey: string, accountId: string = DEFAULT_INTEGRATION_ACCOUNT): Promise<string | null> {
+  async authorizationFor(integrationId: string, personKey: string): Promise<string | null> {
     const integration = this.deps.integrations.get(integrationId, ANY_ORGANIZATION)
     if (!integration || WITHOUT_AUTHORIZATION.has(integration.auth.kind)) return null
-    const connection = this.deps.store.get(integrationId, personKey, accountId)
+    const connection = this.deps.store.get(integrationId, personKey)
     if (new IntegrationSignIn(integration).usesSolusGithub) {
       // The token is the person's Solus GitHub connection, so the row alone says
       // whether they connected this server: Disconnect and a refusal end its use.
@@ -139,17 +136,17 @@ export class IntegrationConnections implements IntegrationCredentials {
     }
     // Signed in to Solus: the account holds the credential and says whether it works. Not signed in: a refused credential waits for the person to sign in again.
     if (credentialLocationOf(personKey).kind !== 'account' && connection?.status === 'needs-sign-in') return null
-    const credential = await this.deps.vault.read(personKey, mcpCredentialRef(integration, accountId))
+    const credential = await this.deps.vault.read(personKey, mcpCredentialRef(integration))
     if (!credential) return null
     if (credential.location === 'account') return this.accountAuthorization(integration.id, personKey, credential.read)
     if (integration.auth.kind === 'bearer') return keyAuthorization(integration, credential.token.accessToken)
     try {
       if (!(await this.deps.oauth.acceptsToken(integration, credential.token))) {
-        const changed = this.deps.store.upsert(integrationId, personKey, { status: 'needs-sign-in', error: 'The sign-in server changed. Sign in again.' }, accountId)
+        const changed = this.deps.store.upsert(integrationId, personKey, { status: 'needs-sign-in', error: 'The sign-in server changed. Sign in again.' })
         this.deps.events.connectionChanged(personKey, { integrationId, connection: changed })
         return null
       }
-      const token = await this.deps.oauth.refreshIfDue(integrationId, personKey, credential.token, accountId)
+      const token = await this.deps.oauth.refreshIfDue(integrationId, personKey, credential.token)
       return token ? `Bearer ${token.accessToken}` : null
     } catch (error) {
       log.warn('integration_authorization_failed', { integrationId, error: error instanceof Error ? error.message : String(error) })
@@ -198,25 +195,21 @@ export class IntegrationConnections implements IntegrationCredentials {
     }
   }
 
-  forgetCached(integrationId: string, personKey: string, accountId: string = DEFAULT_INTEGRATION_ACCOUNT): void {
+  forgetCached(integrationId: string, personKey: string): void {
     const integration = this.deps.integrations.get(integrationId, ANY_ORGANIZATION)
     // The account is told, so it refreshes now instead of answering the refused token again.
-    if (integration) this.deps.vault.markRefused(personKey, mcpCredentialRef(integration, accountId))
+    if (integration) this.deps.vault.markRefused(personKey, mcpCredentialRef(integration))
   }
 
-  markNeedsSignIn(integrationId: string, personKey: string, message: string, accountId: string = DEFAULT_INTEGRATION_ACCOUNT): void {
+  markNeedsSignIn(integrationId: string, personKey: string, message: string): void {
     const integration = this.deps.integrations.get(integrationId, ANY_ORGANIZATION)
-    if (integration) this.deps.vault.forget(personKey, mcpCredentialRef(integration, accountId))
-    this.record(integrationId, personKey, 'needs-sign-in', message, accountId)
-    log.info('integration_needs_sign_in', { integrationId, personKey, accountId })
+    if (integration) this.deps.vault.forget(personKey, mcpCredentialRef(integration))
+    this.record(integrationId, personKey, 'needs-sign-in', message)
+    log.info('integration_needs_sign_in', { integrationId, personKey })
   }
 
   statusFor(integrationId: string, personKey: string): IntegrationConnection | null {
     return this.deps.store.get(integrationId, personKey)
-  }
-
-  accountsFor(integrationId: string, personKey: string): IntegrationConnection[] {
-    return this.deps.store.accounts(integrationId, personKey)
   }
 
   /**
@@ -241,19 +234,19 @@ export class IntegrationConnections implements IntegrationCredentials {
   }
 
   /** A `bearer` integration's key, kept only after the server accepted it. Throws a plain message. */
-  async submitKey(integration: Integration, personKey: string, key: string, accountId: string = DEFAULT_INTEGRATION_ACCOUNT): Promise<IntegrationConnection> {
+  async submitKey(integration: Integration, personKey: string, key: string): Promise<IntegrationConnection> {
     if (integration.auth.kind !== 'bearer') throw new Error('This integration does not take an API key.')
     const identity = await readServerIdentity(integration.url, { authorization: keyAuthorization(integration, key) }, this.deps.fetch)
-    this.deps.vault.save(personKey, mcpCredentialRef(integration, accountId), { accessToken: key, tokenType: 'api-key' })
+    this.deps.vault.save(personKey, mcpCredentialRef(integration), { accessToken: key, tokenType: 'api-key' })
     const connection = this.deps.store.upsert(integration.id, personKey, {
       status: 'connected',
       source: 'host',
       label: identity.label,
       info: identity.label ? { displayName: identity.label } : null,
       error: null,
-    }, accountId)
+    })
     this.deps.events.connectionChanged(personKey, { integrationId: integration.id, connection })
-    log.info('integration_key_connected', { integrationId: integration.id, personKey, accountId })
+    log.info('integration_key_connected', { integrationId: integration.id, personKey })
     return connection
   }
 
@@ -265,18 +258,18 @@ export class IntegrationConnections implements IntegrationCredentials {
     return this.deps.cliSetups?.callsFor(personKey) ?? null
   }
 
-  environmentFor(integrationId: string, personKey: string, accountId: string = DEFAULT_INTEGRATION_ACCOUNT): IntegrationEnvValue[] | null {
+  environmentFor(integrationId: string, personKey: string): IntegrationEnvValue[] | null {
     const integration = this.deps.integrations.get(integrationId, ANY_ORGANIZATION)
     if (integration?.auth.kind !== 'env') return null
-    return this.deps.vault.readEnvironment(personKey, mcpCredentialRef(integration, accountId))
+    return this.deps.vault.readEnvironment(personKey, mcpCredentialRef(integration))
   }
 
-  headersFor(integrationId: string, personKey: string, accountId: string = DEFAULT_INTEGRATION_ACCOUNT): Record<string, string> | null {
+  headersFor(integrationId: string, personKey: string): Record<string, string> | null {
     const integration = this.deps.integrations.get(integrationId, ANY_ORGANIZATION)
     if (integration?.auth.kind !== 'headers') return null
     // Refused values wait for the person to give new ones, as a refused key does.
-    if (this.deps.store.get(integrationId, personKey, accountId)?.status === 'needs-sign-in') return null
-    const values = this.deps.vault.readEnvironment(personKey, mcpCredentialRef(integration, accountId))
+    if (this.deps.store.get(integrationId, personKey)?.status === 'needs-sign-in') return null
+    const values = this.deps.vault.readEnvironment(personKey, mcpCredentialRef(integration))
     return values && headersOf(values)
   }
 
@@ -285,14 +278,14 @@ export class IntegrationConnections implements IntegrationCredentials {
    * names, and no other. They are kept on this host and never read back; the
    * process starts with them on its next use. Throws a plain message.
    */
-  submitEnvironment(integration: Integration, personKey: string, values: IntegrationEnvValue[], accountId: string = DEFAULT_INTEGRATION_ACCOUNT): IntegrationConnection {
+  submitEnvironment(integration: Integration, personKey: string, values: IntegrationEnvValue[]): IntegrationConnection {
     if (integration.auth.kind !== 'env') throw new Error('This integration does not take environment values.')
     checkValueNames(integration.auth.names, values)
-    this.deps.vault.saveEnvironment(personKey, mcpCredentialRef(integration, accountId), values)
-    const connection = this.deps.store.upsert(integration.id, personKey, { status: 'connected', source: 'host', label: null, info: null, error: null }, accountId)
+    this.deps.vault.saveEnvironment(personKey, mcpCredentialRef(integration), values)
+    const connection = this.deps.store.upsert(integration.id, personKey, { status: 'connected', source: 'host', label: null, info: null, error: null })
     this.deps.events.connectionChanged(personKey, { integrationId: integration.id, connection })
     // The names only: a value is never logged.
-    log.info('integration_environment_connected', { integrationId: integration.id, personKey, accountId, names: values.length })
+    log.info('integration_environment_connected', { integrationId: integration.id, personKey, names: values.length })
     return connection
   }
 
@@ -302,11 +295,11 @@ export class IntegrationConnections implements IntegrationCredentials {
    * kept only after the server accepted them. They stay on this host, as a
    * command's values do, and are never read back. Throws a plain message.
    */
-  async submitHeaders(integration: Integration, personKey: string, values: IntegrationEnvValue[], accountId: string = DEFAULT_INTEGRATION_ACCOUNT): Promise<IntegrationConnection> {
+  async submitHeaders(integration: Integration, personKey: string, values: IntegrationEnvValue[]): Promise<IntegrationConnection> {
     if (integration.auth.kind !== 'headers') throw new Error('This integration does not take headers.')
     checkValueNames(integration.auth.names, values)
     const identity = await readServerIdentity(integration.url, headersOf(values), this.deps.fetch)
-    return this.saveHeaderValues(integration, personKey, values, accountId, identity.label)
+    return this.saveHeaderValues(integration, personKey, values, identity.label)
   }
 
   /** Keep only the literal headers the owner chose to copy from a config file. */
@@ -314,46 +307,46 @@ export class IntegrationConnections implements IntegrationCredentials {
     if (integration.auth.kind !== 'headers' || personKey !== integration.ownerKey) throw new Error('This integration does not take imported headers.')
     const references = this.deps.integrations.hostCredentialReferences?.(integration.id, integration.organizationId) ?? []
     checkValueNames(integration.auth.names.filter((name) => !references.some(([header]) => header === name)), values)
-    this.saveHeaderValues(integration, personKey, values, DEFAULT_INTEGRATION_ACCOUNT, null)
+    this.saveHeaderValues(integration, personKey, values, null)
   }
 
-  private saveHeaderValues(integration: Integration, personKey: string, values: IntegrationEnvValue[], accountId: string, label: string | null): IntegrationConnection {
-    this.deps.vault.saveEnvironment(personKey, mcpCredentialRef(integration, accountId), values)
+  private saveHeaderValues(integration: Integration, personKey: string, values: IntegrationEnvValue[], label: string | null): IntegrationConnection {
+    this.deps.vault.saveEnvironment(personKey, mcpCredentialRef(integration), values)
     const connection = this.deps.store.upsert(integration.id, personKey, {
       status: 'connected',
       source: 'host',
       label,
       info: label ? { displayName: label } : null,
       error: null,
-    }, accountId)
+    })
     this.deps.events.connectionChanged(personKey, { integrationId: integration.id, connection })
     // The names only: a value is never logged.
-    log.info('integration_headers_connected', { integrationId: integration.id, personKey, accountId, names: values.length })
+    log.info('integration_headers_connected', { integrationId: integration.id, personKey, names: values.length })
     return connection
   }
 
   /** Removes the person's token and row; revokes an OAuth token when the server names a revocation endpoint. */
-  async disconnect(integration: Integration, personKey: string, accountId: string = DEFAULT_INTEGRATION_ACCOUNT): Promise<boolean> {
+  async disconnect(integration: Integration, personKey: string): Promise<boolean> {
     if (integration.auth.kind === 'cli') {
       // The sign-out revokes the CLI's token and removes the person's row through the setup's own store.
-      const held = this.deps.store.get(integration.id, personKey, accountId) !== null
+      const held = this.deps.store.get(integration.id, personKey) !== null
       await this.deps.cliSetups?.signOut(personKey)
-      if (this.deps.store.remove(integration.id, personKey, accountId)) this.deps.events.connectionChanged(personKey, { integrationId: integration.id, accountId, connection: null })
-      log.info('integration_disconnected', { integrationId: integration.id, personKey, accountId })
+      if (this.deps.store.remove(integration.id, personKey)) this.deps.events.connectionChanged(personKey, { integrationId: integration.id, connection: null })
+      log.info('integration_disconnected', { integrationId: integration.id, personKey })
       return held
     }
     if (integration.auth.kind === 'env' || integration.auth.kind === 'headers') {
-      const held = this.deps.vault.removeEnvironment(personKey, mcpCredentialRef(integration, accountId))
-      const removed = this.deps.store.remove(integration.id, personKey, accountId)
-      this.deps.events.connectionChanged(personKey, { integrationId: integration.id, accountId, connection: null })
-      log.info('integration_disconnected', { integrationId: integration.id, personKey, accountId })
+      const held = this.deps.vault.removeEnvironment(personKey, mcpCredentialRef(integration))
+      const removed = this.deps.store.remove(integration.id, personKey)
+      this.deps.events.connectionChanged(personKey, { integrationId: integration.id, connection: null })
+      log.info('integration_disconnected', { integrationId: integration.id, personKey })
       return removed || held
     }
-    const token = this.deps.vault.remove(personKey, mcpCredentialRef(integration, accountId))
-    const removed = this.deps.store.remove(integration.id, personKey, accountId)
-    this.deps.events.connectionChanged(personKey, { integrationId: integration.id, accountId, connection: null })
+    const token = this.deps.vault.remove(personKey, mcpCredentialRef(integration))
+    const removed = this.deps.store.remove(integration.id, personKey)
+    this.deps.events.connectionChanged(personKey, { integrationId: integration.id, connection: null })
     if (token && integration.auth.kind === 'oauth') await this.deps.oauth.revoke(integration, token)
-    log.info('integration_disconnected', { integrationId: integration.id, personKey, accountId })
+    log.info('integration_disconnected', { integrationId: integration.id, personKey })
     return removed || token !== null
   }
 
@@ -363,11 +356,11 @@ export class IntegrationConnections implements IntegrationCredentials {
    * gets `integration.connectionChanged` with no connection.
    */
   removeAllFor(integration: Integration): void {
-    for (const { personKey, accountId } of this.deps.store.removeAllFor(integration.id)) {
-      this.deps.vault.remove(personKey, mcpCredentialRef(integration, accountId))
-      this.deps.vault.removeEnvironment(personKey, mcpCredentialRef(integration, accountId))
+    for (const personKey of this.deps.store.removeAllFor(integration.id)) {
+      this.deps.vault.remove(personKey, mcpCredentialRef(integration))
+      this.deps.vault.removeEnvironment(personKey, mcpCredentialRef(integration))
       // New environment names keep the record: each person's open clients drop the connection now, as at a disconnect.
-      this.deps.events.connectionChanged(personKey, { integrationId: integration.id, accountId, connection: null })
+      this.deps.events.connectionChanged(personKey, { integrationId: integration.id, connection: null })
     }
     this.deps.clients.removeClient(integration.id)
   }
@@ -388,12 +381,12 @@ export class IntegrationConnections implements IntegrationCredentials {
    */
   async reconcile(owner: ProfileIntegrationOwner, cloudConnections: VaultConnection[]): Promise<ReconcileOutcome> {
     const outcome: ReconcileOutcome = { uploaded: [], adopted: [], kept: [] }
-    const held = new Map(cloudConnections.flatMap((connection) => connection.ref.kind === 'mcp' ? [[connection.ref.serverUrl, connection] as const] : []))
+    const held = new Map(cloudConnections.flatMap((connection) => connection.ref.kind === 'mcp' ? [[connection.ref.slug, connection] as const] : []))
     const user = owner.ownerKey
     for (const integration of this.deps.integrations.list(owner.organizationId, owner.ownerKey)) {
       if (staysOnHost(integration)) continue
       const connection = this.deps.store.get(integration.id, user)
-      const cloudHeld = held.get(integration.url)
+      const cloudHeld = held.get(integration.slug)
       if (connection?.source === 'cloud') {
         if (cloudHeld) this.followAccountChange(integration, user, cloudHeld)
         continue
@@ -447,7 +440,7 @@ export class IntegrationConnections implements IntegrationCredentials {
     try {
       if (!(await this.deps.oauth.acceptsToken(integration, token))) return null
       const tokenEndpoint = (await this.deps.oauth.tokenEndpointOf(integration)).href
-      return { kind: 'oauth', token, client: this.deps.oauth.clientForToken(integration.id, token), tokenEndpoint, discover }
+      return { kind: 'oauth', token, client: this.deps.oauth.clientForToken(integration, token), tokenEndpoint, discover }
     } catch (error) {
       log.warn('integration_export_failed', { integrationId: integration.id, error: error instanceof Error ? error.message : String(error) })
       return null
@@ -491,8 +484,8 @@ export class IntegrationConnections implements IntegrationCredentials {
     this.record(integrationId, personKey, 'connected', null)
   }
 
-  private record(integrationId: string, personKey: string, status: IntegrationConnection['status'], error: string | null, accountId: string = DEFAULT_INTEGRATION_ACCOUNT): void {
-    const connection = this.deps.store.upsert(integrationId, personKey, { status, error }, accountId)
+  private record(integrationId: string, personKey: string, status: IntegrationConnection['status'], error: string | null): void {
+    const connection = this.deps.store.upsert(integrationId, personKey, { status, error })
     this.deps.events.connectionChanged(personKey, { integrationId, connection })
   }
 }

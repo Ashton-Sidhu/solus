@@ -33,7 +33,7 @@ export type OnboardingStep =
   | 'host'
   /** Desktop link page, step 1: link this computer to the account of the code. */
   | 'link'
-  /** Claude Code and Codex: the host's own logins, or the account's seats in the cloud flow. */
+  /** Claude Code and Codex: the logins on the host (in the cloud flow, the chosen machine). */
   | 'agents'
   /** Folders from the agents' history. */
   | 'projects'
@@ -41,11 +41,13 @@ export type OnboardingStep =
   | 'phone'
   /** Cloud step 1: where the agents run. */
   | 'machine'
-  /** Cloud step 3: GitHub and the repository to clone. */
+  /** Cloud step 2: GitHub and the repository to clone, while the machine starts. */
   | 'code'
 
 export function stepsFor(flow: OnboardingFlow, options: { alreadyOnboarded?: boolean } = {}): OnboardingStep[] {
-  if (flow === 'cloud') return ['machine', 'agents', 'code']
+  // WHY: an agent signs in on the machine itself (provider-terms-compliance.md §3.5), so
+  // Agents waits for the machine; the code step comes first and runs while it starts.
+  if (flow === 'cloud') return ['machine', 'code', 'agents']
   if (flow === 'host') return ['account', 'host', 'agents', 'projects']
   if (flow === 'link') return options.alreadyOnboarded ? ['link'] : ['link', 'agents', 'projects']
   // WHY: onboarding never links a machine (decision 4), so both setup choices end on the phone.
@@ -62,13 +64,13 @@ export interface AlreadyDoneFacts {
   isSignedIn: boolean
   /** Desktop and paired: every agent is signed in on the host. */
   hasEveryHostAgent: boolean
+  /** Cloud: an agent is signed in on the chosen machine. */
+  hasMachineAgent: boolean
   /** The host's agent history; null until it answers. */
   history: readonly AgentHistoryProject[] | null
   now: number
   /** Web client of a host: the page's host is connected, with no pairing or after it. */
   hasPageHost: boolean
-  /** Cloud: the account has an agent connected. */
-  hasAccountAgent: boolean
   /** Cloud: GitHub is connected and the organization has a project. */
   hasCloudProject: boolean
 }
@@ -84,7 +86,7 @@ export function isAlreadyDone(step: OnboardingStep, facts: AlreadyDoneFacts): bo
     case 'setup':
       return facts.flow === 'desktop' && facts.isSignedIn
     case 'agents':
-      return facts.flow === 'cloud' ? facts.hasAccountAgent : facts.hasEveryHostAgent
+      return facts.flow === 'cloud' ? facts.hasMachineAgent : facts.hasEveryHostAgent
     case 'projects':
       // WHY: a person with no history still needs the step, to open a first folder.
       return facts.history !== null
@@ -184,7 +186,7 @@ export interface FooterFacts {
   choice: SetupChoice
   signingIn: boolean
   signedIn: boolean
-  /** Agents ready on the host, or connected in the account. */
+  /** Agents signed in on the host. */
   readyAgents: number
   /** An agent sign-in is waiting on the browser; its name, for "<name> can finish later." */
   pendingAgent: string | null

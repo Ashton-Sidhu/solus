@@ -43,9 +43,7 @@
   import WorkspaceNewMenu from "./WorkspaceNewMenu.svelte";
   import WorkspaceItemContextMenu from "./WorkspaceItemContextMenu.svelte";
   import WorkspacePeek from "./WorkspacePeek.svelte";
-  import ImportDocDialog from "../work/ImportDocDialog.svelte";
   import { copyWorkReviewLink, openWorkReview } from "../work/lib/work-review-commands";
-  import type { DocProviderId } from "@solus/contracts/docs";
   import WorkspaceSearchField from "./WorkspaceSearchField.svelte";
   import { sessionListStore } from "../../contexts/workspace/session-list.store.svelte";
   import { memberByKey } from "../users/lib/organization-people";
@@ -531,24 +529,6 @@
   }
 
   let importInput: HTMLInputElement | null = $state(null);
-  /** Paste-a-link import of a Confluence page or Google Doc. */
-  let importDocOpen = $state(false);
-  /** The provider the user picked in "Import from", or undefined when the
-   *  dialog was opened without naming one. */
-  let importDocProvider = $state<DocProviderId | undefined>(undefined);
-
-  function openImportDialog(provider: DocProviderId) {
-    importDocProvider = provider;
-    importDocOpen = true;
-  }
-
-  /** A provider the user could sign in to is a route, not a dead end: the
-   *  workspace's provider settings, or the console's connections page. */
-  function openProviderSettings() {
-    if (workspace) workspace.showSettings("integrations");
-    else shell.openResource({ kind: "connections" });
-  }
-
   async function onImportFile(e: Event) {
     if (!(e.target instanceof HTMLInputElement)) return;
     const input = e.target;
@@ -568,9 +548,6 @@
     {iconSize}
     onCreate={createNew}
     onImportFile={() => importInput?.click()}
-    onImportFrom={openImportDialog}
-    onOpenProviderSettings={openProviderSettings}
-    loadDocProviders={() => session.worksStore.loadDocProviders()}
   />
 {/snippet}
 
@@ -946,15 +923,6 @@
       />
     {/if}
   </div>
-
-  <ImportDocDialog
-  open={importDocOpen}
-  provider={importDocProvider}
-  onClose={() => {
-    importDocOpen = false;
-    importDocProvider = undefined;
-  }}
-/>
 
   <input
     bind:this={importInput}

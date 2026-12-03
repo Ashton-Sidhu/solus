@@ -16,8 +16,6 @@ import { CONFIGURABLE_SOLUS_TOOL_NAMES, type SolusToolPreferences } from './agen
 import type { OtelSettings } from './types'
 
 export interface HostConfig {
-  /** Whether this host may save sessions to Solus Cloud when the person is signed in. */
-  sessionCloudSync: boolean
   /** Allow desktop clients to forward this host’s loopback preview ports. */
   previewTunnelEnabled: boolean
   /** The https origin where the person's own ingress serves this host, for outside apps (plans/035 §0.8). Empty: none. */
@@ -99,7 +97,6 @@ function field<const Value, Patch>(
 }
 
 export const HOST_CONFIG_FIELDS = {
-  sessionCloudSync: field(z.boolean().catch(true), true),
   previewTunnelEnabled: field(z.boolean().describe("Allow connected desktop clients to forward this host’s loopback preview ports."), true),
   publicAddress: field(z.union([z.literal(''), z.url({ protocol: /^https$/ }).transform((url) => new URL(url).origin)]).describe('The https origin where your own ingress (a reverse proxy, or a tunnel of your own) serves this host, so outside apps can reach /mcp, and webhooks get a URL there, without a Solus account. Empty for none.'), ''),
   agentAutoUpdates: field(z.boolean().describe('Automatically download, verify, and select new native agent releases installed through Solus on this host. Active agent processes keep their current version. Other installations remain under their existing package manager.'), true),
@@ -153,7 +150,6 @@ export const agentHostConfigPatchSchema = hostConfigPatchSchema.omit({ otel: tru
  * to one machine (`MACHINE_HOST_CONFIG_KEYS`) and stays on its host.
  */
 export const SHARED_HOST_CONFIG_KEYS = [
-  'sessionCloudSync',
   'solusTools',
   'continueSessionsAfterHostRestart',
   'archivedAutomationRetentionDays',

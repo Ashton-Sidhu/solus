@@ -14,6 +14,7 @@
   import { ArrowUpRight as ExternalIcon, LoaderCircle as SpinnerIcon } from "@lucide/svelte";
   import { Button } from "../ui/button";
   import { Input } from "../ui/input";
+  import DeviceCode from "../device-code/DeviceCode.svelte";
   import { codingProviderRows } from "../servers/lib/host-onboarding";
   import AgentRow from "./AgentRow.svelte";
   import { agentRow } from "./lib/agent-rows";
@@ -76,10 +77,7 @@
       {#if verification}
         <div class="flex flex-col gap-2 pb-2 pl-8.5">
           {#if verification.userCode}
-            <div class="flex items-center gap-2.5 text-[13px] leading-4.5 text-(--solus-text-secondary)">
-              Enter this code on the sign-in page
-              <span class="rounded-md border border-border px-2 py-0.5 font-mono text-[14px] font-medium tracking-[0.08em] text-(--solus-text-primary) select-all">{verification.userCode}</span>
-            </div>
+            <DeviceCode code={verification.userCode} hint="Enter this code on the sign-in page." />
           {/if}
           {#if verification.requiresCodeInput}
             <form class="flex gap-2" onsubmit={(event) => submitCode(event, agent)}>

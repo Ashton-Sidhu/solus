@@ -4,13 +4,16 @@ One setting says if the conversation of a session leaves the host that ran it:
 **Save sessions to Solus Cloud** (`sessionCloudSync`). This page tells you what
 the setting governs, where it is set, and what a reader gets in each case.
 
+A host has no switch for this setting. The operator of the control plane sets
+it for each host and each person that the control plane serves.
+
 How a client selects its source from this setting is in `docs/read-sources.md`.
 
 ## Where the setting is
 
 | Level | Where | It governs |
 | --- | --- | --- |
-| A host | The switch **Save sessions to Solus Cloud** in the settings of the host. It is on by default. | Each session on that host |
+| A control plane | The deployment config `SESSION_CLOUD_SYNC` of solus-cloud. It is `true` by default. `false` stops each host that the control plane serves. | Each session on each host of that control plane |
 | An organization | The session limit `sessionCloudSync` in the policy document, in **Settings → Policy** | The work of that organization, on each host |
 | An MDM policy | The same limit in the MDM policy of a computer | Each session on that computer, personal work included |
 
@@ -21,9 +24,15 @@ How a client selects its source from this setting is in `docs/read-sources.md`.
 
 The host enforces the setting before it sends anything. The answer is one
 function, `sessionCloudCopyRefusal` in
-`packages/server/src/host/policy/host-policy-store.ts`: the host switch, then
-the policy. A host that has not received the policy of an organization sends
+`packages/server/src/host/policy/host-policy-store.ts`: the control plane's
+config, then the policy. The host reads the config in its standing
+(`HostOrganizationsResponse.sessionCloudSync`) each minute. Until the control
+plane answers, and when an older control plane does not say, the host reads
+`true`. A host that has not received the policy of an organization sends
 nothing of that organization's work.
+
+The control plane does not refuse a copy at receipt. A host from a release
+before this config sends copies whatever `SESSION_CLOUD_SYNC` says.
 
 ## What the setting governs
 
@@ -84,6 +93,9 @@ the machine that ran it."
 ## Release order
 
 A client gets the setting of each organization from the directory
-(`DirectoryWorkspace.sessionCloudSync`). Update the control plane before the
-clients. A client that gets no value reads as before: it treats the
-organization as one that saves its sessions.
+(`DirectoryWorkspace.sessionCloudSync`). The control plane sets it to `false`
+when its own config is `false`. A client gets the config of the control plane
+from the directory too (`DirectoryResponse.sessionCloudSync`); it uses it to
+say why a personal session on a host that is away has no copy. Update the
+control plane before the clients. A client that gets no value reads as before:
+it treats the organization as one that saves its sessions.

@@ -20,7 +20,8 @@
   } from './lib/interrupt'
   import { presenceStore } from '../../contexts/presence/presence.store.svelte'
   import { canDriveSession } from '../../contexts/sharing/resource-roles'
-  import { othersTurnLabel } from '../presence/lib/actor-name'
+  import { answersTurn, othersTurnLabel } from '../presence/lib/actor-name'
+  import RemindTurnAuthor from './RemindTurnAuthor.svelte'
   import { formatReleaseTime } from './lib/queued-prompts'
   import InterruptCard from './InterruptCard.svelte'
   import { liveActivityClock } from '../../lib/shared-clock'
@@ -53,8 +54,12 @@
 
   const session = getWorkspaceContext()
   const sess = $derived(session.sessionFor(tabId))
+  const self = $derived(sess ? presenceStore.currentUserId(runHost(sess.run)) : null)
   // A member who may only read the session sees the request, not the answers.
-  const canDrive = $derived(canDriveSession(runHost(sess?.run), sess?.id, "drive.approve"))
+  const mayApprove = $derived(canDriveSession(runHost(sess?.run), sess?.id, "drive.approve"))
+  // Only the turn's author answers: the answer continues the turn on their login.
+  const waitsOnAuthor = $derived(mayApprove && !answersTurn(permission.turnAuthor, self))
+  const canDrive = $derived(mayApprove && !waitsOnAuthor)
   let responded = $state(false)
   // The host closed it unanswered (its run ended), or this click was sent.
   const closed = $derived(responded || !!permission.expired)
@@ -95,8 +100,8 @@
   const command = $derived(permissionCommand(permission))
   const kicker = $derived(permissionKicker(permission))
   const destructive = $derived(command ? destructiveStatement(command.code) : null)
-  // Anyone may answer (D2); a teammate's turn says whose it is.
-  const othersTurn = $derived(othersTurnLabel(permission.turnAuthor, sess ? presenceStore.currentUserId(runHost(sess.run)) : null))
+  // A teammate's turn says whose it is.
+  const othersTurn = $derived(othersTurnLabel(permission.turnAuthor, self))
   const eyebrow = $derived(othersTurn ? othersTurnTitle(kicker.title, othersTurn) : `${agentName} asks for permission`)
   const cwd = $derived(runCwd || permissionCwd(permission, sess))
   // The worktree name is what the user identifies the run by; the head waits in the chip's tooltip and in Details.
@@ -154,7 +159,6 @@
   testId="permission-card"
 >
   {#snippet rail()}
-    {#if permission.guestTurn}<span data-testid="permission-guest-turn">Guest turn · Ask mode</span>{/if}
     {#if queueLength > 1}<span>1 of {queueLength}</span>{/if}
     <button type="button" class="interrupt-link" aria-expanded={detailsOpen} onclick={() => (detailsOpen = !detailsOpen)}>Details</button>
     <span>{waiting}</span>
@@ -258,6 +262,8 @@
   {#snippet footer()}
     {#if permission.expired}
       <div class="flex justify-end"><span class="text-transcript-meta text-(--muted-foreground)" data-testid="permission-expired">{requestExpiryText(permission.expired)}</span></div>
+    {:else if waitsOnAuthor && permission.turnAuthor}
+      <RemindTurnAuthor author={permission.turnAuthor} remind={() => session.controls.remindTurnAuthor(tabId, permission.questionId)} />
     {:else if !canDrive}
       <div class="flex justify-end"><span class="text-transcript-meta text-(--muted-foreground)">Waiting for an editor</span></div>
     {:else}

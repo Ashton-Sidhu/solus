@@ -263,16 +263,23 @@ describe('a custom link (docs/plans/custom-roles.md §4)', () => {
   })
 
   test('only Watch is locked; turning a choice on turns on what it needs, and turning that off takes the choice with it', () => {
-    // WHY: a switch that is stuck off with no reason reads as broken. Asking for
-    // Approve means asking for Prompt directly too, as the host requires.
+    // WHY: a switch that is stuck off with no reason reads as broken.
     const rows = customActionRows(['read.transcript', 'drive.propose'])
     expect(rows.find((row) => row.leaf === 'read.transcript')).toMatchObject({ isOn: true, isLocked: true })
     expect(rows.filter((row) => row.isLocked).map((row) => row.leaf)).toEqual(['read.transcript'])
-    expect(toggledActions(['read.transcript'], 'drive.approve', true)).toEqual(['read.transcript', 'drive.prompt', 'drive.approve'])
-    // Attach needs Suggest or Prompt: it brings the narrower one, Suggest.
+    // Attach needs Suggest or Prompt: a link has no Prompt, so it brings Suggest.
     expect(toggledActions(['read.transcript'], 'drive.attach', true)).toEqual(['read.transcript', 'drive.propose', 'drive.attach'])
-    expect(toggledActions(['read.transcript', 'drive.prompt', 'drive.approve'], 'drive.prompt', false)).toEqual(['read.transcript'])
+    expect(toggledActions(['read.transcript', 'drive.propose', 'drive.attach'], 'drive.propose', false)).toEqual(['read.transcript'])
     expect(toggledActions(['read.transcript'], 'read.files', true)).toEqual(['read.transcript', 'read.files'])
+  })
+
+  test('a link never offers or holds an action that runs a turn on the sharer\'s login', () => {
+    // WHY: a guest has no provider login. A turn on the sharer's would make that
+    // account available to another person, which every provider's terms prohibit
+    // (docs/plans/provider-terms-compliance.md decision 1).
+    expect(customActionRows([]).map((row) => row.leaf)).toEqual(['read.transcript', 'read.diffs', 'read.files', 'drive.propose', 'drive.attach'])
+    expect(toggledActions(['read.transcript'], 'drive.prompt', true)).toEqual(['read.transcript'])
+    expect(toggledActions(['read.transcript'], 'drive.approve', true)).toEqual(['read.transcript'])
   })
 
   test('a list with a custom link reads as that link, leaves included, and a change of leaves is a link change', () => {
@@ -290,10 +297,9 @@ describe('a custom link (docs/plans/custom-roles.md §4)', () => {
     expect(linkSettingsSummary({ role: 'viewer', expiresAt: null }, 0)).toBe('Never expires')
   })
 
-  test('a View or Edit link says in one fixed line what anyone with it can do, and an Edit session link says it can approve', () => {
-    // WHY: Edit gives approvals, which run commands on the owner's computer; the sharer must read that where the switches would be.
-    expect(presetLinkSummary('editor', 'session')).toContain('approvals included')
-    expect(presetLinkSummary('viewer', 'session')).not.toContain('approv')
+  test('a View or Edit link says in one fixed line what anyone with it can do', () => {
+    // WHY: the line stands where a custom link's switches would be, so the sharer reads what the link allows.
+    expect(presetLinkSummary('viewer', 'session')).toBe('Anyone with the link can watch the session and read its changes and files.')
     expect(presetLinkSummary('editor', 'work')).toBe('Anyone with the link can edit it.')
   })
 

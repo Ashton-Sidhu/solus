@@ -11,7 +11,7 @@
   import { canDriveSession } from "../../contexts/sharing/resource-roles";
   import { runHost } from "../../contexts/workspace/run-location";
   import { requestInputFocus } from "../../lib/inputFocus";
-  import { newCloudHostLabel } from "../onboarding/lib/cloud-compute";
+  import { generateMachineName } from "@solus/contracts/machine-name";
   import CloudMachineFields from "../fleet/CloudMachineFields.svelte";
   import { Button } from "../ui/button";
   import * as Select from "../ui/select";
@@ -42,12 +42,13 @@
 
   // The card is keyed by its question, so the ask does not change under the form.
   const form = $state(untrack(() => initialCloudMachineForm(ask)));
+  const defaultMachineName = untrack(() => generateMachineName());
   let phase = $state<"choose" | "sending" | "closed">("choose");
   let didFail = $state(false);
   // Join has no step before its fields: the address and the organization are the whole choice.
   let isReviewing = $state(untrack(() => ask.mode === "join"));
 
-  const facts = $derived(cloudMachineFacts(ask));
+  const facts = $derived(cloudMachineFacts(ask, defaultMachineName));
   const submit = $derived(cloudMachineSubmit(ask, form));
   const organizations = $derived(ask.mode === "edit" ? [] : ask.organizations);
   const chosenOrganization = $derived(organizations.find((organization) => organization.id === form.organizationId) ?? null);
@@ -126,16 +127,14 @@
             catalog={ask.catalog}
             bind:name={form.name}
             bind:sizeId={form.sizeId}
-            bind:packages={form.packages}
-            bind:setupScript={form.setupScript}
-            namePlaceholder={newCloudHostLabel(chosenOrganization)}
+            bind:idleTimeoutMinutes={form.idleTimeoutMinutes}
+            namePlaceholder={defaultMachineName}
             disabled={closed || isBusy}
-            packagesInvalid={!submit.ok && submit.field === "packages"}
-            setupScriptInvalid={!submit.ok && submit.field === "setupScript"}
           />
         {:else if ask.mode === "edit"}
           <CloudMachineFields
             setupOnly
+            bind:idleTimeoutMinutes={form.idleTimeoutMinutes}
             bind:packages={form.packages}
             bind:setupScript={form.setupScript}
             disabled={closed || isBusy}

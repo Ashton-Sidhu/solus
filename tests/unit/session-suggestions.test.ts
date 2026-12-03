@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { SUGGESTIONS_WAITING_MAX, suggestionPrompt } from '@solus/contracts/session-suggestions'
+import { SUGGESTIONS_WAITING_MAX } from '@solus/contracts/session-suggestions'
+import { agentTextOf } from '@solus/server/execution/sessions/agent-text'
 import { uploadFolderName } from '@solus/server/data/assets/attachment-store'
 import { SessionSuggestions } from '@solus/server/sharing/session-suggestions'
 
@@ -47,7 +48,7 @@ describe('session suggestions', () => {
     // WHY: two people pressing Send must not run the turn twice; a host error must not lose the message.
     const suggestions = store()
     return suggestions.suggest('s1', GUEST, { text: 'hello' }).then((made) => {
-      expect(suggestions.take('s1', made.id, 'Alice')).toEqual({ text: 'hello', attachments: [], authorName: 'Maya' })
+      expect(suggestions.take('s1', made.id, 'Alice')).toMatchObject({ text: 'hello', attachments: [], authorName: 'Maya', author: { displayName: 'Maya' } })
       expect(suggestions.take('s1', made.id, 'Bob')).toBeNull()
       suggestions.restore('s1', made.id)
       expect(suggestions.list('s1', { key: 'user:g1', seesAll: false })[0]?.state).toBe('waiting')
@@ -89,7 +90,7 @@ describe('session suggestions', () => {
 
   test('a sent suggestion says who wrote it and who sent it, so its text can never start a slash command', () => {
     // WHY: the agent must not take a guest's words as the owner's, and `/logout` from a guest must stay text.
-    const prompt = suggestionPrompt('/logout', 'Maya', 'Alice')
+    const prompt = agentTextOf({ shown: '/logout' }, { author: { id: { kind: 'local', localId: 'h1' }, displayName: 'Alice' }, suggestedBy: { id: { kind: 'guest', guestId: 'g1' }, displayName: 'Maya' } })
     expect(prompt.startsWith('Message from guest Maya, sent by Alice:')).toBe(true)
     expect(prompt.startsWith('/')).toBe(false)
   })

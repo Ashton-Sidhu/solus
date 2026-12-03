@@ -1,9 +1,7 @@
 import { workspaceToolContext } from '../../../data/workspace/tool-context'
 import { workRecord } from '@solus/contracts/solus-api/records'
 import { SolusApiError } from '../../../admission/workspace-error'
-import { formatExternalThreads, refreshWorkExternalComments } from '../../../data/works/work-comments'
 import { z } from 'zod'
-import { GOOGLE_WORK_READ_ONLY } from '../../../data/works/work'
 import { loadWorkAnnotations } from '../../../data/works/work-annotations'
 import { formatOpenThreads } from '../../../annotations/comment-tools'
 import { serializeWorkEmbed } from '@solus/contracts/work-embed'
@@ -130,7 +128,6 @@ const UPDATE_DESC = [
   'Replace the content, and optionally the title, of an existing work by id. Call read_work first and pass its content_version as expected_content_version; if the work changed since, nothing is saved and you must read it again.',
   'Pass the new body as one of: content (markdown, or the full HTML of an artifact), markdown_path (a .md file, for a document or deck), or html_path (an .html file, for an artifact).',
   'Keep every standalone work://embed link and ```html fence already in the content: they are live renders.',
-  'Google-linked works are read-only: edit them in Google Docs and pull the latest content.',
 ].join('\n')
 
 // ─── Executor (shared by Codex handler + mock backend) ───
@@ -323,11 +320,10 @@ export async function executeWorkTool(
       // Surface the open threads alongside the content so the agent sees
       // feedback without the user having to paste it into chat. Rendered by the
       // same formatter as read_plan, so both read identically.
-      if (work.mirroredDoc) await refreshWorkExternalComments(ANY_ORGANIZATION, workId)
       const annotations = await loadWorkAnnotations(ANY_ORGANIZATION, workId)
       return {
         ok: true,
-        text: mentionsAsText(`Work "${work.title}" (${work.type}, id: ${work.id}, content_version: ${work.contentVersion})${embedTokenNote(work.id, work.title, work.type)}${work.mirroredDoc?.provider === 'gdrive' ? `\n${GOOGLE_WORK_READ_ONLY}` : ''}:\n\n${work.content}${formatOpenThreads(annotations?.comments ?? [])}${formatExternalThreads(work.mirroredDoc?.provider === annotations?.externalComments?.provider && work.mirroredDoc?.externalId === annotations?.externalComments?.documentId && work.mirroredDoc?.externalKey === annotations?.externalComments?.externalKey ? annotations?.externalComments : undefined, work.mirroredDoc?.url)}`),
+        text: mentionsAsText(`Work "${work.title}" (${work.type}, id: ${work.id}, content_version: ${work.contentVersion})${embedTokenNote(work.id, work.title, work.type)}:\n\n${work.content}${formatOpenThreads(annotations?.comments ?? [])}`),
       }
     }
 

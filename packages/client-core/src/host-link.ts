@@ -1,5 +1,6 @@
 import { chooseRoute, dialableRoutes, earlierRouteBack, EARLIER_ROUTE_RECHECK_MS, ROUTE_HOLD_BACK_MS, type DialChoices, type HostRoute, type RouteCheck } from '@solus/contracts/host-routes'
 import { newHealthNonce, routeNeedsProof } from '@solus/contracts/host-identity'
+import type { HostWaitState } from '@solus/contracts/host-socket'
 import type { HostApi } from './host-api'
 import type { HostEventSubscriber } from './host-event-subscriber'
 import { HostFacts, type HostPresence } from './host-facts'
@@ -123,8 +124,8 @@ export class HostLink {
       clearTimeoutFn: options.clearTimeoutFn,
     })
     this.transport.attachDialOutcomeReporter((outcome) => {
-      if (outcome.kind === 'dial-failed' && this.chosenUrl) this.heldBack = { url: this.chosenUrl, until: Date.now() + ROUTE_HOLD_BACK_MS }
-      this.chosenUrl = null
+      if (outcome.kind === 'dial-failed' && !outcome.isRestart && this.chosenUrl) this.heldBack = { url: this.chosenUrl, until: Date.now() + ROUTE_HOLD_BACK_MS }
+      if (outcome.kind !== 'host-waiting') this.chosenUrl = null
       this.supervisor.report(outcome)
       options.onOutcome?.(outcome)
     })
@@ -159,6 +160,16 @@ export class HostLink {
   /** Bumps on each accepted connection that did not recover the previous server session. */
   get sessionGeneration(): number {
     return this.supervisor.sessionGeneration
+  }
+
+  /** Set while the host edge holds a waiting socket (`waking` or `updating`). */
+  get waitState(): HostWaitState | null {
+    return this.supervisor.waitState
+  }
+
+  /** Current boot or deploy phase reported on the waiting socket, if any. */
+  get waitPhase(): string | null {
+    return this.supervisor.waitPhase
   }
 
   /** The last connection check while the host stays not ready. */

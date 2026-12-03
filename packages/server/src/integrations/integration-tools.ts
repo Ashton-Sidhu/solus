@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { mcpAppToolMetadataSchema } from '@solus/contracts/mcp-apps'
-import { ACCOUNT_INPUT, integrationToolName, type Integration, type IntegrationToolSummary } from '@solus/contracts/integration-types'
+import { integrationToolName, type Integration, type IntegrationToolSummary } from '@solus/contracts/integration-types'
 import { HOST_USE } from '@solus/contracts/permissions'
 import { ownerKeyOf, type Actor } from '../admission/actor'
 import { recordScopeOf } from '../admission/principal'
@@ -132,12 +132,15 @@ export async function integrationToolbox(actor: Actor, projectPath?: string | nu
   const names = new Set<string>()
   integrations.forEach((integration, index) => {
     const disabled = new Set(integration.disabledTools)
+    // The person's own account, so the agent can tell two servers at one address apart.
+    const account = current.accountOf(integration.id, personKey)
+    const described = account ? { ...integration, name: `${integration.name} (${account})` } : integration
     for (const upstream of listed[index] ?? []) {
       if (disabled.has(upstream.name)) continue
       // An MCP App tool whose `visibility` leaves out `model` is for the app alone.
       const appMetadata = mcpAppToolMetadataSchema.safeParse(upstream._meta)
       if (appMetadata.success && appMetadata.data.ui?.visibility && !appMetadata.data.ui.visibility.includes('model')) continue
-      const agentTool = upstreamToolToAgentTool(integration, upstream, current, current.accountChoices(integration.id, personKey), actor.principal)
+      const agentTool = upstreamToolToAgentTool(described, upstream, current, actor.principal)
       if (names.has(agentTool.name)) {
         if (!reportedCollisions.has(agentTool.name)) {
           reportedCollisions.add(agentTool.name)
@@ -179,20 +182,14 @@ export function upstreamToolToAgentTool(
   integration: Pick<Integration, 'id' | 'name' | 'slug'>,
   upstream: UpstreamTool,
   calls: Pick<IntegrationGateway, 'call'>,
-  /** The labels of the person's accounts when there are several (§13.3); the tool then takes `solus_account`. */
-  accounts: string[] = [],
   /** Who the run acts for: a command's process starts only for them (`commandStartRefusal`). */
   starter: CommandStarter = null,
 ): AgentTool {
   const fields = inputFieldsFor(upstream.inputSchema)
-  const readOnly = toolSummary(upstream).readOnly
-  const accountField = accounts.length > 1
-    ? { [ACCOUNT_INPUT]: z.enum(accounts).optional().describe(readOnly ? `Which ${integration.name} account. Leave out to read from every account.` : `Which ${integration.name} account. Required: the user has several.`) }
-    : {}
   const agentTool: AgentTool = {
     name: integrationToolName(integration.slug, upstream.name),
     description: descriptionOf(integration.name, upstream),
-    inputFields: { ...(fields ?? {}), ...accountField },
+    inputFields: fields ?? {},
     alwaysLoad: false,
     requiresApproval: toolSummary(upstream).destructive,
     // The person's own connections, as the integration RPCs.

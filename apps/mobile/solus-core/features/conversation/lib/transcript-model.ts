@@ -8,6 +8,7 @@ import { claudeAutoFallbackText } from '@solus/contracts/claude-auto-mode'
 import type { Activity, WorktreeOfferResolution } from '@solus/contracts/activity'
 import type { McpAppReference } from '@solus/contracts/mcp-apps'
 import type { SessionFolder } from '@solus/contracts/codebases'
+import type { User } from '@solus/contracts/user'
 import { stripSessionReferenceContext } from '@solus/contracts/injected-context'
 import type { BackgroundTask, BackgroundTaskKind, ContextCompaction, PermissionOption, PromptSender, PromptVia, RateLimitInfo, RequestExpiry, SessionStatus, StatusCardState, ToolProgress, WireNormalizedEvent } from '@solus/contracts/types'
 import type { HistoryFindWindow, SessionHistoryPage, WireSessionLoadMessage } from '@solus/contracts/session-history'
@@ -38,7 +39,9 @@ export const savedTurnItems = new WeakMap<TranscriptItem, NonNullable<WireSessio
 export type Delivery = 'sending' | 'queued' | 'sent' | 'failed'
 
 export type TranscriptItem =
-  | { kind: 'user'; id: string; text: string; sender?: PromptSender; via?: PromptVia; timestamp?: number; sourceSessionId?: string; delivery: Delivery; waitsForTurn?: boolean; error: string | null; attachments: readonly MessageAttachment[]; backgroundCommand?: BackgroundCommandWake }
+  /** `suggestedBy`: the person whose suggestion this prompt is; `text` is their words (docs/plans/custom-roles.md §7).
+   *  `author`: the person who asked for the turn, from the host's record. */
+  | { kind: 'user'; id: string; text: string; sender?: PromptSender; author?: User; suggestedBy?: User; via?: PromptVia; timestamp?: number; sourceSessionId?: string; delivery: Delivery; waitsForTurn?: boolean; error: string | null; attachments: readonly MessageAttachment[]; backgroundCommand?: BackgroundCommandWake }
   | { kind: 'assistant'; id: string; text: string; replyHtmlLayout?: import('@solus/contracts/session-history').ReplyHtmlLayout[]; streaming?: boolean; timestamp?: number; sourceSessionId?: string; forkPointId?: string }
   | { kind: 'browser_recording'; id: string; recording: BrowserRecordingRef }
   | { kind: 'browser_snapshot'; id: string; snapshot: BrowserSnapshotRef }
@@ -119,6 +122,12 @@ export class TranscriptModel {
 
   readonly agentTurnIds = new Map<string, string | null>()
   latestPromptId: string | null = null
+
+  /** The person who asked for the latest turn; null when no person did (the host's own work). */
+  get latestTurnAuthor(): User | null {
+    const prompt = this.latestPromptId ? this.items.get(this.latestPromptId) : undefined
+    return prompt?.kind === 'user' ? prompt.author ?? null : null
+  }
 
   private indexAgentTurn(item: TranscriptItem): void {
     if (item.kind === 'user' && item.delivery === 'sent') this.latestPromptId = item.id
@@ -354,7 +363,7 @@ export class TranscriptModel {
         return id
       }
       const { text, files } = splitAttachedFiles(row.attachedFilePaths ? row.content : stripSessionReferenceContext(row.content), row.attachedFilePaths)
-      this.items.set(id, { kind: 'user', id, sender: row.sender, text, timestamp: row.timestamp, sourceSessionId: row.sourceSessionId, delivery: 'sent', error: null, attachments: [...promptImageAttachments(row.imageAttachments, row.imageAttachmentRefs), ...files] })
+      this.items.set(id, { kind: 'user', id, sender: row.sender, ...(row.author && { author: row.author }), ...(row.suggestedBy && { suggestedBy: row.suggestedBy }), text, timestamp: row.timestamp, sourceSessionId: row.sourceSessionId, delivery: 'sent', error: null, attachments: [...promptImageAttachments(row.imageAttachments, row.imageAttachmentRefs), ...files] })
       return id
     }
     if (row.role === 'assistant' && row.content.trim()) {
@@ -604,6 +613,13 @@ export class TranscriptModel {
         }
         this.clearRequests()
         return true
+      case 'turn_started':
+        // A new turn's prose is a new reply, even when its user message never
+        // came (docs/plans/turn-request.md decision 8).
+        this.finishStream()
+        this.proseSinceUser = false
+        this.lastResponseId = null
+        return true
       case 'turn_settled':
         if (!this.settledTurns.has(event.turnId)) {
           this.finishStream()
@@ -675,7 +691,7 @@ export class TranscriptModel {
           toolName: event.toolName,
           description: event.toolDescription ?? null,
           options: event.options,
-          ...(event.guestTurn && { guestTurn: true as const }),
+          ...(event.turnAuthor && { turnAuthor: event.turnAuthor }),
           ...(event.supportsFeedback && { supportsFeedback: true as const }),
         }]
         this.metaChanged = true
@@ -1057,9 +1073,9 @@ export class TranscriptModel {
         if (existing.waitsForTurn) {
           this.order = [...this.order.filter(id => id !== existing.id), existing.id]
           this.orderChanged = true
-          this.replace({ ...existing, sender: event.sender, via: event.via, text: splitAttachedFiles(event.text).text, waitsForTurn: false })
-        } else if (event.sender || event.via) {
-          this.replace({ ...existing, sender: event.sender, via: event.via })
+          this.replace({ ...existing, sender: event.sender, via: event.via, ...(event.author && { author: event.author }), text: splitAttachedFiles(event.text).text, waitsForTurn: false })
+        } else if (event.sender || event.via || event.author) {
+          this.replace({ ...existing, sender: event.sender, via: event.via, ...(event.author && { author: event.author }) })
         }
         this.markDelivery(event.clientPromptId, 'sent')
         return
@@ -1072,7 +1088,7 @@ export class TranscriptModel {
     }
     const { text, files } = splitAttachedFiles(event.text, event.attachedFilePaths)
     const attachments = [...promptImageAttachments(event.imageAttachments, event.imageAttachmentRefs), ...files]
-    this.append({ kind: 'user', sender: event.sender, via: event.via, id: event.clientPromptId ?? this.mintId('u'), text, delivery: 'sent', error: null, attachments })
+    this.append({ kind: 'user', sender: event.sender, ...(event.author && { author: event.author }), ...(event.suggestedBy && { suggestedBy: event.suggestedBy }), via: event.via, id: event.clientPromptId ?? this.mintId('u'), text, delivery: 'sent', error: null, attachments })
   }
 
   private addPlanItem(id: string, plan: Omit<Extract<TranscriptItem, { kind: 'plan' }>, 'kind' | 'id' | 'planId'>, append: boolean): string {
@@ -1292,7 +1308,7 @@ export class TranscriptModel {
 }
 
 function pendingQuestion(event: Extract<WireNormalizedEvent, { type: 'question_request' }>): PendingQuestion {
-  const { type, turnAuthor, ...question } = event
+  const { type, ...question } = event
   return question
 }
 

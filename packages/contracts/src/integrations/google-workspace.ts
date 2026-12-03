@@ -25,6 +25,25 @@ const isWorkspaceHost = (host: string): host is GoogleWorkspaceHost => host in S
 
 export const GOOGLE_WORKSPACE_HOSTS: readonly GoogleWorkspaceHost[] = Object.keys(SERVER_SCOPES).filter(isWorkspaceHost)
 
+/** Each product's own logo: Google's servers name none, and a logo service knows only the `googleapis.com` "G". */
+const SERVER_ICONS: Record<GoogleWorkspaceHost, string> = {
+  'gmailmcp.googleapis.com': 'gmail_2020q4',
+  'calendarmcp.googleapis.com': 'calendar_2020q4',
+  'drivemcp.googleapis.com': 'drive_2020q4',
+  'docsmcp.googleapis.com': 'docs_2020q4',
+  'sheetsmcp.googleapis.com': 'sheets_2020q4',
+  'slidesmcp.googleapis.com': 'slides_2020q4',
+  'tasksmcp.googleapis.com': 'tasks',
+  'people.googleapis.com': 'contacts_2022',
+  'chatmcp.googleapis.com': 'chat_2020q4',
+}
+
+/** The product logo of the Workspace server at `url`, by its host, or undefined for any other address. */
+export function googleWorkspaceIcon(url: string): string | undefined {
+  const host = URL.canParse(url) ? new URL(url).hostname : ''
+  return isWorkspaceHost(host) ? `https://ssl.gstatic.com/images/branding/product/2x/${SERVER_ICONS[host]}_48dp.png` : undefined
+}
+
 export const GOOGLE_WORKSPACE_DISCOVERY_URL = 'https://accounts.google.com/.well-known/openid-configuration'
 
 /** The account the connection is labelled with; Google's MCP servers do not name it. */

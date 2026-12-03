@@ -142,7 +142,7 @@ export class McpTasks implements McpTaskCalls {
     const refusal = this.refusal(sessionId, personKey, integration, tool)
     if (refusal || !sessionId || personKey === null) {
       if (personKey !== null) {
-        const address = { integrationId: integration.id, personKey, accountId: call.accountId, traceparent: call.traceparent, upstreamTaskId: handle.taskId }
+        const address = { integrationId: integration.id, personKey, traceparent: call.traceparent, upstreamTaskId: handle.taskId }
         void this.onServer(address, (upstream) => upstream.cancel()).catch(() => undefined)
       }
       return { ok: false, text: refusal ?? `${integration.name} runs ${tool} as an MCP task, and only a call of a session can follow one.` }
@@ -150,7 +150,7 @@ export class McpTasks implements McpTaskCalls {
     const now = this.clock.now()
     const row: McpTaskRow = {
       id: randomUUID(), organizationId: integration.organizationId, sessionId, integrationId: integration.id, personKey,
-      accountId: call.accountId, tool, upstreamTaskId: handle.taskId, status: handle.status, statusMessage: statusLine(handle.statusMessage),
+      tool, upstreamTaskId: handle.taskId, status: handle.status, statusMessage: statusLine(handle.statusMessage),
       traceparent: call.traceparent, createdAt: now, updatedAt: now, expiresAt: expiryOf(now, handle.ttlMs), deliveredAt: null,
     }
     this.deps.store.insert(row)
@@ -503,7 +503,7 @@ export class McpTasks implements McpTaskCalls {
   }
 
   /** One request of an MCP task to its server, as the call's person, with that person's connection (§12 Security). */
-  private onServer<T>(row: Pick<McpTaskRow, 'integrationId' | 'personKey' | 'accountId' | 'traceparent' | 'upstreamTaskId'>, use: (upstream: ServerTask) => Promise<T>): Promise<T> {
+  private onServer<T>(row: Pick<McpTaskRow, 'integrationId' | 'personKey' | 'traceparent' | 'upstreamTaskId'>, use: (upstream: ServerTask) => Promise<T>): Promise<T> {
     const actAs = this.deps.actAs ?? withUserScope
     return actAs(row.personKey, () => this.deps.gateway.withBackgroundSession(row, (client) => use(new ServerTask(client, row.upstreamTaskId, { traceparent: row.traceparent, timeout: REQUEST_TIMEOUT_MS }))))
   }

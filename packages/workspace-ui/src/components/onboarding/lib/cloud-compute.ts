@@ -1,15 +1,12 @@
 import { isWaitingForHost, type HostReadiness } from '@solus/client-core/host-readiness'
 import { awaitsManagedCompute, hostInOrganization, type KnownHostUplink } from '@solus/client-core/known-host'
+import { generateMachineName } from '@solus/contracts/machine-name'
 import {
-  MANAGED_HOST_PACKAGE_PATTERN,
-  MAX_MANAGED_HOST_PACKAGES,
-  MAX_MANAGED_HOST_SETUP_SCRIPT_LENGTH,
   type ManagedHostCatalog,
   type ManagedHostSize,
   type ManagedHostSpecRequest,
   type HostRules,
 } from '@solus/contracts/uplink'
-import { CLOUD_HOST_LABEL } from '../../../contexts/connections/host-label'
 import { managedHostStateLabel } from '../../servers/lib/managed-host'
 import { operatingSystemName } from '../../servers/lib/pairing-bridge'
 import type { HostOperatingSystem } from '@solus/contracts/types'
@@ -175,6 +172,8 @@ export function cloudHostStartSteps(input: {
   /** This flow made the host, so its first step is "Create", not "Start". */
   wasCreated: boolean
   hasError: boolean
+  /** Label for the final connection step; onboarding defaults to "Connect this browser". */
+  connectLabel?: string
 }): HostStartStep[] | null {
   const { host } = input
   if (!input.isCreating && (!host?.uplink?.hasManagedCompute || host.readiness === 'ready')) return null
@@ -184,7 +183,7 @@ export function cloudHostStartSteps(input: {
   const titles = [
     isNew ? 'Create the machine' : 'Start the machine',
     isNew ? 'Install and start Solus' : 'Start Solus',
-    'Connect this browser',
+    input.connectLabel ?? 'Connect this browser',
   ]
   const at = input.isCreating || !host ? 0
     : state === 'starting' || state === 'failed' ? 1
@@ -195,6 +194,44 @@ export function cloudHostStartSteps(input: {
     title,
     state: index < at ? 'done' : index > at ? 'next' : failed ? 'failed' : 'current',
   }))
+}
+
+/**
+ * The boot steps for a cloud host in Settings (`SolusCloudPage`, `AddCloudMachine`, `HostDetail`).
+ * Unlike onboarding — where a stopped host shows steps because Continue starts it —
+ * Settings shows the rail only while a machine is actively creating, starting, booting,
+ * failed, or connecting right after creation or start.
+ */
+export function activeCloudHostStartSteps(input: {
+  host: ComputeHost | null
+  isCreating: boolean
+  isStarting: boolean
+  wasCreated: boolean
+  hasError: boolean
+  connectLabel?: string
+}): HostStartStep[] | null {
+  const { host } = input
+  if (input.isCreating) {
+    return cloudHostStartSteps({
+      host,
+      isCreating: true,
+      wasCreated: true,
+      hasError: input.hasError,
+      connectLabel: input.connectLabel,
+    })
+  }
+  if (!host?.uplink?.hasManagedCompute || host.readiness === 'ready') return null
+  const state = host.uplink.managedState
+  if (state === 'deleting' || state === 'stopping') return null
+  if (state === 'stopped' && !input.isStarting) return null
+  if (state === 'ready' && !input.wasCreated && !input.isStarting) return null
+  return cloudHostStartSteps({
+    host,
+    isCreating: false,
+    wasCreated: input.wasCreated,
+    hasError: input.hasError,
+    connectLabel: input.connectLabel,
+  })
 }
 
 /**
@@ -215,14 +252,6 @@ export function createHostFailureMessage(code: string | null, message: string | 
     default:
       return `Solus Cloud did not create the host (${message ? `${code}: ${message}` : code}). Try again, or create it on the Hosts page.`
   }
-}
-
-/**
- * The name a new cloud host is given: its organization's, so it reads "Cloud · Acme"
- * everywhere, not the generic "Cloud host". Members can rename it on Solus Cloud.
- */
-export function newCloudHostLabel(organization: { name: string } | null): string {
-  return organization?.name.trim() || CLOUD_HOST_LABEL
 }
 
 /** What the machine step needs of the active organization. */
@@ -270,9 +299,7 @@ export function defaultSize(catalog: ManagedHostCatalog | undefined): ManagedHos
 export interface NewCloudHostForm {
   name: string
   size: ManagedHostSize | null
-  /** apt package names, separated by spaces, commas, or lines. */
-  packages: string
-  setupScript: string
+  idleTimeoutMinutes?: number
 }
 
 export type NewCloudHostRequest =
@@ -280,32 +307,16 @@ export type NewCloudHostRequest =
   | { ok: false; error: string }
 
 /**
- * The create request the form asks for, or why Solus Cloud would refuse it. An empty
- * name is the organization's; packages and a setup script are sent only when the
- * catalog offers them, so a field Solus Cloud does not support is never asked for.
+ * The create request the form asks for. An empty name gets a generated two-noun
+ * machine name; an absent size uses Solus Cloud's default.
  */
 export function newCloudHostRequest(
   form: NewCloudHostForm,
-  organization: { name: string } | null,
-  catalog: ManagedHostCatalog | undefined,
+  options?: { defaultName?: string; avoid?: Iterable<string> },
 ): NewCloudHostRequest {
   const spec: ManagedHostSpecRequest = {}
   if (form.size) spec.size = form.size.id
-  const packages = [...new Set(form.packages.split(/[\s,]+/).filter(Boolean))]
-  if (catalog?.supportsPackages && packages.length > 0) {
-    const invalid = packages.filter((name) => !MANAGED_HOST_PACKAGE_PATTERN.test(name))
-    if (invalid.length > 0) return { ok: false, error: `Not an apt package name: ${invalid.join(', ')}` }
-    if (packages.length > MAX_MANAGED_HOST_PACKAGES) {
-      return { ok: false, error: `Up to ${MAX_MANAGED_HOST_PACKAGES} packages. Put the rest in the setup script.` }
-    }
-    spec.packages = packages
-  }
-  const setupScript = form.setupScript.trim()
-  if (catalog?.supportsSetupScript && setupScript) {
-    if (setupScript.length > MAX_MANAGED_HOST_SETUP_SCRIPT_LENGTH) {
-      return { ok: false, error: `The setup script is too long. Keep it under ${MAX_MANAGED_HOST_SETUP_SCRIPT_LENGTH / 1024} KB.` }
-    }
-    spec.setupScript = setupScript
-  }
-  return { ok: true, label: form.name.trim() || newCloudHostLabel(organization), spec }
+  if (form.idleTimeoutMinutes !== undefined) spec.idleTimeoutMinutes = form.idleTimeoutMinutes
+  const fallback = options?.defaultName?.trim() || generateMachineName({ avoid: options?.avoid })
+  return { ok: true, label: form.name.trim() || fallback, spec }
 }

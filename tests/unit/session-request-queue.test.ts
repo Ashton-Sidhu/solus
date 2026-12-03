@@ -125,6 +125,55 @@ test('an explicit model edit survives reload', () => {
   })
 })
 
+test('an edit changes the shown words and builds the agent text again, with its files and references', () => {
+  // docs/plans/turn-request.md decision 6: the agent receives the edited words in
+  // the place of the old ones, and keeps the files and the referenced plan.
+  const queue = new SessionRequestQueue()
+  const prompt = entry('prompt')
+  prompt.run.options = {
+    prompt: '[Attached file: /tmp/a.log]\n\nfix the plan\n\n[Referenced Plan: plan]\nfix the plan',
+    displayPrompt: 'fix the plan', queueAttachmentContext: '[Attached file: /tmp/a.log]', clientPromptId: 'prompt',
+  }
+  queue.enqueue(prompt)
+  queue.edit(prompt, { kind: 'edit', queueId: 'prompt', revision: 0, text: 'fix the parser' })
+  expect(prompt.run.options).toMatchObject({
+    prompt: '[Attached file: /tmp/a.log]\n\nfix the parser\n\n[Referenced Plan: plan]\nfix the plan',
+    displayPrompt: 'fix the parser',
+  })
+  // New attachments take the place of the old files, and the words stay.
+  queue.edit(prompt, { kind: 'edit', queueId: 'prompt', revision: 1, text: 'fix the parser', attachmentContext: '[Attached file: /tmp/b.log]' })
+  expect(prompt.run.options.prompt).toBe('[Attached file: /tmp/b.log]\n\nfix the parser\n\n[Referenced Plan: plan]\nfix the plan')
+})
+
+test('an edit whose words the host cannot find in the agent text is refused, and nothing is lost', () => {
+  // turnTextOf finds the words only as whole blocks. A prompt in another shape would
+  // otherwise be rebuilt from the words alone, and its plan reference dropped unseen.
+  const queue = new SessionRequestQueue()
+  const prompt = entry('prompt')
+  const agentText = 'Context: fix the plan carefully\n[Referenced Plan: plan]'
+  prompt.run.options = { prompt: agentText, displayPrompt: 'fix the plan', clientPromptId: 'prompt' }
+  queue.enqueue(prompt)
+  expect(() => queue.edit(prompt, { kind: 'edit', queueId: 'prompt', revision: 0, text: 'fix the parser' })).toThrow(/Remove it and send it again/)
+  expect(prompt.run.options).toMatchObject({ prompt: agentText, displayPrompt: 'fix the plan' })
+  // A change of model alone keeps the words, so it still applies.
+  queue.edit(prompt, { kind: 'edit', queueId: 'prompt', revision: 0, text: 'fix the plan', selection: { provider: 'codex', modelConfig: { modelId: 'gpt-6-astra', reasoningEffort: 'high', contextWindow: null, fastMode: false } } })
+  expect(prompt.run.options.prompt).toBe(agentText)
+})
+
+test('a queued suggestion cannot be edited, only removed', () => {
+  // docs/plans/turn-request.md §4: its words stay its guest's, and the agent's line still names them.
+  const queue = new SessionRequestQueue()
+  const suggestion = entry('suggestion')
+  suggestion.run.options = {
+    prompt: 'Message from guest Maya, sent by Alice:\n\ntry the other fix', displayPrompt: 'try the other fix',
+    suggestedBy: { id: { kind: 'guest', guestId: 'g1' }, displayName: 'Maya' }, clientPromptId: 'suggestion',
+  }
+  queue.enqueue(suggestion)
+  expect(() => queue.edit(suggestion, { kind: 'edit', queueId: 'suggestion', revision: 0, text: 'my own words' })).toThrow(/cannot be edited/)
+  expect(suggestion.run.options.prompt).toBe('Message from guest Maya, sent by Alice:\n\ntry the other fix')
+  expect(queue.remove('session', 'suggestion')?.queueId).toBe('suggestion')
+})
+
 test('a failed disk write cannot consume or silently change an accepted prompt', () => {
   class FailingStore extends RunLedger {
     fail = false

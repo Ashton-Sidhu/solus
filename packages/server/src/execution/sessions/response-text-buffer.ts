@@ -92,7 +92,7 @@ export class ResponseTextBuffer {
     if (event.type === 'text_chunk' || event.type === 'text_pending') return []
     const entries = this.sessions.get(sessionId)
     if (!entries) return []
-    const terminal = (event.type === 'status_change' && event.status !== 'running' && event.status !== 'connecting') || ['task_complete', 'turn_settled', 'error', 'session_dead', 'permission_request', 'question_request', 'plan'].includes(event.type)
+    const terminal = (event.type === 'status_change' && event.status !== 'running' && event.status !== 'connecting') || ['task_complete', 'turn_started', 'turn_settled', 'error', 'session_dead', 'permission_request', 'question_request', 'plan'].includes(event.type)
     const boundary = terminal || ['assistant_message', 'tool_call', 'tool_result', 'user_message', 'context_compaction'].includes(event.type)
     const parent = 'parentToolUseId' in event ? event.parentToolUseId : undefined
     const output: NormalizedEvent[] = []

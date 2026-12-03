@@ -13,7 +13,7 @@ import { memorySecretStore } from './integrations/memory-secrets'
 // linked to them, and every member. These tests pin that rule and the one client
 // every account read and upload goes through.
 
-const LINEAR: McpCredentialRef = { kind: 'mcp', integrationId: 'int-linear', serverUrl: 'https://linear.example/mcp' }
+const LINEAR: McpCredentialRef = { kind: 'mcp', integrationId: 'int-linear', slug: 'linear', serverUrl: 'https://linear.example/mcp' }
 const TOKEN = { accessToken: 'host-key', tokenType: 'api-key' }
 const GITHUB = { kind: 'provider', provider: 'github' } as const
 const githubSchema = z.object({ accessToken: z.string(), scope: z.string() })
@@ -133,9 +133,7 @@ describe('link and unlink', () => {
     vault.save('local:mac', GITHUB, { accessToken: 'gh', scope: 'repo' })
     vault.save('local:mac', TYPESAFE_REF, { key: 'ts' })
     vault.save('alice', LINEAR, TOKEN)
-    // WHY (§13.3): an added account's token is the person's too, and must not outlive the unlink.
-    vault.save('alice', { ...LINEAR, accountId: 'second' }, TOKEN)
-    vault.forgetPerson('alice', [{ integrationId: LINEAR.integrationId, accountId: 'default' }, { integrationId: LINEAR.integrationId, accountId: 'second' }])
+    vault.forgetPerson('alice', [LINEAR.integrationId])
     expect(secrets.values.size).toBe(0)
   })
 
@@ -143,19 +141,12 @@ describe('link and unlink', () => {
     // WHY: linking moves the owner from their local key to their account; their
     // MCP sign-ins go with them until the reconcile moves them into the account.
     const { vault } = vaultWith({ answer: async () => Response.json({ error: 'not_connected' }, { status: 404 }) })
-    const other: McpCredentialRef = { kind: 'mcp', integrationId: 'int-sentry', serverUrl: 'https://sentry.example/mcp' }
+    const other: McpCredentialRef = { kind: 'mcp', integrationId: 'int-sentry', slug: 'sentry', serverUrl: 'https://sentry.example/mcp' }
     vault.save('local:owner', LINEAR, { accessToken: 'moves', tokenType: 'Bearer' })
     vault.save('local:owner', other, { accessToken: 'old', tokenType: 'Bearer' })
     vault.save('acct-owner', other, { accessToken: 'kept', tokenType: 'Bearer' })
-    vault.save('local:owner', { ...LINEAR, accountId: 'second' }, { accessToken: 'added', tokenType: 'Bearer' })
-    vault.move('local:owner', 'acct-owner', [
-      { integrationId: LINEAR.integrationId, accountId: 'default' },
-      { integrationId: LINEAR.integrationId, accountId: 'second' },
-      { integrationId: other.integrationId, accountId: 'default' },
-    ])
+    vault.move('local:owner', 'acct-owner', [LINEAR.integrationId, other.integrationId])
     expect(await vault.read('acct-owner', LINEAR)).toMatchObject({ token: { accessToken: 'moves' } })
-    // An added account's token moves with its row, so the row does not read as connected without one.
-    expect(await vault.read('acct-owner', { ...LINEAR, accountId: 'second' })).toMatchObject({ token: { accessToken: 'added' } })
     expect(await vault.read('acct-owner', other)).toMatchObject({ token: { accessToken: 'kept' } })
     expect(await vault.read('local:owner', LINEAR)).toBeNull()
   })
@@ -187,7 +178,7 @@ describe('an MCP credential', () => {
     const { vault, requests } = vaultWith({ answer: async () => Response.json({ authorization: 'Bearer cloud', expiresAt: null, label: null }) })
     expect(await vault.read('alice', LINEAR)).toEqual({ location: 'account', read: { kind: 'ok', delivery: { authorization: 'Bearer cloud', expiresAt: null, label: null } } })
     expect(requests).toHaveLength(1)
-    expect(await requests[0].json()).toEqual({ ref: { kind: 'mcp', serverUrl: LINEAR.serverUrl } })
+    expect(await requests[0].json()).toEqual({ ref: { kind: 'mcp', slug: LINEAR.slug, serverUrl: LINEAR.serverUrl } })
   })
 
   test('a delivered token is cached until a minute before it expires, then read again', async () => {
@@ -243,11 +234,11 @@ describe('an MCP credential', () => {
     expect(await vault.read('alice', LINEAR)).toEqual({ location: 'account', read: { kind: 'unreachable' } })
     down = false
     expect(await vault.read('alice', LINEAR)).toMatchObject({ read: { kind: 'ok', delivery: { authorization: 'Bearer t2' } } })
-    expect(await requests[2].json()).toEqual({ ref: { kind: 'mcp', serverUrl: LINEAR.serverUrl }, refused: true })
+    expect(await requests[2].json()).toEqual({ ref: { kind: 'mcp', slug: LINEAR.slug, serverUrl: LINEAR.serverUrl }, refused: true })
     // The new token is cached; a later read after it expires asks plainly.
     subject.now.at += 3_600_000
     await vault.read('alice', LINEAR)
-    expect(await requests[3].json()).toEqual({ ref: { kind: 'mcp', serverUrl: LINEAR.serverUrl } })
+    expect(await requests[3].json()).toEqual({ ref: { kind: 'mcp', slug: LINEAR.slug, serverUrl: LINEAR.serverUrl } })
   })
 
   // WHY: after sign-out the host must not go on with a credential the ended delegation brought (ADR 0001 rule 5).
@@ -284,6 +275,6 @@ describe('an MCP credential', () => {
     expect(await vault.upload('alice', LINEAR, material, null)).toEqual({ kind: 'held', currentVersion: 2 })
     expect(await vault.upload('alice', LINEAR, material, null)).toEqual({ kind: 'refused' })
     expect(requests[0].method).toBe('PUT')
-    expect(await requests[0].json()).toEqual({ ref: { kind: 'mcp', serverUrl: LINEAR.serverUrl }, material, expectedVersion: null, label: 'Alice' })
+    expect(await requests[0].json()).toEqual({ ref: { kind: 'mcp', slug: LINEAR.slug, serverUrl: LINEAR.serverUrl }, material, expectedVersion: null, label: 'Alice' })
   })
 })

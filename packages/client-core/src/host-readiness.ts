@@ -1,3 +1,5 @@
+import type { HostWaitState } from '@solus/contracts/host-socket'
+
 /**
  * Whether this client can do work on a host now: the one answer every surface
  * reads on desktop, web, and mobile (docs/plans/host-readiness.md).
@@ -16,6 +18,9 @@ export type RefusedReason = 'auth' | 'identity-mismatch'
 /** A host down longer than this is `unreachable`; shorter, it is `checking` or `reconnecting`. */
 export const UNREACHABLE_AFTER_MS = 12_000
 
+/** How long a live waiting socket (`waking` or `updating`) keeps a host out of `unreachable`. */
+export const HOST_WAIT_GRACE_MS = 180_000
+
 export interface HostReadinessState {
   readiness: HostReadiness
   /**
@@ -30,6 +35,10 @@ export interface HostReadinessState {
   refusedReason: RefusedReason | null
   /** When the host was last `ready` on this client; null if it never was. */
   lastSeenAt: number | null
+  /** Set while the host edge holds a waiting socket (`waking` or `updating`). */
+  waitState?: HostWaitState | null
+  /** Current boot or deploy phase reported on the waiting socket, if any. */
+  waitPhase?: string | null
 }
 
 export const CHECKING_HOST: HostReadinessState = { readiness: 'checking', away: false, unreachableReason: null, refusedReason: null, lastSeenAt: null }
@@ -70,8 +79,12 @@ export function hostReadinessCopy(state: HostReadinessState, hostLabel: string, 
     case 'ready':
       return { label: 'Online', headline: `${hostLabel} is online`, detail: null, action: null }
     case 'checking':
+      if (state.waitState === 'updating') return { label: 'Updating', headline: `Updating ${hostLabel}`, detail: null, action: null }
+      if (state.waitState === 'waking') return { label: 'Waking', headline: `Waking ${hostLabel}`, detail: null, action: null }
       return { label: 'Connecting', headline: `Connecting to ${hostLabel}`, detail: null, action: null }
     case 'reconnecting':
+      if (state.waitState === 'updating') return { label: 'Updating', headline: `Updating ${hostLabel}`, detail: null, action: null }
+      if (state.waitState === 'waking') return { label: 'Waking', headline: `Waking ${hostLabel}`, detail: null, action: null }
       return { label: 'Reconnecting', headline: `Reconnecting to ${hostLabel}`, detail: null, action: null }
     case 'gone':
       return { label: 'Removed', headline: 'This machine was removed', detail: null, action: null }

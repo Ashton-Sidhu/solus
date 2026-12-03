@@ -45,7 +45,6 @@ export interface McpTaskCalls {
 export interface HeldMcpTask {
   integration: Integration
   tool: string
-  accountId: string
   personKey: string | null
   handle: McpTaskHandle
   context: AgentToolContext

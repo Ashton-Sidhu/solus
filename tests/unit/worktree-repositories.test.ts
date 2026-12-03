@@ -166,8 +166,8 @@ describe('the base branch of a folder with no repository', () => {
     expect(worktreeBaseBranch({ location: adoptGit(asked, place, git, { baseBranch: null }) })).toBeNull()
   })
 
-  test('the control says that the files of the folder are links', () => {
-    expect(PLAIN_MEMBER_LINKS_NOTE).toBe('This folder is not a repository, so it has no worktree. Its files are links to the originals: an edit of a linked file changes the original for every session.')
+  test('the note says that an edit changes the original files', () => {
+    expect(PLAIN_MEMBER_LINKS_NOTE).toBe('Not a repository. Edits here change the original files.')
   })
 })
 

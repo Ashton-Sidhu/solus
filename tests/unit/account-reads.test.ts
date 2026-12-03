@@ -40,9 +40,9 @@ function reads(options: { held?: Array<{ userId: string; scope: DelegationScope 
 describe('reading a person’s account', () => {
   test('the delegated token is the bearer and the body is only what the route reads', async () => {
     const { accountReads, sent } = reads({ held: [{ userId: 'bob', scope: { organizationId: 'org_a' } }] })
-    const response = await accountReads.fetch('bob', null, VAULT_PATH, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ref: { kind: 'mcp', serverUrl: 'https://mcp.test' } }) })
+    const response = await accountReads.fetch('bob', null, VAULT_PATH, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ref: { kind: 'mcp', slug: 'mcp', serverUrl: 'https://mcp.test' } }) })
     expect(response).toBeInstanceOf(Response)
-    expect(sent).toEqual([{ url: `${ORIGIN}${VAULT_PATH}`, method: 'POST', authorization: 'Bearer delegated-bob', body: '{"ref":{"kind":"mcp","serverUrl":"https://mcp.test"}}' }])
+    expect(sent).toEqual([{ url: `${ORIGIN}${VAULT_PATH}`, method: 'POST', authorization: 'Bearer delegated-bob', body: '{"ref":{"kind":"mcp","slug":"mcp","serverUrl":"https://mcp.test"}}' }])
   })
 
   test('with no scope named, the person’s personal delegation is used first, else one of an organization; a named scope is used as named', async () => {

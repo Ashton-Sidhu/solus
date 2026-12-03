@@ -22,7 +22,7 @@ export interface SavedServerFacts {
   prompts?: UpstreamPrompt[]
 }
 
-/** One person's and account's saved row. `verdict.checkedAt` is when a revision check made it. */
+/** One person's saved row. `verdict.checkedAt` is when a revision check made it. */
 export interface SavedServerRow {
   verdict: { prior: PriorDiscovery; checkedAt: number } | null
   facts: SavedServerFacts | null
@@ -78,7 +78,7 @@ export class ServerFactsStore {
   get(key: ServerFactsKey): SavedServerRow | null {
     const row = firstRow(sql`
       SELECT verdict, verdict_at, facts FROM integration_server_facts
-      WHERE integration_id = ${key.integrationId} AND user_id = ${key.personKey} AND account_id = ${key.accountId}
+      WHERE integration_id = ${key.integrationId} AND user_id = ${key.personKey}
     `, rowSchema)
     if (!row) return null
     try {
@@ -117,7 +117,7 @@ export class ServerFactsStore {
   dropVerdict(key: ServerFactsKey): void {
     runSql(sql`
       UPDATE integration_server_facts SET verdict = NULL, verdict_at = NULL
-      WHERE integration_id = ${key.integrationId} AND user_id = ${key.personKey} AND account_id = ${key.accountId}
+      WHERE integration_id = ${key.integrationId} AND user_id = ${key.personKey}
     `)
   }
 
@@ -128,9 +128,9 @@ export class ServerFactsStore {
 
   private upsert(key: ServerFactsKey, update: SQL, values: SQL, storedAt: number): void {
     runSql(sql`
-      INSERT INTO integration_server_facts (integration_id, user_id, account_id, verdict, verdict_at, facts, stored_at)
-      VALUES (${key.integrationId}, ${key.personKey}, ${key.accountId}, ${values}, ${storedAt})
-      ON CONFLICT (integration_id, user_id, account_id) DO UPDATE SET ${update}, stored_at = ${storedAt}
+      INSERT INTO integration_server_facts (integration_id, user_id, verdict, verdict_at, facts, stored_at)
+      VALUES (${key.integrationId}, ${key.personKey}, ${values}, ${storedAt})
+      ON CONFLICT (integration_id, user_id) DO UPDATE SET ${update}, stored_at = ${storedAt}
     `)
   }
 }

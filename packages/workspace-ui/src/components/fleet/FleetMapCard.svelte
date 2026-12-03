@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { CircleArrowUp, Plus, Power } from "@lucide/svelte";
+  import { CircleArrowUp, Play, Plus } from "@lucide/svelte";
   import { serverUpdateStepLine } from "@solus/client-core/server-update-steps";
   import HostOperatingSystemIcon from "../servers/HostOperatingSystemIcon.svelte";
   import FleetLoadRing from "./FleetLoadRing.svelte";
@@ -95,10 +95,12 @@
         <button
           type="button"
           tabindex="-1"
+          aria-label={`Start ${machine.label}`}
+          title="Start"
           onclick={() => onStart(machine.serverId)}
-          class="relative z-10 inline-flex items-center gap-1 text-chrome-dense text-(--solus-text-secondary) hover:text-foreground"
+          class="relative z-10 inline-flex items-center text-chrome-dense text-(--solus-text-secondary) hover:text-foreground"
         >
-          <Power size={11} />Start
+          <Play size={11} />
         </button>
       {:else}
         <HostStateIcon state={machine.state} label={machine.problem?.label} count={machine.state === "running" ? machine.sessions : undefined} />

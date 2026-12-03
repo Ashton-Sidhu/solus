@@ -2686,6 +2686,7 @@ function renderFeedEntry(
               </Text>
               {props.onEditPendingMessage !== null &&
               entry.pendingMessage &&
+              presentation.attribution !== "guest" &&
               !entry.acknowledged &&
               !entry.pendingMessage.creation &&
               entry.pendingMessage.messageId !== props.dispatchingMessageId ? (

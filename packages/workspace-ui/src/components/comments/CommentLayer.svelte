@@ -3,10 +3,8 @@
   import { fly } from "svelte/transition";
   import type { Editor } from "@tiptap/core";
   import type { PlanComment, PlanCommentReply } from "@solus/contracts/types";
-  import type { DocCommentThread } from "@solus/contracts/work-comments";
   import { uuid } from "@solus/contracts/uuid";
   import { portal } from "../portal";
-  import ExternalCommentsStatus from "../work/ExternalCommentsStatus.svelte";
   import { CommentComposer } from "../ui/comment-composer";
   import { toasts } from "../../lib/toasts";
   import { useKeybinding } from "../../lib/keybindings/use-keybinding.svelte";
@@ -30,12 +28,6 @@
   } from "../plan/lib/comments";
 
   interface Props {
-    externalWorkId?: string;
-    /** Threads that live in the linked external document. They share the one
-     *  rail with the local ones rather than a panel of their own. */
-    externalThreads?: DocCommentThread[];
-    onAskExternalPrivately?: (thread: DocCommentThread) => void;
-    onLocateExternalQuote?: (quote: string, threadId: string) => boolean;
     editor: Editor | null;
     scrollContainer: HTMLDivElement | null;
     comments: PlanComment[];
@@ -72,10 +64,6 @@
   }
 
   let {
-    externalWorkId,
-    externalThreads = [],
-    onAskExternalPrivately,
-    onLocateExternalQuote,
     editor,
     scrollContainer,
     comments,
@@ -118,20 +106,11 @@
   let hoveredMarkId = $state<string | null>(null);
   let editingCommentId = $state<string | null>(null);
 
-  // Resolved external threads are out of the way until they are asked for. The
-  // toggle sits in the rail's provider line, so one control governs the whole
-  // margin rather than one part of it.
-  let showExternalResolved = $state(false);
-  const shownExternal = $derived(
-    externalThreads.filter((thread) => !thread.deleted && (showExternalResolved || !thread.resolved)),
-  );
-  const threadCount = $derived(comments.length + shownExternal.length);
-
-  const railVisible = $derived(railOpen && threadCount > 0 && !railFolded);
+  const railVisible = $derived(railOpen && comments.length > 0 && !railFolded);
   // Folded there is no margin, so the same rail becomes a drawer over the
   // right edge of the reading pane — one comments surface at every width, and
   // one thread never has two places it can be read.
-  const drawerVisible = $derived(railOpen && threadCount > 0 && railFolded);
+  const drawerVisible = $derived(railOpen && comments.length > 0 && railFolded);
 
   // The margin is open by default; the drawer is not, because it covers the
   // text it belongs to. Folding closes it, unfolding gives the margin back.
@@ -185,14 +164,8 @@
   // on scroll, on resize, and whenever the comment set or the document
   // changes — the three things that can move a mark.
   let anchors = $state<MeasuredAnchor[]>([]);
-  // Which external threads annotate a passage of this text and which annotate
-  // the document. The highlight plugin decides it: a thread it placed has an
-  // anchor here, and one it could not — a comment on the page as a whole, a
-  // detached one, a quote this copy no longer holds — does not.
   const anchoredIds = $derived(new Set(anchors.map((anchor) => anchor.id)));
-  const inlineExternal = $derived(shownExternal.filter((thread) => anchoredIds.has(thread.id)));
-  const pageExternal = $derived(shownExternal.filter((thread) => !anchoredIds.has(thread.id)));
-  // The same sorting for local threads. A local thread whose quote is no longer
+  // A thread whose quote is no longer
   // in the text has no mark to measure, and the anchored margin used to keep
   // it at `visibility: hidden` — counted in the header, findable nowhere. It
   // belongs to the Page view with every other thread that has no line.
@@ -209,7 +182,7 @@
   let settleTimer: ReturnType<typeof setTimeout> | null = null;
 
   function remeasure() {
-    anchors = measureAnchors(scrollContainer, comments, shownExternal.map((thread) => thread.id));
+    anchors = measureAnchors(scrollContainer, comments);
     threadAnchors = commentHighlightPositions(editor);
     const rect = scrollContainer?.getBoundingClientRect();
     drawerBox = rect
@@ -239,7 +212,6 @@
     // a thread is added by pushing into the same array, so reading `comments`
     // alone never re-runs this and the new card is left without an anchor.
     void comments.length;
-    void shownExternal.length;
     void editor?.state.doc;
     void scrollContainer;
     void tick().then(remeasure);
@@ -247,7 +219,7 @@
 
   $effect(() => {
     const el = scrollContainer;
-    if (!el || threadCount === 0) return;
+    if (!el || comments.length === 0) return;
     // One rAF per frame — a fast scroll must not run a layout read per event.
     let pending = false;
     const onScroll = () => {
@@ -401,15 +373,6 @@
     // reaches this handler too — and must not read as "clicked bare prose",
     // which would unfocus the thread the reader has just opened.
     if (e.target instanceof Element && e.target.closest(".plan-comments-rail")) return;
-    const externalId =
-      e.target instanceof Element
-        ? e.target.closest("[data-external-comment]")?.getAttribute("data-external-comment")
-        : null;
-    if (externalId) {
-      railOpen = true;
-      activeRailCommentId = externalId;
-      return;
-    }
     const resolved = resolveHoveredComment(e, comments);
     if (!resolved) {
       activeRailCommentId = null;
@@ -508,46 +471,32 @@
   </div>
 {/if}
 
-<!-- One comments surface: a line of provider chrome, then the margin, local and
-     external cards alike on the lines they annotate. -->
 {#snippet threadSurface(placement: "stacked" | "anchored")}
-  {#if externalWorkId && shownExternal.length > 0}
-    <ExternalCommentsStatus
-      workId={externalWorkId}
-      showResolved={showExternalResolved}
-      onToggleResolved={() => (showExternalResolved = !showExternalResolved)}
-    />
-  {/if}
   <PlanCommentsRail
-  {externalWorkId}
-  comments={inlineLocal}
-  pageComments={pageLocal}
-  externalThreads={inlineExternal}
-  pageThreads={pageExternal}
-  onClose={placement === "stacked" ? () => (railOpen = false) : undefined}
-  onAskExternalPrivately={onAskExternalPrivately}
-  onLocateExternalQuote={onLocateExternalQuote}
-  activeCommentId={focusedCardId}
-  {editingCommentId}
-  {placement}
-  {anchors}
-  {settled}
-  onScrollTo={handleScrollToComment}
-  onHover={(commentId) => (hoveredRailCommentId = commentId)}
-  onResolve={handleResolve}
-  onReply={handleReply}
-  onStartEdit={(commentId) => {
-    editingCommentId = commentId;
-    activeRailCommentId = commentId;
-  }}
-  onSaveEdit={(commentId, text) => {
-    onEdit(commentId, text);
-    editingCommentId = null;
-  }}
-  onCancelEdit={() => (editingCommentId = null)}
-  onDelete={handleDeleteComment}
-  {footer}
-    />
+    comments={inlineLocal}
+    pageComments={pageLocal}
+    onClose={placement === "stacked" ? () => (railOpen = false) : undefined}
+    activeCommentId={focusedCardId}
+    {editingCommentId}
+    {placement}
+    {anchors}
+    {settled}
+    onScrollTo={handleScrollToComment}
+    onHover={(commentId) => (hoveredRailCommentId = commentId)}
+    onResolve={handleResolve}
+    onReply={handleReply}
+    onStartEdit={(commentId) => {
+      editingCommentId = commentId;
+      activeRailCommentId = commentId;
+    }}
+    onSaveEdit={(commentId, text) => {
+      onEdit(commentId, text);
+      editingCommentId = null;
+    }}
+    onCancelEdit={() => (editingCommentId = null)}
+    onDelete={handleDeleteComment}
+    {footer}
+  />
 {/snippet}
 
 <!-- Comments rail (the document's own margin, to the right of the text) -->

@@ -66,7 +66,7 @@ const setupCopy: CopyOf = (status, facts) => {
 }
 
 function openAgentsDetail(facts: StepCopyFacts): string {
-  if (facts.flow === 'cloud') return 'Sign in once. Every cloud host uses it.'
+  if (facts.flow === 'cloud') return 'Sign in on the host. Your login stays on it.'
   return 'One is enough to start'
 }
 
@@ -74,7 +74,7 @@ const agentsCopy: CopyOf = (status, facts) => {
   if (status === 'done') return { title: 'Agents', detail: agentsDetail(facts), editLabel: 'Edit' }
   if (status === 'waiting') return { title: 'Your agents', detail: 'Opens after you sign in', editLabel: 'Edit' }
   if (status === 'open') return { title: 'Your agents', detail: openAgentsDetail(facts), editLabel: 'Edit' }
-  const detail = facts.flow === 'cloud' ? 'Sign in to Claude Code or Codex once' : 'Claude Code and Codex'
+  const detail = facts.flow === 'cloud' ? 'Sign in to Claude Code or Codex on the host' : 'Claude Code and Codex'
   return { title: 'Your agents', detail, editLabel: 'Edit' }
 }
 
@@ -120,7 +120,7 @@ const codeCopy: CopyOf = (status, facts) => {
   if (status === 'done') {
     return { title: 'Your code', detail: facts.repository ? `${facts.repository} cloned to the host` : 'An empty project', editLabel: 'Edit' }
   }
-  const detail = status === 'open' ? 'Pick a repository to clone onto the host' : 'Connect GitHub and pick a repository'
+  const detail = status === 'open' ? 'Pick the repositories to clone onto the host' : 'Connect GitHub and pick your repositories'
   return { title: 'Your code', detail, editLabel: 'Edit' }
 }
 

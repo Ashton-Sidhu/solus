@@ -413,10 +413,11 @@ export interface BootedServer {
    */
   localClient: LocalClient
   /**
-   * Drains in-flight RPCs (best-effort), closes WS sockets with code 1001,
-   * then shuts the HTTP server. Removes the lock file last.
+   * Drains in-flight RPCs (best-effort), closes WS sockets (with code 1012 when
+   * `isRestarting` or stopping for an update), then shuts the HTTP server.
+   * Removes the lock file last.
    */
-  shutdown(): Promise<void>
+  shutdown(options?: { isRestarting?: boolean }): Promise<void>
 }
 
 /** Fixed port for the Solus web UI. Override with the SOLUS_PORT env var. */
@@ -908,7 +909,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     clientEvents,
     onResponseForkCreated: announceFork,
   }
-  registerSessionHandlers(server, sessionDeps)
+  const { startPromptTurn } = registerSessionHandlers(server, sessionDeps)
   registerSessionRepositoryHandlers(server, sessionBundleTransfers, opts.sessionRuntime, sessionArchive, sessionBundleReceipts)
   let onUsageProviderInstancesChanged: (() => void) | null = null
   const broadcastProviderInstancesChanged = (): void => {
@@ -946,7 +947,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     sessionActivity: (sessionId) => activityFor(ANY_ORGANIZATION, { kind: 'session', id: sessionId }),
     hostActor: HOST_ACTOR,
   })
-  opts.sessionRuntime.on('event', (sessionId: string, event: NormalizedEvent, to?: { only?: string; except?: string }) => {
+  opts.sessionRuntime.on('event', (sessionId: string, event: NormalizedEvent, to?: { only?: string }) => {
     if (to) return
     worktreeOffers.observe(sessionId, event)
     if (event.type === 'turn_settled') worktreeMover.turnSettled(sessionId, event.outcome)
@@ -979,7 +980,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     write: writeSessionDigest,
     announce: (sessionId) => void emitSessionDigestChanged(sessionId),
   })
-  const recordSessionEvent = (sessionId: string, event: NormalizedEvent, to?: { only?: string; except?: string }) => {
+  const recordSessionEvent = (sessionId: string, event: NormalizedEvent, to?: { only?: string }) => {
     if (!to?.only && event.type === 'turn_settled') {
       executionRecorder.settle(sessionId, event.turnId, event.outcome, event.settledAt)
     }
@@ -1003,7 +1004,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   // What a guest who may only propose sends a session waits here for someone who may prompt it.
   const linkExpiryTimers = new Map<string, ReturnType<typeof setTimeout>>()
   const suggestions = new SessionSuggestions({ onChanged: (sessionId) => events.broadcast('session.suggestionsChanged', { sessionId }) })
-  registerSuggestionHandlers(server, { suggestions, shares })
+  registerSuggestionHandlers(server, { suggestions, shares, startPromptTurn })
   registerAssetHandlers(server, shares)
   registerHistoryHandlers(server, {
     sessionRuntime: opts.sessionRuntime,
@@ -1941,14 +1942,13 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   // One publish per watching client. Two panes on one renderer are one client
   // and receive one payload; desktop and web are two, with the same payload.
   const streamedProse = new StreamedProse()
-  opts.sessionRuntime.on('event', (sessionId: string, event: NormalizedEvent, to?: { only?: string; except?: string }) => {
+  opts.sessionRuntime.on('event', (sessionId: string, event: NormalizedEvent, to?: { only?: string }) => {
     // A broadcast event is a change to the session's history; one aimed at a single client is not.
     if (!to) touchTranscript(sessionId)
     const wireEvent = projectSessionEvent(event)
     if (!wireEvent) return
     let clients = opts.sessionRuntime.watchers.clientsWatching(sessionId)
     if (to?.only) clients = clients.filter((clientId) => clientId === to.only)
-    if (to?.except) clients = clients.filter((clientId) => clientId !== to.except)
     const projectedEvent = streamedProse.project(sessionId, wireEvent, clients, !to)
     // Measure the projected event — the payload that actually ships to clients.
     // Serializing the raw event would re-inflate the tool bodies projection
@@ -2871,8 +2871,9 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     host,
     port: actualPort,
     localClient,
-    shutdown: () => {
+    shutdown: (options?: { isRestarting?: boolean }) => {
       if (shutdownPromise) return shutdownPromise
+      const isRestarting = isStoppingForUpdate || options?.isRestarting === true
       shutdownPromise = (async () => {
         await tailscaleServe.shutdown(actualPort).catch((error) => log.warn('tailscale_serve_shutdown_failed', { error: error instanceof Error ? error.message : String(error) }))
         setHostPairingTools(null)
@@ -2921,8 +2922,8 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
         registrar.stopResuming()
         await uplinkConnector.stop()
         prSync.dropClients()
-        // An update restarts this host: its clients keep it ready and dial the new version at once.
-        try { ws.close({ isRestarting: isStoppingForUpdate }) } catch (err) { log.warn('ws_close_failed', { error: err instanceof Error ? err.message : String(err) }) }
+        // An update or cloud deploy restarts this host: its clients keep it ready and dial the new version at once.
+        try { ws.close({ isRestarting }) } catch (err) { log.warn('ws_close_failed', { error: err instanceof Error ? err.message : String(err) }) }
         await new Promise<void>((resolve) => http.close(() => resolve()))
         await new Promise<void>((resolve) => tunnelHttp.close(() => resolve()))
         await workStorageRuntime.stop()

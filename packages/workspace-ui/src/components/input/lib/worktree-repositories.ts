@@ -9,9 +9,8 @@ import { hostPathKey, isWindowsHostPath, sameHostPath } from '@solus/contracts/h
  * start control shows what the host will do before Send.
  */
 
-/** The text of the start control for a working folder that is not a repository. */
-export const PLAIN_MEMBER_LINKS_NOTE =
-  'This folder is not a repository, so it has no worktree. Its files are links to the originals: an edit of a linked file changes the original for every session.'
+/** The note for a working folder that is not a repository: it has no worktree, and its files are links to the originals. */
+export const PLAIN_MEMBER_LINKS_NOTE = 'Not a repository. Edits here change the original files.'
 
 /** Why a repository cannot get a worktree: a short mark for the row, and the full sentence. */
 export interface WorktreeRefusal {

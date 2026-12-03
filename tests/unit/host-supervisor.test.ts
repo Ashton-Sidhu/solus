@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { HostSupervisor, ladderDelayMs, RESTART_DIAL_JITTER_MS, RESTART_DIAL_WINDOW_MS } from '@solus/client-core/host-supervisor'
 import type { HostSessionChange } from '@solus/client-core/host-facts'
-import { UNREACHABLE_AFTER_MS, type LinkReadiness } from '@solus/client-core/host-readiness'
+import { HOST_WAIT_GRACE_MS, hostReadinessCopy, UNREACHABLE_AFTER_MS, type LinkReadiness } from '@solus/client-core/host-readiness'
 
 interface FakeTimer { at: number; run: () => void; cleared: boolean }
 
@@ -334,5 +334,78 @@ describe('host supervisor', () => {
     supervisor.report({ kind: 'auth-blocked' })
     // The first accept is always fresh: there was no session to recover.
     expect(changes).toEqual(['fresh', 'lost', 'recovered', 'lost', 'fresh', 'lost'])
+  })
+
+  test('a waiting socket keeps the host updating or waking past 12s, keeps facts, and redials immediately on 1012', () => {
+    const { supervisor, dials, sessionChanges, unreachableCalls, advance } = harness()
+    supervisor.start()
+    supervisor.report({ kind: 'accepted', recovered: false })
+    sessionChanges.length = 0
+    unreachableCalls.length = 0
+
+    // Deploy stops the host with 1012, then the client hits the DO waiting socket.
+    supervisor.report({ kind: 'dropped', isRestart: true })
+    advance(RESTART_DIAL_JITTER_MS)
+    const dialsBeforeWait = dials.length
+    supervisor.report({ kind: 'host-waiting', state: 'updating', phase: 'restoring' })
+    expect(supervisor.readiness).toBe('reconnecting')
+    expect(supervisor.away).toBe(false)
+    expect(supervisor.waitState).toBe('updating')
+    expect(supervisor.waitPhase).toBe('restoring')
+    expect(hostReadinessCopy({
+      readiness: supervisor.readiness,
+      away: supervisor.away,
+      unreachableReason: null,
+      refusedReason: null,
+      lastSeenAt: supervisor.lastSeenAt,
+      waitState: supervisor.waitState,
+      waitPhase: supervisor.waitPhase,
+    }, 'Bills')).toEqual({ label: 'Updating', headline: 'Updating Bills', detail: null, action: null })
+
+    // A 45-second cold boot stays out of unreachable and sends no extra dials while waiting.
+    advance(45_000)
+    expect(supervisor.readiness).toBe('reconnecting')
+    expect(supervisor.away).toBe(false)
+    expect(dials.length).toBe(dialsBeforeWait)
+    expect(sessionChanges).toEqual([])
+    expect(unreachableCalls).toEqual([])
+
+    // The DO closes the waiting socket with 1012 once /health succeeds: redial within jitter.
+    supervisor.report({ kind: 'dial-failed', isRestart: true })
+    advance(RESTART_DIAL_JITTER_MS)
+    expect(dials.length).toBe(dialsBeforeWait + 1)
+
+    supervisor.report({ kind: 'accepted', recovered: false })
+    expect(supervisor.readiness).toBe('ready')
+    expect(supervisor.waitState).toBeNull()
+    expect(supervisor.waitPhase).toBeNull()
+    expect(sessionChanges).toEqual(['fresh'])
+  })
+
+  test('a waiting socket that drops during a Worker restart redials at 1s instead of the backoff ladder', () => {
+    const { supervisor, dials, advance } = harness()
+    supervisor.start()
+    supervisor.report({ kind: 'host-waiting', state: 'waking', phase: 'booting' })
+    expect(hostReadinessCopy({
+      readiness: supervisor.readiness,
+      away: supervisor.away,
+      unreachableReason: null,
+      refusedReason: null,
+      lastSeenAt: supervisor.lastSeenAt,
+      waitState: supervisor.waitState,
+      waitPhase: supervisor.waitPhase,
+    }, 'Bills')).toEqual({ label: 'Waking', headline: 'Waking Bills', detail: null, action: null })
+
+    const dialsBefore = dials.length
+    supervisor.report({ kind: 'dial-failed' })
+    expect(supervisor.waitState).toBeNull()
+    advance(1_000)
+    expect(dials.length).toBe(dialsBefore + 1)
+
+    // A waiting socket that never recovers still becomes unreachable after the wait grace.
+    supervisor.report({ kind: 'host-waiting', state: 'waking', phase: 'restoring' })
+    advance(HOST_WAIT_GRACE_MS)
+    expect(supervisor.readiness).toBe('unreachable')
+    expect(supervisor.waitState).toBeNull()
   })
 })

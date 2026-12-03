@@ -3,7 +3,9 @@ import { z } from 'zod'
 /**
  * A suggestion (docs/plans/custom-roles.md §7): a message a person who may only
  * propose sends to a session. It waits until someone who may prompt the session
- * sends it as their own turn, prefixed with who wrote it, or dismisses it. Its
+ * sends it as their own turn, or dismisses it. The agent receives it prefixed
+ * with who wrote it (`agentTextOf` on the host); the transcript shows its
+ * author's text and names them (`suggestedBy`). Its
  * author can withdraw it while it waits.
  */
 export const SUGGESTION_TEXT_MAX = 4000
@@ -43,8 +45,3 @@ export interface SessionSuggestion {
 
 export type SuggestionDecision = 'send' | 'dismiss'
 export const suggestionDecisionSchema = z.enum(['send', 'dismiss'])
-
-/** The line a sent suggestion starts with, so the agent and the transcript say who wrote it and who sent it. */
-export function suggestionPrompt(text: string, authorName: string, senderName: string): string {
-  return `Message from guest ${authorName}, sent by ${senderName}:\n\n${text}`
-}

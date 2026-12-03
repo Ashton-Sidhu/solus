@@ -83,7 +83,7 @@ describe('connection reconcile', () => {
     const linear = integration('linear', OAUTH)
     const token: OAuthToken = { accessToken: 'a', refreshToken: 'r', tokenType: 'Bearer', clientId: 'host-client' }
     const held = host({ integrations: [linear], rows: new Map([[linear.id, row(linear.id)]]), tokens: new Map([[linear.id, token]]), upload: () => ({ kind: 'uploaded', version: 1 }) })
-    await held.connections.reconcile(OWNER, [{ ref: { kind: 'mcp', serverUrl: linear.url }, material: 'oauth', status: 'connected', label: 'Alice', updatedAt: 1 }])
+    await held.connections.reconcile(OWNER, [{ ref: { kind: 'mcp', slug: linear.slug, serverUrl: linear.url }, material: 'oauth', status: 'connected', label: 'Alice', updatedAt: 1 }])
     expect(held.log).toEqual(['token-removed:int-linear', 'revoke:linear', 'row:int-linear:cloud:connected'])
 
     // A race: the upload finds one the other host wrote first.
@@ -103,8 +103,8 @@ describe('connection reconcile', () => {
       upload: () => ({ kind: 'uploaded', version: 1 }),
     })
     const outcome = await subject.connections.reconcile(OWNER, [
-      { ref: { kind: 'mcp', serverUrl: linear.url }, material: 'oauth', status: 'connected', label: 'Alice', updatedAt: 1 },
-      { ref: { kind: 'mcp', serverUrl: sentry.url }, material: 'key', status: 'connected', label: 'Alice', updatedAt: 1 },
+      { ref: { kind: 'mcp', slug: linear.slug, serverUrl: linear.url }, material: 'oauth', status: 'connected', label: 'Alice', updatedAt: 1 },
+      { ref: { kind: 'mcp', slug: sentry.slug, serverUrl: sentry.url }, material: 'key', status: 'connected', label: 'Alice', updatedAt: 1 },
     ])
     expect(subject.log).toEqual(['token-removed:int-linear', 'row:int-linear:cloud:connected', 'token-removed:int-sentry', 'row:int-sentry:cloud:connected'])
     expect(outcome.adopted).toEqual(['linear', 'sentry'])
@@ -113,7 +113,7 @@ describe('connection reconcile', () => {
 
     // One the account holds but needs a new sign-in leaves the host alone.
     const lapsed = host({ integrations: [linear], rows: new Map(), upload: () => ({ kind: 'uploaded', version: 1 }) })
-    await lapsed.connections.reconcile(OWNER, [{ ref: { kind: 'mcp', serverUrl: linear.url }, material: 'oauth', status: 'needs-sign-in', label: null, updatedAt: 1 }])
+    await lapsed.connections.reconcile(OWNER, [{ ref: { kind: 'mcp', slug: linear.slug, serverUrl: linear.url }, material: 'oauth', status: 'needs-sign-in', label: null, updatedAt: 1 }])
     expect(lapsed.log).toEqual([])
   })
 
@@ -216,7 +216,7 @@ describe('a cloud connection’s status says why it cannot be used', () => {
       oauth: {} as IntegrationOAuth,
       events: { connectionChanged: (_person, event) => { changed.push(event.integrationId) }, authFinished: () => undefined },
     })
-    const held = (updatedAt: number) => [{ ref: { kind: 'mcp' as const, serverUrl: linear.url }, material: 'oauth' as const, status: 'connected' as const, label: 'Alice', updatedAt }]
+    const held = (updatedAt: number) => [{ ref: { kind: 'mcp' as const, slug: linear.slug, serverUrl: linear.url }, material: 'oauth' as const, status: 'connected' as const, label: 'Alice', updatedAt }]
 
     await connections.reconcile(OWNER, held(1))
     expect(await connections.authorizationFor(linear.id, 'alice')).toBe('Bearer old')

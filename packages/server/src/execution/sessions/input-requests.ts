@@ -12,6 +12,10 @@ import { attributionOf, type Actor, type AgentVia } from '../../admission/actor'
 import { mayAnswerFor } from './turn-organization'
 import type { SessionRuntime } from '../session-runtime'
 import { declineSecretRequests } from './secret-requests'
+import { sameUser, userKey } from '@solus/contracts/user'
+import { recordNotification } from '../../data/notifications/store'
+import { getDatabase } from '../../db/database'
+import { LOCAL_ORGANIZATION_ID } from '../../host/machine-kind'
 
 const log = createLogger('SessionRuntime', 'input-requests.ts')
 
@@ -110,16 +114,45 @@ export class InputRequests {
 
   /**
    * Names whose turn raised a request or reached a limit (plan 004 F2): the
-   * running turn's actor. The pending copy is the same object, so a client that
-   * joins later reads the name on the replay too. Live only; the host's own work
-   * names no one.
+   * person whose login the turn runs on, also while background work holds it
+   * after the turn (`actorOfSession`). Only that person answers the card
+   * (docs/plans/provider-terms-compliance.md decision 4). The pending copy is the
+   * same object, so a client that joins later reads the name on the replay too.
+   * Live only; the host's own work names no one.
    */
   stampTurnAuthor(sessionId: string, event: NormalizedEvent): void {
     if (event.type !== 'permission_request' && event.type !== 'question_request' && event.type !== 'rate_limit') return
-    const actor = this.rt.activeRunRequests.get(sessionId)?.actor
+    const actor = this.rt.actorOfSession(sessionId)
     if (actor?.user) event.turnAuthor = actor.user
-    // A link guest's turn runs in Ask mode (host-sharing.md §4.1): the card says why it asks.
-    if (event.type === 'permission_request' && actor?.principal.kind === 'guest') event.guestTurn = true
+  }
+
+  /**
+   * A teammate waits on a card that only its turn's author can answer: tell the
+   * author in their notifications. One notice for each card and teammate, so a
+   * second press changes nothing. False when the card is gone, names no author,
+   * is the caller's own, or the session has no organization to have teammates in.
+   */
+  async remindTurnAuthor(sessionId: string, questionId: string, actor: Actor): Promise<boolean> {
+    const pending = this.pendingQuestion(sessionId, questionId)
+    if (!pending) return false
+    const { event } = pending
+    if (event.type !== 'permission_request' && event.type !== 'question_request') return false
+    const author = event.turnAuthor
+    if (!author || !actor.user || sameUser(author.id, actor.user.id)) return false
+    const organizationId = await this.rt.turnOrganization(sessionId) ?? LOCAL_ORGANIZATION_ID
+    if (organizationId === LOCAL_ORGANIZATION_ID) return false
+    const meta = await this.rt.history.sessionInfoOrRecord(sessionId)
+    const created = await recordNotification(getDatabase(), {
+      organizationId,
+      eventId: `session.answer_requested:${questionId}:${userKey(actor.user.id)}`,
+      recipients: [userKey(author.id)],
+      facts: { kind: 'session.answer_requested', request: event.type === 'permission_request' ? 'permission' : 'question' },
+      resource: { kind: 'session', sessionId },
+      by: { kind: 'user', user: actor.user },
+      summary: { title: (meta?.customTitle ?? meta?.firstMessage ?? 'A session').slice(0, 300) },
+    })
+    log.info('turn_author_reminded', { sessionId, questionId, created: created.length })
+    return true
   }
 
   /** Says what was chosen on the provider's report of the answer. Who chose it is an activity of its own. */

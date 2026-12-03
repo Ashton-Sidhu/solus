@@ -9,6 +9,7 @@ import { mcpAppLiveToolName } from "@solus/contracts/mcp-apps";
 import { viewedImagePath } from "@solus/client-core/viewed-workspace-image";
 import {
   EventId,
+  GuestMessageId,
   MessageId,
   ProviderThreadId,
   RunId,
@@ -22,7 +23,9 @@ import {
   type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2Notification,
+  type OrchestrationMessageContext,
 } from "@t3tools/contracts";
+import type { User } from "@solus/contracts/user";
 import type { ConversationStore } from "@solus-mobile/features/conversation/conversation-store";
 import { DateTime } from "effect";
 import { toolFeedBody, userMessageBody } from "@solus/contracts/session-feed-item";
@@ -83,7 +86,13 @@ function projectedUserBody(item: Extract<TranscriptItem, { kind: "user" }>) {
     text: item.text,
     ...(senderThreadId && { senderThreadId: ThreadId.make(senderThreadId) }),
     ...(scheduledTaskId && { scheduledTaskId: ScheduledTaskId.make(scheduledTaskId) }),
+    ...(item.suggestedBy && { context: suggestionContext(item.id, item.suggestedBy, item.text) }),
   };
+}
+
+/** A sent suggestion as T3's guest message: the guest's name over the guest's words (docs/plans/custom-roles.md §7). */
+function suggestionContext(id: string, author: User, text: string): OrchestrationMessageContext {
+  return { version: 1, guest: { guestMessageId: GuestMessageId.make(id), name: author.displayName, text }, records: [] };
 }
 
 export function hostFeedWork(feed: readonly ThreadFeedEntry[], busy: boolean, hasPendingText: boolean) {
@@ -418,6 +427,7 @@ export function conversationFeed(
         createdBy: item.type === "assistant_message" ? "agent" : item.createdBy,
         creationSource: item.type === "user_message" ? item.creationSource : "provider",
         ...(item.type === "user_message" && { senderThreadId: item.senderThreadId, scheduledTaskId: item.scheduledTaskId }),
+        ...(item.type === "user_message" && item.context && { context: item.context }),
         attachments: item.type === "user_message" ? item.attachments : [],
       };
     };

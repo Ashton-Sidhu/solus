@@ -12,14 +12,19 @@ const suggestion = (id: string, state: SessionSuggestion['state'], isMine: boole
 describe('suggestion rows', () => {
   test('someone who may prompt can send or dismiss each waiting one, and does not see closed ones that are not theirs', () => {
     const rows = suggestionRows([suggestion('a', 'waiting', false), suggestion('b', 'sent', false)], true)
-    expect(rows.map((row) => [row.suggestion.id, row.canDecide, row.canWithdraw])).toEqual([['a', true, false]])
+    expect(rows.map((row) => [row.suggestion.id, row.canDecide, row.canWithdraw, row.isOwnPending])).toEqual([['a', true, false, false]])
   })
 
   test('an author who may only suggest can withdraw a waiting one, and sees what became of the last few of their own', () => {
     const own = ['1', '2', '3', '4'].map((id) => suggestion(id, 'dismissed', true))
     const rows = suggestionRows([...own, suggestion('w', 'waiting', true)], false)
     expect(rows.map((row) => row.suggestion.id)).toEqual(['2', '3', '4', 'w'])
-    expect(rows.at(-1)).toMatchObject({ canDecide: false, canWithdraw: true, caption: 'Waiting for someone who can prompt to send it' })
-    expect(suggestionRows([suggestion('s', 'sent', true)], false)[0]?.caption).toBe('Sent by Alice')
+    expect(rows.at(-1)).toMatchObject({ canDecide: false, canWithdraw: true, caption: 'Waiting to be sent', isOwnPending: true })
+  })
+
+  test('a sent suggestion has no card, even for its author: the transcript shows it as a message', () => {
+    expect(suggestionRows([suggestion('s', 'sent', true)], false)).toEqual([])
+    expect(suggestionRows([suggestion('s', 'sent', false), suggestion('w', 'waiting', false)], true).map((row) => row.suggestion.id)).toEqual(['w'])
+    expect(suggestionRows([suggestion('d', 'withdrawn', true)], false)[0]?.caption).toBe('Withdrawn')
   })
 })

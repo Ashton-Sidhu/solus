@@ -169,6 +169,8 @@ export class ServerConnections {
       unreachableReason: link.readiness === 'unreachable' ? 'no-answer' : null,
       refusedReason: link.readiness === 'refused' ? link.refusedReason : null,
       lastSeenAt: link.lastSeenAt,
+      waitState: link.waitState,
+      waitPhase: link.waitPhase,
     }
   }
 

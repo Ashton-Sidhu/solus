@@ -260,29 +260,3 @@ function sameJson(text: string, json: string): boolean {
     return false
   }
 }
-
-/**
- * One read that ran for several accounts (§13.3 of mcp-integrations.md): the
- * parts under their account's heading, and the images of all of them within
- * the limits of one result.
- */
-export function mergedAccountResults(parts: Array<{ label: string; result: AgentToolResult }>): AgentToolResult {
-  const images: AgentToolImage[] = []
-  let imageBytes = 0
-  const texts = parts.map(({ label, result }) => {
-    const lines = [`## ${label}`, result.text]
-    for (const image of result.images ?? []) {
-      const bytes = Math.floor(image.data.length * 3 / 4)
-      if (images.length >= MAX_TOOL_RESULT_IMAGES) lines.push(leftOutLine(`an image of ${label}. A result sends at most ${MAX_TOOL_RESULT_IMAGES} images.`))
-      else if (imageBytes + bytes > MAX_RESULT_IMAGE_TOTAL_BYTES) lines.push(leftOutLine(`an image of ${label}. The images of one result may be at most ${formatByteSize(MAX_RESULT_IMAGE_TOTAL_BYTES)} together.`))
-      else {
-        images.push(image)
-        imageBytes += bytes
-      }
-    }
-    return lines.join('\n')
-  })
-  const merged: AgentToolResult = { ok: parts.some(({ result }) => result.ok), text: texts.join('\n\n') }
-  if (images.length) merged.images = images
-  return merged
-}

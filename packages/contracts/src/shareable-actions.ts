@@ -59,6 +59,19 @@ export function customRoleActions(chosen: readonly SessionActionLeaf[]): Session
   })
 }
 
+/**
+ * The custom role a link may hold: never Prompt directly, so never a row that
+ * needs it. A guest has no provider login of their own, and a turn on the
+ * sharer's login would make that account available to another person
+ * (docs/plans/provider-terms-compliance.md decision 1). The host stores only this.
+ */
+export function linkRoleActions(chosen: readonly SessionActionLeaf[]): SessionActionLeaf[] {
+  return customRoleActions(chosen.filter((leaf) => leaf !== 'drive.prompt'))
+}
+
+/** Every leaf a link can hold, in table order: the rows the share dialog offers a link. */
+export const LINK_ACTIONS: readonly SessionActionLeaf[] = linkRoleActions(SESSION_ACTION_LEAVES)
+
 /** What a new link holds before its sharer changes anything. */
 export const DEFAULT_LINK_ACTIONS: readonly SessionActionLeaf[] = customRoleActions(
   SESSION_ACTION_LEAVES.filter((leaf) => SHAREABLE_SESSION_ACTIONS[leaf].linkDefault),

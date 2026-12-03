@@ -1,13 +1,11 @@
 import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { SETTINGS_NAV_GROUPS, settingsNavGroups, settingsTabShown, type SettingsNavGroup } from '@solus/workspace-ui/components/settings/lib/settings-nav'
+import { SETTINGS_NAV_GROUPS, settingsNavGroups, settingsNavTabId, settingsTabShown, type SettingsNavGroup } from '@solus/workspace-ui/components/settings/lib/settings-nav'
 import type { SettingsTab } from '@solus/workspace-ui/contexts/workspace/routing/route-registry'
 
-// The settings sidebar follows T3 Code's groups. What matters: every page stays
-// reachable from a group (Account & sync too, now that Settings has no sign-in
-// footer), Organization is there only for a person who is signed in, and Policy
-// sits beside it then.
+// The settings sidebar follows T3 Code's groups. Organization and Policy live
+// inside the unified Solus Cloud page, so there is no separate Organization group.
 
 const SETTINGS_PAGE = readFileSync(join(import.meta.dir, '../../packages/workspace-ui/src/components/settings/SettingsPage.svelte'), 'utf8')
 const tabs = [...SETTINGS_PAGE.matchAll(/\{\s*id: "([^"]+)",[^}]*?group: "([^"]+)"/g)].map((match) => ({
@@ -17,10 +15,10 @@ const tabs = [...SETTINGS_PAGE.matchAll(/\{\s*id: "([^"]+)",[^}]*?group: "([^"]+
 }))
 
 describe('the settings sidebar', () => {
-  test('lists the groups in T3 Code order, every page in a known group', () => {
-    expect(tabs.length).toBeGreaterThan(20)
+  test('lists the groups in T3 Code order without a separate Organization group', () => {
+    expect(tabs.length).toBeGreaterThan(18)
     for (const tab of tabs) expect(SETTINGS_NAV_GROUPS).toContain(tab.group)
-    expect(settingsNavGroups(tabs, true).map((section) => section.group)).toEqual(['Preferences', 'Agents', 'Code', 'Connections', 'Organization', 'More'])
+    expect(settingsNavGroups(tabs, true).map((section) => section.group)).toEqual(['Preferences', 'Agents', 'Code', 'Connections', 'More'])
     expect(settingsNavGroups(tabs, true).filter((section) => section.headingHidden).map((section) => section.group)).toEqual(['Preferences', 'More'])
   })
 
@@ -33,20 +31,17 @@ describe('the settings sidebar', () => {
     }
   })
 
-  test('shows Organization only when signed in, with Policy beside it', () => {
-    const groupOf = (isSignedIn: boolean, id: SettingsTab) =>
-      settingsNavGroups(tabs.filter((tab) => settingsTabShown(tab.id, isSignedIn)), isSignedIn).find((section) => section.items.some((tab) => tab.id === id))?.group
-    expect(groupOf(true, 'organization')).toBe('Organization')
-    expect(groupOf(true, 'policy')).toBe('Organization')
-    expect(groupOf(false, 'organization')).toBeUndefined()
-    expect(groupOf(false, 'policy')).toBe('Connections')
-  })
-
-  test('shows Solus Cloud only when signed in to it', () => {
-    // WHY: signed out, there is no account to register a host to; sign-in is on Account & sync.
+  test('unifies Solus Cloud, Organization, and Policy under the Solus Cloud entry', () => {
     const shown = (isSignedIn: boolean) => tabs.filter((tab) => settingsTabShown(tab.id, isSignedIn)).map((tab) => tab.id)
-    expect(shown(true)).toContain('cloud')
-    expect(shown(false)).not.toContain('cloud')
+    for (const isSignedIn of [true, false]) {
+      expect(shown(isSignedIn)).toContain('cloud')
+      expect(shown(isSignedIn)).not.toContain('organization')
+      expect(shown(isSignedIn)).not.toContain('policy')
+    }
+    expect(settingsNavTabId('cloud')).toBe('cloud')
+    expect(settingsNavTabId('organization')).toBe('cloud')
+    expect(settingsNavTabId('policy')).toBe('cloud')
+    expect(settingsNavTabId('general')).toBe('general')
   })
 
   test('places Usage under Agents directly below Providers', () => {

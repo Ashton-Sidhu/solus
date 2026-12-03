@@ -95,8 +95,9 @@ export function attributionOf(actor: Actor, via?: AgentVia | { automationId: str
 
 /**
  * Whose seat an actor's turn runs on (§3). The owner, linked or not, runs on the
- * host login; a member on their own seat; a guest on the seat of whoever shared
- * the link, which is the host login when the host's user shared it.
+ * host login; a member on their own seat. A guest runs no turn (`seatForTurn`
+ * refuses one); the seat of whoever shared the link is only where a guest's reads,
+ * such as usage and commands, come from.
  */
 export function seatFor(actor: Actor): Seat {
   const principal = actor.principal

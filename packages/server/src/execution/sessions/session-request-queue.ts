@@ -4,6 +4,7 @@ import type { QueuedModelSelection, SessionQueueMutation } from '@solus/contract
 import type { RunLedger, SavedQueueEntry } from '../../data/sessions/run-ledger'
 import type { SessionRunRequest } from '../session-runtime'
 import { instructionsFor } from '../agents/run-input'
+import { agentTextOf, turnTextOf } from './agent-text'
 
 export interface QueuedRequest {
   queueId: string
@@ -80,16 +81,20 @@ export class SessionRequestQueue {
       || this.claimed.get(sessionId)?.some(({ run }) => matches(run.options)) === true
   }
 
+  /**
+   * An edit changes the shown text, and the agent text is built again from it
+   * (docs/plans/turn-request.md decision 6). A suggestion's words stay its
+   * guest's: it cannot be edited here, only removed (§4).
+   */
   edit(entry: QueuedRequest, mutation: Extract<SessionQueueMutation, { kind: 'edit' }>, reports?: { reportExchangeIds?: string[]; exchangeIds?: string[] }, defaultModel?: string): void {
     const options = entry.run.options
-    const oldText = options.displayPrompt ?? entry.prompt
-    const last = options.prompt.lastIndexOf(oldText)
-    let prompt = mutation.text === oldText ? options.prompt : last >= 0 ? options.prompt.slice(0, last) + mutation.text + options.prompt.slice(last + oldText.length) : mutation.text
-    if (mutation.attachmentContext !== undefined) {
-      const oldContext = options.queueAttachmentContext ?? ''
-      if (oldContext && prompt.startsWith(oldContext + '\n\n')) prompt = prompt.slice(oldContext.length + 2)
-      if (mutation.attachmentContext) prompt = mutation.attachmentContext + '\n\n' + prompt
-    }
+    if (options.suggestedBy) throw new Error('A suggestion cannot be edited in the queue. Remove it instead.')
+    const text = turnTextOf(options)
+    // A change of model alone leaves the words, and the agent text, as they are.
+    const isSameText = mutation.text === (options.displayPrompt ?? options.prompt) && mutation.attachmentContext === undefined
+    // Words the host cannot find cannot be replaced: building the text from them alone would drop the rest unseen.
+    if (!isSameText && !text) throw new Error('This queued prompt cannot be edited here. Remove it and send it again.')
+    const prompt = isSameText || !text ? options.prompt : agentTextOf({ ...text, shown: mutation.text, ...(mutation.attachmentContext !== undefined && { files: mutation.attachmentContext }) })
     const previousInput = entry.run.input
     const previousRequestedInput = entry.requestedInput
     const hadEditedModel = entry.hasEditedModel

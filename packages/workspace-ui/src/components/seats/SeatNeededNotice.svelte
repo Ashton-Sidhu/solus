@@ -6,7 +6,6 @@
    * the one Settings and the refusal card use.
    */
   import type { AgentId } from "@solus/contracts/types";
-  import { cloudAgentSeatsStore as cloudSeats, usesCloudAgentSeats } from "../../contexts/seats/cloud-agent-seats.store.svelte";
   import { seatProviderOf, seatsStore } from "../../contexts/seats/seats.store.svelte";
   import { requestInputFocus } from "../../lib/inputFocus";
   import ProviderMark from "../ui/ProviderMark.svelte";
@@ -22,13 +21,11 @@
   let { serverId, provider }: Props = $props();
 
   const seatProvider = $derived(seatProviderOf(provider));
-  const cloud = $derived(usesCloudAgentSeats(serverId));
-  const needed = $derived(!!seatProvider && (cloud ? cloudSeats.connected(seatProvider) === false : seatsStore.needsSeat(serverId, seatProvider)));
+  const needed = $derived(!!seatProvider && seatsStore.needsSeat(serverId, seatProvider));
 
-  // Cloud connections come from the account; personal-host seats come from the host.
+  // Every seat is on its host, a cloud machine too: the host says which are connected.
   $effect(() => {
     if (!seatProvider) return;
-    if (cloud) return cloudSeats.watch();
     void seatsStore.refreshFor(serverId);
   });
 

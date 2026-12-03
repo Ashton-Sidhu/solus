@@ -4,15 +4,16 @@ import { localApi } from '@solus/client-core/local-api'
 import { serverConnections } from '@solus/client-core/server-connections'
 import { SvelteSet } from 'svelte/reactivity'
 import { accountStore, projectsStore, serversStore } from '../../contexts'
-import { cloudAgentSeatsStore } from '../../contexts/seats/cloud-agent-seats.store.svelte'
 import type { WorkspaceContext } from '../../contexts/workspace/workspace.context.svelte'
-import { SETUP_PROVIDERS, seatProviderFor } from '../servers/lib/host-onboarding'
+import { SETUP_PROVIDERS } from '../servers/lib/host-onboarding'
 import { hostSetupStore, type HostSetupSession } from '../servers/host-setup.store.svelte'
 import { hostOnboardingStore } from '../servers/host-onboarding.store.svelte'
 import { linkComputerStore } from './link-computer.store.svelte'
 import { pageHostStore } from './page-host.store.svelte'
 import { agentHistoryStore } from './agent-history.store.svelte'
 import { cloudOnboardingStore as cloud } from './cloud-onboarding.store.svelte'
+import { DEFAULT_MANAGED_HOST_IDLE_TIMEOUT_MINUTES } from '@solus/contracts/uplink'
+import { generateMachineName } from '@solus/contracts/machine-name'
 import { cloudHostStartSteps, defaultSize, machineStepProgress, machineTargets, newCloudHostRequest, reachability, usableHostGroups, type HostStartStep, type MachineTargets } from './lib/cloud-compute'
 import {
   defaultCheckedProjects,
@@ -32,6 +33,7 @@ import {
   type TimelineEntry,
 } from './lib/onboarding-model'
 import { repositoryName } from './lib/repository-preparation'
+import { agentsHostWait } from './lib/agent-rows'
 import type { StepCopyFacts } from './lib/step-copy'
 
 /** What the page does once the flow ends: stay, finish onboarding, or dismiss without completing. */
@@ -74,6 +76,9 @@ class OnboardingStore {
   isAddingComputer = $state(false)
   /** The size of a new cloud host; null is the catalog's default. */
   sizeId = $state<string | null>(null)
+  idleTimeoutMinutes = $state<number>(DEFAULT_MANAGED_HOST_IDLE_TIMEOUT_MINUTES)
+  /** The two-noun name assigned to a cloud host created during onboarding. */
+  cloudHostDefaultName = $state(generateMachineName())
 
   /**
    * The one host the steps ask about. Desktop and a paired browser ask the
@@ -156,14 +161,13 @@ class OnboardingStore {
     return progressLine(this.steps, this.open)
   }
 
-  /** The agents ready to take a turn: the host's own logins, or the account's seats in the cloud. */
+  /** The agents ready to take a turn: the host's own logins (in the cloud flow, the chosen machine's). */
   get readyAgents(): number {
     return SETUP_PROVIDERS.filter(({ id }) => this.isAgentReady(id)).length
   }
 
   /** A sign-in that waits on the browser, by its provider's name. */
   get pendingAgent(): string | null {
-    if (this.flow === 'cloud') return null
     return SETUP_PROVIDERS.find(({ id }) => this.setup.verificationFor(id))?.label ?? null
   }
 
@@ -186,7 +190,7 @@ class OnboardingStore {
       flow: this.flow,
       choice: this.choice,
       email: state.kind === 'signed-in' ? state.identity.email : null,
-      machineNoun: (this.flow === 'desktop' || this.flow === 'link') && localApi.getPlatform() === 'darwin' ? 'Mac' : 'computer',
+      machineNoun: this.flow === 'cloud' ? 'host' : (this.flow === 'desktop' || this.flow === 'link') && localApi.getPlatform() === 'darwin' ? 'Mac' : 'computer',
       readyAgentNames: ready,
       laterAgentNames: later,
       projectNames,
@@ -194,14 +198,22 @@ class OnboardingStore {
       pageHostName: this.pageHostName,
       isPageHostConnected: this.isPageHostConnected,
       isPairingPageHost: this.flow === 'host' && !this.isPageHostConnected && hostOnboardingStore.isEmbedded && hostOnboardingStore.pairingTarget !== null,
-      repository: cloud.chosenRepositoryKey,
+      repository: cloud.chosenRepositoryKeys.size > 0 ? [...cloud.chosenRepositoryKeys].map(repositoryName).join(', ') : null,
       folded: this.folded,
     }
   }
 
   private isAgentReady(agent: (typeof SETUP_PROVIDERS)[number]['id']): boolean {
-    if (this.flow === 'cloud') return cloudAgentSeatsStore.connected(seatProviderFor(agent)) === true
     return this.setup.readiness?.agents?.[agent]?.signedIn === true
+  }
+
+  /**
+   * Why the cloud flow's Agents step cannot sign in yet: an agent signs in on the
+   * chosen machine itself, so the step waits for it. Null when it can sign in.
+   */
+  get agentsWait(): string | null {
+    if (this.flow !== 'cloud') return null
+    return agentsHostWait(cloud.chosenHost, this.machineProgress === 'failed')
   }
 
   /** The folded line of cloud step 1, which keeps moving while a host starts or a computer links. */
@@ -261,7 +273,7 @@ class OnboardingStore {
       },
       linkPhase: linkComputerStore.phase,
       githubConnected: !!cloud.account?.github,
-      repositoryName: cloud.chosenRepositoryKey ? repositoryName(cloud.chosenRepositoryKey) : null,
+      repositoryName: cloud.firstChosenRepositoryKey ? repositoryName(cloud.firstChosenRepositoryKey) : null,
       isBusy: this.isBusy || !!cloud.repositoryPreparation,
     })
   }
@@ -273,6 +285,7 @@ class OnboardingStore {
     this.alreadyOnboarded = options.alreadyOnboarded === true
     this.choice = 'account'
     this.isAddingComputer = false
+    this.cloudHostDefaultName = generateMachineName({ avoid: serversStore.servers.map((server) => server.label) })
     this.done.clear()
     this.folded.clear()
     this.signInError = null
@@ -287,6 +300,8 @@ class OnboardingStore {
     // Reopened from a "Get started" item: that step opens, the ones before it count as done.
     const reopenedAt = this.flow === 'cloud' ? cloud.reopenedAt : null
     if (reopenedAt) {
+      // The Agents step signs in on a machine: the one the account would land on.
+      cloud.chooseDefaultHost()
       for (const step of this.steps.slice(0, this.steps.indexOf(reopenedAt))) this.done.add(step)
       this.open = reopenedAt
       return
@@ -338,10 +353,10 @@ class OnboardingStore {
       flow: this.flow,
       isSignedIn: accountStore.isSignedIn,
       hasEveryHostAgent: this.flow !== 'cloud' && SETUP_PROVIDERS.every(({ id }) => this.isAgentReady(id)),
+      hasMachineAgent: this.flow === 'cloud' && SETUP_PROVIDERS.some(({ id }) => this.isAgentReady(id)),
       history: agentHistoryStore.serverId === this.serverId ? agentHistoryStore.projects : null,
       now: Date.now(),
       hasPageHost: this.isPageHostConnected,
-      hasAccountAgent: cloudFacts.hasSignedInAgent === true,
       hasCloudProject: cloudFacts.githubConnected === true && cloudFacts.hasProject === true,
     }
   }
@@ -428,9 +443,9 @@ class OnboardingStore {
       openAccountConnections()
       return 'stay'
     }
-    if (!cloud.chosenRepositoryKey) return 'stay'
-    if (!(await cloud.chooseRepository(cloud.chosenRepositoryKey))) return 'stay'
-    if (!(await cloud.prepareChosenRepository(workspace))) return 'stay'
+    if (cloud.chosenRepositoryKeys.size === 0) return 'stay'
+    if (!(await cloud.addChosenRepositories())) return 'stay'
+    if (!(await cloud.prepareChosenRepositories(workspace))) return 'stay'
     return this.complete('code')
   }
 
@@ -475,11 +490,8 @@ class OnboardingStore {
       // Without a connected host, Agents and Projects have nothing to inspect.
       if (!this.isPageHostConnected) return 'finish'
     }
-    // "Or start with an empty project": the cloud flow ends without a repository.
-    if (step === 'code') {
-      cloud.chosenRepositoryKey = null
-      return 'finish'
-    }
+    // "Or start with an empty project": the cloud flow goes on to Agents without a repository.
+    if (step === 'code') cloud.chosenRepositoryKeys.clear()
     // Skipped projects are not added, so the workspace does not open in one.
     if (step === 'projects') this.checkedProjects.clear()
     // Without a choice, the machine the person lands on is the default one.
@@ -588,7 +600,10 @@ class OnboardingStore {
   private async createCloudHost(): Promise<void> {
     const catalog = cloud.managedHostCatalog
     const size = catalog?.sizes.find((entry) => entry.id === this.sizeId) ?? defaultSize(catalog)
-    const request = newCloudHostRequest({ name: '', size, packages: '', setupScript: '' }, cloud.organization, catalog)
+    const request = newCloudHostRequest(
+      { name: this.cloudHostDefaultName, size, idleTimeoutMinutes: this.idleTimeoutMinutes },
+      { defaultName: this.cloudHostDefaultName, avoid: serversStore.servers.map((server) => server.label) },
+    )
     if (!request.ok) return
     await cloud.createCloudHost({ label: request.label, spec: request.spec })
     const created = cloud.chosenHost

@@ -28,6 +28,7 @@ export class StreamedProse {
         return { ...event, text: '', textStreamed: true }
       }
       case 'user_message':
+      case 'turn_started':
       case 'task_complete':
       case 'turn_settled':
       case 'session_dead':

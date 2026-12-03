@@ -36,7 +36,7 @@ import type { SessionSubagentRequest, SessionHistoryPageRequest, SessionHistoryP
 import type { AttentionEntry } from './attention-types'
 import type { ReviewContext, ReviewGuide, ReviewState, ReviewGuideStatusEvent, ReviewGuideRequestOptions, PrGuideMetadata, PrGuideMetadataRequest, PrGuideStatusRequest, ReviewGuideTarget, ReviewTarget, ReviewLensSnapshot, ReviewLensGenerateRequest, ReviewLensEditRequest, ReviewLensCommentChange, ReviewLensCommentsResult } from './review'
 import type { PrChecksSnapshot } from './checks-rpc-types'
-import type { AssetCreateUrlRequest, AssetCreateUrlResult, AssetFindUrlRequest, AssetFindUrlResult, AssetUploadRequest, AssetUploadResult, AttachmentUploadRequest, AttachmentUploadTokenRequest, AttachmentUploadTokenResult } from './rpc'
+import type { AssetCreateUrlRequest, AssetCreateUrlResult, AssetFindUrlRequest, AssetFindUrlResult, AssetUploadRequest, AssetUploadResult, AttachmentUploadRequest, AttachmentUploadTokenRequest, AttachmentUploadTokenResult, SessionAttachmentUrlRequest } from './rpc'
 import type { MetricsNlCompileResult, MetricsQueryResult, MetricsQuerySpec, MetricsSchema, MetricsSessionSummary, MetricsSqlValidation, MetricsTurnFilter, MetricsTurnPageRequest, MetricsTurnPageResult, MetricsTurnListingSummary, MetricsTurnTrace, MetricsValue, SavedMetricsQuery, TurnFlag, TurnFlagKind } from './observability-types'
 import type { ClientNotificationRequest, NotificationSoundLog } from './notification-types'
 import type { ShareDialogLog } from './sharing'
@@ -115,7 +115,7 @@ import type { WorkTransfer } from './work-transfer'
 import type { AgentAuthFlowRequest, AgentAuthMcpTarget, AgentAuthStartResult, AgentAuthSubmitRequest, AgentAuthTarget } from './agent-auth'
 import type { McpTask, McpTaskAnswerRequest, McpTaskIdRequest, McpTaskListRequest } from './integrations/mcp-task'
 import type { IntegrationResourceWatchListRequest, IntegrationResourceWatchStopRequest, ResourceWatch } from './integrations/resource-watch'
-import type { CatalogPage, Integration, IntegrationCatalogListRequest, IntegrationConnectCancelRequest, IntegrationConnection, IntegrationConnectStartRequest, IntegrationConnectStartResult, IntegrationConnectSubmitRequest, IntegrationCreateRequest, IntegrationAccountRequest, IntegrationFacts, IntegrationFoundAddRequest, IntegrationFoundAddResult, IntegrationFoundChangeRequest, IntegrationFoundChangeResult, IntegrationDiscoverRequest, IntegrationFoundListRequest, IntegrationDiscovery, IntegrationFoundTestRequest, IntegrationFoundTestResult, FoundServerList, IntegrationIdRequest, IntegrationProcessStartRequest, IntegrationProbeRequest, IntegrationProbeResult, IntegrationResourceAttachRequest, IntegrationResourceListRequest, IntegrationResourceLists, IntegrationToolSummary, IntegrationUpdateRequest, IntegrationPlace, IntegrationPlaceKeys } from './integration-types'
+import type { CatalogPage, Integration, IntegrationCatalogListRequest, IntegrationConnectCancelRequest, IntegrationConnection, IntegrationConnectStartRequest, IntegrationConnectStartResult, IntegrationConnectSubmitRequest, IntegrationCreateRequest, IntegrationFacts, IntegrationFoundAddRequest, IntegrationFoundAddResult, IntegrationFoundChangeRequest, IntegrationFoundChangeResult, IntegrationDiscoverRequest, IntegrationFoundListRequest, IntegrationDiscovery, IntegrationFoundTestRequest, IntegrationFoundTestResult, FoundServerList, IntegrationIdRequest, IntegrationProcessStartRequest, IntegrationProbeRequest, IntegrationProbeResult, IntegrationResourceAttachRequest, IntegrationResourceListRequest, IntegrationResourceLists, IntegrationToolSummary, IntegrationUpdateRequest, IntegrationPlace, IntegrationPlaceKeys } from './integration-types'
 import type { IntegrationPromptGetRequest, IntegrationPromptList, IntegrationPromptListRequest, IntegrationPromptText } from './integrations/prompts'
 import type { SeatConnectCodeRequest, SeatConnectStartRequest, SeatConnectStartResult, SeatConnectTokenRequest, SeatProviderRequest, SeatRemoveRequest, SeatStatus } from './seats'
 import type { AccountAgentProfilePatchRequest, AccountAgentProfileResponse, AgentProfileCopy, AgentProfileDocumentPatch, AgentProfileStatus, HostAgentProfileDocument } from './agent-profile'
@@ -350,6 +350,8 @@ export interface SolusAPI {
   assetCreateUrl(ctx: IpcContext | undefined, request: AssetCreateUrlRequest): Promise<AssetCreateUrlResult>
   /** One round trip for a list of candidate paths; null when none can be served. */
   assetFindUrl(ctx: IpcContext | undefined, request: AssetFindUrlRequest): Promise<AssetFindUrlResult | null>
+  /** A URL for a file uploaded to the session `ctx` names; anyone who may read its transcript, a guest included, may ask. */
+  sessionAttachmentUrl(ctx: IpcContext, request: SessionAttachmentUrlRequest): Promise<AssetCreateUrlResult>
   takeScreenshot(ctx?: IpcContext): Promise<Attachment | null>
   pasteImage(dataUrl: string, ctx?: IpcContext): Promise<Attachment | null>
   transcribeAudio(audio: Float32Array | string, options?: VoiceTranscriptionOptions, ctx?: IpcContext): Promise<{ error: string | null; transcript: string | null }>
@@ -877,7 +879,7 @@ export interface SolusAPI {
   integrationConnectSubmit(request: IntegrationConnectSubmitRequest): Promise<{ submitted: true }>
   integrationConnectCancel(request: IntegrationConnectCancelRequest): Promise<{ cancelled: boolean }>
   /** Removes the caller's token and connection. */
-  integrationDisconnect(request: IntegrationAccountRequest): Promise<{ disconnected: boolean }>
+  integrationDisconnect(request: IntegrationIdRequest): Promise<{ disconnected: boolean }>
   /** One step of the caller's setup of a `cli` integration; answers with the setup after it. Later changes arrive as `integration.cliSetupChanged`. */
   integrationCliSetup(request: AtlassianCliSetupRequest): Promise<AtlassianCliSetup>
   /** Host administrator: this host's own agent profile, to copy to a seat on another host (docs/agent-profile.md). */
@@ -1004,6 +1006,12 @@ export interface SolusAPI {
   answerSessionRequest(sessionId: string, questionId: string, answer: import('./session-exchange').SessionRequestAnswer): Promise<boolean>
   /** Releases the rate-limit hold of a session, as the person's Send now does. False when no limit holds it. */
   releaseSessionRateLimit(sessionId: string): Promise<boolean>
+  /**
+   * Tell the author of the turn that holds this card that a teammate waits on
+   * it: only they can answer it (docs/plans/provider-terms-compliance.md decision 4).
+   * Once for each card and teammate. False when the card is gone or is the caller's own.
+   */
+  sessionRequestRemind(sessionId: string, questionId: string): Promise<boolean>
   /** A person's decision on the plan a session holds, for the host of the conversation that sent it work. */
   decidePendingPlan(sessionId: string, decision: 'approve' | 'request_changes', comment?: string): Promise<import('./session-exchange').PlanDecision>
   /** A person's decision on a plan another session wrote, taken from the card in
@@ -1850,6 +1858,8 @@ export interface NativeSolusAPI {
   /** End the registration of a host the account owns; true when the account no longer
    *  lists it, so it is idempotent. False when refused or unanswered. */
   uplinkRemoveHost(hostId: string): Promise<boolean>
+  /** Rename a host in the Solus Cloud directory (owner for personal, any member for cloud). */
+  uplinkRenameHost(hostId: string, label: string): Promise<boolean>
   /** Account settings sync and organization settings (plans/018 §4), on behalf of
    *  the signed-in account. Main adds the token; each answer is decoded there. */
   accountSettingsGet(): Promise<AccountSettingsResult>

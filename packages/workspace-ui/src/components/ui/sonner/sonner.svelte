@@ -72,8 +72,58 @@
     overflow: hidden;
   }
 
+  /* Sonner's 16px padding leaves a tall card for one or two lines of text. */
+  :global(.toaster [data-sonner-toast][data-styled="true"]) {
+    padding: 12px 14px;
+  }
+
   :global(.toaster [data-sonner-toast][data-styled="true"] [data-title]) {
     text-wrap: balance;
+  }
+
+  /* Sonner puts the buttons on the same row as the text, and they never
+     shrink, so the text gets one narrow column. Give the text the full first
+     line and put the buttons in a footer under it, aligned to the right. The
+     content basis leaves 40px: room for the icon with Sonner's margins and the
+     gap (23px), but less than any button, so the buttons wrap to the next
+     line. */
+  :global(.toaster [data-sonner-toast][data-styled="true"]:has(> [data-button])) {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    row-gap: 6px;
+    padding-bottom: 10px;
+  }
+
+  :global(.toaster [data-sonner-toast][data-styled="true"]:has(> [data-button]) [data-icon]) {
+    margin-top: 2px;
+  }
+
+  :global(.toaster [data-sonner-toast][data-styled="true"]:has(> [data-button]) [data-content]) {
+    flex: 1 1 calc(100% - 40px);
+  }
+
+  :global(.toaster [data-sonner-toast][data-styled="true"] [data-content] + [data-button]) {
+    margin-left: auto;
+  }
+
+  /* Sonner gives every button an automatic start margin, which on the footer
+     line splits the free space between them; only the first one takes it. */
+  :global(.toaster [data-sonner-toast][data-styled="true"] [data-button]) {
+    margin-inline: 0;
+    height: 26px;
+    padding-inline: 10px;
+    border-radius: 6px;
+  }
+
+  /* The second action (often Copy) is secondary: no fill until hover. */
+  :global(.toaster [data-sonner-toast][data-styled="true"] [data-button][data-cancel]) {
+    background: transparent;
+    color: var(--color-muted-foreground);
+  }
+
+  :global(.toaster [data-sonner-toast][data-styled="true"] [data-button][data-cancel]:hover) {
+    background: var(--color-accent);
+    color: var(--color-popover-foreground);
   }
 
   :global(.toaster [data-sonner-toast][data-styled="true"] [data-description]) {
@@ -102,7 +152,7 @@
   :global(.toaster [data-sonner-toast].solus-toast-progress [data-content]::before) {
     content: "";
     position: absolute;
-    left: 1rem;
+    left: 14px;
     top: 0;
     bottom: 0;
     margin-block: auto;

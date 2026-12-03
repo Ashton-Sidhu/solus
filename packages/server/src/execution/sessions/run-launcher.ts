@@ -30,7 +30,7 @@ import { DEFAULT_EXECUTION_PREFERENCES } from '@solus/contracts/settings'
 import { ANY_ORGANIZATION, LOCAL_ORGANIZATION_ID } from '../../admission/principal'
 import { setForeignTaskSnapshot } from '../../data/tasks/foreign-tasks'
 import { workspaceThreadWasMoved, resolveSessionLineageById } from '../../data/sessions/session-lineage'
-import { recordPromptSender, type RecordedPromptSender } from '../../data/activity/prompt-senders'
+import { recordPromptSender, type PromptTurnRecord, type RecordedPromptSender } from '../../data/activity/prompt-senders'
 import { ANSWERING_ANOTHER_SESSION } from '../orchestration/session-orchestrator'
 import type { AgentBackend, RunHandle } from '../agents/agent-backend'
 import { hasOpenBackgroundQuery } from './background-work'
@@ -147,8 +147,8 @@ export class RunLauncher {
     return true
   }
 
-  /** The transcript echo for a prompt whose sender is waiting on us to render
-   *  it — every other client gets the same event from the run itself. */
+  /** The user message of a prompt, as every client watching the session gets
+   *  it. `clientPromptId` is the turn's id, which the host always sets. */
   userMessageEvent(
     options: PromptOptions,
     delivery?: PromptDelivery,
@@ -175,6 +175,7 @@ export class RunLauncher {
     if (options.imageAttachments?.length) event.imageAttachments = options.imageAttachments
     if (options.via) event.via = options.via
     if (options.sender) event.sender = options.sender
+    if (options.suggestedBy) event.suggestedBy = options.suggestedBy
     return event
   }
 
@@ -187,8 +188,15 @@ export class RunLauncher {
     const sender: RecordedPromptSender | null = options.sender
       ?? (actor?.user && !options.via ? { kind: 'user', user: actor.user } : null)
     if (!sender) return
+    const turn: PromptTurnRecord = { agentText: options.prompt, turnId: options.clientPromptId }
+    // The provider's row of a suggestion holds the line that names its guest:
+    // a reload shows the guest's words from the record instead.
+    if (options.suggestedBy) {
+      turn.shown = options.displayPrompt ?? options.prompt
+      turn.suggestedBy = options.suggestedBy
+    }
     try {
-      await recordPromptSender(await this.rt.turnOrganization(sessionId) ?? LOCAL_ORGANIZATION_ID, sessionId, sender, options.displayPrompt ?? options.prompt)
+      await recordPromptSender(await this.rt.turnOrganization(sessionId) ?? LOCAL_ORGANIZATION_ID, sessionId, sender, turn)
     } catch (error) {
       // Live readers still get it on the event; only a reload would miss it.
       log.warn('prompt_sender_append_failed', { sessionId, error: String(error) })
@@ -200,6 +208,9 @@ export class RunLauncher {
     agentSessionId: string,
     session: BackendSession,
   ): Promise<SessionRunLifecycle | null> {
+    // A steer goes into the provider process of the running turn: only on that turn's
+    // own login (docs/plans/provider-terms-compliance.md decision 3). Null: the caller queues it.
+    if (!this.rt.sharesRunSeat(request.sessionId, request.actor)) return null
     const backend = this.rt.backendFor(session.backendId)
     // A steer joins a running turn; a policy changed since it started can put that turn above its ceiling (plans/030 §6.3).
     const activeMode = session.runInput?.permissionMode
@@ -272,10 +283,10 @@ export class RunLauncher {
   private async startRunLifecycleInScope(request: SessionRunRequest): Promise<SessionRunLifecycle> {
     const previousTurn = this.rt.turns.current(request.sessionId)
     const previousSession = this.rt.activeSessions.get(request.sessionId)
-    const turn = this.rt.turns.begin(request.sessionId, { id: request.options.clientPromptId })
-    // The turn log holds this turn alone, from its setup on: the turns before
-    // it are history (docs/plans/running-turn-open.md).
+    // The turn log holds this turn alone, from its `turn_started` on: the turns
+    // before it are history (docs/plans/running-turn-open.md).
     this.rt.turnLog.delete(request.sessionId)
+    const turn = this.rt.turns.begin(request.sessionId, { id: request.options.clientPromptId })
     // Until the provider spawns, the launch is the turn's work: Stop ends it at
     // its next check, so no provider starts for a stopped turn.
     const releaseLaunch = turn.onStop(() => true)
@@ -582,7 +593,7 @@ export class RunLauncher {
       }
     }
     await this.rt.handoffs.handOffForPrompt(request, request.actor ?? HOST_ACTOR, turn.signal)
-    const { input, target, options, sessionId, sourceClientId } = request
+    const { input, target, options, sessionId } = request
     this.failedSetupPrompts.delete(sessionId)
     if (input.preferredModel === AUTO_MODEL_ID) {
       if (target.kind !== 'new-session' || input.agentSessionId || input.forked
@@ -1320,13 +1331,9 @@ export class RunLauncher {
     const standing = options.via === 'session-report' ? null : this.rt.orchestration?.standingOf(sessionId)
     if (standing) options.systemPrompt = [options.systemPrompt, standing].filter(Boolean).join('\n\n')
 
-    // Confirm identified prompts to the sender too: its busy state can differ
-    // from ours, leaving a pending steer instead of an optimistic message.
-    // Clients reconcile by clientPromptId. Keep the legacy exclusion for
-    // senders without an id, whose optimistic message cannot be matched.
-    this.rt.publish(sessionId, this.userMessageEvent(options, undefined, request.actor), {
-      except: request.servedQueueId || options.clientPromptId ? undefined : sourceClientId,
-    })
+    // Every client gets the user message, its sender too (docs/plans/turn-request.md
+    // decision 5): a client swaps its own copy by the turn id.
+    this.rt.publish(sessionId, this.userMessageEvent(options, undefined, request.actor))
     void this.recordSender(sessionId, options, request.actor)
 
     let handle: RunHandle

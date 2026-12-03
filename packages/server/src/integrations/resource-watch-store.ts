@@ -14,7 +14,6 @@ export interface ResourceWatchRow {
   sessionId: string
   integrationId: string
   personKey: string
-  accountId: string
   uri: string
   name: string
   status: 'live' | 'ended'
@@ -33,7 +32,6 @@ const rowSchema = z.object({
   session_id: z.string(),
   integration_id: z.string(),
   user_id: z.string(),
-  account_id: z.string(),
   uri: z.string(),
   name: z.string(),
   status: z.enum(['live', 'ended']),
@@ -50,7 +48,6 @@ const rowSchema = z.object({
   sessionId: row.session_id,
   integrationId: row.integration_id,
   personKey: row.user_id,
-  accountId: row.account_id,
   uri: row.uri,
   name: row.name,
   status: row.status,
@@ -66,9 +63,9 @@ const rowSchema = z.object({
 export class ResourceWatchStore {
   insert(row: ResourceWatchRow): void {
     runSql(sql`
-      INSERT INTO integration_resource_watch (id, organization_id, session_id, integration_id, user_id, account_id, uri, name,
+      INSERT INTO integration_resource_watch (id, organization_id, session_id, integration_id, user_id, uri, name,
         status, end_reason, status_message, wakes, last_wake_at, created_at, updated_at, expires_at)
-      VALUES (${row.id}, ${row.organizationId}, ${row.sessionId}, ${row.integrationId}, ${row.personKey}, ${row.accountId}, ${row.uri}, ${row.name},
+      VALUES (${row.id}, ${row.organizationId}, ${row.sessionId}, ${row.integrationId}, ${row.personKey}, ${row.uri}, ${row.name},
         ${row.status}, ${row.endReason}, ${row.statusMessage}, ${row.wakes}, ${row.lastWakeAt}, ${row.createdAt}, ${row.updatedAt}, ${row.expiresAt})
     `)
   }

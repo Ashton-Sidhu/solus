@@ -5,6 +5,7 @@
   import type { ProviderInstancesClient, ProviderInstancesView } from "@solus/client-core/provider-instances";
   import { Button } from "../ui/button";
   import CopyButton from "../ui/CopyButton.svelte";
+  import DeviceCode from "../device-code/DeviceCode.svelte";
   import { Dialog } from "bits-ui";
   import { Input } from "../ui/input";
   import { runtime } from "../../contexts";
@@ -51,7 +52,7 @@
         <div class="flex flex-col gap-3 text-sm">
           <a class="w-fit underline underline-offset-4" href={verification.verificationUrl} target="_blank" rel="noreferrer">Open sign-in page</a>
           <div><CopyButton text={verification.verificationUrl} title="Copy sign-in link" /></div>
-          {#if verification.userCode}<p>Device code: <code>{verification.userCode}</code></p>{/if}
+          {#if verification.userCode}<DeviceCode code={verification.userCode} hint="Enter this code on the sign-in page." />{/if}
           {#if verification.requiresCodeInput}<form class="flex gap-2" onsubmit={(event) => { event.preventDefault(); void client.submitCode(instanceId, code); }}><Input aria-label="Provider sign-in code" bind:value={code} autocomplete="off" {@attach focusCodeField} /><Button type="submit" size="default" class="pointer-coarse:min-h-11" disabled={!code.trim()}>Submit code</Button></form>{/if}
           <Button variant="ghost" size="sm" class="w-fit text-muted-foreground pointer-coarse:min-h-11" onclick={() => void client.cancelSignIn(instanceId)}>Cancel sign-in</Button>
         </div>

@@ -518,7 +518,7 @@ describe('resource watches', () => {
     await until(() => listens.size === 0)
     expect(cancelsSeen()).toHaveLength(1)
     expect(w.clock.pending).toBe(0)
-    expect(w.owner.holdsUpstream({ integrationId: 'int-docs', personKey: PERSON, accountId: 'default' })).toBe(false)
+    expect(w.owner.holdsUpstream({ integrationId: 'int-docs', personKey: PERSON })).toBe(false)
     await w.clock.advance(10 * 60_000)
     expect(w.wakes).toEqual([])
   })
@@ -557,7 +557,7 @@ describe('resource watches', () => {
     await watch(first)
     // A row of a command watch, as a running process would have left it.
     store.insert({
-      id: 'watch-cmd', organizationId: 'local', sessionId: SESSION, integrationId: 'int-cmd', personKey: PERSON, accountId: 'default',
+      id: 'watch-cmd', organizationId: 'local', sessionId: SESSION, integrationId: 'int-cmd', personKey: PERSON,
       uri: 'file:///notes', name: 'notes', status: 'live', endReason: null, statusMessage: null, wakes: 0, lastWakeAt: null,
       createdAt: clock.now(), updatedAt: clock.now(), expiresAt: clock.now() + RESOURCE_WATCH_LIFETIME_MS,
     })

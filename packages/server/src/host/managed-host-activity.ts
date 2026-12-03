@@ -37,16 +37,31 @@ export const DUE_HOLD_LEAD_MS = 15 * 60_000
  */
 export const FOREGROUND_HOLD_GRACE_MS = 15 * 60_000
 
+/** Parses `SOLUS_IDLE_TIMEOUT_MINUTES`: `0` disables inactivity sleep (`null`); positive values convert to ms. */
+export function parseIdleTimeoutGraceMs(raw: string | undefined): number | null {
+  if (raw === undefined || raw.trim() === '') return FOREGROUND_HOLD_GRACE_MS
+  const minutes = Number(raw)
+  if (!Number.isFinite(minutes) || minutes < 0) return FOREGROUND_HOLD_GRACE_MS
+  if (minutes === 0) return null
+  return Math.round(minutes * 60_000)
+}
+
 export interface ManagedHostActivityFacts {
   busy: boolean
   nextDueAt: number | null
   lastForegroundAt: number | null
 }
 
-/** Whether the machine must stay awake now: busy, a client foregrounded within the grace, or an automation due within the lead. */
-export function shouldHold(facts: ManagedHostActivityFacts, now: number): boolean {
+/** Whether the machine must stay awake now: busy, inactivity sleep disabled (`null`),
+ *  a client foregrounded within the grace, or an automation due within the lead. */
+export function shouldHold(
+  facts: ManagedHostActivityFacts,
+  now: number,
+  foregroundHoldGraceMs: number | null = FOREGROUND_HOLD_GRACE_MS,
+): boolean {
+  if (foregroundHoldGraceMs === null) return true
   return facts.busy
-    || (facts.lastForegroundAt !== null && now - facts.lastForegroundAt <= FOREGROUND_HOLD_GRACE_MS)
+    || (facts.lastForegroundAt !== null && now - facts.lastForegroundAt <= foregroundHoldGraceMs)
     || (facts.nextDueAt !== null && facts.nextDueAt - now <= DUE_HOLD_LEAD_MS)
 }
 
@@ -66,6 +81,8 @@ export interface ManagedHostActivityDeps {
   now?: () => number
   /** A Cloudflare container reports its hold through an ephemeral file read by its controller. */
   activityFile?: string
+  /** Override foreground grace window in ms (`null` disables inactivity sleep). Defaults to `SOLUS_IDLE_TIMEOUT_MINUTES`. */
+  foregroundHoldGraceMs?: number | null
 }
 
 export class ManagedHostActivity {
@@ -105,16 +122,20 @@ export class ManagedHostActivity {
     }
     const now = this.now()
     const facts: ManagedHostActivityFacts = { busy: this.deps.isBusy(), nextDueAt: this.deps.nextDueAt(), lastForegroundAt: this.deps.lastForegroundAt() }
+    const graceMs = this.deps.foregroundHoldGraceMs !== undefined
+      ? this.deps.foregroundHoldGraceMs
+      : parseIdleTimeoutGraceMs(process.env.SOLUS_IDLE_TIMEOUT_MINUTES)
+    const hold = shouldHold(facts, now, graceMs)
     const activityFile = this.deps.activityFile ?? (process.env.SOLUS_MANAGED_RUNTIME === 'cloudflare' ? '/run/solus-managed/activity.json' : null)
     if (activityFile) {
       try {
         // Atomic rename prevents the controller from reading a partial heartbeat.
-        await writeFile(`${activityFile}.tmp`, JSON.stringify({ at: now, hold: shouldHold(facts, now), nextWakeAt: facts.nextDueAt }), { mode: 0o600 })
+        await writeFile(`${activityFile}.tmp`, JSON.stringify({ at: now, hold, nextWakeAt: facts.nextDueAt }), { mode: 0o600 })
         await rename(`${activityFile}.tmp`, activityFile)
       } catch (error) {
         log.warn('host_activity_file_failed', { error: error instanceof Error ? error.message : String(error) })
       }
-    } else if (shouldHold(facts, now)) await this.hold(now)
+    } else if (hold) await this.hold(now)
     else await this.release()
     await this.report({ busy: facts.busy, nextWakeAt: facts.nextDueAt }, now)
   }

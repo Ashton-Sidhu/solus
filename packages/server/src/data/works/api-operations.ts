@@ -1,6 +1,5 @@
-import { workspaceWorkQuerySchema, workspaceWorkSearchQuerySchema, workspaceCreateWorkSchema, workspaceImportWorkSchema, workspacePublishWorkSchema, workspaceRequestWorkReviewSchema, workspaceUpdateWorkSchema } from '@solus/contracts/solus-api'
-import { importDocFromUrl, publishWork, pullWorkUpstream, type PublishWorkOptions } from './work-sync'
-import { docProviderAdapter } from '../../docs/registry'
+import { workspaceWorkQuerySchema, workspaceWorkSearchQuerySchema, workspaceCreateWorkSchema, workspaceRequestWorkReviewSchema, workspaceUpdateWorkSchema } from '@solus/contracts/solus-api'
+import { WORK_DOCUMENT_SYNC_RETIRED } from '@solus/contracts/docs'
 import { searchWorks } from './work-search'
 import { linkWorkToSessionTasks } from './work-tasks'
 import { sql } from 'drizzle-orm'
@@ -62,7 +61,7 @@ export class WorkApiOperations {
         createdAt: work.createdAt, updatedAt: work.updatedAt, title: work.title, type: work.type,
         preview: work.preview, sessionIds: work.sessionIds ?? (work.sessionId ? [work.sessionId] : []),
         projectId: projects.get(work.organizationId)?.get(work.cwd) ?? null, pinned: work.pinned ?? false,
-        editable: work.mirroredDoc?.provider !== 'gdrive', cwd: work.cwd, agentProvider: work.agentProvider, mirroredDoc: work.mirroredDoc,
+        editable: true, cwd: work.cwd, agentProvider: work.agentProvider, mirroredDoc: work.mirroredDoc,
         share: owned.share,
       }
     })
@@ -152,66 +151,19 @@ export class WorkApiOperations {
     return session
   }
 
-  /**
-   * An upstream document imported as a work linked to its source (organization-vms §3):
-   * read with the caller's own account connection — for an agent run, its person's —
-   * and owned by the caller in the caller's organization.
-   */
-  async import(context: WorkspaceRequestContext, input: WorkspaceImportWork, key: string): Promise<WorkspaceWork> {
-    input = workspaceImportWorkSchema.parse(input)
+  async import(context: WorkspaceRequestContext, _input: WorkspaceImportWork, _key: string): Promise<WorkspaceWork> {
     requireScope(context, 'works:write')
-    if (context.principal.kind === 'guest') throw new SolusApiError(403, 'FORBIDDEN', 'Guests cannot import works.')
-    const session = await this.parentSession(context, input.originSessionId)
-    return createWithReceipt(workspaceAuthorityKey(context), 'work', key, canonicalRequest(input), async () => {
-      let imported
-      try {
-        imported = await importDocFromUrl(apiOrganization(context), input.url, { cwd: input.projectKey ?? '~', sessionId: input.originSessionId ?? undefined, agentProvider: session?.provider, ownerKey: ownerKeyOf(actorFor(context.principal)) ?? undefined })
-      } catch (error) {
-        // The link cannot be read: not a supported document, or the person's connection is missing or refused.
-        throw new SolusApiError(400, 'INVALID_REQUEST', (error instanceof Error ? error.message : String(error)).slice(0, 1000))
-      }
-      await this.shares.shareWithOrganization({ kind: 'work', id: imported.work.id }, context.principal)
-      if (context.actingAgent?.linkWorkToTask !== false) await linkWorkToSessionTasks(apiScope(context), imported.work)
-      return (await this.records(context, [imported.work]))[0]
-    }, async workId => {
-      await requireResource(this.shares, context, { kind: 'work', id: workId }, 'edit')
-      return (await this.records(context, [await this.read(context, workId)]))[0]
-    })
+    throw new SolusApiError(400, 'CAPABILITY_UNAVAILABLE', WORK_DOCUMENT_SYNC_RETIRED)
   }
 
-  /**
-   * Publishes the work to its upstream document with the caller's own account
-   * connection — for an agent run, its person's — or creates that document on the
-   * first publish. A changed upstream is answered as a conflict, never overwritten
-   * unless the caller asked.
-   */
-  async publish(context: WorkspaceRequestContext, workId: string, input: WorkspacePublishWork): Promise<WorkspaceWorkUpstream> {
-    input = workspacePublishWorkSchema.parse(input)
+  async publish(context: WorkspaceRequestContext, _workId: string, _input: WorkspacePublishWork): Promise<WorkspaceWorkUpstream> {
     requireScope(context, 'works:write')
-    await requireResource(this.shares, context, { kind: 'work', id: workId }, 'edit')
-    const work = await this.read(context, workId)
-    const options: PublishWorkOptions = {}
-    if (input.overwrite) options.force = true
-    if (!work.mirroredDoc) {
-      if (!input.provider || !input.scope) throw new SolusApiError(400, 'INVALID_REQUEST', 'This work has never been published. Pass provider and scope (a Confluence space key or a Drive folder id) the first time.')
-      const adapter = docProviderAdapter(input.provider)
-      const status = await adapter.status()
-      if (!status.connected) throw new SolusApiError(400, 'INVALID_REQUEST', status.reason ?? `${input.provider} is not connected.`)
-      options.destination = { provider: adapter.id, scope: input.scope, label: input.scope }
-    }
-    const result = await publishWork(apiScope(context), workId, options)
-    if (result.ok) return { outcome: 'published', title: work.title, url: result.link.url, lossyParts: result.lossyParts ?? [] }
-    if (result.conflict) return { outcome: 'conflict', title: work.title, url: result.link.url, lossyParts: [] }
-    throw new SolusApiError(400, 'INVALID_REQUEST', result.error.slice(0, 1000))
+    throw new SolusApiError(400, 'CAPABILITY_UNAVAILABLE', WORK_DOCUMENT_SYNC_RETIRED)
   }
 
-  /** Replaces the work's content with its upstream document's, read with the caller's own connection; the previous content stays as a revision. */
-  async pullUpstream(context: WorkspaceRequestContext, workId: string): Promise<WorkspaceWorkUpstream> {
+  async pullUpstream(context: WorkspaceRequestContext, _workId: string): Promise<WorkspaceWorkUpstream> {
     requireScope(context, 'works:write')
-    await requireResource(this.shares, context, { kind: 'work', id: workId }, 'edit')
-    const result = await pullWorkUpstream(apiScope(context), workId)
-    if (!result.ok) throw new SolusApiError(400, 'INVALID_REQUEST', result.error.slice(0, 1000))
-    return { outcome: 'pulled', title: result.title, url: result.link.url, lossyParts: result.lossyParts ?? [] }
+    throw new SolusApiError(400, 'CAPABILITY_UNAVAILABLE', WORK_DOCUMENT_SYNC_RETIRED)
   }
 
   /** Asks members to review the body at the version the caller read. The API
@@ -251,8 +203,7 @@ export class WorkApiOperations {
     requireScope(context, 'works:write')
     return getDatabase().transaction(async () => {
       await requireResource(this.shares, context, { kind: 'work', id: workId }, 'edit')
-      const work = await this.locked(context, workId, version)
-      if (work.mirroredDoc?.provider === 'gdrive') throw new SolusApiError(409, 'READ_ONLY_RESOURCE', 'Edit this work in Google Docs, then pull the latest content.')
+      await this.locked(context, workId, version)
       // The record version is checked again inside the domain transaction,
       // with the content version the writer read: the ETag alone may have
       // been fetched at write time.

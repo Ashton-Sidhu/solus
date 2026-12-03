@@ -37,7 +37,7 @@ const joinAsk: CloudMachineAsk = { mode: 'join', reason: 'Join the build box.', 
 describe('machine card: create', () => {
   test('the form takes the draft, and the catalog default when the draft names no size', () => {
     const form = initialCloudMachineForm(createAsk({ organizationId: 'org-globex', name: 'pg box', packages: ['postgresql-client'] }))
-    expect(form).toEqual({ organizationId: 'org-globex', name: 'pg box', sizeId: 'large', packages: 'postgresql-client', setupScript: '' })
+    expect(form).toEqual({ organizationId: 'org-globex', name: 'pg box', sizeId: 'large', idleTimeoutMinutes: 15, packages: 'postgresql-client', setupScript: '' })
   })
 
   test('a draft size outside the catalog falls back to the default size', () => {
@@ -60,10 +60,10 @@ describe('machine card: create', () => {
   })
 
   test('the facts give the size with its CPU and memory', () => {
-    const facts = cloudMachineFacts(createAsk({ organizationId: 'org-acme', packages: ['ripgrep', 'jq'] }))
+    const facts = cloudMachineFacts(createAsk({ organizationId: 'org-acme', packages: ['ripgrep', 'jq'] }), 'Cedar Harbor')
     expect(facts).toEqual([
       { label: 'Organization', value: 'Acme' },
-      { label: 'Name', value: 'Acme' },
+      { label: 'Name', value: 'Cedar Harbor' },
       { label: 'Size', value: 'Large · 8 CPU · 32 GB' },
       { label: 'Packages', value: 'ripgrep, jq' },
     ])
@@ -94,6 +94,19 @@ describe('machine card: create', () => {
     const ask = createAsk({ organizationId: 'org-acme' })
     const submit = cloudMachineSubmit(ask, { ...initialCloudMachineForm(ask), packages: 'ripgrep Postgres' })
     expect(submit).toEqual({ ok: false, field: 'packages', problem: '"Postgres" is not a package name.' })
+  })
+
+  test('inactivity sleep timeout round-trips through the card answer (including never = 0)', () => {
+    const ask = createAsk({ organizationId: 'org-acme' })
+    for (const idleTimeoutMinutes of [60, 0]) {
+      const submit = cloudMachineSubmit(ask, { ...initialCloudMachineForm(ask), idleTimeoutMinutes })
+      expect(submit.ok).toBe(true)
+      if (!submit.ok) throw new Error('expected an answer')
+      expect(readCloudMachineAnswer(ask, submit.answers)).toMatchObject({
+        status: 'chosen',
+        choice: { organizationId: 'org-acme', idleTimeoutMinutes },
+      })
+    }
   })
 })
 

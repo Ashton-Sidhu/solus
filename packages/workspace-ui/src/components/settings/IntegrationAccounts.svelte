@@ -35,9 +35,7 @@
   const linearConnection = $derived(keyConnectionFor(serverId, { kind: "provider", provider: "linear" }));
   let linear = $state(untrack(() => linearConnection.current));
 
-  // A signed-in person keeps their GitHub, Google, and Atlassian connections in
-  // their Solus account, not on the host; each row shows the account's status
-  // and points there. GitHub is on the Source Control page too.
+  // A signed-in person manages their GitHub and Jira connections in Solus Cloud.
   $effect(() => {
     void accountStore.state;
     const targetServerId = serverId;
@@ -84,8 +82,7 @@
 
   const accountIntegrations = $derived<Partial<Record<IntegrationId, AccountIntegration>>>({
     github: { name: "GitHub", logo: PROVIDER_LOGOS.github, purpose: "Read repositories, issues, Projects, and pull requests.", status: accountVaultStore.providerStatus("github") },
-    google: { name: "Google Drive", logo: PROVIDER_LOGOS.google, purpose: "Publish and update Google Docs from works and plans.", status: accountVaultStore.providerStatus("google") },
-    atlassian: { name: "Atlassian", logo: PROVIDER_LOGOS.atlassian, purpose: "Read and write Confluence pages and Jira issues.", status: accountVaultStore.providerStatus("atlassian") },
+    atlassian: { name: "Jira", logo: PROVIDER_LOGOS.atlassian, purpose: "Read and write Jira issues and use Jira projects and boards as task sources.", status: accountVaultStore.providerStatus("atlassian") },
   });
 
   function accountPlacement(status: AccountConnectionStatus | null): Placement {
@@ -98,7 +95,7 @@
       ? accountPlacement(accountIntegrations.github?.status ?? null)
       : !connectionsStore.providerLoaded ? "checking" : connectionsStore.providerStatus?.connected ? "connected" : "available"],
     ["google", cloudConnectionsUrl
-      ? accountPlacement(accountIntegrations.google?.status ?? null)
+      ? "unavailable"
       : !googleStore.statusLoaded(serverId) ? "checking"
         : googleStore.connected(serverId) ? "connected"
         : googleStore.configured(serverId) ? "available" : "unavailable"],
@@ -170,7 +167,7 @@
   {#if isChecking}
     <!-- The shape of the rows, so the lists do not jump as each status arrives. -->
     <ul class="grid grid-cols-1 gap-x-14 pt-8 @min-[56rem]/integrations:grid-cols-2" aria-busy="true" aria-label="Checking connections">
-      {#each { length: 4 } as _, index (index)}
+      {#each { length: cloudConnectionsUrl ? 3 : 4 } as _, index (index)}
         <li class="flex items-center gap-3.5 py-3" aria-hidden="true">
           <span class="size-8 shrink-0 rounded-lg bg-muted"></span>
           <div class="flex flex-1 flex-col gap-1.5">

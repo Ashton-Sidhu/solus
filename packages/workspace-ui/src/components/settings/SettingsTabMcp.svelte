@@ -22,7 +22,7 @@
   import { onDestroy, tick, untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { Check, FileSearch, LayoutGrid, LoaderCircle, Plus, RefreshCw, Search, TriangleAlert, X } from "@lucide/svelte";
-  import { CATALOG_CATEGORIES, type CatalogCategoryId, type CatalogEntry, type FoundPlace, type FoundServer, type Integration } from "@solus/contracts/integration-types";
+  import { CATALOG_CATEGORIES, type CatalogCategoryId, type CatalogEntry, type FoundPlace, type FoundServer, type Integration, integrationSlug } from "@solus/contracts/integration-types";
   import type { McpFound } from "../../contexts/mcp";
   import { FOUND_FOOTER_TEXT } from "@solus/contracts/integrations/found-server-labels";
   import { hostPathBaseName } from "@solus/contracts/host-path";
@@ -46,7 +46,7 @@
   import { mcpPageRequest } from "./lib/mcp-page-request.svelte";
   import { McpCatalog } from "./lib/mcp-catalog.svelte";
   import type { ConnectRequest } from "./lib/mcp-connect.svelte";
-  import { catalogCountText, customUrlProblem, IntegrationLabels, urlHost } from "./lib/integration-labels";
+  import { catalogCountText, customUrlProblem, IntegrationLabels, urlHost, type ServerNameBase } from "./lib/integration-labels";
   import { isAtlassianRovoAddress, isCliIntegration } from "./atlassian-cli/lib/cli-setup-steps";
   import { wordsMatch } from "./lib/settings-search";
   import { toasts } from "../../lib/toasts";
@@ -246,10 +246,16 @@
     searchEl?.focus();
   }
 
+  /** What a new server at `url` keeps before the person's words: `name`, and the prefix of the first server there, else the one `name` makes. */
+  function nameBaseFor(name: string, url: string): ServerNameBase {
+    return { name, slug: allInstalled.find((each) => each.url === url)?.slug ?? integrationSlug(name) };
+  }
+
   function onSearchKeydown(event: KeyboardEvent) {
     if (event.key === "Enter" && typedUrl && !typedUrlProblem) {
       event.preventDefault();
-      connectRequest = withScope({ name: urlHost(typedUrl), url: typedUrl, integrationId: installedByUrl.get(typedUrl)?.id });
+      const installedId = installedByUrl.get(typedUrl)?.id;
+      connectRequest = withScope(installedId ? { name: urlHost(typedUrl), url: typedUrl, integrationId: installedId } : { name: urlHost(typedUrl), url: typedUrl, nameBase: nameBaseFor(urlHost(typedUrl), typedUrl) });
     } else if (event.key === "Escape" && catalog.query) {
       event.preventDefault();
       event.stopPropagation();
@@ -291,12 +297,19 @@
   {@const integration = installedByUrl.get(url)}
   <!-- Atlassian is one entry with two connection methods (docs/plans/atlassian-cli-server.md decision 1): it is connected through either. -->
   {@const hasConnectionMethods = isAtlassianRovoAddress(url)}
-  {#if (integration && isReady(integration)) || (hasConnectionMethods && cliServer && isReady(cliServer))}
+  {#if integration && isReady(integration)}
+    <!-- Connected. Add makes one more server at this address: a second account, with its own tools. -->
+    <div class="flex shrink-0 items-center gap-1">
+      <span class="flex h-7 items-center px-1.5 pointer-coarse:min-h-11" title="Connected"><Check size={16} strokeWidth={2.5} class="text-(--solus-status-complete)" aria-hidden="true" /><span class="sr-only">Connected</span></span>
+      <Button variant="outline" size="sm" class="border-border/70 text-workspace-chrome shadow-xs pointer-coarse:min-h-11" disabled={isOffline}
+        onclick={() => { connectRequest = withScope({ name, url, icon, authHelp, nameBase: nameBaseFor(name, url) }); }} aria-label="Add {name} again, for another account">Add</Button>
+    </div>
+  {:else if hasConnectionMethods && cliServer && isReady(cliServer)}
     <!-- The same box as the small Connect button beside it, so the column's edge stays even. -->
     <span class="flex h-7 shrink-0 items-center px-2.5 pointer-coarse:min-h-11" title="Connected"><Check size={16} strokeWidth={2.5} class="text-(--solus-status-complete)" aria-hidden="true" /><span class="sr-only">Connected</span></span>
   {:else}
     <Button variant="outline" size="sm" class="shrink-0 border-border/70 text-workspace-chrome shadow-xs pointer-coarse:min-h-11" disabled={isOffline}
-      onclick={() => { connectRequest = withScope({ name: integration?.name ?? name, url, icon, integrationId: integration?.id, authHelp, asksConnectionMethod: hasConnectionMethods || undefined }); }} aria-label="Connect {name}">Connect</Button>
+      onclick={() => { connectRequest = withScope(integration ? { name: integration.name, url, icon, integrationId: integration.id, authHelp, asksConnectionMethod: hasConnectionMethods || undefined } : { name, url, icon, authHelp, asksConnectionMethod: hasConnectionMethods || undefined, nameBase: hasConnectionMethods ? undefined : nameBaseFor(name, url) }); }} aria-label="Connect {name}">Connect</Button>
   {/if}
 {/snippet}
 

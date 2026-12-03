@@ -12,7 +12,6 @@ import { upstreamToolToAgentTool } from '@solus/server/integrations/integration-
 import {
   agentResultOf,
   MAX_RESULT_TEXT_CHARS,
-  mergedAccountResults,
   outputSchemaRefusal,
 } from '@solus/server/integrations/result-content'
 
@@ -226,16 +225,6 @@ describe('text and merges', () => {
     const result = await map({ content: [{ type: 'text', text: 'x'.repeat(MAX_RESULT_TEXT_CHARS + 10) }] })
     expect(result.text.startsWith('x'.repeat(MAX_RESULT_TEXT_CHARS))).toBe(true)
     expect(leftOut(result.text)).toEqual(['the last 10 characters of text. A result sends at most 200,000 characters.'])
-  })
-
-  test('a read across two accounts keeps the images of both', () => {
-    const one = { mimeType: 'image/png' as const, data: png().toString('base64') }
-    const two = { mimeType: 'image/jpeg' as const, data: jpeg().toString('base64') }
-    const merged = mergedAccountResults([
-      { label: 'work', result: { ok: true, text: 'a', images: [one] } },
-      { label: 'home', result: { ok: false, text: 'b', images: [two] } },
-    ])
-    expect(merged).toEqual({ ok: true, text: '## work\na\n\n## home\nb', images: [one, two] })
   })
 })
 

@@ -19,8 +19,9 @@ export const HOST_SOCKET_PATH = '/ws'
 export const HOST_SOCKET_PROTOCOL_VERSION = 1
 /** The host sends `ping` this often; the client answers `pong`. */
 export const HOST_SOCKET_PING_INTERVAL_MS = 15_000
-/** A side that hears nothing for the interval and this much more closes the socket. */
-export const HOST_SOCKET_PING_TIMEOUT_MS = 10_000
+/** A side that hears nothing for the interval and this much more closes the socket.
+ *  90 s total stays above browser background-tab timer throttling (60 s). */
+export const HOST_SOCKET_PING_TIMEOUT_MS = 75_000
 /** The longest part of a large text frame, in UTF-16 units. UTF-8 spends at most 3 bytes on
  *  one, so a part is at most 48 KiB: about 12 s at 4,000 bytes/s, inside the ping timeout. */
 const TEXT_FRAME_PART_UNITS = 16 * 1024
@@ -129,6 +130,16 @@ const serverRequestFrameSchema = z.object({
 
 const pingFrameSchema = z.object({ t: z.literal('ping') })
 
+/** Why the host edge is holding a waiting socket before the server answers. */
+export const hostWaitStateSchema = z.enum(['waking', 'updating'])
+export type HostWaitState = z.infer<typeof hostWaitStateSchema>
+
+const hostStateFrameSchema = z.object({
+  t: z.literal('host-state'),
+  state: hostWaitStateSchema,
+  phase: z.string().optional(),
+})
+
 /** Every text frame a host sends. */
 export const serverFrameSchema = z.discriminatedUnion('t', [
   welcomeFrameSchema,
@@ -137,12 +148,14 @@ export const serverFrameSchema = z.discriminatedUnion('t', [
   eventFrameSchema,
   serverRequestFrameSchema,
   pingFrameSchema,
+  hostStateFrameSchema,
 ])
 export type ServerFrame = z.infer<typeof serverFrameSchema>
 export type ServerFrameInput = z.input<typeof serverFrameSchema>
 export type WelcomeFrame = z.infer<typeof welcomeFrameSchema>
 export type RefusedFrame = z.infer<typeof refusedFrameSchema>
 export type RpcResultFrame = z.infer<typeof rpcResultFrameSchema>
+export type HostStateFrame = z.infer<typeof hostStateFrameSchema>
 
 /** The WebSocket URL of a host's socket, from its HTTP origin. */
 export function hostSocketUrl(serverUrl: string): string {

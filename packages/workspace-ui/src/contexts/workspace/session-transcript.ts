@@ -367,6 +367,7 @@ export function materializeSessionTranscript(
     }
     if (m.role === 'user' && m.sender) msg.sender = m.sender
     if (m.role === 'user' && m.author) msg.author = m.author
+    if (m.role === 'user' && m.suggestedBy) msg.suggestedBy = m.suggestedBy
     // The reply's content is kept as read, so the frame offsets stay valid.
     if (m.role === 'assistant' && m.replyHtmlLayout) msg.replyHtmlLayout = m.replyHtmlLayout
     if (m.role === 'user' && m.imageAttachmentRefs?.length) {

@@ -1,7 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { z } from 'zod'
-import { readWorkExternalComments, refreshWorkExternalComments, sendWorkExternalComment } from '../../data/works/work-comments'
 import type { SolusServer } from '../server'
 import { duplicateWork, loadWork } from '../../data/works/works'
 import { Work } from '../../data/works/work'
@@ -9,21 +8,17 @@ import { expandHome } from '../../files/host-path'
 import { applyWorkComment, loadWorkAnnotations } from '../../data/works/work-annotations'
 import { workCommentCommandSchema, type CommentActor } from '@solus/contracts/comment-commands'
 import { attributionOf, ownerKeyOf, type Actor } from '../../admission/actor'
-import { isHostAdmin, organizationForNew, recordScopeOf } from '../../admission/principal'
-import { importDocFromUrl, publishWork, pullWorkUpstream, refreshUpstreamState, unlinkWork } from '../../data/works/work-sync'
+import { isHostAdmin, recordScopeOf } from '../../admission/principal'
 import { docProviderAdapter, docProviderStatuses } from '../../docs/registry'
 import { publishPlan, pullPlanUpstream, refreshPlanUpstream, unlinkPlanUpstream } from '../../plans/plan-sync'
 import type { ShareManager } from '../../sharing/share-manager'
 import { linkWorkToSessionTasks } from '../../data/works/work-tasks'
+import { WORK_DOCUMENT_SYNC_RETIRED } from '@solus/contracts/docs'
 import { createLogger } from '../../logger'
 
 const log = createLogger('main', 'folio-handlers')
 
 export function registerFolioHandlers(server: SolusServer, deps: { shares?: ShareManager } = {}): void {
-  server.register('readWorkExternalComments', (args, ctx) => readWorkExternalComments(recordScopeOf(ctx.principal), args[0]))
-  server.register('refreshWorkExternalComments', (args, ctx) => refreshWorkExternalComments(recordScopeOf(ctx.principal), args[0]))
-  server.register('sendWorkExternalComment', (args, ctx) => sendWorkExternalComment(recordScopeOf(ctx.principal), args[0], args[1]))
-
   server.register('duplicateWork', async (args, ctx) => {
     const [id] = args
     const copy = await duplicateWork(recordScopeOf(ctx.principal), id, ownerKeyOf(ctx.actor) ?? undefined)
@@ -117,35 +112,11 @@ export function registerFolioHandlers(server: SolusServer, deps: { shares?: Shar
     await (await Work.find(recordScopeOf(ctx.principal), id))?.setPinned(pinned)
   })
 
-  // ─── Upstream doc mirror ───
-  // The header actions and the agent tools call the same functions, so link
-  // bookkeeping and the conflict guard cannot drift apart.
-
   server.register('docProviderStatuses', async () => docProviderStatuses())
 
   server.register('docDestinations', async (args) => {
     const [provider] = args
     return docProviderAdapter(provider).destinations()
-  })
-
-  server.register('publishWork', async (args, ctx) => {
-    const [id, opts] = args
-    return publishWork(recordScopeOf(ctx.principal), id, opts ?? {})
-  })
-
-  server.register('pullWorkUpstream', async (args, ctx) => {
-    const [id] = args
-    return pullWorkUpstream(recordScopeOf(ctx.principal), id)
-  })
-
-  server.register('refreshWorkUpstream', async (args, ctx) => {
-    const [id] = args
-    return refreshUpstreamState(recordScopeOf(ctx.principal), id)
-  })
-
-  server.register('unlinkWorkUpstream', async (args, ctx) => {
-    const [id] = args
-    return unlinkWork(recordScopeOf(ctx.principal), id)
   })
 
   server.register('publishPlan', async (args, ctx) => publishPlan(recordScopeOf(ctx.principal), args[0]))
@@ -156,10 +127,11 @@ export function registerFolioHandlers(server: SolusServer, deps: { shares?: Shar
 
   server.register('unlinkPlanUpstream', async (args, ctx) => unlinkPlanUpstream(recordScopeOf(ctx.principal), args[0], args[1]))
 
-  server.register('importDocFromUrl', async (args, ctx) => {
-    const [url, cwd] = args
-    const imported = await importDocFromUrl(organizationForNew(ctx.principal), url, { cwd, ownerKey: ownerKeyOf(ctx.actor) ?? undefined })
-    await deps.shares?.shareWithOrganization({ kind: 'work', id: imported.work.id }, ctx.principal)
-    return imported.work
-  })
+  // Older clients can still call these methods. Stop before any provider access.
+  for (const method of [
+    'publishWork', 'pullWorkUpstream', 'refreshWorkUpstream', 'unlinkWorkUpstream', 'importDocFromUrl',
+    'readWorkExternalComments', 'refreshWorkExternalComments', 'sendWorkExternalComment',
+  ] as const) {
+    server.register(method, () => { throw new Error(WORK_DOCUMENT_SYNC_RETIRED) })
+  }
 }

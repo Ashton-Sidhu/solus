@@ -1,6 +1,6 @@
 # Cloud vault: signed in means the account
 
-A signed-in person's credentials (GitHub, Google, Atlassian, TypeSafe, MCP servers) live in their Solus Cloud account vault, and every host of theirs reads them there (`docs/plans/cloud-vault.md` §2.5). The owner of a host that is not linked keeps them on that machine. When they sign in on that host, it uploads what it can (TypeSafe, MCP) with the account's copy winning, and keeps no copy of any login. When the host stops being linked to them, it keeps nothing of theirs. A token that is not the person's delegated token reads no provider and no TypeSafe ref.
+A signed-in person's credentials (GitHub, Google, Atlassian, TypeSafe, MCP servers) live in their Solus Cloud account vault, and every host of theirs reads them there (`docs/plans/cloud-vault.md` §2.5). The owner of a host that is not linked keeps them on that machine. When they sign in on that host, it uploads what it can (TypeSafe, MCP) with the account's copy winning, and keeps no copy of any login. When the host stops being linked to them, it keeps nothing of theirs. A token that is not the person's delegated token reads no provider and no TypeSafe ref. The vault keeps no agent login: Claude Code, Codex, and Antigravity sign in on each machine (`docs/plans/provider-terms-compliance.md` §3.5).
 
 ## Sub-features
 
@@ -10,6 +10,7 @@ A signed-in person's credentials (GitHub, Google, Atlassian, TypeSafe, MCP serve
 - `vault-website-provider` makes GitHub connected on the website reach the person's host (`providerStatus`).
 - `vault-unlink` leaves nothing for the person on the host after the account removed it.
 - `vault-executor-only` refuses a non-delegated token (the hosts token) at the executor route for a `provider` or `typesafe` ref.
+- `vault-no-agent-login` finds no agent login in the vault, refuses a `seat` ref, and finds no seat route for the host worker.
 
 ## How to get to it (user POV)
 
@@ -35,7 +36,7 @@ Preconditions:
 
 ## Gotchas
 
-- The Lab cannot set the hosts token (`CLOUDFLARE_HOSTS_TOKEN`): with `CLOUDFLARE_HOSTS_URL` the cloud makes new managed hosts on Cloudflare, which breaks `cloud-machine`. So the Lab proves only that the executor routes refuse a non-delegated token; that the hosts token reads seat refs and nothing else is solus-cloud `src/lib/server/vault/seats.test.ts`.
+- The Lab cannot set the hosts token (`CLOUDFLARE_HOSTS_TOKEN`): with `CLOUDFLARE_HOSTS_URL` the cloud makes new managed hosts on Cloudflare, which breaks `cloud-machine`. So the Lab proves only that the executor routes refuse a non-delegated token.
 - On a standalone server the unlink is the end of the registration ("Remove host", found at the next boot or token request); the desktop's sign-out is the other unlink, and only the desktop composition has it.
 - An upload at the link needs the owner's personal delegation; when the host has none yet, the key stays (unread) until the delegation is made.
 - The fake MCP server is on loopback: the host cannot add it with `integrationCreate` (the probe refuses loopback), so the scenario puts it in alice's profile and pushes the same entry to the host.

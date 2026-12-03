@@ -1,7 +1,7 @@
 import { posix, win32 } from 'node:path'
 import { isAbsoluteHostPath, isWindowsHostPath } from '@solus/contracts/host-path'
 import { WSL_TARGET_PREFIX } from '@solus/contracts/remote-machines'
-import type { AgentId, HostOperatingSystem, RemoteSshFallback } from '@solus/contracts/types'
+import type { AgentId, EditorId, HostOperatingSystem, RemoteSshFallback } from '@solus/contracts/types'
 import { AGENT_BIN } from '@solus/contracts/types'
 import { powerShellLiteral, quoteRemoteArg, sshArgs, type SshTarget } from '@solus/server/platform/ssh'
 import type { ForwardedHosts } from '@solus/server/remote-machines/forwarded-hosts'
@@ -90,6 +90,35 @@ export function remoteDirName(filePath: string, isWindows: boolean): string {
 
 export function isValidRemotePath(path: string, isWindows: boolean): boolean {
   return isAbsoluteHostPath(path) && isWindowsHostPath(path) === isWindows
+}
+
+/** A remote path as a URL path: a Windows drive path becomes `/C:/...`. */
+function remoteUrlPath(path: string, isWindows: boolean): string {
+  return isWindows ? `/${path.replaceAll('\\', '/')}` : path
+}
+
+/**
+ * The arguments that make a GUI editor's own command open folders on an SSH
+ * host in one window. A link names one folder; the command takes each of them.
+ * VS Code and Cursor read a path whose name has an extension as a file, so each
+ * folder ends with `/`. Null for an editor with no SSH form.
+ */
+export function remoteEditorFolderArgs(
+  editorId: EditorId,
+  target: SshTarget,
+  folders: readonly string[],
+  isWindows: boolean,
+): string[] | null {
+  const authority = target.port ? `${target.destination}:${target.port}` : target.destination
+  const paths = folders.map((folder) => remoteUrlPath(folder, isWindows))
+  if (editorId === 'zed') {
+    const encode = (path: string) => path.split('/').map((part) => (/^[A-Za-z]:$/.test(part) ? part : encodeURIComponent(part))).join('/')
+    return paths.map((path) => `ssh://${authority}${encode(path)}`)
+  }
+  if (editorId === 'vscode' || editorId === 'cursor') {
+    return ['--remote', `ssh-remote+${authority}`, ...paths.map((path) => (path.endsWith('/') ? path : `${path}/`))]
+  }
+  return null
 }
 
 /** Local terminal command that runs `remoteCommand` on `target` with an interactive TTY. */

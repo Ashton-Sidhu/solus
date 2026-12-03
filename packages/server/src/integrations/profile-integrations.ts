@@ -23,7 +23,7 @@ export function profileIntegrations(deps: {
   const { store, gateway, connections, events } = deps
   return {
     list: (owner: ProfileIntegrationOwner) => store.list(owner.organizationId, owner.ownerKey),
-    findByUrl: (owner, url) => store.findByUrl(url, owner.organizationId, owner.ownerKey),
+    findBySlug: (owner, slug) => store.getBySlug(slug, owner.organizationId, owner.ownerKey),
     create: (owner, entry: AgentProfileIntegrationEntry): Integration => {
       const created = store.create({ name: entry.name, url: entry.url, slug: entry.slug, auth: entry.auth }, owner.organizationId, owner.ownerKey)
       // The tools the person turned off on another host stay off here (§6.1).

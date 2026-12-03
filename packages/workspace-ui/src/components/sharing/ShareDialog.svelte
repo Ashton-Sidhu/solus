@@ -16,15 +16,19 @@
   import { requestInputFocus } from "../../lib/inputFocus";
   import { LINK_LIFETIME_CHOICES, customActionRows, linkExpiryValue, linkSettingsSummary, presetLinkSummary, linkPresentation, ownerLabel, personCandidates, personRows, scopeKey, scopeOf, scopeOptions, linkToCopy, toggledActions, type PersonRow, type ScopeOption } from "./lib/share-rows";
   import { publishProblemMessage } from "./lib/publish-copy";
-  import { userKey } from "@solus/contracts/user";
+  import { inviteField, inviteFieldNote, movedCandidate, noMatchMessage, shareDialogTitle } from "./lib/share-invite";
+  import { organizationConsoleUrl } from "../settings/organization/lib/organization-settings";
+  import { localApi } from "@solus/client-core/local-api";
+  import { userKey, type User } from "@solus/contracts/user";
   import UserAvatar from "../users/UserAvatar.svelte";
 
   /**
-   * One share dialog for sessions, works, and tasks (docs/plans/multiplayer-sharing.md
-   * §4.1). A row to add people and copy the link, then one list of who has
-   * access: general access first — one choice of who else can open it, with one
-   * role for that choice — then the people invited by name, each with a role of
-   * their own. A modal where there is a keyboard; a sheet raised from the bottom
+   * One share dialog for sessions and works (docs/plans/multiplayer-sharing.md
+   * §4.1). A header that names what is shared, with Copy link; a row to add
+   * people from the organization by name, with the role they get; then one
+   * list of who has access: general access first — one choice of who else can
+   * open it, with one role for that choice — then the people invited by name,
+   * each with a role of their own. A modal where there is a keyboard; a sheet raised from the bottom
    * on a phone.
    *
    * The card sets the chrome rung once; every secondary line is `em`-relative to
@@ -48,16 +52,25 @@
   /** The Advanced section starts closed for each resource: the link's settings are there when asked for. */
   let advancedOpen = $state(false);
   let query = $state("");
+  /** The role a person added from the field gets. */
+  let inviteRole = $state<ShareRole>("editor");
+  /** The highlighted suggestion: Enter and Invite add it. */
+  let activeCandidate = $state(0);
+  let inviteInput = $state<HTMLInputElement | null>(null);
+  let retryingPeople = $state(false);
   /** The modal card: the menus portal into it so they paint above its own scrim. */
   let dialogEl = $state<HTMLElement | null>(null);
   const menuPortal = $derived(dialogEl ? { to: dialogEl } : undefined);
 
   // The dialog opens on "Add people", or on itself when that field is absent,
   // so Escape reaches its handler at once. The field takes focus when it is
-  // ready (people loaded), not while it is disabled. A phone gets the sheet
-  // without its keyboard.
+  // ready (people loaded, no write in flight), not while it is disabled, and
+  // never from another control of the dialog. A phone gets the sheet without
+  // its keyboard.
   function focusAddPeople(element: HTMLInputElement): void {
-    if (peopleLoading || runtime.shouldSuppressFocus) return;
+    if (invite.kind !== "ready" || sharesStore.busy || runtime.shouldSuppressFocus) return;
+    const current = document.activeElement;
+    if (current && current !== dialogEl && dialogEl?.contains(current)) return;
     element.focus({ preventScroll: true });
   }
 
@@ -75,6 +88,8 @@
     void target;
     copied = false;
     query = "";
+    activeCandidate = 0;
+    inviteRole = "editor";
     advancedOpen = false;
   });
 
@@ -82,9 +97,21 @@
   const candidates = $derived(list && canShare ? personCandidates(list, directory, query) : []);
   /** A member reaches a host with an account token, which needs the host registered (not linked); the Solus API is reached as itself. Assumed until the host answers. */
   const membersReachable = $derived(!target || isSolusApiId(target.serverId) || uplinkStore.statusFor(target.serverId)?.registration.registered !== false);
-  const canInvite = $derived(!!directory && directory.members.length > 1 && membersReachable);
-  /** The field is on screen while the organization's people load, so the row does not move when they arrive. */
-  const peopleLoading = $derived(!peopleLoaded && !!serversStore.activeOrganizationId && membersReachable);
+  /** Whether the field can add anybody now, and the line that says why when it cannot. */
+  const invite = $derived(inviteField({
+    canShare: !!list && canShare,
+    isSignedIn: accountStore.isSignedIn,
+    organizationId: serversStore.activeOrganizationId,
+    organizationName: serversStore.activeOrganizationName,
+    peopleLoaded,
+    directory,
+    membersReachable,
+  }));
+  const inviteNote = $derived(inviteFieldNote(invite));
+  const suggestionsOpen = $derived(invite.kind === "ready" && !!query.trim() && candidates.length > 0);
+  const highlighted = $derived<User | null>(suggestionsOpen ? candidates[activeCandidate] ?? null : null);
+  const consoleUrl = $derived(accountStore.state.kind === "signed-in" ? accountStore.state.consoleUrl : null);
+  const heading = $derived(target ? shareDialogTitle(target.title, target.resource.kind) : "");
 
   const options = $derived(list ? scopeOptions(list, directory, serversStore.activeOrganizationId, ownerLabel(list, directory), { membersReachable }) : []);
   const selectedKey = $derived(list ? scopeKey(scopeOf(list)) : "private");
@@ -120,10 +147,41 @@
     await sharesStore.setScope(target.serverId, list, scope);
   }
 
-  async function invite(userId: string): Promise<void> {
-    if (!target || !list || !canShare) return;
+  async function addPerson(user: User): Promise<void> {
+    if (!target || !list || !canShare || sharesStore.busy) return;
     query = "";
-    await sharesStore.setPersonRole(target.serverId, list, userId, "editor");
+    activeCandidate = 0;
+    await sharesStore.setPersonRole(target.serverId, list, userKey(user.id), inviteRole);
+    // The next natural step is another name.
+    if (!runtime.shouldSuppressFocus) inviteInput?.focus({ preventScroll: true });
+  }
+
+  function onInviteKeydown(event: KeyboardEvent): void {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      if (!suggestionsOpen) return;
+      event.preventDefault();
+      activeCandidate = movedCandidate(activeCandidate, candidates.length, event.key === "ArrowDown" ? 1 : -1);
+    } else if (event.key === "Enter" && !event.isComposing) {
+      event.preventDefault();
+      if (highlighted) void addPerson(highlighted);
+    }
+  }
+
+  async function retryPeople(): Promise<void> {
+    if (retryingPeople) return;
+    retryingPeople = true;
+    try {
+      await sharesStore.loadDirectory(true);
+    } catch {
+      // The line keeps saying the people did not load.
+    } finally {
+      retryingPeople = false;
+    }
+  }
+
+  function openOrganizationInvite(): void {
+    if (invite.kind !== "alone" || !consoleUrl) return;
+    void localApi.openExternal(organizationConsoleUrl(consoleUrl, invite.organizationId, "invite"));
   }
 
   async function setRole(person: PersonRow, role: ShareRole): Promise<void> {
@@ -140,7 +198,8 @@
   // Only a work has comments and review decisions, so only a work offers a commenter.
   const roleChoices = $derived<readonly ShareRole[]>(target?.resource.kind === "work" ? ["viewer", "commenter", "editor"] : ["viewer", "editor"]);
   // A session's link can also be a custom role: the owner picks what a guest may do (custom-roles.md §4).
-  const linkRoleChoices = $derived<readonly ShareRole[]>(target?.resource.kind === "session" ? ["viewer", "custom", "editor"] : roleChoices);
+  // It is never an editor: a guest's turns would run on the sharer's login (provider-terms-compliance.md decision 1).
+  const linkRoleChoices = $derived<readonly ShareRole[]>(target?.resource.kind === "session" ? ["viewer", "custom"] : roleChoices);
 
   const linkContext = $derived(target ? sharesStore.linkContext(target.serverId, target.resource) : null);
   /** The link as the host now holds it: always at hand for whoever may share. */
@@ -204,6 +263,20 @@
   </DropdownMenu.Root>
 {/snippet}
 
+{#snippet dialogHeader()}
+  <!-- What is shared, and the link beside it. Copy link copies the current
+       scope's link; the URL itself never needs to be read, so it is not shown. -->
+  <header class="flex min-h-10 items-center gap-3">
+    <h2 id="share-dialog-title" class="min-w-0 flex-1 truncate text-[1.0625em] font-semibold text-foreground" title={heading} data-testid="share-title">{heading}</h2>
+    {#if list && canShare && !publication}
+      <Button variant="outline" class="h-9 w-32 shrink-0 gap-2 rounded-xl px-3 text-workspace-chrome pointer-coarse:tap-area" onclick={copyLink} disabled={!canCopy} data-testid="share-copy-link" data-link={copyTarget?.text ?? undefined}>
+        {#if copied}<CheckIcon class="size-4" />{:else}<CopyIcon class="size-4" />{/if}
+        {copied ? "Copied" : "Copy link"}
+      </Button>
+    {/if}
+  </header>
+{/snippet}
+
 {#snippet dialogBody()}
   {#if publication && target}
     <!-- Share is the opt-in: the resource is already on its way to the
@@ -227,55 +300,77 @@
   {:else if !list}
     <p class="py-6 text-center text-muted-foreground" role="status">Loading who can open it…</p>
   {:else}
-    <!-- The two verbs on one line: add a person by name, or copy the link.
-         The URL itself never needs to be read, so it is not shown. -->
-    {#if canShare}
-      <!-- The suggestions open under the whole row, field and button, so a name and its email have room. -->
-      <div class="relative flex items-start gap-3">
-        {#if canInvite || peopleLoading}
-          <div class="min-w-0 flex-1">
+    <!-- Add people from the organization by name, with the role they get. The
+         host shares with a member's account, a team, or the organization; an
+         email outside the organization names nobody it knows, so when the field
+         cannot add anybody one line says why in its place. -->
+    {#if invite.kind === "ready" || invite.kind === "loading"}
+      <div class="flex flex-col gap-1.5">
+        <!-- The suggestions open under the whole row, so a name and its email have room. -->
+        <div class="relative flex flex-wrap items-center gap-2">
+          <div class="min-w-0 grow basis-56">
             <Input
               bind:value={query}
-              placeholder={peopleLoading ? "Loading people…" : "Add people by name or email"}
+              bind:ref={inviteInput}
+              placeholder={invite.kind === "loading" ? "Loading people…" : `Add people from ${invite.organizationName}`}
               aria-label="Add people"
-              aria-busy={peopleLoading}
+              aria-busy={invite.kind === "loading"}
+              role="combobox"
+              aria-expanded={suggestionsOpen}
+              aria-controls="share-invite-suggestions"
+              aria-activedescendant={highlighted ? `share-candidate-${userKey(highlighted.id)}` : undefined}
+              aria-autocomplete="list"
+              autocomplete="off"
               data-testid="share-add-people"
+              data-state={invite.kind}
               class="h-10 rounded-xl bg-muted/40 px-3.5 text-workspace-chrome pointer-coarse:h-11"
-              disabled={sharesStore.busy || peopleLoading}
+              disabled={sharesStore.busy || invite.kind === "loading"}
+              oninput={() => (activeCandidate = 0)}
+              onkeydown={onInviteKeydown}
               {@attach focusAddPeople}
             />
-            {#if query.trim() && candidates.length}
-              <ul class="absolute inset-x-0 top-full z-10 mt-2 max-h-72 overflow-y-auto rounded-xl border-[0.0625rem] border-(--solus-popover-border) bg-(--solus-popover-bg) p-1.5 shadow-[shadow:var(--solus-popover-shadow)]" role="listbox" aria-label="People to add">
-                {#each candidates as candidate (userKey(candidate.id))}
-                  {@const candidateKey = userKey(candidate.id)}
-                  <li>
-                    <button
-                      type="button"
-                      role="option"
-                      aria-selected="false"
-                      class="flex min-h-12 w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-1.5 text-left hover:bg-muted pointer-coarse:min-h-14"
-                      data-testid="share-candidate"
-                      data-user-id={candidateKey}
-                      onclick={() => void invite(candidateKey)}
-                    >
-                      <UserAvatar user={candidate} size={32} />
-                      <span class="flex min-w-0 flex-1 flex-col gap-0.5 leading-tight">
-                        <span class="truncate text-foreground">{candidate.displayName}</span>
-                        {#if candidate.email}<span class="truncate text-[0.875em] text-muted-foreground">{candidate.email}</span>{/if}
-                      </span>
-                    </button>
-                  </li>
-                {/each}
-              </ul>
-            {:else if query.trim()}
-              <p class="px-1 pt-1.5 text-[0.875em] text-muted-foreground">Nobody in the organization matches.</p>
-            {/if}
           </div>
+          <div class="ml-auto flex shrink-0 items-center gap-1">
+            {@render roleMenu(inviteRole, (role) => (inviteRole = role), null, "share-invite-role")}
+            <Button class="h-10 shrink-0 rounded-xl px-4 pointer-coarse:tap-area" onclick={() => highlighted && void addPerson(highlighted)} disabled={!highlighted || sharesStore.busy} data-testid="share-invite">Invite</Button>
+          </div>
+          {#if suggestionsOpen}
+            <ul id="share-invite-suggestions" class="absolute inset-x-0 top-full z-10 mt-2 max-h-72 overflow-y-auto rounded-xl border-[0.0625rem] border-(--solus-popover-border) bg-(--solus-popover-bg) p-1.5 shadow-[shadow:var(--solus-popover-shadow)]" role="listbox" aria-label="People to add">
+              {#each candidates as candidate, index (userKey(candidate.id))}
+                {@const candidateKey = userKey(candidate.id)}
+                <li id="share-candidate-{candidateKey}" role="option" aria-selected={index === activeCandidate}>
+                  <button
+                    type="button"
+                    tabindex="-1"
+                    class="flex min-h-12 w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-1.5 text-left hover:bg-muted pointer-coarse:min-h-14 {index === activeCandidate ? 'bg-muted' : ''}"
+                    data-testid="share-candidate"
+                    data-user-id={candidateKey}
+                    onpointerenter={() => (activeCandidate = index)}
+                    onclick={() => void addPerson(candidate)}
+                  >
+                    <UserAvatar user={candidate} size={32} />
+                    <span class="flex min-w-0 flex-1 flex-col gap-0.5 leading-tight">
+                      <span class="truncate text-foreground">{candidate.displayName}</span>
+                      {#if candidate.email}<span class="truncate text-[0.875em] text-muted-foreground">{candidate.email}</span>{/if}
+                    </span>
+                  </button>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        </div>
+        {#if invite.kind === "ready" && query.trim() && candidates.length === 0}
+          <p class="px-1 text-pretty text-[0.875em] text-muted-foreground" data-testid="share-invite-no-match">{noMatchMessage(query, invite.organizationName)}</p>
         {/if}
-        <Button class="ml-auto h-10 w-32 shrink-0 gap-2 rounded-xl px-4 hover:bg-primary/90 pointer-coarse:tap-area" onclick={copyLink} disabled={!canCopy} data-testid="share-copy-link" data-link={copyTarget?.text ?? undefined}>
-          {#if copied}<CheckIcon class="size-4" />{:else}<CopyIcon class="size-4" />{/if}
-          {copied ? "Copied" : "Copy link"}
-        </Button>
+      </div>
+    {:else if inviteNote}
+      <div class="flex min-h-10 flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-muted/40 px-3.5 py-2" data-testid="share-invite-note" data-state={invite.kind} role={invite.kind === "failed" ? "alert" : undefined}>
+        <span class="min-w-0 flex-1 basis-48 text-pretty text-muted-foreground">{inviteNote}</span>
+        {#if invite.kind === "failed"}
+          <Button variant="outline" size="sm" class="ml-auto shrink-0 text-workspace-chrome pointer-coarse:tap-area" onclick={() => void retryPeople()} disabled={retryingPeople} data-testid="share-invite-retry">{retryingPeople ? "Retrying…" : "Retry"}</Button>
+        {:else if invite.kind === "alone" && consoleUrl}
+          <Button variant="outline" size="sm" class="ml-auto shrink-0 text-workspace-chrome pointer-coarse:tap-area" onclick={openOrganizationInvite} data-testid="share-invite-organization">Invite to {invite.organizationName}</Button>
+        {/if}
       </div>
     {/if}
 
@@ -348,9 +443,6 @@
           {/each}
         {/if}
       </ul>
-      {#if canShare && !accountStore.isSignedIn}
-        <p class="text-pretty text-[0.875em] text-muted-foreground" data-testid="share-sign-in">Sign in to share with people, a team, or your organization.</p>
-      {/if}
       {#if link?.kind === "unreachable"}
         <p class="text-pretty text-[0.875em] text-muted-foreground" data-testid="share-unreachable">Nobody can reach this computer for a link. Link this computer under Connections, or use Tailscale. A link never goes over a plain network address, where anyone on the network could read it.</p>
       {:else if link?.kind === "unavailable"}
@@ -428,10 +520,8 @@
 
 {#if target}
   {#if useSheet}
-    <BottomSheet label={`Share ${target.title}`} onClose={close}>
-      {#snippet header()}
-        <span class="min-w-0 truncate font-semibold text-foreground">Share {target.title}</span>
-      {/snippet}
+    <BottomSheet label={heading} onClose={close}>
+      {#snippet header()}{@render dialogHeader()}{/snippet}
       <div class="flex flex-col gap-6 pb-4">{@render dialogBody()}</div>
     </BottomSheet>
   {:else}
@@ -444,12 +534,12 @@
       onclick={(event) => { if (event.target === event.currentTarget) close(); }}
       onkeydown={(event) => { if (event.key === "Escape") { event.stopPropagation(); close(); } }}
     >
-      <!-- No title bar and no footer: the dialog opens on its two verbs, and
-           Escape or a click outside closes it. -->
+      <!-- A header that names what is shared, and no footer: Escape or a click
+           outside closes it. -->
       <div
         class="share-dialog-enter flex outline-none max-h-[min(46rem,85svh)] w-[clamp(28rem,50vw,40rem)] max-w-[calc(100vw-3rem)] origin-top flex-col overflow-hidden rounded-3xl border-[0.0625rem] border-(--solus-popover-border) bg-(--solus-popover-bg) text-workspace-chrome shadow-[shadow:var(--solus-popover-shadow),inset_0_0.0625rem_0_rgba(255,255,255,0.14),0_1.75rem_3.125rem_-1.125rem_rgba(0,0,0,0.24),0_4.375rem_8.125rem_-3.125rem_rgba(0,0,0,0.34)] [.dark_&]:shadow-[shadow:var(--solus-popover-shadow),inset_0_0.0625rem_0_rgba(255,255,255,0.06),0_1.75rem_3.125rem_-1.125rem_rgba(0,0,0,0.45),0_4.375rem_8.125rem_-3.125rem_rgba(0,0,0,0.55)]"
         role="dialog"
-        aria-label={`Share ${target.title}`}
+        aria-labelledby="share-dialog-title"
         aria-modal="true"
         tabindex="-1"
         data-testid="share-dialog"
@@ -457,7 +547,10 @@
         bind:this={dialogEl}
         {@attach focusDialog}
       >
-        <div class="flex flex-col gap-6 overflow-y-auto p-7 [scrollbar-gutter:stable]">{@render dialogBody()}</div>
+        <div class="flex flex-col gap-5 overflow-y-auto p-7 [scrollbar-gutter:stable]">
+          {@render dialogHeader()}
+          {@render dialogBody()}
+        </div>
       </div>
     </div>
   {/if}

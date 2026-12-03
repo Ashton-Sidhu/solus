@@ -10,8 +10,10 @@ import {
   type ClientFrame,
   type EventResume,
   type HelloFrame,
+  type HostStateFrame,
   type RefusedFrame,
   type RpcResultFrame,
+  type ServerFrame,
   type WelcomeFrame,
 } from '@solus/contracts/host-socket'
 import type { SocketHandshake } from '@solus/contracts/uplink'
@@ -43,6 +45,8 @@ export interface HostSocketClose {
 /** What a host socket tells its owner. Each call is for this socket only. */
 export interface HostSocketListener {
   welcome(welcome: WelcomeFrame): void
+  /** The host edge reported a waiting state (`waking` or `updating`) before the server answers. */
+  hostState?(state: HostStateFrame): void
   /** The host refused the hello. The close that follows is still reported. */
   refused(refused: RefusedFrame): void
   closed(close: HostSocketClose): void
@@ -70,6 +74,7 @@ export class HostSocket {
   private finished = false
   private openTimer: ReturnType<typeof setTimeout> | null = null
   private silenceTimer: ReturnType<typeof setTimeout> | null = null
+  private stopVisibilityListener: (() => void) | null = null
   /** The parts that arrived of a frame that is not whole yet (`splitTextFrame`). */
   private heldParts = ''
 
@@ -78,6 +83,7 @@ export class HostSocket {
     if (options.openTimeoutMs !== undefined) {
       this.openTimer = setTimeout(() => this.finish({ code: 1006, reason: 'open timeout' }), options.openTimeoutMs)
     }
+    this.watchVisibility()
     this.ws.addEventListener('open', () => {
       if (this.finished) return
       this.opened = true
@@ -138,6 +144,7 @@ export class HostSocket {
   private receive(data: ArrayBuffer | string): void {
     if (this.finished) return
     this.listener.inbound?.()
+    this.expectPing()
     if (data instanceof ArrayBuffer) {
       const frame = decodeBrowserFrame(data)
       if (frame) this.listener.frame?.(frame.header, frame.data)
@@ -158,7 +165,10 @@ export class HostSocket {
     try { json = JSON.parse(text) } catch { return }
     const parsed = serverFrameSchema.safeParse(json)
     if (!parsed.success) return
-    const frame = parsed.data
+    this.dispatchFrame(parsed.data)
+  }
+
+  private dispatchFrame(frame: ServerFrame): void {
     switch (frame.t) {
       case 'welcome':
         this.welcomed = true
@@ -179,16 +189,33 @@ export class HostSocket {
       case 'ping':
         this.send({ t: 'pong' })
         this.expectPing()
+        return
+      case 'host-state':
+        this.expectPing()
+        this.listener.hostState?.(frame)
     }
   }
 
-  /** The host pings on a fixed interval; one that misses it and the timeout is gone. */
+  /** The host pings on a fixed interval; one that misses it and the timeout is gone.
+   *  Hidden browser tabs throttle timers and freeze JS, so silence enforcement pauses while hidden. */
   private expectPing(): void {
-    if (this.silenceTimer) clearTimeout(this.silenceTimer)
+    this.clearSilenceTimer()
+    if (this.finished || !this.opened || isDocumentHidden()) return
     this.silenceTimer = setTimeout(() => {
       this.ws.close(HOST_SOCKET_CLOSE.silent)
       this.finish({ code: HOST_SOCKET_CLOSE.silent, reason: 'ping timeout' })
     }, HOST_SOCKET_PING_INTERVAL_MS + HOST_SOCKET_PING_TIMEOUT_MS)
+  }
+
+  private watchVisibility(): void {
+    if (!('document' in globalThis) || !document?.addEventListener) return
+    const onVisibilityChange = () => {
+      if (this.finished || !this.opened) return
+      if (isDocumentHidden()) this.clearSilenceTimer()
+      else this.expectPing()
+    }
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    this.stopVisibilityListener = () => document.removeEventListener('visibilitychange', onVisibilityChange)
   }
 
   private finish(close: { code: number; reason: string }): void {
@@ -205,11 +232,21 @@ export class HostSocket {
     this.openTimer = null
   }
 
-  private clearTimers(): void {
-    this.clearOpenTimer()
+  private clearSilenceTimer(): void {
     if (this.silenceTimer) clearTimeout(this.silenceTimer)
     this.silenceTimer = null
   }
+
+  private clearTimers(): void {
+    this.clearOpenTimer()
+    this.clearSilenceTimer()
+    this.stopVisibilityListener?.()
+    this.stopVisibilityListener = null
+  }
+}
+
+function isDocumentHidden(): boolean {
+  return 'document' in globalThis && document.visibilityState === 'hidden'
 }
 
 /** An RPC answer as the host sends it: a result, or an error with its message and code. */

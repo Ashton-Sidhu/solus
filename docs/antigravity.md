@@ -47,7 +47,7 @@ On a shared host, each member signs in with their own account in Settings → Pr
 
 ## See subscription limits
 
-Open **Settings → Usage** on desktop, web, or mobile. Each Antigravity model group shows a separate meter for each quota that the host reports, including the five-hour session quota and the weekly quota. On desktop and web, **Environment** in the project panel always shows the Gemini quota groups. Open **Claude & GPT** to see the limits for that group.
+Open **Settings → Usage** on desktop, web, or mobile. Each Antigravity model group shows a separate meter for each quota that the host reports, including the five-hour session quota and the weekly quota. On desktop and web, **Environment** in the project panel always shows the Gemini quota groups. To hide the quota of one provider there, right-click the panel and open **Environment → Usage**. Open **Claude & GPT** to see the limits for that group.
 
 Solus reads these limits with `agy usage --json` from the managed Antigravity CLI on the host. This requires [Antigravity CLI 1.5.22 or later](https://github.com/google-antigravity/antigravity-cli/releases/tag/1.5.22) and the host's personal Google sign-in in the OS keyring. API-key and Vertex AI logins show **API billing**. For Gemini Enterprise, member seats, file-based sign-ins, and credits, check the official Antigravity client. A failed refresh keeps the last reading and marks it as old.
 

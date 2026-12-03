@@ -222,3 +222,54 @@ test('openWorkspaceTarget launches remote terminal, agent session, and terminal 
     terminalLaunch.mockRestore()
   }
 })
+
+// WHY: a link names one folder, so a codebase on a remote host opened only its
+// working folder. The editor's own command takes every folder in one window.
+test('openWorkspaceTarget opens every folder of a remote codebase in a GUI editor with one command', async () => {
+  const { desktopPlatform } = await import('@solus/desktop-main/platform/desktop-platform')
+  const open = spyOn(desktopPlatform.editors, 'open').mockResolvedValue(true)
+  let launch!: (request: OpenWorkspaceTargetRequest) => Promise<boolean>
+  const server = { register(method: string, handler: (args: unknown[]) => Promise<boolean>) {
+    if (method === 'openWorkspaceTarget') launch = (request) => handler([request])
+  } }
+  const forwardedHosts = {
+    record: (id: string) => id === 'remote-box'
+      ? { target: { destination: 'dev@box.example', port: 2222 }, authSecret: undefined, os: 'linux' as const, startedBySolus: true, label: 'Box' }
+      : null,
+  }
+  try {
+    registerFileHandlers(
+      server as unknown as Parameters<typeof registerFileHandlers>[0],
+      { hideAppWindow: () => {}, forwardedHosts } as unknown as Parameters<typeof registerFileHandlers>[1],
+    )
+
+    expect(await launch({
+      location: { kind: 'remote', installationId: 'remote-box' },
+      action: { kind: 'editor', editorId: 'zed', filePaths: ['/srv/solus', '/srv/solus cloud'] },
+    })).toBe(true)
+    expect(open.mock.calls[0]?.[0].id).toBe('zed')
+    expect(open.mock.calls[0]?.[1]).toEqual(['ssh://dev@box.example:2222/srv/solus', 'ssh://dev@box.example:2222/srv/solus%20cloud'])
+
+    // A folder named like a file (`site.io`) ends with `/`, so VS Code opens it as a folder.
+    expect(await launch({
+      location: { kind: 'remote', installationId: 'win-box', os: 'windows', fallbackSshTarget: { host: 'winbox', user: 'ashto' } },
+      action: { kind: 'editor', editorId: 'vscode', filePaths: ['C:\\code\\solus', 'C:\\code\\site.io'] },
+    })).toBe(true)
+    expect(open.mock.calls[1]?.[1]).toEqual(['--remote', 'ssh-remote+ashto@winbox', '/C:/code/solus/', '/C:/code/site.io/'])
+
+    expect(await launch({
+      location: { kind: 'remote', installationId: 'win-box', os: 'windows', fallbackSshTarget: { host: 'winbox', user: 'ashto' } },
+      action: { kind: 'editor', editorId: 'zed', filePaths: ['C:\\code\\solus', 'C:\\code\\solus-cloud'] },
+    })).toBe(true)
+    expect(open.mock.calls[2]?.[1]).toEqual(['ssh://ashto@winbox/C:/code/solus', 'ssh://ashto@winbox/C:/code/solus-cloud'])
+
+    // An editor with no SSH form never runs against a remote path.
+    expect(await launch({
+      location: { kind: 'remote', installationId: 'remote-box' },
+      action: { kind: 'editor', editorId: 'sublime', filePaths: ['/srv/solus', '/srv/solus-cloud'] },
+    })).toBe(false)
+    expect(open.mock.calls).toHaveLength(3)
+  } finally {
+    open.mockRestore()
+  }
+})

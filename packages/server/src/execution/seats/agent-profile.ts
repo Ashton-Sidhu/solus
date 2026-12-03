@@ -126,8 +126,8 @@ export interface ProfileIntegrationOwner {
 export interface ProfileIntegrations {
   /** The owner's own records on this host, for a read. */
   list(owner: ProfileIntegrationOwner): Integration[]
-  /** The owner's own record with this URL. */
-  findByUrl(owner: ProfileIntegrationOwner, url: string): Integration | null
+  /** The owner's own record with this name (the profile's key, `integration:<slug>`). */
+  findBySlug(owner: ProfileIntegrationOwner, slug: string): Integration | null
   create(owner: ProfileIntegrationOwner, entry: AgentProfileIntegrationEntry): Integration
   update(id: string, entry: AgentProfileIntegrationEntry): void
   remove(id: string): void
@@ -399,12 +399,12 @@ export class AgentProfileManager {
     }
   }
 
-  /** The target's own records whose URL no profile entry names, and that no pull put here. */
+  /** The target's own records that no profile entry names, and that no pull put here. */
   private unnamedRecords(target: AgentProfileTarget, profile: AgentProfile, owned: string[]): AgentProfileIntegrationEntry[] {
-    const named = new Set(Object.values(profile).flatMap((entry) => entry.kind === 'integration' ? [entry.url] : []))
+    const named = new Set(Object.values(profile).flatMap((entry) => entry.kind === 'integration' ? [entry.slug] : []))
     const pulled = new Set(owned)
     return this.deps.integrations.list(this.deps.integrationOwnerFor(target))
-      .filter((integration) => !named.has(integration.url) && !pulled.has(integration.id))
+      .filter((integration) => !named.has(integration.slug) && !pulled.has(integration.id))
       .flatMap((integration) => integrationEntryOf(integration) ?? [])
   }
 
@@ -503,8 +503,9 @@ export class AgentProfileManager {
   }
 
   /**
-   * MCP servers as the target's own records: matched by URL, never by id, so a
-   * record another host made is adopted, not duplicated. From the account, the
+   * MCP servers as the target's own records: matched by name (slug), never by
+   * id or URL, so a record another host made is adopted, not duplicated, and two
+   * servers at one address stay two. From the account, the
    * person's own records are the profile's to manage, so it adopts them too;
    * from a computer's push, a server a host the person owns already had is kept
    * as it is.
@@ -515,7 +516,7 @@ export class AgentProfileManager {
     const ids: string[] = []
     const skipped: AgentProfileSkip[] = []
     for (const entry of entries) {
-      const found = this.deps.integrations.findByUrl(owner, entry.url)
+      const found = this.deps.integrations.findBySlug(owner, entry.slug)
       if (!found) {
         ids.push(this.deps.integrations.create(owner, entry).id)
         continue

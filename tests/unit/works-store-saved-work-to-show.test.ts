@@ -35,7 +35,6 @@ const store = runes.source('works-store', 'packages/workspace-ui/src/contexts/wo
   '@solus/contracts/uuid': file('packages/contracts/src/uuid.ts'),
   '@solus/contracts/work-preview': file('packages/contracts/src/work-preview.ts'),
   '@solus/contracts/solus-api/client': stub('solus-api-client', 'export class WorkspaceRequestError extends Error {}'),
-  './external-comments.store.svelte': stub('external-comments', emptyStore.replace('Store', 'ExternalCommentsStore')),
   './work-history.store.svelte': stub('work-history', emptyStore.replace('Store', 'WorkHistoryStore')),
   './work-reviews.store.svelte': stub('work-reviews', 'export class WorkReviewsStore { loadHost() {} }'),
   './work-live.store.svelte': stub('work-live', emptyStore.replace('Store', 'WorkLiveStore')),

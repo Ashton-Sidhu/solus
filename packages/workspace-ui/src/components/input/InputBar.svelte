@@ -67,7 +67,7 @@
   import { otherSearchFoldersOfRun } from "../../lib/search-folders";
   import { useComposerVoice } from "./lib/composer-voice.svelte";
   import { formatReleaseTime } from "../conversation/lib/queued-prompts";
-  import { otherPerson, steerPlaceholder } from "../presence/lib/actor-name";
+  import { busyPlaceholder, otherPerson } from "../presence/lib/actor-name";
   import { useComposerFocus } from "./lib/composer-focus.svelte";
   import { pendingPlanForPrompt } from "./lib/pending-plan";
   import { permissionForFeedback } from "./lib/pending-permission";
@@ -529,7 +529,8 @@
   const isRateLimited = $derived(sess?.status === "rate_limited");
   const resetsAt = $derived(sess?.rateLimitInfo?.resetsAt);
   const hasQueuedPrompts = $derived((sess?.outboundPrompts.length ?? 0) > 0);
-  // A steer joins the running turn on its author's seat (D3): a teammate's turn is named.
+  // A teammate's turn runs on their login: the reader's message waits for it
+  // instead of steering it (docs/plans/provider-terms-compliance.md decision 3).
   const othersTurn = $derived(sess ? otherPerson(
     presenceStore.sessionRoom(runHost(sess.run), sess.id)?.activeTurn?.author,
     presenceStore.currentUserId(runHost(sess.run)),
@@ -565,7 +566,7 @@
                       ? "Waiting for Claude..."
                       : canSteer
                         ? // Only name the keys where there are keys to name.
-                          steerPlaceholder(othersTurn, hasKeyboard)
+                          busyPlaceholder(othersTurn, hasKeyboard)
                         : "Type to queue a message..."
                     : (idlePlaceholder ?? defaultIdlePlaceholder),
   );
@@ -1001,7 +1002,7 @@
             aria-label={stopsRun
               ? "Stop this run"
               : canSteer
-                ? "Steer the live turn"
+                ? othersTurn ? `Queue after ${othersTurn.displayName}'s turn` : "Steer the live turn"
                 : "Send message"}
             class="group pointer-coarse:tap-area flex size-[1.875rem] shrink-0 items-center justify-center rounded-lg transition-[background-color,box-shadow,transform,filter,opacity] duration-150 enabled:active:scale-[0.96] {stopsRun
               ? 'text-white'
@@ -1015,7 +1016,7 @@
               <span class="flex size-6 items-center justify-center rounded-md bg-(--solus-stop-bg)/85 transition-colors duration-150 group-hover:bg-(--solus-stop-bg)">
                 <StopIcon size={12} fill="currentColor" strokeWidth={0} />
               </span>
-            {:else if canSteer && canSend}
+            {:else if canSteer && canSend && !othersTurn}
               <ArrowBendDownRightIcon size={14} strokeWidth={3} />
             {:else}
               <ArrowUpIcon size={14} strokeWidth={3} />
@@ -1028,7 +1029,7 @@
           ? { label: "Stop this run", shortcut: comboHint("conversation.interrupt") }
           : !canSend
           ? null
-          : canSteer
+          : canSteer && !othersTurn
             ? {
                 label: `Steer this response · Queue next with ${isMac ? "⌥" : "Alt+"}Enter`,
                 shortcut: "Enter",

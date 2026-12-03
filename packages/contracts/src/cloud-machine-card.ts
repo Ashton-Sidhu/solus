@@ -1,4 +1,11 @@
-import { MANAGED_HOST_PACKAGE_PATTERN, MAX_MANAGED_HOST_PACKAGES, MAX_MANAGED_HOST_SETUP_SCRIPT_LENGTH, type ManagedHostCatalog, type ManagedHostLifecycle } from './uplink'
+import {
+  MANAGED_HOST_PACKAGE_PATTERN,
+  MAX_MANAGED_HOST_PACKAGES,
+  MAX_MANAGED_HOST_SETUP_SCRIPT_LENGTH,
+  managedHostIdleTimeoutSchema,
+  type ManagedHostCatalog,
+  type ManagedHostLifecycle,
+} from './uplink'
 
 /**
  * The machine card (plans/035-cloud-machine-tools.md §6). A cloud machine tool shows
@@ -25,6 +32,7 @@ export interface CloudMachineDraft {
   size?: string
   packages?: string[]
   setupScript?: string
+  idleTimeoutMinutes?: number
 }
 
 /** The machine an edit card changes. */
@@ -38,16 +46,17 @@ export interface CloudMachineTarget {
 
 export type CloudMachineAsk =
   | { mode: 'create'; reason: string; organizations: CloudMachineOrganization[]; catalog: ManagedHostCatalog; draft: CloudMachineDraft }
-  | { mode: 'edit'; reason: string; host: CloudMachineTarget; current: { packages: string[]; setupScript: string } }
+  | { mode: 'edit'; reason: string; host: CloudMachineTarget; current: { packages: string[]; setupScript: string; idleTimeoutMinutes?: number } }
   | { mode: 'join'; reason: string; organizations: CloudMachineOrganization[]; address: string }
 
-/** What the card chose. `create` gives each field; `edit` gives packages and the script; `join` gives the organization. */
+/** What the card chose. `create` gives each field; `edit` gives packages, script, and timeout; `join` gives the organization. */
 export interface CloudMachineChoice {
   organizationId?: string
   name?: string
   size?: string
   packages?: string[]
   setupScript?: string
+  idleTimeoutMinutes?: number
 }
 
 export type CloudMachineAnswer = { status: 'chosen'; choice: CloudMachineChoice } | { status: 'declined' }
@@ -56,12 +65,13 @@ export type CloudMachineAnswer = { status: 'chosen'; choice: CloudMachineChoice 
 export function cloudMachineAnswers(answer: CloudMachineAnswer): Record<string, string> {
   if (answer.status === 'declined') return { status: 'declined' }
   const answers: Record<string, string> = { status: 'chosen' }
-  const { organizationId, name, size, packages, setupScript } = answer.choice
+  const { organizationId, name, size, packages, setupScript, idleTimeoutMinutes } = answer.choice
   if (organizationId !== undefined) answers.organizationId = organizationId
   if (name !== undefined) answers.name = name
   if (size !== undefined) answers.size = size
   if (packages !== undefined) answers.packages = packages.join(' ')
   if (setupScript !== undefined) answers.setupScript = setupScript
+  if (idleTimeoutMinutes !== undefined) answers.idleTimeoutMinutes = String(idleTimeoutMinutes)
   return answers
 }
 
@@ -112,6 +122,11 @@ export function readCloudMachineAnswer(ask: CloudMachineAsk, answers: Record<str
     if (answers.setupScript !== undefined) {
       if (answers.setupScript.length > MAX_MANAGED_HOST_SETUP_SCRIPT_LENGTH) return null
       choice.setupScript = answers.setupScript
+    }
+    if (answers.idleTimeoutMinutes !== undefined) {
+      const parsed = managedHostIdleTimeoutSchema.safeParse(Number(answers.idleTimeoutMinutes))
+      if (!parsed.success || answers.idleTimeoutMinutes.trim() === '') return null
+      choice.idleTimeoutMinutes = parsed.data
     }
   }
   return { status: 'chosen', choice }

@@ -4,6 +4,9 @@ import { attachmentRoute } from "./upload-attachment-id";
 import { useRef, useState } from "react";
 import { useKeyboardState } from "react-native-keyboard-controller";
 import { AppText } from "../components/ui/AppText";
+import { Button } from "../components/ui/Button";
+import type { User } from "@solus/contracts/user";
+import { remindLabel, waitingForLabel } from "@solus-mobile/features/conversation/lib/turn-author";
 import { Alert, Pressable, View } from "react-native";
 import { ApprovalCardView } from "../features/threads/PendingApprovalCard";
 import { LinkRequestCard } from "../features/threads/LinkRequestCard";
@@ -83,10 +86,13 @@ export function RequestPanels({
   showPermission = true,
   respondToPermission,
   respondingPermissionId,
+  waitingQuestion,
 }: {
   store: ConversationStore;
   meta: ConversationMeta;
   showPermission?: boolean;
+  /** A question of another person's turn: the reader sees it but cannot answer it. */
+  waitingQuestion?: PendingQuestion;
   respondToPermission?: (requestId: string, optionId: string) => Promise<boolean>;
   respondingPermissionId?: string | null;
 }) {
@@ -94,6 +100,8 @@ export function RequestPanels({
   const permission = showPermission
     ? meta.permissions.find((p) => !p.expired) ?? meta.permissions[0]
     : undefined;
+  const permissionWaitsOn = permission ? store.controller.requestWaitsOn(permission) : null;
+  const questionWaitsOn = waitingQuestion ? store.controller.requestWaitsOn(waitingQuestion) : null;
   const firstAllow =
     permission?.options.find((option) => option.kind?.startsWith("allow"))?.id ??
     permission?.options[0]?.id;
@@ -108,7 +116,9 @@ export function RequestPanels({
           key={permission.questionId}
           title={permission.toolName}
           detail={permission.description ?? undefined}
-          reason={permission.guestTurn ? "Guest turn · Ask mode" : undefined}
+          waiting={permissionWaitsOn ? (
+            <WaitingForAuthor store={store} questionId={permission.questionId} author={permissionWaitsOn} />
+          ) : undefined}
           canRespond={!permission.expired}
           expiredReason={permission.expired ? requestExpiryText(permission.expired) : undefined}
           mayApprove={store.controller.mayApprove}
@@ -126,6 +136,14 @@ export function RequestPanels({
           }))}
         />
       ) : null}
+      {waitingQuestion && questionWaitsOn ? (
+        <WaitingQuestionCard
+          key={waitingQuestion.questionId}
+          store={store}
+          question={waitingQuestion}
+          author={questionWaitsOn}
+        />
+      ) : null}
       {meta.pendingPlan && (
         <PlanCard key={meta.pendingPlan.id} store={store} plan={meta.pendingPlan} />
       )}
@@ -137,6 +155,72 @@ export function RequestPanels({
         />
       ))}
     </>
+  );
+}
+
+/** A question that only the author of its turn can answer: the reader sees what it asks. */
+function WaitingQuestionCard({ store, question, author }: {
+  store: ConversationStore;
+  question: PendingQuestion;
+  author: User;
+}) {
+  return (
+    <View className="gap-2.5 rounded-[20px] border border-border bg-card-alt p-4">
+      {question.questions.map((item, index) => (
+        <View key={index} className="gap-1">
+          {item.header ? (
+            <AppText className="font-t3-bold text-xs uppercase tracking-[1px] text-foreground-muted">
+              {item.header}
+            </AppText>
+          ) : null}
+          <AppText className="font-sans text-sm leading-5 text-foreground">{item.question}</AppText>
+        </View>
+      ))}
+      <WaitingForAuthor store={store} questionId={question.questionId} author={author} />
+    </View>
+  );
+}
+
+/**
+ * Shows that another person must answer a card, because the card is part of
+ * their turn (docs/plans/provider-terms-compliance.md decision 4). The reader
+ * can remind them once.
+ */
+function WaitingForAuthor({ store, questionId, author }: {
+  store: ConversationStore;
+  questionId: string;
+  author: User;
+}) {
+  const mayRemind = useListened(store.meta, () => store.controller.mayDrive);
+  const [phase, setPhase] = useState<"idle" | "sending" | "reminded">("idle");
+  const [error, setError] = useState<string | null>(null);
+  const remind = async () => {
+    setPhase("sending");
+    setError(null);
+    try {
+      const reminded = await store.controller.remindRequest(questionId);
+      setPhase(reminded ? "reminded" : "idle");
+      if (!reminded) setError("This request is no longer open.");
+    } catch (cause) {
+      setPhase("idle");
+      setError(cause instanceof Error ? cause.message : "Could not send the reminder.");
+    }
+  };
+  return (
+    <View className="gap-2">
+      <AppText className="font-sans text-sm text-foreground-secondary">{waitingForLabel(author)}</AppText>
+      {mayRemind ? (
+        <Button
+          label={phase === "reminded" ? "Reminded" : remindLabel(author)}
+          tone="secondary"
+          loading={phase === "sending"}
+          disabled={phase !== "idle"}
+          onPress={() => void remind()}
+          fullWidth
+        />
+      ) : null}
+      {error ? <AppText className="font-sans text-xs text-danger-foreground">{error}</AppText> : null}
+    </View>
   );
 }
 
@@ -166,9 +250,12 @@ export function TranscriptQuestion({ store, question, answers }: {
   answers?: Readonly<Record<string, string>>;
 }) {
   const { responding, submit } = useRequestResponse(store);
-  const mayDrive = useListened(store.meta, () => store.controller.mayApprove);
+  const mayApprove = useListened(store.meta, () => store.controller.mayApprove);
   const mayPrompt = useListened(store.meta, () => store.controller.mayDrive);
   const hasUnsentPrompts = useListened(store.meta, () => store.controller.hasUnsentPrompts);
+  const waitsOn = question.expired ? null : store.controller.requestWaitsOn(question);
+  // Only the author of the card's turn answers it.
+  const mayDrive = mayApprove && !waitsOn;
   return (
     <>
       {question.kind === "secret" && (
@@ -237,6 +324,9 @@ export function TranscriptQuestion({ store, question, answers }: {
           }
         />
       )}
+      {waitsOn ? (
+        <WaitingForAuthor store={store} questionId={question.questionId} author={waitsOn} />
+      ) : null}
     </>
   );
 }

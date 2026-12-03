@@ -26,7 +26,6 @@ function approvalRequest(permission: PendingPermission): Omit<ThreadPendingAppro
     requestKind: "permission",
     appName: permission.toolName,
     ...(permission.description === null ? {} : { detail: permission.description }),
-    ...(permission.guestTurn ? { reason: "Guest turn · Ask mode" } : {}),
     responseCapability: permission.expired ? "not_resumable" : "live",
     supportsFeedback: permission.supportsFeedback === true &&
       permission.options.some((option) => option.kind === "deny"),
@@ -84,7 +83,7 @@ export function useHostApprovalResponses(store: ConversationStore) {
     if (pending.current?.store === store || !store.controller.mayApprove) return false;
     const permission = store.metaSnapshotOf().permissions.find((item) => item.questionId === requestId);
     if (
-      !permission || permission.expired ||
+      !permission || permission.expired || store.controller.requestWaitsOn(permission) ||
       !permission.options.some((option) => option.id === optionId)
     ) return false;
     const response = { store, requestId };

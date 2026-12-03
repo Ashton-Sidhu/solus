@@ -1,5 +1,4 @@
 import { describe, expect, test } from 'bun:test'
-import { createHash } from 'node:crypto'
 import {
   credentialRefSchema,
   deliverySchemaOf,
@@ -7,7 +6,6 @@ import {
   refKeyOf,
   vaultConnectRequestSchema,
   vaultSaveKeyRequestSchema,
-  vaultSeatWriteRequestSchema,
   vaultUploadRequestSchema,
   type CredentialRef,
 } from '@solus/contracts/vault'
@@ -17,37 +15,39 @@ import {
 // two sides, or a delivery that the host's readers cannot parse, loses the credential.
 
 describe('refKeyOf', () => {
-  test('names each ref kind with one canonical string', async () => {
-    expect(await refKeyOf({ kind: 'provider', provider: 'github' })).toBe('provider:github')
-    expect(await refKeyOf({ kind: 'typesafe' })).toBe('typesafe')
-    expect(await refKeyOf({ kind: 'seat', provider: 'claude-code' })).toBe('seat:claude-code')
+  test('names each ref kind with one canonical string', () => {
+    expect(refKeyOf({ kind: 'provider', provider: 'github' })).toBe('provider:github')
+    expect(refKeyOf({ kind: 'typesafe' })).toBe('typesafe')
   })
 
-  test('keys an MCP server by the SHA-256 of its normalized URL, as the cloud has always keyed it', async () => {
-    // The cloud's `serverKeyOf` hashed `new URL(serverUrl).href`; a different hash orphans every stored connection.
-    const href = new URL('HTTPS://MCP.Example.test:443/mcp').href
-    expect(href).toBe('https://mcp.example.test/mcp')
-    const expected = `mcp:${createHash('sha256').update(href).digest('hex')}`
-    expect(await refKeyOf({ kind: 'mcp', serverUrl: 'HTTPS://MCP.Example.test:443/mcp' })).toBe(expected)
-    expect(await refKeyOf({ kind: 'mcp', serverUrl: 'https://mcp.example.test/mcp' })).toBe(expected)
-    expect(await refKeyOf({ kind: 'mcp', serverUrl: 'https://mcp.example.test/other' })).not.toBe(expected)
+  test('keys an MCP server by its name, so two servers at one address keep two accounts', () => {
+    // WHY: a person adds the same server again to sign in with a second account.
+    const url = 'https://mcp.example.test/mcp'
+    expect(refKeyOf({ kind: 'mcp', slug: 'linear', serverUrl: url })).toBe('mcp:linear')
+    expect(refKeyOf({ kind: 'mcp', slug: 'linear-2', serverUrl: url })).toBe('mcp:linear-2')
+    // A new address of the same server keeps its key.
+    expect(refKeyOf({ kind: 'mcp', slug: 'linear', serverUrl: 'https://mcp.example.test/v2' })).toBe('mcp:linear')
   })
 })
 
 describe('credential refs', () => {
-  test('accepts the four kinds and refuses anything else', () => {
+  test('accepts the three kinds and refuses anything else', () => {
     const refs: CredentialRef[] = [
       { kind: 'provider', provider: 'atlassian' },
-      { kind: 'mcp', serverUrl: 'https://mcp.example.test/mcp' },
+      { kind: 'mcp', slug: 'linear', serverUrl: 'https://mcp.example.test/mcp' },
       { kind: 'typesafe' },
-      { kind: 'seat', provider: 'codex' },
     ]
     for (const ref of refs) expect(credentialRefSchema.parse(ref)).toEqual(ref)
     // TypeSafe is its own kind in the cloud, not a provider.
     expect(credentialRefSchema.safeParse({ kind: 'provider', provider: 'typesafe' }).success).toBe(false)
-    expect(credentialRefSchema.safeParse({ kind: 'mcp', serverUrl: 'not a url' }).success).toBe(false)
+    // WHY: a provider subscription login stays on the machine where the person signed in
+    // (docs/plans/provider-terms-compliance.md §3.5); the vault has no ref for one.
+    expect(credentialRefSchema.safeParse({ kind: 'seat', provider: 'codex' }).success).toBe(false)
+    expect(credentialRefSchema.safeParse({ kind: 'mcp', slug: 'a', serverUrl: 'not a url' }).success).toBe(false)
+    // An MCP ref names its server: an address alone is not enough.
+    expect(credentialRefSchema.safeParse({ kind: 'mcp', serverUrl: 'https://a.test/mcp' }).success).toBe(false)
     // The host's integration id is not part of the account's ref.
-    expect(credentialRefSchema.safeParse({ kind: 'mcp', serverUrl: 'https://a.test/mcp', integrationId: 'i' }).success).toBe(false)
+    expect(credentialRefSchema.safeParse({ kind: 'mcp', slug: 'a', serverUrl: 'https://a.test/mcp', integrationId: 'i' }).success).toBe(false)
   })
 })
 
@@ -74,23 +74,20 @@ describe('deliveries', () => {
     expect(deliverySchemaOf({ kind: 'provider', provider: 'google' }).safeParse({ ...google, refreshToken: 'r' }).success).toBe(false)
   })
 
-  test('an MCP, TypeSafe, and seat delivery each have their own shape', () => {
-    expect(deliverySchemaOf({ kind: 'mcp', serverUrl: 'https://a.test/mcp' }).parse({ authorization: 'Bearer t', expiresAt: null, label: null })).toBeTruthy()
+  test('an MCP and a TypeSafe delivery each have their own shape', () => {
+    expect(deliverySchemaOf({ kind: 'mcp', slug: 'a', serverUrl: 'https://a.test/mcp' }).parse({ authorization: 'Bearer t', expiresAt: null, label: null })).toBeTruthy()
     expect(deliverySchemaOf({ kind: 'typesafe' }).parse({ key: 'ts_key' })).toEqual({ key: 'ts_key' })
-    expect(deliverySchemaOf({ kind: 'seat', provider: 'codex' }).parse({ file: '{"tokens":{}}', version: 3 })).toEqual({ file: '{"tokens":{}}', version: 3 })
-    expect(deliverySchemaOf({ kind: 'seat', provider: 'codex' }).safeParse({ file: 'not json', version: 1 }).success).toBe(false)
   })
 })
 
 describe('requests', () => {
-  const mcp = { kind: 'mcp', serverUrl: 'https://mcp.example.test/mcp' } as const
+  const mcp = { kind: 'mcp', slug: 'linear', serverUrl: 'https://mcp.example.test/mcp' } as const
 
   test('an upload carries material that fits its ref', () => {
     expect(vaultUploadRequestSchema.safeParse({ ref: { kind: 'typesafe' }, material: { kind: 'key', key: 'k' }, expectedVersion: null }).success).toBe(true)
     expect(vaultUploadRequestSchema.safeParse({ ref: mcp, material: { kind: 'key', key: 'k', scheme: 'bearer' }, expectedVersion: 2, label: 'Ada' }).success).toBe(true)
-    expect(vaultUploadRequestSchema.safeParse({ ref: { kind: 'seat', provider: 'claude-code' }, material: { kind: 'cli-login', file: '{}' }, expectedVersion: 1 }).success).toBe(true)
-    // A seat takes only a login file; TypeSafe only a key.
-    expect(vaultUploadRequestSchema.safeParse({ ref: { kind: 'seat', provider: 'claude-code' }, material: { kind: 'key', key: 'k' }, expectedVersion: null }).success).toBe(false)
+    // WHY: no host uploads a CLI login file: it stays on the machine.
+    expect(vaultUploadRequestSchema.safeParse({ ref: { kind: 'seat', provider: 'claude-code' }, material: { kind: 'cli-login', file: '{}' }, expectedVersion: 1 }).success).toBe(false)
     expect(vaultUploadRequestSchema.safeParse({ ref: { kind: 'typesafe' }, material: { kind: 'cli-login', file: '{}' }, expectedVersion: null }).success).toBe(false)
     // A provider ref parses, so the route can answer `not_uploadable` rather than `invalid_request`.
     expect(vaultUploadRequestSchema.safeParse({ ref: { kind: 'provider', provider: 'github' }, material: { kind: 'key', key: 'k' }, expectedVersion: null }).success).toBe(true)
@@ -108,11 +105,5 @@ describe('requests', () => {
   test('a connect names a ref, and an MCP server the profile does not name brings its auth', () => {
     expect(vaultConnectRequestSchema.parse({ ref: { kind: 'provider', provider: 'google' } })).toEqual({ ref: { kind: 'provider', provider: 'google' } })
     expect(vaultConnectRequestSchema.safeParse({ ref: mcp, auth: { kind: 'bearer', scheme: 'bearer' } }).success).toBe(true)
-  })
-
-  test('a host worker writes back seat refs only', () => {
-    const write = { userId: 'user_a', organizationId: 'org', ref: { kind: 'seat', provider: 'codex' }, file: '{}', expectedVersion: 4 }
-    expect(vaultSeatWriteRequestSchema.safeParse(write).success).toBe(true)
-    expect(vaultSeatWriteRequestSchema.safeParse({ ...write, ref: { kind: 'typesafe' } }).success).toBe(false)
   })
 })

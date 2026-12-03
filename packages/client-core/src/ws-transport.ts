@@ -21,7 +21,7 @@ import { refreshHostSession } from './host-http'
 import type { DialError } from './host-diagnostics'
 import type { DialOutcome } from './host-supervisor'
 import { type HandshakeCredential, type SocketHandshake } from '@solus/contracts/uplink'
-import { HOST_SOCKET_CLOSE, type EventResume, type RefusedFrame, type RpcResultFrame, type WelcomeFrame } from '@solus/contracts/host-socket'
+import { HOST_SOCKET_CLOSE, type EventResume, type HostStateFrame, type RefusedFrame, type RpcResultFrame, type WelcomeFrame } from '@solus/contracts/host-socket'
 
 /** WebSocket transport shared by the browser client, the Electron renderer,
  *  and the native mobile client. It holds no DOM behavior: the browser
@@ -165,8 +165,10 @@ interface DialTiming {
 
 export type DialAttemptOutcome = 'connected' | 'failed'
 
-/** A socket presents its next access token this long before the current one ends (`authRenew`, `accountPresent`). */
-export const GRANT_RENEWAL_LEAD_MS = 60_000
+/** A socket presents its next access token this long before the current one ends (`authRenew`, `accountPresent`).
+ *  Shorter than the 60 s cache lead in `WebTokenSession`/`OAuthSession` so `acquire()` always fetches a fresh token. */
+export const GRANT_RENEWAL_LEAD_MS = 50_000
+const GRANT_RENEWAL_RETRY_MS = 5_000
 const WAKE_PROBE_TIMEOUT_MS = 5_000
 /** A refresh that does not answer is `unavailable`, never a dial that hangs. */
 const REFRESH_TIMEOUT_MS = 10_000
@@ -340,6 +342,7 @@ export class WsTransport {
   private openSocket(): HostSocket {
     const socket: HostSocket = new HostSocket(this.opts.serverUrl, {
       welcome: (welcome) => { if (this.socket === socket) this.handleWelcome(welcome) },
+      hostState: (state) => { if (this.socket === socket) this.handleHostState(state) },
       refused: (refused) => { if (this.socket === socket) this.handleRefused(refused) },
       closed: (close) => {
         if (this.socket !== socket) return
@@ -498,29 +501,52 @@ export class WsTransport {
    * connection; a socket admitted with a token then ends at its expiry and is dialed
    * again as for any drop.
    */
-  private async presentToken(generation: number, presented: string | null): Promise<void> {
-    const grants = this.sessionToken ? undefined : this.opts.grants
+  private async presentToken(
+    generation: number,
+    presented: string | null,
+    useAuthRenew: boolean,
+    previousEndsAt: number | null = null,
+  ): Promise<void> {
+    const grants = useAuthRenew ? this.opts.grants : undefined
     const accountToken = this.opts.accountToken
     if (!grants && !accountToken) return
     let token = presented
     if (!token) {
       // A source may hand back the token in use until it is near its end: ask for another then.
       token = grants ? await grants.acquire().catch(() => null) : await accountToken!().catch(() => null)
-      if (!token || generation !== this.connectedGeneration) return
+      if (generation !== this.connectedGeneration) return
+      if (!token) {
+        this.retryPresentationBeforeExpiry(generation, useAuthRenew, previousEndsAt)
+        return
+      }
       try {
         await this.invoke(grants ? 'authRenew' : 'accountPresent', [{ accessToken: token }])
       } catch (error) {
         this.logConnection('token presentation refused', { message: error instanceof Error ? error.message : String(error) })
+        this.retryPresentationBeforeExpiry(generation, useAuthRenew, previousEndsAt)
         return
       }
     }
     const endsAt = accessTokenEndsAt(token)
     if (endsAt === null || generation !== this.connectedGeneration) return
+    const delayMs = endsAt - GRANT_RENEWAL_LEAD_MS - Date.now()
+    // If the source returned a token already inside the renewal window, wait before retrying so we never spin at 0 ms.
+    const nextDelayMs = delayMs > 0 ? delayMs : GRANT_RENEWAL_RETRY_MS
     this.cancelPresentation()
     this.presentationTimer = setTimeout(() => {
       this.presentationTimer = null
-      void this.presentToken(generation, null)
-    }, Math.max(0, endsAt - GRANT_RENEWAL_LEAD_MS - Date.now()))
+      void this.presentToken(generation, null, useAuthRenew, endsAt)
+    }, nextDelayMs)
+  }
+
+  private retryPresentationBeforeExpiry(generation: number, useAuthRenew: boolean, endsAt: number | null): void {
+    if (generation !== this.connectedGeneration || endsAt === null) return
+    if (Date.now() + GRANT_RENEWAL_RETRY_MS >= endsAt) return
+    this.cancelPresentation()
+    this.presentationTimer = setTimeout(() => {
+      this.presentationTimer = null
+      void this.presentToken(generation, null, useAuthRenew, endsAt)
+    }, GRANT_RENEWAL_RETRY_MS)
   }
 
   private cancelPresentation(): void {
@@ -557,8 +583,20 @@ export class WsTransport {
     this.opts.onDialOutcome?.({ kind: 'dropped', isRestart })
   }
 
+  /** The host edge answered on a waiting socket while the host boots or updates. */
+  private handleHostState(frame: HostStateFrame): void {
+    if (this.destroyed || this.blocked) return
+    this.opts.onDialOutcome?.({ kind: 'host-waiting', state: frame.state, phase: frame.phase ?? null })
+  }
+
   /** The socket did not open, or closed before the host answered the hello. */
   private handleDialError(close: HostSocketClose): void {
+    const isRestart = close.opened && close.code === HOST_SOCKET_CLOSE.restarting
+    if (isRestart) {
+      this.logConnection('waiting socket signaled ready', { reason: close.reason || String(close.code) })
+      if (!this.destroyed && !this.blocked) this.opts.onDialOutcome?.({ kind: 'dial-failed', isRestart: true })
+      return
+    }
     const message = close.reason || (close.opened ? `socket closed before welcome (${close.code})` : 'websocket error')
     this.dialError = { message, code: null, at: Date.now() }
     this.logConnection('socket connection error', { message, code: null })
@@ -615,7 +653,7 @@ export class WsTransport {
     this.markAccepted()
     const dialed = credential ? await credential : null
     const admittedWith = dialed?.kind === 'present' && dialed.credential?.kind === 'access-token' ? dialed.credential.token : null
-    void this.presentToken(generation, admittedWith)
+    void this.presentToken(generation, admittedWith, admittedWith !== null)
     if (this.authRefreshAttempted) {
       if (this.authRefreshResetTimer) clearTimeout(this.authRefreshResetTimer)
       this.authRefreshResetTimer = setTimeout(() => { this.authRefreshAttempted = false }, 30_000)

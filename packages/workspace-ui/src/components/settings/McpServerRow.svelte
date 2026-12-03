@@ -34,7 +34,6 @@
   import * as Popover from "../ui/popover";
   import * as Tooltip from "../ui/tooltip";
   import IntegrationConnectForm from "./IntegrationConnectForm.svelte";
-  import IntegrationExtraAccounts from "./IntegrationExtraAccounts.svelte";
   import McpServerIcon from "./McpServerIcon.svelte";
   import McpConfirmPopover from "./McpConfirmPopover.svelte";
   import McpFoundFileItems from "./McpFoundFileItems.svelte";
@@ -285,7 +284,6 @@
 
 {#snippet account()}
   <IntegrationConnectForm {serverId} integrationId={integration.id} integrationName={integration.name} />
-  <IntegrationExtraAccounts {serverId} {integration} />
 {/snippet}
 
 {#snippet scopes()}

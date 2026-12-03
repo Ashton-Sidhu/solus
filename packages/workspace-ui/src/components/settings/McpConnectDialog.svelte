@@ -51,7 +51,7 @@
   import type { SetupHandoff } from "@solus/contracts/integrations/setup-handoff";
   import { getWorkspaceContext, hosts } from "../../contexts";
   import { openChatDraft } from "../../contexts/workspace/new-chat";
-  import { connectionStatusText, readyToolsText, urlHost } from "./lib/integration-labels";
+  import { connectionStatusText, defaultServerLabel, readyToolsText, serverSlug, urlHost } from "./lib/integration-labels";
   import { McpConnect, type ConnectRequest } from "./lib/mcp-connect.svelte";
   import { connectTimeline, signInWords } from "./lib/connect-timeline";
   import type { McpCatalog } from "./lib/mcp-catalog.svelte";
@@ -75,6 +75,8 @@
   const connect = new McpConnect(untrack(() => serverId), untrack(() => request), untrack(() => catalog), () => mayRunCommands);
   let open = $state(true);
   let pasted = $state("");
+  /** The words that tell a new server apart, while the first step asks for them. */
+  let nameLabel = $state("");
   let isClosing = false;
   /** The server this dialog connected, kept from the moment it closed until its exit animation ends. */
   let connectedOnClose: string | null = null;
@@ -84,6 +86,11 @@
   let bodyHeight = $state(0);
 
   const hostState = $derived(mcpStore.integrations.states.get(serverId));
+  /** The words when the person gives none, the slug they make, and whether one of the person's servers has it: the host would add a suffix. */
+  const takenSlugs = $derived((hostState?.integrations ?? []).map((each) => each.slug));
+  const defaultLabel = $derived(request.nameBase ? defaultServerLabel(request.nameBase, takenSlugs) : "");
+  const nameSlug = $derived(request.nameBase ? serverSlug(request.nameBase, nameLabel.trim() || defaultLabel) : "");
+  const isNameTaken = $derived(takenSlugs.includes(nameSlug));
   const integration = $derived(connect.integration);
   const connection = $derived(integration ? hostState?.connections.get(integration.id) ?? null : null);
   const flow = $derived(integration ? hostState?.connectFlows.get(integration.id) ?? null : null);
@@ -104,6 +111,8 @@
   const isCli = $derived(connect.method === "cli" || isCliIntegration(integration));
   // The entry is "Atlassian" until the person chose the Rovo MCP server, which has the catalog's name.
   const name = $derived(integration?.name ?? (isCli || step === "method" ? ATLASSIAN_CLI_NAME : connect.target.name));
+  /** The address the server's logo is looked up by, for the dialog's header and the name field's server token. */
+  const iconAddress = $derived(isCli && !request.icon ? ATLASSIAN_LOGO_ADDRESS : integration?.url ?? connect.target.url);
   /** The person signs in to the CLI with an API token, not with a code. */
   let usesApiToken = $state(false);
   const cliSetup = $derived.by(() => {
@@ -370,6 +379,30 @@
   <p class="m-0 text-pretty" data-testid="mcp-command-refusal">{commandForm?.refusal}</p>
 {/snippet}
 
+{#snippet nameStep()}
+  <form id="mcp-name-form" class="flex flex-col gap-2" onsubmit={(event) => { event.preventDefault(); if (!isNameTaken) void connect.confirmName(nameLabel.trim() || defaultLabel); }}>
+    <!-- One field: the server's name is a fixed token at its start, and the person adds the words after it. -->
+    <!-- A label, so a click on the token puts the caret in the field. -->
+    <label class="flex h-9 min-w-0 cursor-text items-center gap-2 rounded-lg border bg-(--solus-form-input-bg) pr-3 pl-1.5 shadow-xs/5 transition-[border-color,box-shadow] duration-150 focus-within:ring-2 motion-reduce:transition-none pointer-coarse:h-11 {isNameTaken
+      ? 'border-(--solus-status-error) focus-within:ring-[color:color-mix(in_srgb,var(--solus-status-error)_25%,transparent)]'
+      : 'border-input focus-within:border-(--solus-accent) focus-within:ring-[color:color-mix(in_srgb,var(--solus-accent)_30%,transparent)]'} {isOffline ? 'opacity-50' : ''}">
+      <span class="flex h-6 max-w-[50%] shrink-0 items-center gap-1.5 overflow-hidden rounded-md bg-muted pr-2 pl-1.5 font-medium text-foreground">
+        <McpServerIcon name={name || "Server"} url={iconAddress} icon={request.icon} serverIcon={integration?.icon}
+          class="size-4 rounded-sm border-0 bg-transparent p-0 text-[10px] shadow-none" />
+        <span class="truncate">{request.nameBase?.name}</span>
+      </span>
+      <Input bare bind:value={nameLabel} aria-label="Words after {request.nameBase?.name}, such as the account" placeholder={defaultLabel || "Work, Personal, …"}
+        autocomplete="off" spellcheck={false} disabled={isOffline} aria-invalid={isNameTaken ? true : undefined} aria-describedby="mcp-name-hint"
+        class="h-full min-w-0 flex-1 text-workspace-chrome" />
+    </label>
+    {#if isNameTaken}
+      <p id="mcp-name-hint" class="text-chrome-dense text-(--solus-status-error)" role="alert">Another server has this name. Give this one a name of its own.</p>
+    {:else}
+      <p id="mcp-name-hint" class="text-chrome-dense text-(--solus-text-secondary)">Its tools start with <code class="font-mono text-foreground">{nameSlug}__</code></p>
+    {/if}
+  </form>
+{/snippet}
+
 {#snippet addressStep()}
   <form id="mcp-address-form" onsubmit={(event) => { event.preventDefault(); void connect.continueWithAddress(); }}>
     <McpAddressFields form={connect.addressForm} callbackUrl={INTEGRATION_OAUTH_LOOPBACK_URL} disabled={isOffline} />
@@ -401,6 +434,9 @@
   {#if step === "method"}
     <Button variant="ghost" size="sm" class="text-muted-foreground pointer-coarse:min-h-11" onclick={close}>Cancel</Button>
     <Button type="submit" form="mcp-method-form" size="sm" class="pointer-coarse:min-h-11" disabled={isOffline}>Continue</Button>
+  {:else if step === "name"}
+    <Button variant="ghost" size="sm" class="text-muted-foreground pointer-coarse:min-h-11" onclick={close}>Cancel</Button>
+    <Button type="submit" form="mcp-name-form" size="sm" class="pointer-coarse:min-h-11" disabled={isOffline || isNameTaken}>Continue</Button>
   {:else if step === "source"}
     <Button variant="ghost" size="sm" class="text-muted-foreground pointer-coarse:min-h-11" onclick={close}>Cancel</Button>
     <Button type="submit" form="mcp-source-form" size="sm" class="pointer-coarse:min-h-11" disabled={isOffline || connect.sourceKind === "empty"}>Continue</Button>
@@ -481,7 +517,7 @@
           <div class="flex flex-col gap-1 pr-8">
             {#if !request.addsServer}
               <span class="mb-3">
-                <McpServerIcon name={name || "Server"} url={isCli && !request.icon ? ATLASSIAN_LOGO_ADDRESS : integration?.url ?? connect.target.url} icon={request.icon} serverIcon={integration?.icon} />
+                <McpServerIcon name={name || "Server"} url={iconAddress} icon={request.icon} serverIcon={integration?.icon} />
               </span>
             {/if}
             <Dialog.Title class="font-medium text-foreground">{title}</Dialog.Title>
@@ -505,6 +541,7 @@
                     {#if item.key === "server"}
                       {#if step === "method"}
                         <AtlassianMethodStep formId="mcp-method-form" {hostLabel} disabled={isOffline} onChoose={(method) => void connect.chooseMethod(method)} />
+                      {:else if step === "name"}{@render nameStep()}
                       {:else if step === "address"}{@render addressStep()}{:else}{@render sourceStep()}{/if}
                     {:else if isCli && item.key !== "tools"}
                       {#if integration}

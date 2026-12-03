@@ -4,6 +4,7 @@ import type { HistoryFindRequest, SessionHistoryPage, WireSessionLoadMessage } f
 import type { SessionTurnDiff } from '@solus/contracts/session-repositories'
 import { isSolusApiId, solusApiId } from '@solus/contracts/uplink'
 import type { SessionCloudHead, SessionHostTurns } from '@solus/client-core/session-heads'
+import { hostCatalog } from '@solus/client-core/host-catalog'
 import { serverConnections } from '@solus/client-core/server-connections'
 import { INITIAL_HISTORY_TURNS, sameHistoryPage, sessionHistoryReader } from '@solus/client-core/session-history-page'
 import {
@@ -17,7 +18,6 @@ import {
 import { readsSessionsFromSolusApi } from '@solus/client-core/session-home'
 import { LOCAL_ORGANIZATION_ID } from '../../lib/organization-filter'
 import { hasSessionStarted } from '../../lib/sessionUtils'
-import { hostSettingsStore } from '../app/host-settings.store.svelte'
 import { serversStore } from '../connections/servers.store.svelte'
 import { recordHomeOf, RUNNER_NOT_HERE_READ_ONLY_REASON } from './machine-references'
 import { sessionListStore } from './session-list.store.svelte'
@@ -83,8 +83,8 @@ export interface CloudTranscriptDeps {
   /** Where the session last ran, to decide whether an online run host holds it. */
   cloudHeadFor(sessionId: string): SessionCloudHead | null
   hostTurnsFor(sessionId: string): SessionHostTurns
-  /** The cloud sync setting of the run host, when this client read it and it decides whether the mirror has the session. */
-  isCloudSyncOn(session: Session, runServerId: string): boolean | undefined
+  /** Whether the control plane keeps session copies, when this client knows it and it decides whether the mirror has the session. */
+  isCloudSyncOn(session: Session): boolean | undefined
   /** False when the organization of the session keeps its sessions on their hosts: Solus Cloud has no copy of it, and the Solus API is not asked. */
   savesSessionsToCloud(session: Pick<Session, 'organizationId'>): boolean
   readPage(apiServerId: string, request: { sessionId: string; provider: AgentId; before?: string; find?: HistoryFindRequest; replyLayout?: boolean }): Promise<SessionHistoryPage>
@@ -173,8 +173,8 @@ export class CloudTranscriptStore {
     return {
       view: sessionCloudReadView({
         source, read: copy ?? null, messageCount: session.messages.length, isTurnLive: hasLiveRows,
-        // Only the setting of the machine the tab is on, while it is away, says why the mirror has no row.
-        isCloudSyncOn: isRunHostAway ? this.deps.isCloudSyncOn(session, runServerId) : undefined,
+        // While the machine the tab is on is away, the control plane's config says why the mirror has no row.
+        isCloudSyncOn: isRunHostAway ? this.deps.isCloudSyncOn(session) : undefined,
       }),
       shouldRead: source === 'cloud' && !copy,
     }
@@ -306,8 +306,8 @@ export function workspaceCloudTranscriptDeps(workspace: WorkspaceContext): Cloud
     ),
     cloudHeadFor: (sessionId) => sessionListStore.cloud.headFor(sessionId),
     hostTurnsFor: (sessionId) => sessionListStore.hostTurnsFor(sessionId),
-    // The mirror holds an organization session whatever this setting says.
-    isCloudSyncOn: (session, runServerId) => recordHomeOf(session) ? undefined : hostSettingsStore.states.get(runServerId)?.sessionCloudSync,
+    // The organization's own answer (`savesSessionsToCloud`) covers an organization session.
+    isCloudSyncOn: (session) => recordHomeOf(session) ? undefined : hostCatalog.cloudKeepsSessions(),
     savesSessionsToCloud: (session) => {
       const { organizationId } = session
       return !organizationId || organizationId === LOCAL_ORGANIZATION_ID || readsSessionsFromSolusApi(organizationId, serversStore)

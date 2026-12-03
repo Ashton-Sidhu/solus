@@ -1,14 +1,14 @@
 import { SvelteMap } from 'svelte/reactivity'
 import { hostKey } from '@solus/client-core/host-key'
-import type { HostApi } from '@solus/client-core/host-api'
 import type { IpcContext } from '@solus/contracts/types'
 import { assetUrlCache } from '../../artifact/lib/asset-url'
+import { assetSignerFor, type AssetSigningApi } from '../../../lib/host-asset-signer'
 
 export interface HostImageRequest {
   hostPath: string
   serverId: string
   origin: string
-  api: Pick<HostApi, 'assetCreateUrl'>
+  api: AssetSigningApi
   ctx?: IpcContext
 }
 
@@ -33,14 +33,14 @@ class HostImageSources {
     const key = hostKey(request.serverId, request.hostPath)
     if (this.states.has(key)) return
     this.states.set(key, { status: 'pending' })
-    void assetUrlCache
-      .resolve({
+    void assetSignerFor(request.serverId, request.api)
+      .then((api) => assetUrlCache.resolve({
         serverId: request.serverId,
         path: request.hostPath,
         origin: request.origin,
-        api: request.api,
+        api,
         ctx: request.ctx,
-      })
+      }))
       .then((url) => this.states.set(key, { status: 'ready', url }))
       // The host may have dropped the file, or be too old to serve it. The
       // bubble states that rather than holding an empty frame forever.

@@ -20,6 +20,7 @@
   import { requestInputFocus } from "../../lib/inputFocus";
   import { toasts } from "../../lib/toasts";
   import { runHost } from "../../contexts/workspace/run-location";
+  import { canDriveSession } from "../../contexts/sharing/resource-roles";
 
   interface Props {
     active: boolean;
@@ -52,6 +53,10 @@
      *  stays, so the bar keeps its shape, but every control in it is inert:
      *  the host would refuse a model, mode, or attachment change anyway. */
     readOnly?: boolean;
+    /** The reader may only suggest (docs/plans/custom-roles.md §7): the run
+     *  controls are inert, but files can go with the suggestion when the link
+     *  allows `drive.attach`. */
+    suggestsOnly?: boolean;
   }
   let {
     active,
@@ -68,6 +73,7 @@
     trailingActions,
     chatSourceId = null,
     readOnly = false,
+    suggestsOnly = false,
   }: Props = $props();
 
   const session = getWorkspaceContext();
@@ -89,14 +95,19 @@
       hostPolicy.isClientMachine(serverId) && hostCapabilities?.desktopHandlers === true &&
       hosts.get(serverId).me.may("host.local.window"),
   );
-  const canAttachFiles = $derived(hostCapabilities?.attachUpload === true);
+  const mayAttach = $derived(canDriveSession(serverId, sess?.id, "drive.attach"));
+  const canAttachFiles = $derived(hostCapabilities?.attachUpload === true && mayAttach);
   const attachNote = $derived(
     hostCapabilities === undefined
       ? "Checking file attachment support…"
       : canAttachFiles
         ? null
-        : unsupportedOnHost("File attachments", hostLabel),
+        : !mayAttach
+          ? "The link does not allow files."
+          : unsupportedOnHost("File attachments", hostLabel),
   );
+  /** A reader who only suggests changes nothing about the run. */
+  const runLocked = $derived(readOnly || suggestsOnly);
   const chatRun = $derived(chatSourceId ? (run ?? sess?.run ?? null) : null);
 
   // A chat's Run on list opens from the + menu, when there is a host to choose.
@@ -193,18 +204,20 @@
 >
   <ComposerAddMenu
     {onAttachFile}
-    onAttachFolder={canPickFolder ? attachFolder : null}
-    {onScreenshot}
-    onAddProject={chatSourceId && (hosts.get(chatHostId)?.me.may("host.projects.read") ?? true) ? addProject : null}
-    onRunOn={chatOffersHosts ? openRunOn : null}
+    onAttachFolder={canPickFolder && !suggestsOnly ? attachFolder : null}
+    onScreenshot={suggestsOnly ? null : onScreenshot}
+    onAddProject={chatSourceId && !suggestsOnly && (hosts.get(chatHostId)?.me.may("host.projects.read") ?? true) ? addProject : null}
+    onRunOn={chatOffersHosts && !suggestsOnly ? openRunOn : null}
     runOnLabel={chatHostLabel}
     {isPrimary}
-    disabled={isRunning}
+    disabled={suggestsOnly ? !canAttachFiles : isRunning}
     attachDisabled={!canAttachFiles}
     {attachNote}
   />
   <div class="h-4 w-px shrink-0 bg-(--solus-container-border)" aria-hidden="true"></div>
-  <SessionChip {tabId} {draftId} {isPrimary} {run} {onRun} allowPermissionMode bind:selection returnFocusOnClose class="border-0" />
+  <div class="flex min-w-0 items-center {runLocked && !readOnly ? 'opacity-50' : ''}" inert={runLocked}>
+    <SessionChip {tabId} {draftId} {isPrimary} {run} {onRun} allowPermissionMode bind:selection returnFocusOnClose class="border-0" />
+  </div>
   {#if chatSourceId && chatRun && chatOffersHosts && onRun}
     <!-- No button of its own: the chat's + menu opens this list above itself. -->
     <RunOnPicker
@@ -221,7 +234,7 @@
        keeps `trailingActions` — connection retry and push bell — reachable at
        every width. `ml-auto` is inert once a row overflows,
        which is why the ladder acts before the row can overflow, not after. -->
-  <div class="ml-auto flex min-w-0 items-center">
+  <div class="ml-auto flex min-w-0 items-center" inert={suggestsOnly}>
     <StatusBarControls
       {active}
       {showDestination}

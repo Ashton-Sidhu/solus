@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Input } from "../ui/input";
   import { PLAIN_MEMBER_LINKS_NOTE } from "./lib/worktree-repositories";
+  import MarkdownAlert from "../ui/MarkdownAlert.svelte";
 
   /** The base branch of a new worktree for a working folder that is not a
    *  repository. Such a folder has no branch list, so the person names the
@@ -52,7 +53,6 @@
       A new worktree must have a base branch. With no base branch, the session starts in this folder.
     </p>
   {/if}
-  <p class="m-0 text-pretty text-xs leading-snug text-(--solus-text-tertiary)">
-    {PLAIN_MEMBER_LINKS_NOTE}
-  </p>
+  {#snippet plainFolderNote()}<p class="m-0 text-pretty">{PLAIN_MEMBER_LINKS_NOTE}</p>{/snippet}
+  <div class="text-xs"><MarkdownAlert alertType="note" content={plainFolderNote} /></div>
 </div>

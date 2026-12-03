@@ -29,7 +29,7 @@ test('a client joining a launch before the provider starts receives its prompt f
   // turn out (docs/plans/running-turn-open.md), so the replay is the prompt's only source.
   const runtime = new SessionRuntime(new Map())
   runtime.launcher.pendingSetupControllers.set('launching', new AbortController())
-  runtime.publish('launching', { type: 'user_message', text: 'Run the diagnosis' }, { except: 'sender' })
+  runtime.publish('launching', { type: 'user_message', text: 'Run the diagnosis' })
   const received: NormalizedEvent[] = []
   runtime.on('event', (_sessionId, event, to) => { if (to?.only === 'joining-client') received.push(event) })
   try {

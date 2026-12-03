@@ -95,12 +95,6 @@ describe('a tool call is decided as the RPC call for the same action', () => {
     expect(await may(member, 'update_work', { work_id: 'w1' })).toBe(true)
   })
 
-  test('publishing and pulling a work need edit on it', async () => {
-    roles.set('work:w2', 'viewer')
-    expect(await may(member, 'publish_work', { work_id: 'w2' })).not.toBe(true)
-    expect(await may(member, 'pull_work_upstream', { work_id: 'w2' })).not.toBe(true)
-  })
-
   test('replying to and resolving a comment need comment on its work or plan', async () => {
     roles.set('work:w3', 'viewer')
     expect(await may(member, 'reply_comment', { target_id: 'w3', comment_id: 'c' })).not.toBe(true)

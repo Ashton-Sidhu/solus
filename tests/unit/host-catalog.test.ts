@@ -63,6 +63,22 @@ test('a change notification needs a newer read than the one already in flight', 
   expect(ids(catalog)).toEqual(['b'])
 })
 
+test('the catalog says whether the control plane keeps session copies, as the directory last said', async () => {
+  // WHY: with SESSION_CLOUD_SYNC=false no host sends a conversation, so a client must say
+  // "no copy" for a session whose host is away instead of waiting for a copy that never comes.
+  // Before the directory answers, or with no account, the client does not know.
+  const directory = fakeDirectory()
+  const catalog = catalogOf({ credentials: memoryCredentials([]), directory })
+  expect(catalog.cloudKeepsSessions()).toBeUndefined()
+  directory.state.answer = { directoryUrl: 'https://app.solus.test', hosts: [], workspaces: [], sessionCloudSync: false }
+  await catalog.refreshDirectory()
+  expect(catalog.cloudKeepsSessions()).toBe(false)
+  // An older control plane does not say, and it keeps them.
+  directory.state.answer = { directoryUrl: 'https://app.solus.test', hosts: [], workspaces: [] }
+  await catalog.refreshDirectory()
+  expect(catalog.cloudKeepsSessions()).toBe(true)
+})
+
 describe('saved host names', () => {
   test('a rename changes only the saved label, including after a reconnect writes the listing', async () => {
     const journal: Journal = []
@@ -141,7 +157,7 @@ describe('saved host names', () => {
     expect(catalog.find('a')?.label).toBe('On this device')
   })
 
-  test('organization cloud names come from the account directory and only personal list entries can be renamed', async () => {
+  test('organization cloud machines can be renamed through the account directory like personal machines', async () => {
     const directory = fakeDirectory()
     const cloud = directoryHostFor('cloud', { kind: 'cloud', hasManagedCompute: true })
     directory.answer([cloud, directoryHostFor('directory-only')])
@@ -151,14 +167,22 @@ describe('saved host names', () => {
     catalog.addPageHost(pairedHost('page'))
 
     expect(catalog.canRename('personal')).toBe(true)
-    for (const id of ['cloud', 'directory-only', 'page']) {
+    expect(catalog.canRename('cloud')).toBe(true)
+    for (const id of ['directory-only', 'page']) {
       expect(catalog.canRename(id)).toBe(false)
       await expect(catalog.rename(id, 'Another name')).rejects.toThrow()
     }
+    await catalog.rename('cloud', '  Cedar Harbor  ')
+    expect(directory.state.renamed).toEqual([{ hostId: 'cloud-cloud', label: 'Cedar Harbor' }])
+    expect(catalog.find('cloud')).toMatchObject({ id: 'cloud', label: 'Cedar Harbor' })
+
+    directory.state.signedOut = true
+    expect(catalog.canRename('cloud')).toBe(false)
+    await expect(catalog.rename('cloud', 'Blocked')).rejects.toThrow()
+
+    directory.state.signedOut = false
+    await expect(catalog.rename('cloud', 'x'.repeat(121))).rejects.toThrow()
     expect(cloudHostSettingsUrl(catalog.find('cloud')?.uplink)).toBe('https://app.solus.test/hosts/cloud-cloud?tab=settings')
-    directory.answer([{ ...cloud, label: 'Account name' }])
-    await catalog.refreshDirectory()
-    expect(catalog.find('cloud')).toMatchObject({ id: 'cloud', label: 'Account name' })
   })
 })
 

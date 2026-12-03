@@ -18,7 +18,7 @@ import type { CliCredential } from './cli-home'
  */
 
 /** One place in the vault for a person: the connection is theirs on this host, whatever record names the server. */
-const VAULT_REF: McpCredentialRef = { kind: 'mcp', integrationId: ATLASSIAN_CLI_SERVER_ID, serverUrl: ATLASSIAN_CLI_SERVER_ADDRESS }
+const VAULT_REF: McpCredentialRef = { kind: 'mcp', integrationId: ATLASSIAN_CLI_SERVER_ID, slug: ATLASSIAN_CLI_SERVER_ID, serverUrl: ATLASSIAN_CLI_SERVER_ADDRESS }
 
 /** The name of the value that holds all of the record that is not a secret. */
 const FACTS = 'SOLUS_CLI_CONNECTION'

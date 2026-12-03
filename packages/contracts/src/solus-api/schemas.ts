@@ -108,7 +108,7 @@ export const workspaceWorkSummarySchema = z.strictObject({
   sessionIds: z.array(workspaceIdSchema).max(200),
   projectId: workspaceIdSchema.nullable(),
   pinned: z.boolean(),
-  /** False for a work whose content is owned upstream; PATCH answers READ_ONLY_RESOURCE. */
+  /** Older hosts can report false for a work linked to a document provider. */
   editable: z.boolean(),
   cwd: z.string().max(4096),
   agentProvider: agentIdSchema,

@@ -82,6 +82,11 @@ export const notificationFactsSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('session.unshared') }),
   /** An app of the reader emitted a signal whose `notify` action is on. */
   z.object({ kind: z.literal('app.signal'), signal: z.string().min(1).max(64) }),
+  /**
+   * A teammate waits on a card in the reader's turn that only the reader can
+   * answer: it runs on their login (docs/plans/provider-terms-compliance.md decision 4).
+   */
+  z.object({ kind: z.literal('session.answer_requested'), request: z.enum(['permission', 'question']) }),
 ])
 export type NotificationFacts = z.infer<typeof notificationFactsSchema>
 export type NotificationKind = NotificationFacts['kind']
@@ -89,12 +94,13 @@ export type NotificationKind = NotificationFacts['kind']
 export const NOTIFICATION_KINDS = [
   'work.review_requested', 'work.review_decided', 'issue.assigned', 'pr.assigned', 'pr.review_requested',
   'automation.finished', 'review_job.finished', 'mention', 'session.shared', 'session.unshared', 'app.signal',
+  'session.answer_requested',
 ] as const satisfies readonly NotificationKind[]
 
 /** Kinds a person causes for someone else: their own action never alerts them. */
 export const OTHER_PERSON_KINDS: ReadonlySet<NotificationKind> = new Set([
   'work.review_requested', 'work.review_decided', 'issue.assigned', 'pr.assigned', 'pr.review_requested', 'mention',
-  'session.shared', 'session.unshared',
+  'session.shared', 'session.unshared', 'session.answer_requested',
 ])
 
 export const notificationSummarySchema = z.object({

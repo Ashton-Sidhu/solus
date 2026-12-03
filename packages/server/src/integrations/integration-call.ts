@@ -1,7 +1,6 @@
-import { z } from 'zod'
 import type { CallToolRequest, ElicitRequest, ElicitResult } from '@modelcontextprotocol/client'
 import type { Context } from '@opentelemetry/api'
-import { ACCOUNT_INPUT, type Integration, type IntegrationConnection } from '@solus/contracts/integration-types'
+import type { Integration } from '@solus/contracts/integration-types'
 import type { AgentToolContext, AgentToolResult } from '../execution/agents/tools/agent-tool'
 import { mcpElicitResult, mcpElicitationResponse, normalizeMcpElicitationRequest } from '../execution/agents/codex/codex-permissions'
 import { answerToolQuestionWith } from '../execution/sessions/input-requests'
@@ -11,9 +10,9 @@ import type { ActiveCall, ToolArguments } from './upstream-session'
 
 /**
  * The parts of one `tools/call` that do not need the gateway's sessions
- * (docs/plans/mcp-first-class.md §5, §13, §13.3): the request with its trace
- * context, the call's span, the account a call names, and the question a
- * server asks during the call. `IntegrationGateway.callAs` runs the call.
+ * (docs/plans/mcp-first-class.md §5, §13): the request with its trace
+ * context, the call's span, and the question a server asks during the call.
+ * `IntegrationGateway.callAs` runs the call.
  */
 
 /** Where a turn's span hangs: `SessionEmitter.turnContextOf`. */
@@ -56,25 +55,6 @@ export function callRequest(tool: string, input: ToolArguments, trace: { tracepa
 export function callSpanStatus(ended: AgentToolResult | null, context: AgentToolContext): SpanStatus {
   if (ended) return ended.ok ? 'ok' : 'error'
   return context.abortSignal.aborted ? 'interrupted' : 'error'
-}
-
-/** What a person calls an account: the identity its server reported, else its id. */
-export function accountLabel(connection: Pick<IntegrationConnection, 'label' | 'accountId'>): string {
-  return connection.label ?? connection.accountId
-}
-
-/** The account Solus's input names, and the arguments the server takes. */
-interface AccountCall {
-  /** The account label or id the call named, or null. */
-  account: string | null
-  args: ToolArguments
-}
-
-export function splitAccount(input: ToolArguments): AccountCall {
-  if (!input || !Object.hasOwn(input, ACCOUNT_INPUT)) return { account: null, args: input }
-  const { [ACCOUNT_INPUT]: account, ...args } = input
-  const named = z.string().min(1).safeParse(account)
-  return { account: named.success ? named.data : null, args }
 }
 
 type ElicitationAnswers = Parameters<typeof mcpElicitationResponse>[1]

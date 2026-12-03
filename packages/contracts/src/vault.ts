@@ -37,11 +37,6 @@ export const vaultSignInMessageSchema = z.object({
   result: z.enum(['connected', 'cancelled', 'expired', 'other-account', 'failed']),
 })
 export type VaultSignInMessage = z.infer<typeof vaultSignInMessageSchema>
-/**
- * The host worker's route (the hosts token): seat refs only. `GET ?organizationId=`
- * lists an organization's seats; `PUT` writes one member's back.
- */
-export const VAULT_SEATS_PATH = '/v1/vault/seats'
 
 // ── Credential refs ─────────────────────────────────────────────────────────
 
@@ -49,54 +44,48 @@ export const vaultOAuthProviderSchema = z.enum(['github', 'google', 'atlassian']
 export type VaultOAuthProvider = z.infer<typeof vaultOAuthProviderSchema>
 export const vaultProviderSchema = z.enum(['github', 'google', 'atlassian', 'linear'])
 export type VaultProvider = z.infer<typeof vaultProviderSchema>
-export const seatProviderSchema = z.enum(['claude-code', 'codex', 'antigravity'])
-export type SeatProvider = z.infer<typeof seatProviderSchema>
 
 export const providerRefSchema = z.object({ kind: z.literal('provider'), provider: vaultProviderSchema }).strict()
 export const mcpRefSchema = z.object({
   kind: z.literal('mcp'),
-  /** The server's address as the person's profile names it. */
+  /**
+   * The server's name as the person's profile names it (`integration:<slug>`): the key.
+   * One person can add the same address two times, each with its own account.
+   */
+  slug: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/),
+  /** The server's address, for the sign-in and the refresh. */
   serverUrl: z.string().min(1).max(2048).refine((value) => URL.canParse(value), 'not_a_url'),
 }).strict()
 export const linearRefSchema = z.object({ kind: z.literal('provider'), provider: z.literal('linear') }).strict()
 export type LinearRef = z.infer<typeof linearRefSchema>
 export const typesafeRefSchema = z.object({ kind: z.literal('typesafe') }).strict()
-export const seatRefSchema = z.object({ kind: z.literal('seat'), provider: seatProviderSchema }).strict()
 
 /** What a credential is for: the same ref on the host and in the cloud. */
-export const credentialRefSchema = z.discriminatedUnion('kind', [providerRefSchema, mcpRefSchema, typesafeRefSchema, seatRefSchema])
+export const credentialRefSchema = z.discriminatedUnion('kind', [providerRefSchema, mcpRefSchema, typesafeRefSchema])
 export type CredentialRef = z.infer<typeof credentialRefSchema>
 export type ProviderRef = z.infer<typeof providerRefSchema>
 export type McpRef = z.infer<typeof mcpRefSchema>
 export type TypesafeRef = z.infer<typeof typesafeRefSchema>
-export type SeatRef = z.infer<typeof seatRefSchema>
-
-async function sha256Hex(value: string): Promise<string> {
-  const digest = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))
-  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
-}
 
 /**
  * The canonical string of a ref, the cloud table's key: `provider:github`,
- * `mcp:<sha256 hex of new URL(serverUrl).href>`, `typesafe`, `seat:claude-code`.
- * A rename of an MCP entry keeps its key; a different address is another server.
+ * `mcp:<slug>`, `typesafe`. An MCP credential belongs to
+ * one named server, so two servers at one address keep two accounts.
  */
-export async function refKeyOf(ref: CredentialRef): Promise<string> {
+export function refKeyOf(ref: CredentialRef): string {
   switch (ref.kind) {
     case 'provider':
       return `provider:${ref.provider}`
     case 'mcp':
-      return `mcp:${await sha256Hex(new URL(ref.serverUrl).href)}`
+      return `mcp:${ref.slug}`
     case 'typesafe':
       return 'typesafe'
-    case 'seat':
-      return `seat:${ref.provider}`
   }
 }
 
 // ── Material: what the cloud keeps, sealed ──────────────────────────────────
 
-export const vaultMaterialKindSchema = z.enum(['oauth', 'key', 'cli-login'])
+export const vaultMaterialKindSchema = z.enum(['oauth', 'key'])
 export type VaultMaterialKind = z.infer<typeof vaultMaterialKindSchema>
 
 const atlassianSiteSchema = z.object({ id: z.string(), url: z.string().url(), name: z.string(), scopes: z.array(z.string()) })
@@ -137,40 +126,6 @@ export const keyMaterialSchema = z.object({
 }).strict()
 export type KeyMaterial = z.infer<typeof keyMaterialSchema>
 
-/** `.credentials.json` and `auth.json` are small JSON objects; anything else is not a login. */
-const MAX_CLI_LOGIN_BYTES = 64 * 1024
-export const cliLoginFileSchema = z.string().max(MAX_CLI_LOGIN_BYTES).refine((text) => {
-  try {
-    return z.looseObject({}).safeParse(JSON.parse(text)).success
-  } catch {
-    return false
-  }
-}, 'not_a_login_file')
-
-/**
- * The files of an Antigravity Google sign-in, relative to the seat's profile
- * (`GEMINI_HOME`; docs/plans/antigravity-provider.md §7): Solus's record of the
- * sign-in, and where agy keeps it (on Linux `config/config.json` and the auth state;
- * elsewhere the token file).
- */
-export const ANTIGRAVITY_LOGIN_PATHS = [
-  'solus-sign-in.json',
-  'config/config.json',
-  'antigravity-acp/cache/acp-auth-state.json',
-  'antigravity-acp/acp_token.json',
-] as const
-export type AntigravityLoginPath = (typeof ANTIGRAVITY_LOGIN_PATHS)[number]
-
-/** An Antigravity seat's login file: agy keeps a sign-in in several files, so the vault keeps them together. */
-export const antigravityLoginBundleSchema = z.object({
-  files: z.array(z.object({ path: z.enum(ANTIGRAVITY_LOGIN_PATHS), content: z.string() }).strict()).min(1),
-}).strict()
-export type AntigravityLoginBundle = z.infer<typeof antigravityLoginBundleSchema>
-
-/** A CLI's whole login file, as the Claude Code or Codex CLI wrote it, or an Antigravity bundle. */
-export const cliLoginMaterialSchema = z.object({ kind: z.literal('cli-login'), file: cliLoginFileSchema }).strict()
-export type CliLoginMaterial = z.infer<typeof cliLoginMaterialSchema>
-
 /** Atlassian's fallback: an API token the person pasted on the website, checked
  *  with Atlassian before it was sealed, with the site it reaches. */
 export const atlassianKeyMaterialSchema = z.object({
@@ -180,7 +135,7 @@ export const atlassianKeyMaterialSchema = z.object({
 export type AtlassianKeyMaterial = z.infer<typeof atlassianKeyMaterialSchema>
 
 /** What an executor may upload: never a provider token (§2.2). */
-export const uploadMaterialSchema = z.union([mcpOAuthMaterialSchema, keyMaterialSchema, cliLoginMaterialSchema])
+export const uploadMaterialSchema = z.union([mcpOAuthMaterialSchema, keyMaterialSchema])
 export type UploadMaterial = z.infer<typeof uploadMaterialSchema>
 
 /** The material kinds each ref takes (§2.2). */
@@ -192,8 +147,6 @@ export function materialKindsOf(ref: CredentialRef): readonly VaultMaterialKind[
       return ['oauth', 'key']
     case 'typesafe':
       return ['key']
-    case 'seat':
-      return ['cli-login']
   }
 }
 
@@ -226,7 +179,6 @@ export const mcpDeliverySchema = z.object({ authorization: z.string().min(1), ex
 export const linearDeliverySchema = z.object({ key: z.string().min(1) })
 export type LinearDelivery = z.infer<typeof linearDeliverySchema>
 export const typesafeDeliverySchema = z.object({ key: z.string().min(1) })
-export const seatDeliverySchema = z.object({ file: cliLoginFileSchema, version: z.number().int().positive() })
 
 export type GithubDelivery = z.infer<typeof githubDeliverySchema>
 export type GoogleDelivery = z.infer<typeof googleDeliverySchema>
@@ -234,7 +186,6 @@ export type AtlassianDelivery = z.infer<typeof atlassianDeliverySchema>
 export type AtlassianTokenDelivery = z.infer<typeof atlassianTokenDeliverySchema>
 export type McpDelivery = z.infer<typeof mcpDeliverySchema>
 export type TypesafeDelivery = z.infer<typeof typesafeDeliverySchema>
-export type SeatDelivery = z.infer<typeof seatDeliverySchema>
 export type ProviderDelivery = GithubDelivery | GoogleDelivery | AtlassianDelivery | AtlassianTokenDelivery | LinearDelivery
 
 /** `POST /v1/vault`'s answer: its shape is the ref's (`deliverySchemaOf`). */
@@ -244,7 +195,6 @@ export const vaultDeliverySchema = z.union([
   googleDeliverySchema,
   githubDeliverySchema,
   mcpDeliverySchema,
-  seatDeliverySchema,
   typesafeDeliverySchema,
 ])
 export type VaultDelivery = z.infer<typeof vaultDeliverySchema>
@@ -258,8 +208,6 @@ export function deliverySchemaOf(ref: CredentialRef): z.ZodType<VaultDelivery> {
       return mcpDeliverySchema
     case 'typesafe':
       return typesafeDeliverySchema
-    case 'seat':
-      return seatDeliverySchema
   }
 }
 
@@ -300,7 +248,7 @@ export type VaultCredentialStatus = z.infer<typeof vaultCredentialStatusSchema>
 export const vaultConnectionSchema = z.object({
   ref: credentialRefSchema,
   material: vaultMaterialKindSchema,
-  /** `needs-sign-in`: the cloud's refresh was refused, or a CLI's login was signed out. */
+  /** `needs-sign-in`: the cloud's refresh was refused. */
   status: vaultCredentialStatusSchema,
   /** The account name the provider or server reported. */
   label: z.string().nullable(),
@@ -343,56 +291,6 @@ export type VaultSaveKeyRequest = z.infer<typeof vaultSaveKeyRequestSchema>
 export const vaultDisconnectRequestSchema = z.object({ ref: credentialRefSchema }).strict()
 export type VaultDisconnectRequest = z.infer<typeof vaultDisconnectRequestSchema>
 
-/**
- * The person signs in one agent seat in their login sandbox (Solus Cloud plan
- * cloud-agent-seats §3.2), from the website or a Solus client: a cookie or their own
- * token. `POST <path>/<provider>` starts it; `POST <path>/<provider>/code` sends the
- * code the provider's page showed; `GET <path>/<provider>` waits up to about 20 seconds
- * for the sign-in to end and answers its state. `connected` comes after the login is
- * in the vault, so a client shows the seat connected at once.
- */
-export const VAULT_SEAT_SIGN_IN_PATH = '/v1/vault/seats/sign-in'
-
-/** Where to sign in: a device code to enter there, or a code to bring back. */
-export const seatSignInStartSchema = z.object({
-  verificationUrl: z.url(),
-  userCode: z.string().optional(),
-  requiresCodeInput: z.boolean(),
-})
-export type SeatSignInStart = z.infer<typeof seatSignInStartSchema>
-
-export const seatSignInStateSchema = z.discriminatedUnion('state', [
-  z.object({ state: z.literal('waiting') }),
-  z.object({ state: z.literal('connected') }),
-  z.object({ state: z.literal('failed'), message: z.string() }),
-])
-export type SeatSignInState = z.infer<typeof seatSignInStateSchema>
-
-export const seatSignInCodeRequestSchema = z.object({ code: z.string().min(1).max(4096) }).strict()
-export type SeatSignInCodeRequest = z.infer<typeof seatSignInCodeRequestSchema>
-
-// ── Host-worker routes: seat refs only ──────────────────────────────────────
-
-/** One member's CLI login, as `GET /v1/vault/seats?organizationId=` lists it. */
-export const vaultSeatSchema = z.object({
-  userId: z.string().min(1),
-  ref: seatRefSchema,
-  file: cliLoginFileSchema,
-  version: z.number().int().positive(),
-})
-export type VaultSeat = z.infer<typeof vaultSeatSchema>
-export const vaultSeatListSchema = z.object({ seats: z.array(vaultSeatSchema) })
-
-/** `PUT /v1/vault/seats`: one member's write-back after the CLI refreshed. 200 `{ version }`; 409 `credential_held`. */
-export const vaultSeatWriteRequestSchema = z.object({
-  userId: z.string().min(1),
-  organizationId: z.string().min(1),
-  ref: seatRefSchema,
-  file: cliLoginFileSchema,
-  expectedVersion: z.number().int().positive().nullable(),
-}).strict()
-export type VaultSeatWriteRequest = z.infer<typeof vaultSeatWriteRequestSchema>
-
 // ── Errors ──────────────────────────────────────────────────────────────────
 
 export const vaultErrorCodeSchema = z.enum([
@@ -414,8 +312,6 @@ export const vaultErrorCodeSchema = z.enum([
   'server_not_in_profile',
   /** The server's sign-in could not start. */
   'sign_in_unavailable',
-  /** A host worker wrote for a person who is not a member of its organization. */
-  'not_a_member',
 ])
 export type VaultErrorCode = z.infer<typeof vaultErrorCodeSchema>
 

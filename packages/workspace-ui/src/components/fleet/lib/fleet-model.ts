@@ -663,30 +663,25 @@ export function typicalLoad(machines: readonly FleetMachine[], measure: LoadMeas
   return readings.length ? readings[Math.floor(readings.length / 2)]! : null
 }
 
-/** A host's dot in the load plot: its readings, its size, and whether it is named on the plot. */
+/** A host's dot in the load plot: its readings and its size. `loadGroups` groups the dots that would overlap and names the busiest. */
 export interface LoadPoint {
   machine: FleetMachine
   cpu: number
   memory: number
   /** In px: bigger for more sessions, small when idle. */
   radius: number
-  isNamed: boolean
   /** "cloud-26 · CPU 94% · memory 3% · idle": the dot's tooltip and accessible name. */
   label: string
 }
 
-/** How many of the busiest hosts are named on the plot. */
-const NAMED_POINTS = 4
-
-/** The dots of the load plot: every host that answers with both readings. The busiest are named. */
+/** The dots of the load plot: every host that answers with both readings, the busiest first. */
 export function loadPoints(machines: readonly FleetMachine[]): LoadPoint[] {
   const ranked = busiestHosts(machines).filter((machine) => machine.cpu !== null && machine.memory !== null)
-  return ranked.map((machine, index) => ({
+  return ranked.map((machine) => ({
     machine,
     cpu: machine.cpu!,
     memory: machine.memory!,
     radius: machine.sessions ? 4 + Math.min(machine.sessions, 4) : 3.5,
-    isNamed: index < NAMED_POINTS,
     label: `${machine.label} · CPU ${machine.cpu}% · memory ${machine.memory}% · ${machine.sessions ? `${machine.sessions} ${machine.sessions === 1 ? 'session' : 'sessions'}` : 'idle'}`,
   }))
 }

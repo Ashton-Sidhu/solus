@@ -58,12 +58,28 @@ export function fakeList(journal: Journal, key: string, listings: HostListing[] 
 
 /** The account directory: `answer` is what a read returns; null with `signedOut` false is a failed read. */
 export function fakeDirectory(directoryUrl = 'https://app.solus.test') {
-  const state = { answer: null as UplinkDirectory | null, signedOut: false }
+  const state = {
+    answer: null as UplinkDirectory | null,
+    signedOut: false,
+    renamed: [] as Array<{ hostId: string; label: string }>,
+    failRename: false,
+  }
   return {
     state,
     reader: {
       listDirectory: async () => state.answer,
       isSignedOut: () => state.signedOut,
+      renameHost: async (hostId: string, label: string) => {
+        if (state.signedOut || state.failRename) return false
+        state.renamed.push({ hostId, label })
+        if (state.answer) {
+          state.answer = {
+            ...state.answer,
+            hosts: state.answer.hosts.map((host) => (host.hostId === hostId ? { ...host, label } : host)),
+          }
+        }
+        return true
+      },
     },
     answer(hosts: DirectoryHost[], workspaces: DirectoryWorkspace[] = []): void {
       state.answer = { directoryUrl, hosts, workspaces }

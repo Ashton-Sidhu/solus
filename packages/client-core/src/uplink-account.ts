@@ -38,6 +38,7 @@ function detectSource(): UplinkAccountSource | null {
     createManagedHost: (organizationId, options) => native.uplinkCreateManagedHost(organizationId, options),
     readAccount: () => native.uplinkReadAccount(),
     removeHost: (hostId) => native.uplinkRemoveHost(hostId),
+    renameHost: (hostId, label) => native.uplinkRenameHost(hostId, label),
   }
 }
 

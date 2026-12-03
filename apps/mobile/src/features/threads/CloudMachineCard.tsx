@@ -1,12 +1,18 @@
+import { generateMachineName } from "@solus/contracts/machine-name";
 import type { CloudMachineAsk } from "@solus/contracts/cloud-machine-card";
 import { requestExpiryText } from "@solus/contracts/types";
-import type { ManagedHostLifecycle } from "@solus/contracts/uplink";
+import {
+  MANAGED_HOST_IDLE_TIMEOUT_OPTIONS,
+  formatManagedHostIdleTimeout,
+  type ManagedHostLifecycle,
+} from "@solus/contracts/uplink";
 import {
   asksOrganization,
   cardFacts,
   cardTitle,
   chosenAnswers,
   declinedAnswers,
+  effectiveIdleTimeoutMinutes,
   fieldsProblem,
   initialFields,
   packagesProblem,
@@ -60,6 +66,7 @@ export function CloudMachineCard(props: {
   const { ask } = props;
   const [open, setOpen] = useState(false);
   const [fields, setFields] = useState(() => initialFields(ask));
+  const [defaultName] = useState(() => generateMachineName());
   const canRespond = props.question.expired === undefined;
   return (
     <View className="mb-3 gap-3 px-1">
@@ -79,7 +86,7 @@ export function CloudMachineCard(props: {
           </Text>
         ) : null}
       </View>
-      <FactRows facts={cardFacts(ask, fields)} />
+      <FactRows facts={cardFacts(ask, fields, defaultName)} />
       {restartsOnSave(ask) ? <RestartWarning /> : null}
       {props.question.expired ? (
         <Text className="font-sans text-sm leading-5 text-foreground-muted">
@@ -115,6 +122,7 @@ export function CloudMachineCard(props: {
         <CloudMachineSheet
           ask={ask}
           fields={fields}
+          defaultName={defaultName}
           onChange={(change) => setFields((current) => ({ ...current, ...change }))}
           disabled={props.responding}
           onSubmit={() => void props.onAnswer(chosenAnswers(ask, fields)).then(() => setOpen(false))}
@@ -181,6 +189,7 @@ function RestartWarning() {
 function CloudMachineSheet(props: {
   readonly ask: CloudMachineAsk;
   readonly fields: CloudMachineFields;
+  readonly defaultName: string;
   readonly onChange: (change: Partial<CloudMachineFields>) => void;
   readonly disabled: boolean;
   readonly onSubmit: () => void;
@@ -224,7 +233,7 @@ function CloudMachineSheet(props: {
           <Field title="Name">
             <TextInput
               accessibilityLabel="Name"
-              placeholder="Cloud host"
+              placeholder={props.defaultName}
               value={fields.name}
               onChangeText={(name) => props.onChange({ name })}
               editable={!props.disabled}
@@ -243,6 +252,20 @@ function CloudMachineSheet(props: {
                 separated={index > 0}
                 disabled={props.disabled}
                 onPress={() => props.onChange({ size: size.id })}
+              />
+            ))}
+          </SettingsSection>
+        ) : null}
+        {offers.idleTimeout ? (
+          <SettingsSection title="Sleep after inactivity">
+            {MANAGED_HOST_IDLE_TIMEOUT_OPTIONS.map((minutes, index) => (
+              <SettingsChoiceRow
+                key={minutes}
+                label={formatManagedHostIdleTimeout(minutes)}
+                selected={effectiveIdleTimeoutMinutes(fields) === minutes}
+                separated={index > 0}
+                disabled={props.disabled}
+                onPress={() => props.onChange({ idleTimeoutMinutes: minutes })}
               />
             ))}
           </SettingsSection>

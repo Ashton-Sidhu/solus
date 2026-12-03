@@ -10,6 +10,7 @@ import { hostUserKey } from '@solus/server/host/host-user'
 import { resetTestDatabase } from './helpers/test-db'
 import { seedResource } from './helpers/resource-rows'
 import { DEFAULT_LINK_LIFETIME_MS } from '@solus/contracts/sharing'
+import { standingAllows } from '@solus/contracts/permissions'
 
 /** A new link lasts a day from the manager's clock (`now: () => 1_000`). */
 const LINK_EXPIRES_AT = 1_000 + DEFAULT_LINK_LIFETIME_MS
@@ -87,7 +88,7 @@ describe('reach', () => {
     await expect(shares.setEntries({ resource: session, entries: [{ subject: { kind: 'organization', id: 'org1' }, role: 'editor' }] }, OWNER))
       .rejects.toMatchObject({ code: 'HOST_NOT_LINKED' })
     await expect(shares.setEntries({ resource: session, entries: [], link: { role: 'viewer' } }, OWNER)).resolves.toMatchObject({ link: { role: 'viewer' } })
-    expect((await shares.setLink({ resource: session, role: 'editor' }, OWNER))?.role).toBe('editor')
+    expect((await shares.setLink({ resource: session, role: 'custom', actions: ['drive.propose'] }, OWNER))?.role).toBe('custom')
   })
 })
 
@@ -455,8 +456,8 @@ describe('the link and guests', () => {
     expect(await shares.resolveLinkSecret('nope')).toBeNull()
     expect((await shares.list(session, member('alice'))).link).toEqual({ role: 'viewer', expiresAt: LINK_EXPIRES_AT, secret: link.secret })
     // Changing the role keeps the secret, and the answer is the link as it now stands.
-    expect(await shares.setLink({ resource: session, role: 'editor' }, member('alice'))).toEqual({ role: 'editor', expiresAt: LINK_EXPIRES_AT, secret: link.secret })
-    expect((await shares.resolveLinkSecret(link.secret))?.role).toBe('editor')
+    expect(await shares.setLink({ resource: session, role: 'custom', actions: ['read.diffs'] }, member('alice'))).toEqual({ role: 'custom', actions: ['read.transcript', 'read.diffs'], expiresAt: LINK_EXPIRES_AT, secret: link.secret })
+    expect((await shares.resolveLinkSecret(link.secret))?.role).toBe('custom')
   })
 
   test('a listing summarizes the sharing: the named, the organization, and the link while it opens', async () => {
@@ -628,9 +629,28 @@ describe('custom roles and link expiry (docs/plans/custom-roles.md)', () => {
     // The list says the same to the sharer, with the expiry.
     expect((await shares.list(session, member('alice'))).link).toMatchObject({ role: 'custom', actions: ['read.transcript', 'read.diffs'], expiresAt: LINK_EXPIRES_AT })
     // Changing the leaves keeps the secret and its guests.
-    const widened = (await shares.setLink({ resource: session, role: 'custom', actions: ['drive.prompt', 'drive.approve'] }, member('alice')))!
+    const widened = (await shares.setLink({ resource: session, role: 'custom', actions: ['drive.propose', 'drive.attach'] }, member('alice')))!
     expect(widened.secret).toBe(link.secret)
-    expect(await shares.standingFor(maya, session)).toEqual({ role: 'custom', actions: ['read.transcript', 'drive.prompt', 'drive.approve'] })
+    expect(await shares.standingFor(maya, session)).toEqual({ role: 'custom', actions: ['read.transcript', 'drive.propose', 'drive.attach'] })
+  })
+
+  test('a session link never lets a guest run a turn: each guest message goes to a person who can prompt', async () => {
+    // WHY (provider-terms-compliance.md decision 1): a guest has no provider login.
+    // A turn on the sharer's would make that account available to another person,
+    // which every provider's terms prohibit. Without Prompt directly, the guest's
+    // composer suggests, and the person who sends it runs it on their own seat.
+    const { shares } = manager()
+    const session = { kind: 'session', id: 's1' } as const
+    await seed('session', 's1', 'alice', 'org1')
+    const custom = (await shares.setLink({ resource: session, role: 'custom', actions: ['drive.prompt', 'drive.approve', 'drive.devices', 'drive.propose'] }, member('alice')))!
+    expect(custom.actions).toEqual(['read.transcript', 'drive.propose'])
+    // An editor link is the most a link can hold, without a turn.
+    const editor = (await shares.setLink({ resource: session, role: 'editor' }, member('alice')))!
+    expect(editor).toMatchObject({ role: 'custom', actions: ['read.transcript', 'read.diffs', 'read.files', 'drive.propose', 'drive.attach'] })
+    expect(standingAllows((await shares.standingFor(customGuest(hashLinkSecret(editor.secret)), session)), 'drive.prompt')).toBe(false)
+    // A work's editor link stays an editor: editing a document runs no turn.
+    await seed('work', 'w1', 'alice', 'org1')
+    expect((await shares.setLink({ resource: { kind: 'work', id: 'w1' }, role: 'editor' }, member('alice')))?.role).toBe('editor')
   })
 
   test('only a session has a custom role', async () => {
@@ -678,15 +698,15 @@ describe('custom roles and link expiry (docs/plans/custom-roles.md)', () => {
     const { shares } = manager()
     const session = { kind: 'session', id: 's1' } as const
     await seed('session', 's1', 'alice', 'org1')
-    const link = (await shares.setLink({ resource: session, role: 'custom', actions: ['drive.prompt'] }, member('alice')))!
+    const link = (await shares.setLink({ resource: session, role: 'custom', actions: ['drive.propose'] }, member('alice')))!
     const rows = await shares.mirroredRows(session)
-    expect(rows.find((row) => row.subjectKind === 'everyone')).toMatchObject({ role: 'custom', actions: ['read.transcript', 'drive.prompt'], expiresAt: LINK_EXPIRES_AT })
+    expect(rows.find((row) => row.subjectKind === 'everyone')).toMatchObject({ role: 'custom', actions: ['read.transcript', 'drive.propose'], expiresAt: LINK_EXPIRES_AT })
     await seed('session', 's2', 'alice', 'org1')
     const copy = { kind: 'session', id: 's2' } as const
-    await shares.applyMirroredRows('org1', { resource: copy, rows: rows.map((row) => row.subjectKind === 'everyone' ? { ...row, actions: [...(row.actions ?? []), 'drive.from-a-newer-host'] } : row) })
+    await shares.applyMirroredRows('org1', { resource: copy, rows: rows.map((row) => row.subjectKind === 'everyone' ? { ...row, actions: [...(row.actions ?? []), 'drive.from-a-newer-host', 'drive.prompt'] } : row) })
     const guestOfCopy: Principal = { ...customGuest(hashLinkSecret(link.secret)), share: { resource: copy, role: 'custom', sharedByUserId: 'alice', linkSecretHash: hashLinkSecret(link.secret) } }
-    // A leaf this build does not know is dropped, never held.
-    expect(await shares.standingFor(guestOfCopy, copy)).toEqual({ role: 'custom', actions: ['read.transcript', 'drive.prompt'] })
+    // A leaf this build does not know is dropped, never held; a copy that would let a guest prompt is held to the link rule.
+    expect(await shares.standingFor(guestOfCopy, copy)).toEqual({ role: 'custom', actions: ['read.transcript', 'drive.propose'] })
   })
 })
 

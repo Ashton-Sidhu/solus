@@ -3,8 +3,10 @@
   import { ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUpRight, Link2, X } from "@lucide/svelte";
   import { HOST_READINESS_ACTION_LABELS } from "@solus/client-core/host-readiness";
   import { reachedMachineDetail } from "@solus/client-core/reached-machines";
+  import { serversStore } from "../../contexts";
   import { Button } from "../ui/button";
   import * as DropdownMenu from "../ui/dropdown-menu";
+  import CloudMachineActions from "./CloudMachineActions.svelte";
   import HostStateIcon from "./HostStateIcon.svelte";
   import RouteKindIcon from "./RouteKindIcon.svelte";
   import { routeKindLabel } from "@solus/client-core/host-route-control";
@@ -131,7 +133,17 @@
             </DropdownMenu.Content>
           </DropdownMenu.Root>
         {/if}
-        <Button variant="outline" size="sm" class="pointer-coarse:min-h-11" onclick={() => onOpen(selected.serverId)}><ArrowUpRight size={13} />Open</Button>
+        {#if selected.isCloud}
+          <CloudMachineActions
+            serverId={selected.serverId}
+            label={selected.label}
+            hasManagedCompute={selected.hasManagedCompute}
+            managedState={serversStore.hostFor(selected.serverId)?.uplink?.managedState}
+            onOpen={() => onOpen(selected.serverId)}
+          />
+        {:else}
+          <Button variant="outline" size="sm" class="pointer-coarse:min-h-11" onclick={() => onOpen(selected.serverId)}><ArrowUpRight size={13} />Open</Button>
+        {/if}
         <Button variant="ghost" size="icon-sm" class="text-muted-foreground pointer-coarse:tap-area" aria-label="Clear the selection" onclick={onClear}><X size={14} /></Button>
       </div>
     </div>

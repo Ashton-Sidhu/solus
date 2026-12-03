@@ -1,6 +1,6 @@
 import type { IntegrationSetupNeed } from '@solus/contracts/integrations/setup-handoff'
 import { IntegrationSignIn } from '@solus/contracts/integrations/integration-sign-in'
-import { isFirstIntegrationAccount, solusServerIdOf } from '@solus/contracts/integration-types'
+import { solusServerIdOf } from '@solus/contracts/integration-types'
 import type {
   CatalogEntry,
   Integration,
@@ -14,6 +14,7 @@ import type {
 import type { VaultConnectResult } from '@solus/contracts/vault'
 import { commandLineText, type CommandProcessStatus } from '@solus/contracts/integrations/command-server'
 import { NOT_RUNNING_LABEL } from '@solus/contracts/integrations/found-server-labels'
+import { googleWorkspaceIcon } from '@solus/contracts/integrations/google-workspace'
 
 /**
  * The MCP servers of one host (docs/plans/mcp-integrations.md §7), as the
@@ -234,63 +235,9 @@ export type ConnectionListState =
   /** An older host that has no connection methods. */
   | { kind: 'unsupported' }
 
-/** The first account of each integration (§13.3); the others are `extraAccountMap`'s. */
+/** The connection of each integration. */
 export function connectionMap(connections: readonly IntegrationConnection[]): ReadonlyMap<string, IntegrationConnection> {
-  return new Map(connections.filter(isFirstIntegrationAccount).map((connection) => [connection.integrationId, connection]))
-}
-
-/** The accounts after the first, by integration, oldest first (§13.3). */
-export function extraAccountMap(connections: readonly IntegrationConnection[]): ReadonlyMap<string, readonly IntegrationConnection[]> {
-  const byIntegration = new Map<string, IntegrationConnection[]>()
-  for (const connection of connections) {
-    if (isFirstIntegrationAccount(connection)) continue
-    byIntegration.set(connection.integrationId, [...(byIntegration.get(connection.integrationId) ?? []), connection])
-  }
-  return byIntegration
-}
-
-/** One "Add another account" that runs: its sign-in on the host and the page to reopen, or why it stopped (§13.3). */
-export interface AddingAccount {
-  flowId: string | null
-  url: string | null
-  error: string
-}
-
-/** An add that stopped, with why. */
-export function stoppedAdd(error: string): AddingAccount {
-  return { flowId: null, url: null, error }
-}
-
-/**
- * The adds after a sign-in ended on the host: a failed add stops with the
- * reason, a cancelled one goes, and a connected one waits for its account to
- * arrive. A sign-in that was not an add leaves the map as it was.
- */
-export function withAddFinished(adding: ReadonlyMap<string, AddingAccount>, event: IntegrationAuthFinishedEvent): ReadonlyMap<string, AddingAccount> {
-  if (adding.get(event.integrationId)?.flowId !== event.flowId) return adding
-  if (event.outcome === 'failed') return new Map(adding).set(event.integrationId, stoppedAdd(event.message?.trim() || 'The sign-in did not finish.'))
-  if (event.outcome === 'cancelled') return withoutKey(adding, event.integrationId)
-  return adding
-}
-
-/** The map without one key. */
-export function withoutKey<T>(map: ReadonlyMap<string, T>, key: string): ReadonlyMap<string, T> {
-  const next = new Map(map)
-  next.delete(key)
-  return next
-}
-
-/** The map with one added account replaced, or removed when `connection` is null. */
-export function withExtraAccount(
-  byIntegration: ReadonlyMap<string, readonly IntegrationConnection[]>,
-  integrationId: string,
-  accountId: string,
-  connection: IntegrationConnection | null,
-): ReadonlyMap<string, readonly IntegrationConnection[]> {
-  const next = new Map(byIntegration)
-  const others = (byIntegration.get(integrationId) ?? []).filter((candidate) => candidate.accountId !== accountId)
-  next.set(integrationId, connection ? [...others, connection] : others)
-  return next
+  return new Map(connections.map((connection) => [connection.integrationId, connection]))
 }
 
 /** The map with one connection replaced, or removed when `connection` is null. */
@@ -520,5 +467,5 @@ export function connectReset(state: ConnectFlowState): ConnectFlowState {
  * `bindings.mcp.cloudflare.com` to its service.
  */
 export function serverIconUrl(url: string): string {
-  return `https://integrations.sh/logo/${encodeURIComponent(URL.canParse(url) ? new URL(url).hostname : url)}`
+  return googleWorkspaceIcon(url) ?? `https://integrations.sh/logo/${encodeURIComponent(URL.canParse(url) ? new URL(url).hostname : url)}`
 }

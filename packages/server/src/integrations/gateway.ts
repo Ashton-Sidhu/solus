@@ -1,6 +1,6 @@
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
 import { ProtocolError, SdkError, SdkErrorCode, type GetPromptResult, type SdkHttpError, type ReadResourceResult, type PriorDiscovery } from '@modelcontextprotocol/client'
-import { ACCOUNT_INPUT, DEFAULT_IDLE_STOP_MINUTES, DEFAULT_INTEGRATION_ACCOUNT, type Integration, type IntegrationConnection, type IntegrationConnectNeeded, type IntegrationCustomServerNeeded, type IntegrationEnvValue, type IntegrationFacts, type IntegrationProcessFacts, type IntegrationStopReason, type IntegrationToolSummary } from '@solus/contracts/integration-types'
+import { DEFAULT_IDLE_STOP_MINUTES, type Integration, type IntegrationConnectNeeded, type IntegrationCustomServerNeeded, type IntegrationEnvValue, type IntegrationFacts, type IntegrationProcessFacts, type IntegrationStopReason, type IntegrationToolSummary } from '@solus/contracts/integration-types'
 import { ANY_ORGANIZATION } from '../admission/principal'
 import { createLogger } from '../logger'
 import { currentPersonKey } from '../vault/acting-scope'
@@ -11,7 +11,7 @@ import { retiredGoogleConnectorMessage } from './google-workspace'
 import { protectHostCredentials, resolveHostCredentials } from './host-credentials'
 import type { IntegrationStore } from './integration-store'
 import { toolSummary } from './integration-tools'
-import { agentResultOf, mergedAccountResults, outputSchemaRefusal } from './result-content'
+import { agentResultOf, outputSchemaRefusal } from './result-content'
 import type { SavedServerFacts, ServerFactsKey, ServerFactsStore } from './server-facts-store'
 import type { IntegrationIcons } from './integration-icons'
 import { commandStartRefusal, type CommandStarter } from './command-admission'
@@ -22,14 +22,13 @@ import { StderrTail } from '../platform/stderr-tail'
 import { KnownServer } from './known-server'
 import { CALL_MAX_TOTAL_MS, CALL_TIMEOUT_MS, CallLimits, ProgressEvents, SYSTEM_CALL_CLOCK, type CallClock, type CallLimit } from './call-progress'
 import { endSolusSpan } from '../execution/observability/tracer'
-import { accountLabel, callRequest, callSpanStatus, elicitFromCall, splitAccount, startCallSpan, type TurnContextOf } from './integration-call'
+import { callRequest, callSpanStatus, elicitFromCall, startCallSpan, type TurnContextOf } from './integration-call'
 import { MCP_TASKS_EXTENSION, ServerStoppedError, ServerTask, taskHandleOf, TaskAwareClient, type HeldMcpTask, type McpTaskCalls } from './mcp-task-requests'
 import type { ResourceWatchCalls } from './resource-subscriptions'
 import {
   callFailureText,
   ConnectionRequiredError,
   errorText,
-  firstAccount,
   isAuthFailure,
   isLostResponse,
   httpCredentialFor,
@@ -92,8 +91,7 @@ export class IntegrationGateway {
   private readonly sessions = new Map<string, UpstreamSession>()
   /**
    * What the gateway knows of each server for each person, by the key of the
-   * person's first-account session: the lists are read on that session, so
-   * its key finds the entry and the key of another account finds none.
+   * person's session: the lists are read on that session.
    */
   private readonly knownServers = new Map<string, KnownServer>()
   private readonly revisions = new Map<string, { prior: PriorDiscovery; checkedAt: number }>()
@@ -178,12 +176,12 @@ export class IntegrationGateway {
    * them (`commandStartRefusal`).
    */
   async readResource(integrationId: string, uri: string, starter: CommandStarter, options: { signal?: AbortSignal; timeout?: number } = {}): Promise<ReadResourceResult> {
-    return this.onSession(firstAccount(integrationId, currentPersonKey()), { starter }, ({ client }) => client.readResource({ uri }, { timeout: options.timeout ?? CALL_TIMEOUT_MS, signal: options.signal }))
+    return this.onSession({ integrationId, personKey: currentPersonKey() }, { starter }, ({ client }) => client.readResource({ uri }, { timeout: options.timeout ?? CALL_TIMEOUT_MS, signal: options.signal }))
   }
 
   /** Calls one tool for an MCP App, or an app of Solus, with the current person's connection. It never starts an agent turn. */
   async callAppTool(integrationId: string, name: string, input: ToolArguments, starter: CommandStarter): Promise<AppToolResult> {
-    return this.onSession(firstAccount(integrationId, currentPersonKey()), { starter }, async ({ client }) => {
+    return this.onSession({ integrationId, personKey: currentPersonKey() }, { starter }, async ({ client }) => {
       try {
         return await client.callTool({ name, arguments: input }, { timeout: CALL_TIMEOUT_MS })
       } catch (error) {
@@ -207,7 +205,7 @@ export class IntegrationGateway {
     const fresh = known.resourcesWhileFresh(this.clock.now())
     if (fresh) return fresh
     if (!starter && this.isStoppedCommand(integrationId, personKey)) return NO_RESOURCES
-    return this.onSession(firstAccount(integrationId, personKey), { starter }, async (session) => {
+    return this.onSession({ integrationId, personKey }, { starter }, async (session) => {
       const lists = await listUpstreamResources(session.client, this.clock.now())
       if (this.sessions.get(session.key) === session) known.resources = lists
       log.info('integration_resources_listed', { integrationId, resources: lists.resources.length, templates: lists.templates.length })
@@ -259,7 +257,7 @@ export class IntegrationGateway {
       this.known(integrationId, personKey).process.clear()
     }
     try {
-      await this.session(firstAccount(integrationId, personKey), { starter })
+      await this.session({ integrationId, personKey }, { starter })
       await this.list(integrationId, personKey)
     } catch (error) {
       const integration = this.store.get(integrationId, ANY_ORGANIZATION)
@@ -299,7 +297,7 @@ export class IntegrationGateway {
    * `ConnectionRequiredError` when the person has no usable connection.
    */
   async getPrompt(integrationId: string, name: string, args: Record<string, string>, starter: CommandStarter): Promise<GetPromptResult> {
-    return this.onSession(firstAccount(integrationId, currentPersonKey()), { starter }, ({ client }) => client.getPrompt({ name, arguments: args }, { timeout: CALL_TIMEOUT_MS }))
+    return this.onSession({ integrationId, personKey: currentPersonKey() }, { starter }, ({ client }) => client.getPrompt({ name, arguments: args }, { timeout: CALL_TIMEOUT_MS }))
   }
 
   /**
@@ -330,12 +328,7 @@ export class IntegrationGateway {
     return undefined
   }
 
-  /**
-   * Runs one upstream tool as the acting person. With several accounts
-   * connected (§13.3), `solus_account` in the input names one by its label; without
-   * it, a read-only tool runs for every account and a tool that may write is
-   * refused with the labels to choose from.
-   */
+  /** Runs one upstream tool as the acting person. */
   async call(integrationId: string, tool: string, input: ToolArguments, context: AgentToolContext, starter: CommandStarter): Promise<AgentToolResult> {
     const integration = this.store.get(integrationId, ANY_ORGANIZATION)
     if (!integration) return { ok: false, text: 'This integration was removed.' }
@@ -343,39 +336,10 @@ export class IntegrationGateway {
     if (retired) return { ok: false, text: retired }
     // A run that started before the tool was turned off still lists it.
     if (integration.disabledTools.includes(tool)) return { ok: false, text: `The ${tool} tool of ${integration.name} is turned off in Settings → MCP.` }
-    const personKey = currentPersonKey()
-    const accounts = personKey === null ? [] : this.connectedAccounts(integrationId, personKey)
-    // With one account the tool has no account input, so every argument is the server's.
-    if (accounts.length <= 1) return this.callAs(integration, tool, input, context, accounts[0]?.accountId ?? DEFAULT_INTEGRATION_ACCOUNT, starter)
-    const { account, args } = splitAccount(input)
-    const labels = accounts.map(accountLabel)
-    if (account) {
-      const chosen = accounts.find((candidate) => accountLabel(candidate) === account || candidate.accountId === account)
-      if (!chosen) return { ok: false, text: `${integration.name} has no account named ${account}. Its accounts: ${labels.join(', ')}.` }
-      return this.callAs(integration, tool, args, context, chosen.accountId, starter)
-    }
-    const upstream = (await this.toolsFor(integrationId, personKey)).find((candidate) => candidate.name === tool)
-    if (!upstream?.annotations?.readOnlyHint) {
-      return { ok: false, text: `${integration.name} has several accounts: ${labels.join(', ')}. Call ${tool} again with \`${ACCOUNT_INPUT}\` set to one of them.` }
-    }
-    // A read spans every account; each part names the account it came from.
-    const results = await Promise.all(accounts.map((candidate) => this.callAs(integration, tool, args, context, candidate.accountId, starter)))
-    return mergedAccountResults(results.map((result, index) => ({ label: labels[index], result })))
+    return this.callAs(integration, tool, input, context, starter)
   }
 
-  /** The person's accounts on an integration that are connected now, the first first. */
-  private connectedAccounts(integrationId: string, personKey: string): IntegrationConnection[] {
-    return (this.credentials?.accountsFor?.(integrationId, personKey) ?? []).filter((connection) => connection.status === 'connected')
-  }
-
-  /** The labels of the person's connected accounts when there is more than one, for the tool's `solus_account` input. */
-  accountChoices(integrationId: string, personKey: string | null): string[] {
-    if (personKey === null) return []
-    const accounts = this.connectedAccounts(integrationId, personKey)
-    return accounts.length > 1 ? accounts.map(accountLabel) : []
-  }
-
-  private async callAs(integration: Integration, tool: string, input: ToolArguments, context: AgentToolContext, accountId: string, starter: CommandStarter, retried = false): Promise<AgentToolResult> {
+  private async callAs(integration: Integration, tool: string, input: ToolArguments, context: AgentToolContext, starter: CommandStarter, retried = false): Promise<AgentToolResult> {
     const integrationId = integration.id
     // §5: silence stops a call after 60 s, and progress starts that again; 30 minutes stop it in all.
     const timeout = new AbortController()
@@ -387,7 +351,7 @@ export class IntegrationGateway {
     let session: UpstreamSession | null = null
     let ended: AgentToolResult | null = null
     try {
-      session = await this.session({ integrationId, personKey: currentPersonKey(), accountId }, { starter })
+      session = await this.session({ integrationId, personKey: currentPersonKey() }, { starter })
       session.calls.push(call)
       limits.start()
       const result = await session.client.callTool(
@@ -410,7 +374,7 @@ export class IntegrationGateway {
       // the call: read the header again, not from a copy, and try once more.
       if (refusedInFirstCall(session, mapped, retried)) {
         this.readHeaderAgain(session)
-        return this.callAs(integration, tool, input, context, accountId, starter, true)
+        return this.callAs(integration, tool, input, context, starter, true)
       }
       return ended = mapped
     } catch (error) {
@@ -419,14 +383,14 @@ export class IntegrationGateway {
       if (handle && session) {
         // The call has its answer; the limits of §5 end here, and the MCP task's own limits start (§12).
         limits.pause()
-        return ended = await this.heldTask(session, { integration, tool, accountId, personKey: session.personKey, handle, context, traceparent: trace?.traceparent ?? null })
+        return ended = await this.heldTask(session, { integration, tool, personKey: session.personKey, handle, context, traceparent: trace?.traceparent ?? null })
       }
       if (stoppedWhileRunning(session)) return { ok: false, text: `${integration.name} stopped while it ran ${tool}.` }
       if (session?.authorized && isAuthFailure(error)) {
         // The session's header can outlive its token: a new session reads it again, refreshed, before the person is asked.
         if (!retried) {
           this.readHeaderAgain(session)
-          return this.callAs(integration, tool, input, context, accountId, starter, true)
+          return this.callAs(integration, tool, input, context, starter, true)
         }
         this.signInRefused(session, integration, error)
         return this.connectionRequired(integration, context)
@@ -487,6 +451,17 @@ export class IntegrationGateway {
   }
 
   /**
+   * The account the person's connection names (the identity its server
+   * reported), or null. The agent reads it in each tool's description, so two
+   * servers at one address read as two accounts.
+   */
+  accountOf(integrationId: string, personKey: string | null): string | null {
+    if (personKey === null) return null
+    const connection = this.credentials?.statusFor?.(integrationId, personKey)
+    return connection?.status === 'connected' ? connection.label : null
+  }
+
+  /**
    * The current person's connection to an integration, never its token. Read from
    * the connection record when the credentials give one, else from whether a
    * header exists.
@@ -498,7 +473,7 @@ export class IntegrationGateway {
     if (personKey === null) return { status: 'not-connected', label: null, signInRequired: true }
     if (integration.auth.kind === 'headers' && integration.usesHostCredentials && personKey === integration.ownerKey) {
       try {
-        await httpCredentialFor(integration, firstAccount(integrationId, personKey), this.credentials, this.store)
+        await httpCredentialFor(integration, { integrationId, personKey }, this.credentials, this.store)
         return { status: 'connected', label: null, signInRequired: false }
       } catch {
         return { status: 'not-connected', label: null, signInRequired: false }
@@ -603,7 +578,7 @@ export class IntegrationGateway {
   }
 
   private async list(integrationId: string, personKey: string | null, allowAnonymous = false): Promise<UpstreamTool[]> {
-    const { session, listed: { tools, expiresAt } } = await this.onSession(firstAccount(integrationId, personKey), { allowAnonymous }, async (session) => ({ session, listed: await listUpstreamTools(session.client, this.clock.now()) }))
+    const { session, listed: { tools, expiresAt } } = await this.onSession({ integrationId, personKey }, { allowAnonymous }, async (session) => ({ session, listed: await listUpstreamTools(session.client, this.clock.now()) }))
     const known = this.known(integrationId, personKey)
     const previous = known.facts
     const instructions = session.client.getInstructions() ?? null
@@ -623,7 +598,7 @@ export class IntegrationGateway {
   }
 
   private async listPrompts(integrationId: string, personKey: string | null): Promise<UpstreamPrompt[]> {
-    const { session, listed: { prompts, expiresAt } } = await this.onSession(firstAccount(integrationId, personKey), {}, async (session) => ({ session, listed: await listUpstreamPrompts(session.client, this.clock.now()) }))
+    const { session, listed: { prompts, expiresAt } } = await this.onSession({ integrationId, personKey }, {}, async (session) => ({ session, listed: await listUpstreamPrompts(session.client, this.clock.now()) }))
     const facts = this.known(integrationId, personKey).facts
     const previous = facts?.prompts?.prompts
     if (facts) facts.prompts = { prompts, expiresAt }
@@ -635,7 +610,7 @@ export class IntegrationGateway {
 
   /** What the gateway knows of the integration's server for one person, made on first use. */
   private known(integrationId: string, personKey: string | null): KnownServer {
-    const key = sessionKey(firstAccount(integrationId, personKey))
+    const key = sessionKey({ integrationId, personKey })
     let known = this.knownServers.get(key)
     if (!known) {
       known = new KnownServer(integrationId, () => this.clock.now())
@@ -646,7 +621,7 @@ export class IntegrationGateway {
 
   /** A command that does not run for the person: a read answers from its saved facts and starts nothing (§7.5). */
   private isStoppedCommand(integrationId: string, personKey: string | null): boolean {
-    return !this.sessions.has(sessionKey(firstAccount(integrationId, personKey))) && this.store.get(integrationId, ANY_ORGANIZATION)?.kind === 'stdio'
+    return !this.sessions.has(sessionKey({ integrationId, personKey })) && this.store.get(integrationId, ANY_ORGANIZATION)?.kind === 'stdio'
   }
 
   /**
@@ -687,7 +662,7 @@ export class IntegrationGateway {
   }
 
   private async open(address: UpstreamAddress, allowAnonymous: boolean, starter: CommandStarter): Promise<UpstreamSession> {
-    const { integrationId, personKey, accountId } = address
+    const { integrationId, personKey } = address
     const integration = this.store.get(integrationId, ANY_ORGANIZATION)
     if (!integration) throw new Error('This integration was removed.')
     const retired = retiredGoogleConnectorMessage(integration.url)
@@ -704,7 +679,7 @@ export class IntegrationGateway {
     const session = this.newSession(address, connected)
     const client = session.client
     const prior = this.priorFor(integrationId)
-    const transport = upstreamTransport(integration, personKey, credential, accountId, [], this.credentials, cliCalls)
+    const transport = upstreamTransport(integration, personKey, credential, [], this.credentials, cliCalls)
     protectHostCredentials(transport, hostCredential?.redact)
     session.connected = client.connect(transport, prior ? { prior } : undefined)
     this.sessions.set(key, session)
@@ -741,7 +716,7 @@ export class IntegrationGateway {
 
   /** A session and its client, not yet connected. */
   private newSession(address: UpstreamAddress, authorized: boolean): UpstreamSession {
-    const { integrationId, personKey, accountId } = address
+    const { integrationId, personKey } = address
     const key = sessionKey(address)
     // The tasks extension goes on each request (§12): a server may answer any tool call with an MCP task.
     const client = new TaskAwareClient({ name: 'solus', version: '1.0.0' }, {
@@ -769,7 +744,7 @@ export class IntegrationGateway {
       },
     })
     const session: UpstreamSession = {
-      key, integrationId, personKey, accountId, client, connected: Promise.resolve(), idleTimer: null, calls: [],
+      key, integrationId, personKey, client, connected: Promise.resolve(), idleTimer: null, calls: [],
       authorized, openedAt: this.clock.now(), retired: false, closing: false, lastUsedAt: this.clock.now(), stdio: null,
     }
     client.setRequestHandler('elicitation/create', (request) => elicitFromCall(session.calls.at(-1), request))
@@ -784,7 +759,7 @@ export class IntegrationGateway {
    * checked once for every path. A verdict the SDK refuses is dropped and the
    * revision is checked once more.
    */
-  private async openStdio(integration: Integration, { personKey, accountId }: UpstreamAddress, starter: CommandStarter): Promise<UpstreamSession> {
+  private async openStdio(integration: Integration, { personKey }: UpstreamAddress, starter: CommandStarter): Promise<UpstreamSession> {
     const notAllowed = commandStartRefusal(integration, personKey, starter)
     if (notAllowed) throw new Error(notAllowed)
     // The rule refuses the host's own work already; this test only tells the type.
@@ -793,9 +768,9 @@ export class IntegrationGateway {
     if (refusal) throw new Error(refusal)
     const references = this.store.hostCredentialReferences?.(integration.id, integration.organizationId) ?? []
     const hostCredential = references.length ? await resolveHostCredentials(references) : null
-    const environment = integration.auth.kind === 'env' ? this.credentials?.environmentFor?.(integration.id, personKey, accountId) ?? null : []
+    const environment = integration.auth.kind === 'env' ? this.credentials?.environmentFor?.(integration.id, personKey) ?? null : []
     if (!environment) throw new ConnectionRequiredError()
-    const address: ServerFactsKey = { integrationId: integration.id, personKey, accountId }
+    const address: ServerFactsKey = { integrationId: integration.id, personKey }
     this.retire(sessionKey(address))
     this.stdioStarting++
     try {
@@ -807,12 +782,12 @@ export class IntegrationGateway {
   }
 
   private async connectStdio(integration: Integration, address: ServerFactsKey, environment: IntegrationEnvValue[], retried: boolean, redact?: (text: string) => string): Promise<UpstreamSession> {
-    const { personKey, accountId } = address
+    const { personKey } = address
     const prior = retried ? undefined : this.savedPrior(address)
     // The saved list is the one a new list is compared with.
     this.savedFacts(integration.id, personKey)
     const session = this.newSession(address, false)
-    const transport = upstreamTransport(integration, personKey, null, accountId, environment, this.credentials)
+    const transport = upstreamTransport(integration, personKey, null, environment, this.credentials)
     const stdio = transport instanceof StdioClientTransport ? transport : null
     const stderr = new StderrTail(stdio?.stderr ?? null, redact ? 0 : STDERR_TAIL_BYTES)
     protectHostCredentials(transport, redact)
@@ -889,7 +864,7 @@ export class IntegrationGateway {
     const known = this.known(integrationId, personKey)
     if (known.facts) return known.facts
     if (personKey === null) return null
-    const saved = this.options.savedFacts?.get({ integrationId, personKey, accountId: DEFAULT_INTEGRATION_ACCOUNT })?.facts
+    const saved = this.options.savedFacts?.get({ integrationId, personKey })?.facts
     if (!saved) return null
     const { prompts, ...rest } = saved
     known.facts = { ...rest, prompts: prompts ? { prompts, expiresAt: null } : null, stale: true, expiresAt: null }
@@ -900,7 +875,7 @@ export class IntegrationGateway {
   private saveListed(session: UpstreamSession, facts: ServerFacts | null): void {
     if (!session.stdio || session.personKey === null || !facts) return
     const { tools, era, instructions, capabilities } = facts
-    const factsKey: ServerFactsKey = { integrationId: session.integrationId, personKey: session.personKey, accountId: session.accountId }
+    const factsKey: ServerFactsKey = { integrationId: session.integrationId, personKey: session.personKey }
     // A new tool list keeps the prompts saved before, until the prompts are listed again.
     const saved: SavedServerFacts = { tools, era, instructions, capabilities }
     const prompts = facts.prompts?.prompts ?? this.options.savedFacts?.get(factsKey)?.facts?.prompts
@@ -922,14 +897,14 @@ export class IntegrationGateway {
 
   /** The session's header stopped working: the next session reads it again, past any copy the credentials keep. */
   private readHeaderAgain(session: UpstreamSession): void {
-    if (session.personKey !== null) this.credentials?.forgetCached?.(session.integrationId, session.personKey, session.accountId)
+    if (session.personKey !== null) this.credentials?.forgetCached?.(session.integrationId, session.personKey)
     this.retire(session.key)
   }
 
   /** The server refused the person's header: drop the session so the next use asks for a new one. */
   private signInRefused(session: UpstreamSession, integration: Pick<Integration, 'name' | 'auth'>, error: SdkHttpError): void {
     void this.closeSession(session.key)
-    if (session.personKey !== null) this.credentials?.markNeedsSignIn(session.integrationId, session.personKey, refusedMessage(integration, error), session.accountId)
+    if (session.personKey !== null) this.credentials?.markNeedsSignIn(session.integrationId, session.personKey, refusedMessage(integration, error))
   }
 
   /** A capture that fails is logged; it never fails the tool call that already succeeded. */

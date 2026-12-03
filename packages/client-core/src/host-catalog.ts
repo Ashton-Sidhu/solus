@@ -12,7 +12,7 @@
 
 import { HOST_LABEL_MAX_LENGTH, type HostListing } from '@solus/contracts/host-list'
 import type { HostOperatingSystem, DiscoveredServer } from '@solus/contracts/types'
-import type { UplinkDirectory } from '@solus/contracts/uplink'
+import { HOST_CLOUD_LABEL_MAX_LENGTH, type UplinkDirectory } from '@solus/contracts/uplink'
 import type { ForwardedHost } from '@solus/contracts/remote-machines'
 import { routeForUrl, routesFrom, withReadRoutes, type HostRoute, type RouteSource } from '@solus/contracts/host-routes'
 import type { HostListSource } from './host-list-source'
@@ -33,6 +33,8 @@ export interface HostDirectoryReader {
   /** Null when signed out or the account did not answer. */
   listDirectory(): Promise<UplinkDirectory | null>
   isSignedOut(): boolean
+  /** Rename a host in the Solus Cloud directory (owner for personal, any member for cloud). */
+  renameHost?(hostId: string, label: string): Promise<boolean>
 }
 
 export interface HostCatalogOptions {
@@ -142,6 +144,16 @@ export class HostCatalog {
   /** The organizations' workspace services, as the directory last listed them. */
   workspaces(): readonly KnownWorkspace[] {
     return this.directory?.workspaces ?? []
+  }
+
+  /**
+   * False when the account's control plane keeps no session copies, as the
+   * directory last said (`DirectoryResponse.sessionCloudSync`). Undefined before
+   * the directory answers, or when this client has no account.
+   */
+  cloudKeepsSessions(): boolean | undefined {
+    if (!this.directory) return undefined
+    return this.directory.sessionCloudSync !== false
   }
 
   /** The workspace service a `workspace:<organizationId>` id names; null when none. */
@@ -300,7 +312,7 @@ export class HostCatalog {
       return
     }
     this.directory = directory
-      ? { directoryUrl: directory.directoryUrl, hosts: directory.hosts, workspaces: directory.workspaces.map((workspace) => ({ ...workspace, directoryUrl: directory.directoryUrl })) }
+      ? { directoryUrl: directory.directoryUrl, hosts: directory.hosts, workspaces: directory.workspaces.map((workspace) => ({ ...workspace, directoryUrl: directory.directoryUrl })), sessionCloudSync: directory.sessionCloudSync }
       : null
     this.directoryStateValue = 'ready'
     this.forgetUnnamed()
@@ -334,16 +346,43 @@ export class HostCatalog {
     return { host: this.find(paired.id) ?? paired, listError }
   }
 
-  /** Only personal entries on this list have an editable label. */
+  /** Personal entries on this list, and cloud machines while an account reader can rename them. */
   canRename(id: string): boolean {
     const host = this.find(id)
-    return !!host && !host.local && !host.guest && host.uplink?.kind !== 'cloud' &&
-      id !== this.deviceHostId && !!this.listings?.has(id)
+    if (!host || host.local || host.guest || id === this.deviceHostId) return false
+    if (host.uplink?.kind === 'cloud') {
+      const reader = this.options.directory?.() ?? null
+      return !!reader && !reader.isSignedOut() && reader.renameHost !== undefined
+    }
+    return !!this.listings?.has(id)
   }
 
   /** Change the saved label without changing the joined routes or the credential. */
   async rename(id: string, name: string): Promise<void> {
     const label = name.trim()
+    const current = this.find(id)
+    if (current?.uplink?.kind === 'cloud') {
+      if (!label || label.length > HOST_CLOUD_LABEL_MAX_LENGTH) {
+        throw new Error(`Enter a host name with 1 to ${HOST_CLOUD_LABEL_MAX_LENGTH} characters.`)
+      }
+      const reader = this.options.directory?.() ?? null
+      if (!reader || reader.isSignedOut() || !reader.renameHost) {
+        throw new Error('Sign in to Solus Cloud to rename this cloud machine.')
+      }
+      if (current.label === label) return
+      const cloudHostId = current.uplink.hostId
+      const ok = await reader.renameHost(cloudHostId, label)
+      if (!ok) throw new Error('Solus Cloud could not rename this machine. Try again.')
+      if (this.directory) {
+        this.directory = {
+          ...this.directory,
+          hosts: this.directory.hosts.map((entry) => (entry.hostId === cloudHostId ? { ...entry, label } : entry)),
+        }
+        this.rejoin()
+      }
+      void this.refreshDirectory()
+      return
+    }
     if (!label || label.length > HOST_LABEL_MAX_LENGTH) {
       throw new Error(`Enter a host name with 1 to ${HOST_LABEL_MAX_LENGTH} characters.`)
     }

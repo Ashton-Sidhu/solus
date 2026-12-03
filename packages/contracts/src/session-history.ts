@@ -199,6 +199,9 @@ export interface SessionLoadMessage {
   /** The person who sent a user turn, from the host's record. Absent on a turn
    *  from before the host kept it, and on one that no person wrote. */
   author?: User
+  /** The person whose suggestion the user turn is, from the host's record. The
+   *  host gives `content` as their text, without the line that names them to the agent. */
+  suggestedBy?: User
   /** Images a tool returned: on a `tool_result` row, or on a `tool` row that
    *  carries its own output (Codex). */
   toolImages?: ToolResultImage[]

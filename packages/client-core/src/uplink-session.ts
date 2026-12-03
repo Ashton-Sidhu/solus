@@ -71,6 +71,8 @@ export interface UplinkAccountSource {
   /** End the registration of a host this account owns, on every device. A host the
    *  account does not list is already removed, so this is idempotent. False when refused or unanswered. */
   removeHost(hostId: string): Promise<boolean>
+  /** Rename a host in the Solus Cloud directory (owner for personal, any member for cloud). */
+  renameHost(hostId: string, label: string): Promise<boolean>
 }
 
 /**
@@ -154,6 +156,10 @@ export function webUplinkAccountSource(
       const response = await call(`/v1/hosts/${encodeURIComponent(hostId)}`, { method: 'DELETE' })
       // 404: the account does not list it, which is the state asked for.
       return response?.ok === true || response?.status === 404
+    },
+    async renameHost(hostId, label) {
+      const response = await call(`/v1/hosts/${encodeURIComponent(hostId)}`, { method: 'PATCH', body: { label } })
+      return response?.ok === true
     },
   }
 }

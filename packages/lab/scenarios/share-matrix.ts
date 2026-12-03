@@ -46,9 +46,8 @@ export default cloudScenario('share matrix: rows decide, owner, guest, and a lin
   const bobList = await expectOk(ctx, 'bob reads the share list', bob.rpc('shareGet', { resource }))
   ctx.check('bob is a viewer through the organization row', bobList?.callerRole === 'viewer', bobList?.callerRole)
 
-  ctx.step('editor: cara, in team A, writes and shares, cannot transfer or delete')
+  ctx.step('editor: cara, in team A, writes and shares, cannot delete')
   await expectOk(ctx, 'cara saves', cara.records.saveWork(work.id, { content: '# Plan\n\nCara was here.' }, (await cara.records.loadWork(work.id))!))
-  await expectRefused(ctx, 'cara cannot transfer ownership', cara.rpc('shareTransfer', { resource, toUserId: PERSONAS.cara.kind === 'org-member' ? PERSONAS.cara.userId : '' }))
   await expectRefused(ctx, 'cara cannot delete', cara.records.deleteWork(work.id), 'NOT_FOUND')
   const caraList = await expectOk(ctx, 'cara reads the share list', cara.rpc('shareGet', { resource }))
   ctx.check('cara is an editor through the team row', caraList?.callerRole === 'editor', caraList?.callerRole)
@@ -67,19 +66,13 @@ export default cloudScenario('share matrix: rows decide, owner, guest, and a lin
 
   await checkNoOwnerOnCloudMachine(ctx, ['alice', 'bob', 'cara', 'dan'])
 
-  ctx.step('owner: alice transfers to bob; bob becomes owner, alice keeps only what the rows give her')
-  const bobUserId = PERSONAS.bob.kind === 'org-member' ? PERSONAS.bob.userId : ''
-  const transferred = await alice.rpc('shareTransfer', { resource, toUserId: bobUserId })
-  ctx.check('bob is the owner now', transferred.ownerKey === bobUserId)
-  const bobNow = await bob.rpc('shareGet', { resource })
-  ctx.check('bob reads himself as owner', bobNow.callerRole === 'owner', bobNow.callerRole)
-  const aliceNow = await alice.rpc('shareGet', { resource })
-  ctx.check(
-    ctx.hostKind === 'personal' ? 'on a personal host alice keeps every role (she owns the disk)' : 'in the organization\'s space alice is now an editor through the organization row',
-    ctx.hostKind === 'personal' ? aliceNow.callerRole === 'owner' : aliceNow.callerRole === 'editor',
-    aliceNow.callerRole,
-  )
-  await expectOk(ctx, 'bob, as owner, deletes the work', bob.records.deleteWork(work.id))
+  // Ownership never moves to another person (plans/029 decision 2): the creator owns the work to its end.
+  ctx.step('owner: alice, who created it, stays its owner; an editor still cannot delete it')
+  const aliceNow = await expectOk(ctx, 'alice reads the share list', alice.rpc('shareGet', { resource }))
+  ctx.check('alice is still the owner', aliceNow?.callerRole === 'owner', aliceNow?.callerRole)
+  await expectRefused(ctx, 'bob, an editor through the organization, cannot delete', bob.records.deleteWork(work.id), 'NOT_FOUND')
+  await alice.records.loadWork(work.id) // bob saved since alice last read it; a delete names the version it removes
+  await expectOk(ctx, 'alice, the owner, deletes the work', alice.records.deleteWork(work.id))
   await expectRefused(ctx, 'the deleted work is gone for maya too', maya.api.request('getWork', { id: work.id }), 'NOT_FOUND')
   maya.close()
 })

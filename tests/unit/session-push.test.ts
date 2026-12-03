@@ -168,7 +168,7 @@ test('report resumes after the pushed row is durable', async () => {
 // WHY: A policy refusal must leave local history and the cloud repository alone.
 test('policy off does not push', async () => {
   const f = await fixture()
-  const pusher = new SessionPusher({ ...f.deps, decision: () => ({ allowed: false, reason: 'setting-off' }) })
+  const pusher = new SessionPusher({ ...f.deps, decision: () => ({ allowed: false, reason: 'cloud-off' }) })
   pusher.committed('test-session')
   await pusher.idle()
   expect(f.row().pushed_head).toBeNull()

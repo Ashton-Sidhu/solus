@@ -46,9 +46,9 @@ export async function listDirectory(client: CloudRequester): Promise<UplinkDirec
     log.warn('uplink_directory_malformed', {})
     return null
   }
-  const { hosts, workspaces } = parsed.data
+  const { hosts, workspaces, sessionCloudSync } = parsed.data
   log.info('uplink_directory_read', { hosts: hosts.length, workspaces: workspaces.length })
-  return { directoryUrl: client.cloudOrigin, hosts, workspaces }
+  return { directoryUrl: client.cloudOrigin, hosts, workspaces, sessionCloudSync }
 }
 
 /** Start the organization's managed host; the lifecycle it is in afterwards, or
@@ -151,6 +151,21 @@ export async function removeHost(client: CloudRequester, hostId: string): Promis
     return false
   }
   log.info('host_removed', { hostId, status: response.status })
+  return true
+}
+
+/** Rename a host in the Solus Cloud directory (owner for personal, any member for cloud). */
+export async function renameHost(client: CloudRequester, hostId: string, label: string): Promise<boolean> {
+  const response = await client.cloudRequest(`/v1/hosts/${encodeURIComponent(hostId)}`, {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ label }),
+  })
+  if (!response?.ok) {
+    log.info('host_rename_refused', { hostId, status: response?.status ?? null })
+    return false
+  }
+  log.info('host_renamed', { hostId })
   return true
 }
 

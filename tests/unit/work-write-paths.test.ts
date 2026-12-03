@@ -4,7 +4,6 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { z } from 'zod'
-import type { DocRef, NormalizedDoc, WorkExternalLink } from '@solus/contracts/docs'
 import type { Attribution } from '@solus/contracts/user'
 import type { WorkUpdateOpPayload } from '@solus/contracts/outbox-types'
 import type { WorkspaceRequestContext } from '@solus/server/admission/workspace-credentials'
@@ -20,30 +19,7 @@ import { TEST_HANDLER_CTX } from './helpers/handler-ctx'
 
 mock.module('node:sqlite', () => ({ DatabaseSync }))
 
-/** The provider a pull reads. `read` waits on `gate`, so a test can act while the pull is in flight. */
-const upstream = {
-  markdown: '# From upstream',
-  title: 'Upstream title',
-  gate: null as Promise<void> | null,
-  entered: null as (() => void) | null,
-}
-const adapter = {
-  id: 'confluence' as const,
-  status: async () => ({ provider: 'confluence' as const, connected: true }),
-  destinations: async () => [],
-  search: async () => [],
-  read: async (ref: DocRef): Promise<NormalizedDoc> => {
-    upstream.entered?.()
-    await upstream.gate
-    return { ref, title: upstream.title, markdown: upstream.markdown, version: '9', updatedAt: '2026-09-29T00:00:00.000Z' }
-  },
-  resolveUrl: () => null,
-}
-const actualRegistry = await import('@solus/server/docs/registry')
-mock.module('@solus/server/docs/registry', () => ({ ...actualRegistry, docProviderAdapter: () => adapter }))
-
 const PERSON: Attribution = { kind: 'user', user: { id: { kind: 'account', accountId: 'alice' }, displayName: 'Alice' } }
-const LINK: WorkExternalLink = { provider: 'confluence', externalId: '1', externalKey: 'site/ENG', scope: 'ENG', url: 'https://example.atlassian.net/wiki/1', syncState: 'ok' }
 
 const principal = { kind: 'org-member', userId: 'alice', organizationId: 'A', organizationRole: 'member', teamIds: [], hostKind: 'personal', displayName: 'Alice', deviceId: 'alice-device', deviceLabel: 'Browser', expiresAt: Date.now() + 300000 } as const
 const person: WorkspaceRequestContext = { principal, home: { kind: 'organization', organizationId: 'A', serviceId: 'api' }, scopes: ['works:read', 'works:write'] }
@@ -52,7 +28,6 @@ const agent: WorkspaceRequestContext = { ...person, actingAgent: { sessionId: 'a
 let dataDir: string
 let works: typeof import('@solus/server/data/works/works')
 let workModule: typeof import('@solus/server/data/works/work')
-let workSync: typeof import('@solus/server/data/works/work-sync')
 let workTools: typeof import('@solus/server/execution/agents/tools/work-tools')
 let outbox: typeof import('@solus/server/sync/outbox/outbox-store')
 let operations: import('@solus/server/data/workspace/operations').WorkspaceOperations
@@ -65,7 +40,6 @@ beforeAll(async () => {
   process.env.SOLUS_DATA_DIR = dataDir
   works = await import('@solus/server/data/works/works')
   workModule = await import('@solus/server/data/works/work')
-  workSync = await import('@solus/server/data/works/work-sync')
   workTools = await import('@solus/server/execution/agents/tools/work-tools')
   outbox = await import('@solus/server/sync/outbox/outbox-store')
   ;({ SolusServer } = await import('@solus/server/transport/server'))
@@ -79,8 +53,6 @@ beforeEach(async () => {
     import('@solus/server/db/database'), import('@solus/server/sharing/share-manager'), import('@solus/server/data/workspace/service'),
   ])
   operations = createWorkspaceOperations(new ShareManager({ db: getDatabase() }))
-  upstream.gate = null
-  upstream.entered = null
 })
 
 afterEach(async () => {
@@ -166,6 +138,16 @@ describe('RPC', () => {
     registerFolioHandlers(instance)
     return instance
   }
+
+  test('an older client cannot import a document or publish a work upstream', async () => {
+    const rpc = server()
+    const work = await works.createWork('local', 'Doc', 'doc', 'first', '', undefined, 'claude-code')
+    const message = 'Direct Google Docs and Confluence sync for works has been removed.'
+    await expect(rpc.handle('publishWork', [work.id], TEST_HANDLER_CTX)).rejects.toThrow(message)
+    await expect(rpc.handle('pullWorkUpstream', [work.id], TEST_HANDLER_CTX)).rejects.toThrow(message)
+    await expect(rpc.handle('importDocFromUrl', ['https://docs.google.com/document/d/doc/edit'], TEST_HANDLER_CTX)).rejects.toThrow(message)
+    expect((await works.loadWork('local', work.id))?.content).toBe('first')
+  })
 
   test('agentSaveWork and restoreWorkRevision refuse a body the caller did not see', async () => {
     const rpc = server()
@@ -289,52 +271,4 @@ describe('outbox', () => {
     outbox.ackOutboxOps([stale.id, unversioned.id])
   })
 
-})
-
-describe('upstream pull', () => {
-  async function linkedWork(content = '# Local') {
-    const work = await works.createWork('local', 'Linked', 'doc', content, '', undefined, 'claude-code')
-    await (await workModule.Work.byId('local', work.id)).setMirroredDoc(LINK)
-    return work
-  }
-
-  test('a pull that completes after a person saved keeps the save and replaces nothing', async () => {
-    // WHY: the pull used to write whatever version the work had when the
-    // provider answered, replacing an edit made while it was in flight.
-    const work = await linkedWork()
-    let release!: () => void
-    upstream.gate = new Promise<void>(resolve => { release = resolve })
-    const entered = new Promise<void>(resolve => { upstream.entered = resolve })
-    const pulling = workSync.pullWorkUpstream('local', work.id)
-    await entered
-    await personEdit('local', work.id, '# Saved during the pull')
-    release()
-
-    const result = await pulling
-    expect(result.ok).toBe(false)
-    if (!result.ok) expect(result.error).toContain('changed while it was pulled')
-    const kept = await workModule.Work.byId('local', work.id)
-    expect(kept.content).toBe('# Saved during the pull')
-    expect((await kept.revisions()).some(revision => revision.reason === 'upstream')).toBe(false)
-    // A superseded pull is not a provider failure: the link keeps its state.
-    expect(kept.mirroredDoc?.syncState).toBe('ok')
-  })
-
-  test('an undisturbed pull writes the body and the refreshed link together', async () => {
-    const work = await linkedWork()
-    const result = await workSync.pullWorkUpstream('local', work.id)
-    expect(result.ok).toBe(true)
-    const pulled = await workModule.Work.byId('local', work.id)
-    expect(pulled).toMatchObject({ content: '# From upstream', title: 'Upstream title', contentVersion: 2, contentAuthor: { kind: 'upstream', provider: 'confluence' } })
-    expect(pulled.mirroredDoc?.upstreamVersion).toBe('9')
-    expect((await pulled.previous())?.content).toBe('# Local')
-  })
-
-  test('a Google-linked work takes a pull, and only a pull', async () => {
-    const work = await works.createWork('local', 'Google', 'doc', '# Local', '', undefined, 'claude-code')
-    await (await workModule.Work.byId('local', work.id)).setMirroredDoc({ ...LINK, provider: 'gdrive' })
-    await expect(personEdit('local', work.id, '# Blocked')).rejects.toThrow(workModule.GOOGLE_WORK_READ_ONLY)
-    expect((await workSync.pullWorkUpstream('local', work.id)).ok).toBe(true)
-    expect((await works.loadWork('local', work.id))?.content).toBe('# From upstream')
-  })
 })

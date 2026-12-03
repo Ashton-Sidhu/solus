@@ -98,6 +98,7 @@ afterEach(async () => {
   fake.options.registration = true
   fake.options.metadataDocument = false
   fake.options.refuseRefresh = false
+  fake.options.refuseRefreshClient = false
   fake.options.expiresIn = 3600
   await resetTestDatabase()
   for (const suffix of ['', '-wal', '-shm']) rmSync(join(dataDir(), `solus.db${suffix}`), { force: true })
@@ -267,19 +268,6 @@ describe('integration OAuth', () => {
     expect(exchange?.get('resource')).toBe(integration.url)
   })
 
-  test('adding another account that signs in as an account already connected is refused', async () => {
-    const { oauth, store, finished } = setup()
-    await oauth.complete(approve((await startAs(ALICE, oauth)).url))
-    const second = await withActingScope(ALICE, () => oauth.start(integration, START, 'acct-2'))
-    if (second.kind !== 'waiting') throw new Error(`expected waiting, got ${second.kind}`)
-    // The fake server reports one identity for every token, as a browser that skipped the chooser would.
-    const page = await oauth.complete(approve(second.url))
-    // WHY (§13.3): one mailbox as two accounts would run every read twice and make "which account" meaningless.
-    expect(page.status).toBe(400)
-    expect(store.accounts(integration.id, ALICE.personKey).map((account) => account.accountId)).toEqual(['default'])
-    expect(finished.at(-1)?.event).toMatchObject({ outcome: 'failed', message: expect.stringContaining('already connected') })
-  })
-
   test('a pasted redirect address completes the same as a callback, for its own person only', async () => {
     const { oauth, connections } = setup()
     const flow = await startAs(ALICE, oauth, { fallbackHost: '127.0.0.1', fallbackPort: 4100 })
@@ -323,6 +311,17 @@ describe('integration OAuth', () => {
     expect(await connections.authorizationFor(integration.id, ALICE.personKey)).toBeNull()
     expect(store.get(integration.id, ALICE.personKey)?.status).toBe('needs-sign-in')
     expect(changed.at(-1)?.event.connection?.status).toBe('needs-sign-in')
+  })
+
+  test('a refresh refused for the client is an error, not a sign-in the person must repeat', async () => {
+    fake.options.expiresIn = 30
+    const { oauth, connections, store } = setup()
+    const flow = await startAs(ALICE, oauth)
+    await oauth.complete(approve(flow.url))
+    fake.options.refuseRefreshClient = true
+    expect(await connections.authorizationFor(integration.id, ALICE.personKey)).toBeNull()
+    // WHY: only `invalid_grant` means the person's grant ended; a fault in Solus's client must not send them to sign in again.
+    expect(store.get(integration.id, ALICE.personKey)?.status).toBe('error')
   })
 
   test('a refresh that works after one that failed makes the connection connected again', async () => {

@@ -1,4 +1,4 @@
-import type { DocProviderId, DocProviderStatus, DocRef } from '@solus/contracts/docs'
+import type { DocProviderId, DocProviderStatus } from '@solus/contracts/docs'
 import { ConfluenceDocAdapter } from './confluence/adapter'
 import { GoogleDriveDocAdapter } from './gdrive/adapter'
 import type { DocProviderAdapter } from './types'
@@ -33,14 +33,4 @@ export function docProviderAdapter(provider: string): DocProviderAdapter {
 
 export async function docProviderStatuses(): Promise<DocProviderStatus[]> {
   return Promise.all([...adapters.values()].map((adapter) => adapter.status()))
-}
-
-/** The first adapter that claims the URL. Users hand agents links, not ids, so
- *  this — not a provider argument — is the usual way a doc is addressed. */
-export async function resolveDocUrl(url: string): Promise<{ adapter: DocProviderAdapter; ref: DocRef } | null> {
-  for (const adapter of adapters.values()) {
-    const ref = await adapter.resolveUrl(url)
-    if (ref) return { adapter, ref }
-  }
-  return null
 }

@@ -843,8 +843,6 @@ export interface PermissionRequest {
   options: Array<{ optionId: string; kind?: string; label: string }>
   /** Whose turn asks, as the host stamped it; live only. */
   turnAuthor?: User
-  /** A link guest sent the turn, so it runs in Ask mode whatever the session's mode is. */
-  guestTurn?: true
   /** A denial can carry the user's text to the agent that asked (Claude only). */
   supportsFeedback?: true
   /** Set when the request can no longer be answered. */
@@ -1722,6 +1720,9 @@ export interface Message {
    *  history reload carries it too; a prompt from before the host kept it
    *  carries no name. */
   author?: User
+  /** The person whose suggestion this prompt is (docs/plans/custom-roles.md §7):
+   *  they wrote `content`, and `author` sent it. The host keeps it, like `author`. */
+  suggestedBy?: User
   /** How this message entered an already-running session. */
   delivery?: PromptDelivery
   /** Milliseconds this prompt spent held by a rate limit before it went out.
@@ -2227,6 +2228,11 @@ export type NormalizedEvent =
   | { type: 'tool_progress'; toolUseId: string; progress: number; total?: number; message?: string }
   | { type: 'assistant_message'; text: string; parentToolUseId?: string; isFinal?: boolean }
   | { type: 'task_complete'; result: string; costUsd: number; durationMs: number; numTurns: number; usage: UsageData; sessionId: string; forkPointId?: string; permissionDenials?: Array<{ toolName: string; toolUseId: string }> }
+  /** A turn began: the first event of each turn, before its user message, with
+   *  the id its `turn_settled` carries. A client starts a new reply here, so a
+   *  missed user message never joins two replies (docs/plans/turn-request.md
+   *  decision 8). Older hosts do not send it. */
+  | { type: 'turn_started'; turnId: string; startedAt: number }
   /** Solus's authoritative top-level turn boundary. Unlike `task_complete`, this
    *  fires only after all work owned by the turn has stopped. */
   | { type: 'turn_settled'; turnId: string; outcome: 'completed' | 'failed' | 'interrupted' | 'dead'; settledAt: number }
@@ -2262,7 +2268,7 @@ export type NormalizedEvent =
   | { type: 'usage'; context?: ContextUsage; run?: UsageData; partialTurn?: PartialTurnUsage }
   | { type: 'model_rerouted'; fromModel: string; toModel: string; reason?: string }
   | { type: 'session_changed_files_updated'; paths: string[] }
-  | { type: 'permission_request'; questionId: string; toolName: string; toolUseId?: string; toolDescription?: string; toolInput?: PermissionToolInput; options: PermissionOption[]; startedAtMs?: number; turnAuthor?: User; guestTurn?: true; supportsFeedback?: true }
+  | { type: 'permission_request'; questionId: string; toolName: string; toolUseId?: string; toolDescription?: string; toolInput?: PermissionToolInput; options: PermissionOption[]; startedAtMs?: number; turnAuthor?: User; supportsFeedback?: true }
   /** Who decided is an `activity` of its own; this event only clears the request.
    *  With `expired`, nobody answered: the host closed the request (its run ended),
    *  and clients keep the card, without answer controls, to say why. */
@@ -2292,9 +2298,13 @@ export type NormalizedEvent =
   | { type: 'session_continuation'; continuation: import('./session-continuation').SessionContinuation | null }
   | { type: 'git_status'; cwd: string; state: GitState | null }
   /** `text` is what the person typed. `attachedFilePaths` names the files the
-   *  composer put before it in the prompt, so every client shows them as chips. */
-  | { type: 'user_message'; text: string; attachedFilePaths?: string[]; delivery?: PromptDelivery; clientPromptId?: string; imageAttachments?: Array<{ mimeType: string; dataUrl: string }>; imageAttachmentRefs?: PromptImageRef[]; via?: PromptVia; sender?: PromptSender; author?: User }
-  | { type: 'prompt_queued'; text: string; queueId: string; clientPromptId?: string; enqueuedAt: number; reason?: QueuedPromptReason; releaseAt?: number; rateLimitType?: string; images?: Array<{ mimeType: string; dataUrl: string }>; imageRefs?: PromptImageRef[]; via?: PromptVia; author?: User }
+   *  composer put before it in the prompt, so every client shows them as chips.
+   *  Every client receives it, the one that sent it too; `clientPromptId` is the
+   *  turn's id and is always set, so a client swaps its own copy by it
+   *  (docs/plans/turn-request.md decision 5). `author` asked for the turn;
+   *  `suggestedBy` wrote its words when that is someone else. */
+  | { type: 'user_message'; text: string; attachedFilePaths?: string[]; delivery?: PromptDelivery; clientPromptId?: string; imageAttachments?: Array<{ mimeType: string; dataUrl: string }>; imageAttachmentRefs?: PromptImageRef[]; via?: PromptVia; sender?: PromptSender; author?: User; suggestedBy?: User }
+  | { type: 'prompt_queued'; text: string; queueId: string; clientPromptId?: string; enqueuedAt: number; reason?: QueuedPromptReason; releaseAt?: number; rateLimitType?: string; images?: Array<{ mimeType: string; dataUrl: string }>; imageRefs?: PromptImageRef[]; via?: PromptVia; author?: User; suggestedBy?: User }
   | { type: 'prompt_dequeued'; queueId: string }
   | { type: 'session_queue'; held: boolean; entries: QueuedPromptSnapshot[] }
   | { type: 'prompt_queue_updated'; queueId: string; text: string }
@@ -2418,6 +2428,12 @@ export interface PromptOptions {
   /** The agent or automation that sent the prompt; the host stamps it on the
    *  `user_message` and keeps it for the history. */
   sender?: PromptSender
+  /** The person whose suggestion this prompt sends (docs/plans/custom-roles.md §7).
+   *  `displayPrompt` is their text; `prompt` names them for the agent. Only the
+   *  host's suggestion Send sets it: the `prompt` and `retry` RPCs drop what a
+   *  client sends (docs/plans/turn-request.md decision 3). The host stamps it on
+   *  the `user_message` and keeps it for the history. */
+  suggestedBy?: User
 }
 
 // ─── IPC Context ───
@@ -2714,8 +2730,10 @@ export interface QueuedPromptSnapshot extends QueueEntryDetails {
   /** Host-stored images sent with the queued prompt. Preferred over `images`:
    *  a snapshot is re-sent on every reconnect and stays small. */
   imageRefs?: PromptImageRef[]
-  /** Who wrote the held prompt, stamped by the host; absent for the host's own work. */
+  /** Who asked for the held prompt, stamped by the host; absent for the host's own work. */
   author?: User
+  /** The guest whose suggestion this is, when someone else asked for it (docs/plans/turn-request.md). It cannot be edited in the queue, only removed. */
+  suggestedBy?: User
 }
 
 export type OutboundPromptState = 'steering' | 'queueing' | 'queued' | 'failed'
@@ -2741,6 +2759,9 @@ export interface OutboundPrompt extends Omit<QueueEntryDetails, 'attachments'> {
   error?: string
   /** Who wrote the held prompt, as the host named them; the reader's own stay unlabelled. */
   author?: User
+  /** The guest whose suggestion this is (`QueuedPromptSnapshot.suggestedBy`): the
+   *  list names them, and offers Remove but no Edit (docs/plans/turn-request.md §4). */
+  suggestedBy?: User
 }
 
 export interface RateLimitInfo {

@@ -14,6 +14,7 @@
   import WebDesktopLayout from './shell/desktop/WebDesktopLayout.svelte';
   import { GuestShell } from './shell/guest-shell.svelte';
   import { guestBoot, type GuestShare } from './lib/guest-boot.svelte';
+  import { createWebAttachments } from './components/input/lib/attachments';
 
   /**
    * A share link's page (docs/plans/host-sharing.md §10): the real workspace, opened
@@ -26,6 +27,8 @@
   const { settings, session, sessionSidebarStore } = createAppCore(new GuestShell(untrack(() => share.resource.kind)));
   serversStore.trackConnections();
   setupAgentEvents(session);
+  // A link that allows `drive.attach` uploads files to the shared session, as the full web client does.
+  const { attachFile } = createWebAttachments(session);
   let overlayEl: HTMLElement | null = $state(null);
   setPopoverLayer({ get el() { return overlayEl; } });
   const sharedSessionId = $derived(share.resource.kind === 'session' ? share.resource.id : null);
@@ -66,7 +69,7 @@
   >
     <main class="flex min-h-0 min-w-0 flex-1 flex-col" data-testid="guest-main">
       {#if sharedSessionId}
-        <WebDesktopLayout onAttachFile={() => {}} {readOnlyReason} />
+        <WebDesktopLayout onAttachFile={attachFile} {readOnlyReason} />
       {:else if activeWork}
         <WorkPane params={activeWork.params} paneId={activeWork.paneId} />
       {:else}<p class="p-6 text-muted-foreground" role="status">Opening the document…</p>{/if}

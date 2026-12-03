@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import { z } from 'zod'
-import { DEFAULT_INTEGRATION_ACCOUNT, integrationEnvValueSchema, type Integration, type IntegrationEnvValue } from '@solus/contracts/integration-types'
+import { integrationEnvValueSchema, type Integration, type IntegrationEnvValue } from '@solus/contracts/integration-types'
 import { oauthTokenSchema, type OAuthToken } from '@solus/contracts/integrations/oauth-protocol'
 import { parseUserKey } from '@solus/contracts/user'
 import {
@@ -58,18 +58,14 @@ const log = createLogger('main', 'vault')
 export type { CredentialRef }
 
 /**
- * The host keeps an MCP credential by integration and account; the account
- * vault by the server's address. `accountId` is set for an account the person
- * added after the first (docs/plans/mcp-integrations.md §13.3): the account
- * vault keeps one credential per server, so an added account lives on the
- * host only.
+ * The host keeps an MCP credential by integration; the account vault by the
+ * server's name (its slug). Two servers at one address are two names, so each
+ * keeps its own account.
  */
-export type McpCredentialRef = McpRef & { integrationId: string; accountId?: string }
+export type McpCredentialRef = McpRef & { integrationId: string }
 
-export function mcpCredentialRef(integration: Pick<Integration, 'id' | 'url'>, accountId?: string): McpCredentialRef {
-  const ref: McpCredentialRef = { kind: 'mcp', integrationId: integration.id, serverUrl: integration.url }
-  if (accountId && accountId !== DEFAULT_INTEGRATION_ACCOUNT) ref.accountId = accountId
-  return ref
+export function mcpCredentialRef(integration: Pick<Integration, 'id' | 'slug' | 'url'>): McpCredentialRef {
+  return { kind: 'mcp', integrationId: integration.id, slug: integration.slug, serverUrl: integration.url }
 }
 
 export const TYPESAFE_REF: TypesafeRef = { kind: 'typesafe' }
@@ -180,36 +176,26 @@ function hostKeyOf(ref: ProviderRef | TypesafeRef): string {
   return ref.kind === 'typesafe' ? TYPESAFE_HOST_KEY : PROVIDER_HOST_KEYS[ref.provider]
 }
 
-/**
- * `integration-token-<integrationId>-<person>`, and `-<account>` for an added
- * account (§13.3); the person's key is encoded so it is a safe file name.
- */
-function mcpHostKey(integrationId: string, personKey: string, accountId?: string): string {
-  const base = `integration-token-${integrationId}-${Buffer.from(personKey).toString('base64url')}`
-  return accountId && accountId !== DEFAULT_INTEGRATION_ACCOUNT ? `${base}-${Buffer.from(accountId).toString('base64url')}` : base
+/** `integration-token-<integrationId>-<person>`; the person's key is encoded so it is a safe file name. */
+function mcpHostKey(integrationId: string, personKey: string): string {
+  return `integration-token-${integrationId}-${Buffer.from(personKey).toString('base64url')}`
 }
 
 /**
- * `integration-env-<integrationId>-<person>`, and `-<account>`: the environment
+ * `integration-env-<integrationId>-<person>`: the environment
  * values of a `stdio` integration (docs/plans/mcp-first-class.md §7.1). Only
  * this host keeps them: the command runs here, and its record is not in the
  * account.
  */
-function envHostKey(integrationId: string, personKey: string, accountId?: string): string {
-  return mcpHostKey(integrationId, personKey, accountId).replace(/^integration-token-/, 'integration-env-')
+function envHostKey(integrationId: string, personKey: string): string {
+  return mcpHostKey(integrationId, personKey).replace(/^integration-token-/, 'integration-env-')
 }
 
 const envValuesSchema = z.array(integrationEnvValueSchema)
 
-/** One of a person's connections, by integration and account, as link and unlink move its token. */
-export interface HostConnectionKey {
-  integrationId: string
-  accountId: string
-}
-
-/** The ref as the cloud reads it: an MCP ref names the server's address alone. */
-function cloudRefOf(ref: ProviderRef | TypesafeRef | McpCredentialRef): CredentialRef {
-  return ref.kind === 'mcp' ? { kind: 'mcp', serverUrl: ref.serverUrl } : ref
+/** The ref as the cloud reads it: an MCP ref names the server and its address, never this host's record. */
+function cloudRefOf(ref: ProviderRef | TypesafeRef | McpRef): CredentialRef {
+  return ref.kind === 'mcp' ? { kind: 'mcp', slug: ref.slug, serverUrl: ref.serverUrl } : ref
 }
 
 /** The host's own GitHub login, read from the secret store directly: what `solus git-credential` serves, a process with no person. */
@@ -259,7 +245,7 @@ export class Vault {
       return
     }
     if (!hasMcpCredentials(personKey)) throw new Error('Only a person who is not a guest connects an MCP server.')
-    this.saveHost(mcpHostKey(ref.integrationId, personKey, ref.accountId), value)
+    this.saveHost(mcpHostKey(ref.integrationId, personKey), value)
   }
 
   /**
@@ -277,7 +263,7 @@ export class Vault {
     }
     if (!hasMcpCredentials(personKey)) return null
     this.forget(personKey, ref)
-    const key = mcpHostKey(ref.integrationId, personKey, ref.accountId)
+    const key = mcpHostKey(ref.integrationId, personKey)
     const token = this.loadHost(key, oauthTokenSchema)
     this.removeHost(key)
     return token
@@ -288,15 +274,15 @@ export class Vault {
    * move to the new key; a token the new key already holds wins, and the old one
    * goes either way. Never throws.
    */
-  move(fromKey: string, toKey: string, connections: HostConnectionKey[]): void {
-    for (const { integrationId, accountId } of connections) {
+  move(fromKey: string, toKey: string, integrationIds: string[]): void {
+    for (const integrationId of integrationIds) {
       try {
-        const token = this.loadHost(mcpHostKey(integrationId, fromKey, accountId), oauthTokenSchema)
-        if (token && !this.loadHost(mcpHostKey(integrationId, toKey, accountId), oauthTokenSchema)) this.saveHost(mcpHostKey(integrationId, toKey, accountId), token)
-        this.removeHost(mcpHostKey(integrationId, fromKey, accountId))
-        const values = this.loadHost(envHostKey(integrationId, fromKey, accountId), envValuesSchema)
-        if (values && !this.loadHost(envHostKey(integrationId, toKey, accountId), envValuesSchema)) this.saveHost(envHostKey(integrationId, toKey, accountId), values)
-        this.removeHost(envHostKey(integrationId, fromKey, accountId))
+        const token = this.loadHost(mcpHostKey(integrationId, fromKey), oauthTokenSchema)
+        if (token && !this.loadHost(mcpHostKey(integrationId, toKey), oauthTokenSchema)) this.saveHost(mcpHostKey(integrationId, toKey), token)
+        this.removeHost(mcpHostKey(integrationId, fromKey))
+        const values = this.loadHost(envHostKey(integrationId, fromKey), envValuesSchema)
+        if (values && !this.loadHost(envHostKey(integrationId, toKey), envValuesSchema)) this.saveHost(envHostKey(integrationId, toKey), values)
+        this.removeHost(envHostKey(integrationId, fromKey))
       } catch (error) {
         // The row moved: without its token it reads as not connected, and the person signs in again.
         log.warn('integration_token_move_failed', { integrationId, error: error instanceof Error ? error.message : String(error) })
@@ -333,13 +319,13 @@ export class Vault {
   /**
    * Unlink (cloud-vault.md §2.5): this host keeps nothing for the person who was
    * its user. Their logins, a key that never reached the account, their MCP tokens
-   * of every account in `connections`, and every token the account delivered go.
+   * of each integration in `integrationIds`, and every token the account delivered go.
    */
-  forgetPerson(personKey: string, connections: HostConnectionKey[]): void {
+  forgetPerson(personKey: string, integrationIds: string[]): void {
     for (const key of [...Object.values(PROVIDER_HOST_KEYS), TYPESAFE_HOST_KEY]) this.removeHost(key)
-    for (const { integrationId, accountId } of connections) {
-      this.removeHost(mcpHostKey(integrationId, personKey, accountId))
-      this.removeHost(envHostKey(integrationId, personKey, accountId))
+    for (const integrationId of integrationIds) {
+      this.removeHost(mcpHostKey(integrationId, personKey))
+      this.removeHost(envHostKey(integrationId, personKey))
     }
     this.forgetAll()
   }
@@ -377,13 +363,13 @@ export class Vault {
    * connection `needs-sign-in` (cloud `POST /v1/vault` with `refused`).
    */
   markRefused(personKey: string, ref: McpCredentialRef): void {
-    const key = cacheKey(personKey, ref.serverUrl)
+    const key = cacheKey(personKey, ref)
     this.cache.delete(key)
     this.refusedDeliveries.add(key)
   }
 
   forget(personKey: string, ref: McpCredentialRef): void {
-    this.cache.delete(cacheKey(personKey, ref.serverUrl))
+    this.cache.delete(cacheKey(personKey, ref))
   }
 
   // ── Environment values of a `stdio` integration (mcp-first-class.md §7.1) ──
@@ -396,19 +382,19 @@ export class Vault {
    */
   saveEnvironment(personKey: string | null, ref: McpCredentialRef, values: IntegrationEnvValue[]): void {
     if (!hasMcpCredentials(personKey)) throw new Error('Only a person who is not a guest connects an MCP server.')
-    this.saveHost(envHostKey(ref.integrationId, personKey, ref.accountId), envValuesSchema.parse(values))
+    this.saveHost(envHostKey(ref.integrationId, personKey), envValuesSchema.parse(values))
   }
 
   /** The person's saved values, or null when they gave none. */
   readEnvironment(personKey: string | null, ref: McpCredentialRef): IntegrationEnvValue[] | null {
     if (!hasMcpCredentials(personKey)) return null
-    return this.loadHost(envHostKey(ref.integrationId, personKey, ref.accountId), envValuesSchema)
+    return this.loadHost(envHostKey(ref.integrationId, personKey), envValuesSchema)
   }
 
   /** True when there were values to remove. */
   removeEnvironment(personKey: string | null, ref: McpCredentialRef): boolean {
     if (!hasMcpCredentials(personKey)) return false
-    const key = envHostKey(ref.integrationId, personKey, ref.accountId)
+    const key = envHostKey(ref.integrationId, personKey)
     const held = this.loadHost(key, envValuesSchema) !== null
     this.removeHost(key)
     return held
@@ -450,35 +436,34 @@ export class Vault {
     const location = credentialLocationOf(personKey)
     if (location.kind === 'none') return null
     // The host's user before the link; or, for a person with an account, a sign-in made here that the reconcile has not moved yet.
-    const token = this.loadHost(mcpHostKey(ref.integrationId, personKey, ref.accountId), oauthTokenSchema)
+    const token = this.loadHost(mcpHostKey(ref.integrationId, personKey), oauthTokenSchema)
     if (token) return { location: 'host', token }
-    // An added account is the host's alone; the account vault keeps the first one.
-    if (location.kind === 'host' || ref.accountId) return null
-    const read = await this.readAccountMcp(personKey, ref.serverUrl)
+    if (location.kind === 'host') return null
+    const read = await this.readAccountMcp(personKey, { kind: 'mcp', slug: ref.slug, serverUrl: ref.serverUrl })
     if (read.kind === 'unreachable') {
-      const cached = this.cache.get(cacheKey(personKey, ref.serverUrl))
+      const cached = this.cache.get(cacheKey(personKey, ref))
       if (cached && (cached.expiresAt === null || cached.expiresAt > this.now())) return { location: 'account', read: { kind: 'cached', delivery: cached } }
     }
     return { location: 'account', read }
   }
 
   /** The cached token while it lasts, else the account's answer; one request per person and server at a time. */
-  private readAccountMcp(personKey: string, serverUrl: string): Promise<CloudCredentialRead> {
-    const key = cacheKey(personKey, serverUrl)
+  private readAccountMcp(personKey: string, ref: McpRef): Promise<CloudCredentialRead> {
+    const key = cacheKey(personKey, ref)
     const cached = this.cache.get(key)
     if (cached && (cached.expiresAt === null || cached.expiresAt - this.now() > RENEWAL_MARGIN_MS)) {
       return Promise.resolve({ kind: 'ok', delivery: cached })
     }
     const pending = this.reading.get(key)
     if (pending) return pending
-    const read = this.fetchDelivery(personKey, serverUrl).finally(() => this.reading.delete(key))
+    const read = this.fetchDelivery(personKey, ref).finally(() => this.reading.delete(key))
     this.reading.set(key, read)
     return read
   }
 
-  private async fetchDelivery(personKey: string, serverUrl: string): Promise<CloudCredentialRead> {
-    const key = cacheKey(personKey, serverUrl)
-    const request: VaultReadRequest = { ref: { kind: 'mcp', serverUrl } }
+  private async fetchDelivery(personKey: string, ref: McpRef): Promise<CloudCredentialRead> {
+    const key = cacheKey(personKey, ref)
+    const request: VaultReadRequest = { ref }
     const refused = this.refusedDeliveries.delete(key)
     if (refused) request.refused = true
     const call = await this.callAccount(personKey, 'POST', VAULT_PATH, request)
@@ -564,8 +549,8 @@ function hasMcpCredentials(personKey: string | null): personKey is string {
   return personKey !== null && parseUserKey(personKey).kind !== 'guest'
 }
 
-function cacheKey(personKey: string, serverUrl: string): string {
-  return `${personKey}\u0000${serverUrl}`
+function cacheKey(personKey: string, ref: Pick<McpRef, 'slug'>): string {
+  return `${personKey}\u0000${ref.slug}`
 }
 
 // ── This process's vault ────────────────────────────────────────────────────

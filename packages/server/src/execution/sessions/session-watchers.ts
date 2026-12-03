@@ -96,6 +96,9 @@ export class SessionWatchers {
     if (!isStarting) return null
     const prompt = events.findLastIndex((event) => event.type === 'user_message' && event.delivery !== 'steer')
     if (prompt >= 0) {
+      // The turn's start comes first, so the joiner opens a new reply for it.
+      const started = events.findLastIndex((event, index) => index < prompt && event.type === 'turn_started')
+      if (started >= 0) this.rt.publish(sessionId, events[started], { only: clientId })
       for (const event of events.slice(prompt)) if (event.type !== 'status_card') this.rt.publish(sessionId, event, { only: clientId })
     }
     this.rt.publish(sessionId, { type: 'status_change', status: 'connecting', oldStatus: 'connecting' }, { only: clientId })

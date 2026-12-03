@@ -340,6 +340,20 @@ export class AccountSession implements HostDirectoryReader {
     }
   }
 
+  /** Renames a host in the Solus Cloud directory. False when signed out or refused. */
+  async renameHost(hostId: string, label: string): Promise<boolean> {
+    if (!this.identity) return false
+    const token = await this.oauth.accessToken({ kind: 'account' })
+    if (!token) return false
+    try {
+      await this.client.renameHost(token, hostId, label)
+      return true
+    } catch (error) {
+      if (error instanceof AccountUnauthorizedError) this.recheckGrant()
+      return false
+    }
+  }
+
   /** A ticket to link a host to this account; null when signed out. */
   async issueEnrollmentTicket(): Promise<UplinkEnrollmentTicket | null> {
     if (!this.identity) return null

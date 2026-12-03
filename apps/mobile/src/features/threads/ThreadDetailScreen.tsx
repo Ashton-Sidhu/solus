@@ -244,6 +244,8 @@ export interface ThreadDetailScreenProps {
   readonly composerCards?: React.ReactNode;
   readonly privateInputActive?: boolean;
   readonly mayAnswerRequests?: boolean;
+  /** Solus: the composer's text in place of "Ask anything", such as while another person's turn runs. */
+  readonly composerPlaceholder?: string | null;
   readonly draftMode?: {
     /** viewportHeight excludes the composer so draft chrome can resize it without feedback. */
     readonly content: (
@@ -2066,7 +2068,7 @@ function ThreadDetailBody(
                             ? props.activePendingApproval?.supportsFeedback
                               ? gt("Send feedback to decline this request")
                               : gt("Send a message to decline and redirect the agent")
-                            : gt("Ask anything")
+                            : props.composerPlaceholder ?? gt("Ask anything")
                         }
                         contentMaxWidth={contentMaxWidth}
                         draftControls={props.draftMode?.controls(draftViewportHeight)}

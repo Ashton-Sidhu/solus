@@ -46,6 +46,16 @@ export function otherPerson(by: User | null | undefined, self: UserId | null): U
   return by
 }
 
+/**
+ * Who a prompt names (docs/plans/custom-roles.md §7). A sent suggestion is its
+ * author's words, so it carries their name; who sent it is not shown, because
+ * the message in the transcript already says it was sent. Any other prompt names
+ * its author. The reader's own words carry no name, as `otherPerson` decides.
+ */
+export function promptWriter(message: { author?: User; suggestedBy?: User }, self: UserId | null): User | null {
+  return otherPerson(message.suggestedBy ?? message.author, self)
+}
+
 /** A session waiting on a person: "Needs you", or "Needs Alice" when it is her turn. */
 export function needsLabel(turnAuthor: User | null | undefined, self: UserId | null): string {
   const other = otherPerson(turnAuthor, self)
@@ -72,14 +82,29 @@ export function othersTurnLabel(turnAuthor: User | null | undefined, self: UserI
 }
 
 /**
- * The composer while a turn runs. A steer joins the running turn and runs on its
- * author's seat (D3), so a teammate's turn is named; the reader's own is not.
+ * The composer while a turn runs. The reader's own turn takes a steer. A
+ * teammate's turn runs on their login, so the reader's message waits and starts
+ * a turn on the reader's own login after it (docs/plans/provider-terms-compliance.md
+ * decision 3). `teammate` is the other person whose turn runs, else null.
  */
-export function steerPlaceholder(turnOwner: User | null, hasKeyboard: boolean): string {
-  const turn = turnOwner ? `${firstName(turnOwner.displayName)}'s turn` : null
+export function busyPlaceholder(teammate: User | null, hasKeyboard: boolean): string {
+  if (teammate) {
+    const turn = `${firstName(teammate.displayName)}'s turn`
+    return hasKeyboard ? `Enter to queue after ${turn}` : `Send to queue after ${turn}...`
+  }
   const queueKey = isMac ? '⌥Enter' : 'Alt+Enter'
-  if (hasKeyboard) return turn ? `Enter to steer ${turn} · ${queueKey} to queue next` : `Enter to steer now · ${queueKey} to queue next`
-  return turn ? `Send to steer ${turn}...` : 'Send to steer this response...'
+  return hasKeyboard ? `Enter to steer now · ${queueKey} to queue next` : 'Send to steer this response...'
+}
+
+/**
+ * Whether the reader answers a card of this turn. A card continues the turn on
+ * its author's login, so only that person answers it (docs/plans/provider-terms-compliance.md
+ * decision 4). A card that names no one, or a reader the host has not identified
+ * yet, keeps its answers: the host decides, and a person alone on their host
+ * never sees their own card locked while presence loads.
+ */
+export function answersTurn(turnAuthor: User | null | undefined, self: UserId | null): boolean {
+  return otherPerson(turnAuthor, self) === null
 }
 
 /** The verb phrase after a person's name on a permission they decided. */

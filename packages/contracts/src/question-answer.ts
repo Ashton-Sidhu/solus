@@ -34,6 +34,24 @@ export function formatAnswer(choice: string, comment?: string, attachmentPaths: 
   return [text, ...attachmentPaths.map((path) => `[Attached file: ${path}]`)].filter(Boolean).join('\n')
 }
 
+/**
+ * The option labels that a choice names, or null when the choice is not made
+ * only of the labels. A card joins the labels of a multi-select choice with
+ * ", ", and a label can hold a comma of its own, so each label matches whole.
+ */
+export function chosenLabels(choice: string, labels: readonly string[]): string[] | null {
+  const longestFirst = [...labels].sort((a, b) => b.length - a.length)
+  const chosen: string[] = []
+  let rest = choice.trim()
+  while (rest) {
+    const label = longestFirst.find((candidate) => rest === candidate || rest.startsWith(`${candidate},`))
+    if (!label) return null
+    chosen.push(label)
+    rest = rest.slice(label.length).replace(/^,\s*/, '')
+  }
+  return chosen
+}
+
 /** The composer's draft with the remarks typed for a question that closed
  *  without an answer, so that no typed word is lost. Each remark goes after the
  *  draft, separated by a blank line. A blank remark adds nothing. A selection is

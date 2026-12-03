@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ArrowUpRight, Bot, CircleArrowUp, Link2, Plus, Power, RefreshCw, Trash2 } from "@lucide/svelte";
+  import { ArrowUpRight, Bot, CircleArrowUp, Link2, Play, Plus, RefreshCw, RotateCw, Square, Trash2 } from "@lucide/svelte";
   import * as ContextMenu from "../ui/context-menu";
   import type { FleetMachine } from "./lib/fleet-model";
   import { HOST_MENU_ACCESS_ITEMS, type HostMenuAccessAction } from "./lib/host-menu";
@@ -26,16 +26,19 @@
     onOpenSharing: () => void;
     onRetry: () => void;
     onStart: () => void;
+    onStop: () => void;
+    onRestart: () => void;
     onUpdate: () => void;
     onRemove: () => void;
     onClose: () => void;
   }
 
-  let { x, y, machine, candidates, onIntroduce, onAsk, onOpen, onNewSession, onConnectApps, onCopyMcpAddress, onOpenSharing, onRetry, onStart, onUpdate, onRemove, onClose }: Props = $props();
+  let { x, y, machine, candidates, onIntroduce, onAsk, onOpen, onNewSession, onConnectApps, onCopyMcpAddress, onOpenSharing, onRetry, onStart, onStop, onRestart, onUpdate, onRemove, onClose }: Props = $props();
 
   const answers = $derived(machine.state === "running" || machine.state === "idle");
   const canRetry = $derived(machine.state === "unreachable");
   const canStart = $derived(machine.state === "stopped" && machine.hasManagedCompute);
+  const canStopOrRestart = $derived(machine.hasManagedCompute && machine.state !== "stopped" && machine.state !== "starting");
 
   const accessActions: Record<HostMenuAccessAction, () => void> = $derived({
     "connect-apps": onConnectApps,
@@ -88,7 +91,7 @@
         </ContextMenu.SubContent>
       </ContextMenu.Sub>
     {/if}
-    {#if canRetry || canStart || machine.hasUpdate}
+    {#if canRetry || canStart || canStopOrRestart || machine.hasUpdate}
       <ContextMenu.Separator />
       {#if canRetry}
         <ContextMenu.Item onSelect={() => select(onRetry)}>
@@ -98,8 +101,18 @@
       {/if}
       {#if canStart}
         <ContextMenu.Item onSelect={() => select(onStart)}>
-          <Power />
+          <Play />
           Start
+        </ContextMenu.Item>
+      {/if}
+      {#if canStopOrRestart}
+        <ContextMenu.Item onSelect={() => select(onRestart)}>
+          <RotateCw />
+          Restart
+        </ContextMenu.Item>
+        <ContextMenu.Item onSelect={() => select(onStop)}>
+          <Square />
+          Stop
         </ContextMenu.Item>
       {/if}
       {#if machine.hasUpdate}
@@ -109,11 +122,11 @@
         </ContextMenu.Item>
       {/if}
     {/if}
-    {#if !machine.isThisDevice && !machine.isCloud}
+    {#if !machine.isThisDevice}
       <ContextMenu.Separator />
       <ContextMenu.Item variant="destructive" onSelect={() => select(onRemove)}>
         <Trash2 />
-        Remove
+        {machine.hasManagedCompute ? "Delete" : "Remove"}
       </ContextMenu.Item>
     {/if}
   </ContextMenu.Content>
