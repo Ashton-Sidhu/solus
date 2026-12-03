@@ -120,7 +120,8 @@ test('the batch is not settled until the Solus update finishes after its restart
   // WHY: the host accepts the request long before it has updated; a result at
   // the request would claim an update that may still fail.
   const f = await fixture()
-  await f.updater.update([{ serverId: 'mac', target: 'solus', version: '2.0.0' }])
+  await f.updater.update([{ serverId: 'mac', target: 'solus', version: '1.9.0' }])
+  expect(f.updater.items[0]?.version).toBe('2.0.0')
   expect(f.updater.isSettled).toBe(false)
   expect(f.updater.isUpdating('mac', 'solus')).toBe(true)
   f.operations.set('mac', { operationId: 'op-mac', version: '2.0.0', phase: 'restarting' })

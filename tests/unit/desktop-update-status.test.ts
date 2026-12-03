@@ -30,6 +30,14 @@ describe('reduceUpdateState', () => {
     expect(reduceUpdateState(idle, { type: 'download-started' })).toBe(idle)
   })
 
+  test('a refresh leaves an offer visible until a successful check replaces it', () => {
+    const available: DesktopUpdateState = { kind: 'available', release }
+    const checking = reduceUpdateState(available, { type: 'checking' })
+    expect(checking).toBe(available)
+    expect(reduceUpdateState(checking, { type: 'check-error', message: 'offline' })).toBe(available)
+    expect(reduceUpdateState(checking, { type: 'not-available', at: 42 })).toEqual({ kind: 'up-to-date', checkedAt: 42 })
+  })
+
   test('an error keeps the release it was about, so Settings can offer Try again', () => {
     const downloading: DesktopUpdateState = { kind: 'downloading', release, percent: 30 }
     expect(reduceUpdateState(downloading, { type: 'error', message: 'offline' })).toEqual({ kind: 'error', message: 'offline', release })

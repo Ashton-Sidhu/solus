@@ -114,8 +114,9 @@ export class UpdatesStore {
   }
 
   async check(): Promise<void> {
+    if (this.state.kind === 'ready' || this.state.kind === 'downloading' || this.state.kind === 'managed') return
     this.manualOutcome = null
-    this.manualCheckPending = true
+    this.manualCheckPending = this.state.kind !== 'available' && this.state.kind !== 'manual'
     await this.api.checkForUpdate?.()
   }
 

@@ -3,6 +3,14 @@ import { z } from 'zod'
 /** Increment storageEpoch when a file-format change makes binary rollback unsafe. */
 export const SERVER_UPDATE_PROTOCOL = 1
 export const SERVER_STORAGE_EPOCH = 1
+
+/** The archive published for a supported host. Windows packages use ZIP. */
+export function serverArchiveName(platform: NodeJS.Platform, arch: string): string {
+  if (platform !== 'win32') return `solus-server-${platform}-${arch}.tar.gz`
+  if (arch !== 'x64') throw new Error(`Solus does not support Windows on ${arch}. Only x64 Windows is built and tested.`)
+  return 'solus-server-win32-x64.zip'
+}
+
 export const serverReleaseManifestSchema = z.object({
   version: z.string().regex(/^\d+\.\d+\.\d+$/),
   protocol: z.literal(SERVER_UPDATE_PROTOCOL),

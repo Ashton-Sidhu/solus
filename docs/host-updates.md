@@ -1,7 +1,22 @@
 # Solus updates on a host
 
 A host that runs Solus with `solus start` or `solus-server` can update itself.
-Its supervisor does the update in three steps:
+The server checks every hour. When you install an update, the host checks again
+for the latest stable release with an archive for its platform and architecture.
+If the check fails, the last known offer stays available. The supervisor still
+verifies the archive before it switches versions.
+
+In desktop Settings, **Install updates** starts the app download and updates
+on eligible connected hosts. The app uses its configured update feed. Restart
+the app when the download is ready. The app checks every hour, 15 seconds after
+the computer wakes, and once more two minutes after a failed check. A failed
+check keeps the current offer visible.
+
+Web and mobile can still check and install server updates on connected hosts.
+The host's update policy and your permissions control which updates you can
+install. Solus Cloud updates the hosts it manages.
+
+The server supervisor updates the host in three steps:
 
 1. **Download.** The supervisor downloads the release archive, then checks
    and unpacks it. During the download, it tells the server how much it has

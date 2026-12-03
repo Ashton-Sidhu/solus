@@ -131,6 +131,7 @@ export class HostUpdater {
     const failure = await this.installers.installSolus(solus.serverId)
     const operation = this.installers.operationFor(solus.serverId)
     if (failure !== null || !operation) return this.settle(solus, failure ?? 'The host did not start the update.')
+    solus.version = operation.version
     solus.operationId = operation.operationId
     solus.state = 'started'
   }

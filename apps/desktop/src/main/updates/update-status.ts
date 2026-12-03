@@ -11,6 +11,7 @@ export type UpdateEvent =
   | { type: 'download-started' }
   | { type: 'progress'; percent: number }
   | { type: 'downloaded'; release: DesktopUpdateRelease }
+  | { type: 'check-error'; message: string }
   | { type: 'error'; message: string }
 
 function releaseOf(state: DesktopUpdateState): DesktopUpdateRelease | null {
@@ -25,7 +26,7 @@ export function reduceUpdateState(state: DesktopUpdateState, event: UpdateEvent)
 
   switch (event.type) {
     case 'checking':
-      return { kind: 'checking' }
+      return state.kind === 'available' ? state : { kind: 'checking' }
     case 'not-available':
       return { kind: 'up-to-date', checkedAt: event.at }
     case 'available':
@@ -40,6 +41,9 @@ export function reduceUpdateState(state: DesktopUpdateState, event: UpdateEvent)
     }
     case 'downloaded':
       return { kind: 'ready', release: event.release }
+    case 'check-error':
+      if (state.kind === 'available') return state
+      return { kind: 'error', message: event.message, release: releaseOf(state) }
     case 'error':
       return { kind: 'error', message: event.message, release: releaseOf(state) }
   }

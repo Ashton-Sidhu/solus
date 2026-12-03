@@ -4,6 +4,7 @@ import type { HostUpdateStatus } from '@solus/contracts/host-update-types'
 
 interface RemoteUpdateDeps {
   status(): HostUpdateStatus
+  refresh(): Promise<void>
   publish(support: ServerUpdateSupport): void
   blockNewTurns(blocked: boolean): void
   hasWork(): boolean
@@ -18,11 +19,15 @@ export class RemoteUpdateService {
     deps.publish(support)
   }
 
-  install(): void {
+  async install(): Promise<void> {
     if (!this.support.supported) throw new Error(this.support.reason ?? 'Remote updates are not supported by this host.')
+    if (this.deps.status().install === 'cloud') throw new Error('Solus Cloud updates this host.')
+    if (isServerUpdateActive(this.support.operation)) return
+    await this.deps.refresh()
     if (isServerUpdateActive(this.support.operation)) return
     const check = this.deps.status().check
-    if (check.kind !== 'available') throw new Error('Check for an available server update first.')
+    if (check.kind === 'error') throw new Error(check.message)
+    if (check.kind !== 'available') throw new Error('No server update is available.')
     this.deps.blockNewTurns(false)
     this.support = { ...this.support, operation: { operationId: randomUUID(), version: check.latestVersion, phase: 'downloading' } }
     this.deps.publish(this.support)

@@ -24,10 +24,10 @@ export async function runUpdate(paths: RuntimePaths, log: (line: string) => void
     log(`Solus ${status.currentVersion} is up to date.`)
     return
   }
-  log(`Updating Solus ${status.currentVersion} to ${status.check.latestVersion}...`)
   const started = await withLocalRpc<HostUpdateStatus>(serverUrl, (call) => call('hostInstallUpdate'))
   const operation = started.serverUpdate?.operation
   if (!operation) throw new Error('The server did not acknowledge the update.')
+  log(`Updating Solus ${status.currentVersion} to ${operation.version}...`)
   await pollUntilSettled(serverUrl, operation.operationId, operation.version, log)
 }
 

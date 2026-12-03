@@ -20,6 +20,7 @@ function fixture(install: HostInstallKind = 'managed') {
   let now = 0
   let installed: string | null = '1.0.0'
   let failClaude = false
+  let failServer = false
   let allowed = true
   const calls: string[] = []
   const published: HostUpdateStatus[] = []
@@ -47,10 +48,14 @@ function fixture(install: HostInstallKind = 'managed') {
   const agents = { claude: software('claude'), codex: software('codex') }
   const service = new UpdateStatusService({
     currentVersion: '1.0.0', install, now: () => now, canCheck: () => allowed, agents,
-    latest: async () => { calls.push('solus'); return { version: '2.0.0', url: 'https://vendor.example/latest' } },
+    latest: async () => {
+      calls.push('solus')
+      if (failServer) throw new Error('Release feed unavailable')
+      return { version: '2.0.0', url: 'https://vendor.example/latest' }
+    },
     publish: (status) => { published.push(status) },
   })
-  return { service, agents, calls, published, advance: () => { now += 60_000 }, upgrade: () => { installed = '2.0.0' }, absent: () => { installed = null }, fail: () => { failClaude = true }, disallow: () => { allowed = false } }
+  return { service, agents, calls, published, advance: () => { now += 60_000 }, upgrade: () => { installed = '2.0.0' }, absent: () => { installed = null }, fail: () => { failClaude = true }, failHost: () => { failServer = true }, disallow: () => { allowed = false } }
 }
 
 test('a cloud host leaves its image and agent software to the control plane', async () => {
@@ -86,6 +91,19 @@ test('a failed source retains its known release without blocking other checks', 
   expect(f.service.status.check.kind).toBe('available')
 })
 
+test('a server offer stays installable through a failed check', async () => {
+  const f = fixture()
+  await f.service.check()
+  const offer = f.service.status.check
+  const firstRefresh = f.published.length
+  expect(offer.kind).toBe('available')
+  f.failHost()
+  f.advance()
+  await f.service.check()
+  expect(f.service.status.check).toEqual(offer)
+  expect(f.published.slice(firstRefresh).every(({ check }) => check.kind === 'available')).toBe(true)
+})
+
 test('an agent install updates the host projection without a completion callback or a second state owner', async () => {
   const f = fixture()
   await f.service.check()
@@ -117,7 +135,7 @@ test('desktop and source installs do not ask for a separate Solus update', async
   }
 })
 
-test('checks start after ten seconds, repeat every four hours, and stop with the host', () => {
+test('checks start after ten seconds and stop with the host. Servers check hourly and providers every four hours', () => {
   const first = spyOn(globalThis, 'setTimeout')
   const interval = spyOn(globalThis, 'setInterval')
   const clearFirst = spyOn(globalThis, 'clearTimeout')
@@ -128,10 +146,12 @@ test('checks start after ten seconds, repeat every four hours, and stop with the
     f.service.start()
     expect(first).toHaveBeenCalledTimes(1)
     expect(first).toHaveBeenCalledWith(expect.any(Function), 10_000)
+    expect(interval).toHaveBeenCalledWith(expect.any(Function), 60 * 60 * 1_000)
     expect(interval).toHaveBeenCalledWith(expect.any(Function), 4 * 60 * 60 * 1_000)
     f.service.stop()
     expect(clearFirst).toHaveBeenCalledWith(first.mock.results[0]?.value)
     expect(clearIntervalTimer).toHaveBeenCalledWith(interval.mock.results[0]?.value)
+    expect(clearIntervalTimer).toHaveBeenCalledWith(interval.mock.results[1]?.value)
   } finally {
     f.service.stop()
     first.mockRestore(); interval.mockRestore(); clearFirst.mockRestore(); clearIntervalTimer.mockRestore()

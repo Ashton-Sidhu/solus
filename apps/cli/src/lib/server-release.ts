@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
-import { serverReleaseManifestSchema } from '@solus/contracts/server-update'
+import { serverArchiveName, serverReleaseManifestSchema } from '@solus/contracts/server-update'
 import { isManagedVersion } from '@solus/contracts/host-install'
 import { verifyArchiveSha256 } from './update'
 import { nodeBinary, windowsSystemTool } from './runtime'
@@ -51,13 +51,7 @@ export async function runReleaseCommand(command: string, args: string[]): Promis
   })
 }
 
-/** The release archive for this host. Windows gets a `.zip`; Windows on ARM
- *  is not built (`docs/plans/windows.md` §6). */
-export function serverArchiveName(platform: NodeJS.Platform, arch: string): string {
-  if (platform !== 'win32') return `solus-server-${platform}-${arch}.tar.gz`
-  if (arch !== 'x64') throw new Error(`Solus does not support Windows on ${arch}. Only x64 Windows is built and tested.`)
-  return 'solus-server-win32-x64.zip'
-}
+export { serverArchiveName }
 
 /** Windows 10 and later ship bsdtar as `System32\tar.exe`, which reads a zip.
  *  Its full path is used, so an MSYS `tar` on PATH, which cannot, is never run. */

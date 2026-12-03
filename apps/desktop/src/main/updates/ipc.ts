@@ -2,7 +2,7 @@ import { createRequire } from 'node:module'
 import { readFileSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import { desktopUpdateMode } from './update-mode'
-import { app, ipcMain, shell } from 'electron'
+import { app, ipcMain, powerMonitor, shell } from 'electron'
 import { z } from 'zod'
 import type { DesktopUpdateStatus } from '@solus/contracts/desktop-update-types'
 import type { HostPolicies } from '@solus/contracts/host-policies'
@@ -23,6 +23,9 @@ export const UPDATE_CHANNELS = {
 } as const
 
 import { FIRST_CHECK_DELAY_MS, CHECK_INTERVAL_MS } from '@solus/contracts/update-cadence'
+
+const RESUME_CHECK_DELAY_MS = 15_000
+const CHECK_RETRY_DELAY_MS = 120_000
 
 const settingsSchema = z.object({ autoDownload: z.boolean() })
 type UpdateSettings = z.infer<typeof settingsSchema>
@@ -90,6 +93,8 @@ export function registerUpdateIpc(deps: UpdateIpcDeps): UpdateIpc {
     state: policy.managedMessage ? { kind: 'managed', message: policy.managedMessage } : unmanagedState(),
   }
   let updater: AutoUpdater | null = null
+  let pendingCheck: Promise<void> | null = null
+  let retryTimer: ReturnType<typeof setTimeout> | undefined
 
   const publish = (next: DesktopUpdateStatus): void => {
     status = next
@@ -116,18 +121,17 @@ export function registerUpdateIpc(deps: UpdateIpcDeps): UpdateIpc {
         error: (msg: string) => log.error('electron_updater_log', { message: msg }),
         debug: (msg: string) => log.debug('electron_updater_log', { message: msg }),
       }
-      autoUpdater.autoDownload = status.autoDownload
+      // Run the download ourselves so check and download failures stay distinct.
+      autoUpdater.autoDownload = false
       autoUpdater.autoInstallOnAppQuit = !policy.managedMessage
       if (policy.feedUrl) autoUpdater.setFeedURL({ provider: 'generic', url: policy.feedUrl })
       autoUpdater.on('checking-for-update', () => apply({ type: 'checking' }))
       autoUpdater.on('update-not-available', () => apply({ type: 'not-available', at: Date.now() }))
       autoUpdater.on('update-available', (info) => {
         apply({ type: 'available', release: releaseFromUpdateInfo(info) })
-        if (status.autoDownload) apply({ type: 'download-started' })
       })
       autoUpdater.on('download-progress', (progress) => apply({ type: 'progress', percent: progress.percent }))
       autoUpdater.on('update-downloaded', (info) => apply({ type: 'downloaded', release: releaseFromUpdateInfo(info) }))
-      autoUpdater.on('error', (err) => apply({ type: 'error', message: err.message }))
       updater = autoUpdater
       return updater
     } catch (err) {
@@ -159,34 +163,50 @@ export function registerUpdateIpc(deps: UpdateIpcDeps): UpdateIpc {
     if (status.state.kind === 'managed') publish({ ...status, state: unmanagedState() })
   })
 
-  const check = async (): Promise<void> => {
+  const downloadRelease = async (instance: AutoUpdater): Promise<void> => {
+    if (managed() || status.state.kind !== 'available') return
+    apply({ type: 'download-started' })
+    try {
+      await instance.downloadUpdate()
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      log.warn('update_download_failed', { error: message })
+      apply({ type: 'error', message })
+    }
+  }
+
+  const check = async (retry = true): Promise<void> => {
     if (managed()) return
     if (mode === 'manual') { await openDownloads(); return }
+    if (pendingCheck) return pendingCheck
+    if (status.state.kind === 'ready' || status.state.kind === 'downloading') {
+      log.info('update_check_skipped', { state: status.state.kind })
+      return
+    }
     const instance = loadUpdater()
     if (!instance) {
       if (!app.isPackaged) apply({ type: 'error', message: 'Updates run only in the packaged app.' })
       return
     }
-    if (status.state.kind === 'ready') return
-    try {
-      await instance.checkForUpdates()
-    } catch (err) {
-      // `error` on the updater already moved the state; this is the same failure.
-      log.warn('update_check_failed', { error: err instanceof Error ? err.message : String(err) })
-    }
+    clearTimeout(retryTimer)
+    pendingCheck = instance.checkForUpdates().then((result) => {
+      if (result?.isUpdateAvailable && status.autoDownload) void downloadRelease(instance)
+    }).catch((err) => {
+      const message = err instanceof Error ? err.message : String(err)
+      log.warn('update_check_failed', { error: message })
+      apply({ type: 'check-error', message })
+      if (retry) retryTimer = setTimeout(() => void check(false), CHECK_RETRY_DELAY_MS)
+    }).finally(() => { pendingCheck = null })
+    return pendingCheck
   }
 
   const download = async (): Promise<void> => {
     if (managed()) return
     if (mode === 'manual') { await openDownloads(); return }
+    // Use the latest feed result, with the existing offer available if the feed fails.
+    await check()
     const instance = loadUpdater()
-    if (!instance || status.state.kind !== 'available') return
-    apply({ type: 'download-started' })
-    try {
-      await instance.downloadUpdate()
-    } catch (err) {
-      log.warn('update_download_failed', { error: err instanceof Error ? err.message : String(err) })
-    }
+    if (instance) await downloadRelease(instance)
   }
 
   const restart = (): void => {
@@ -209,7 +229,6 @@ export function registerUpdateIpc(deps: UpdateIpcDeps): UpdateIpc {
     if (mode !== 'automatic') return
     const enabled = z.boolean().parse(raw)
     saveSettings({ autoDownload: enabled })
-    if (updater) updater.autoDownload = enabled
     publish({ ...status, autoDownload: enabled })
     // Turning the setting on while an update is waiting is a request to fetch it.
     if (enabled && status.state.kind === 'available') void download()
@@ -220,6 +239,11 @@ export function registerUpdateIpc(deps: UpdateIpcDeps): UpdateIpc {
   } else {
     setTimeout(() => void check(), FIRST_CHECK_DELAY_MS)
     setInterval(() => void check(), CHECK_INTERVAL_MS)
+    let resumeTimer: ReturnType<typeof setTimeout> | undefined
+    powerMonitor.on('resume', () => {
+      clearTimeout(resumeTimer)
+      resumeTimer = setTimeout(() => void check(), RESUME_CHECK_DELAY_MS)
+    })
   }
   return { restartToUpdate: restart }
 }

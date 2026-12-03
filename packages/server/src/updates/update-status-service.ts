@@ -11,6 +11,7 @@ import { reduceCheckState } from './check-state'
 import type { LatestRelease } from './release-sources'
 
 const log = createLogger('updates', 'update-status-service.ts')
+const PROVIDER_CHECK_INTERVAL_MS = 4 * CHECK_INTERVAL_MS
 interface UpdateServiceDeps {
   currentVersion: string
   install: HostInstallKind
@@ -31,8 +32,10 @@ export class UpdateStatusService {
   private readonly now: () => number
   private lastManualCheck = -Infinity
   private pending: Promise<HostUpdateStatus> | null = null
+  private pendingServerCheck: Promise<void> | null = null
   private firstTimer: ReturnType<typeof setTimeout> | null = null
   private interval: ReturnType<typeof setInterval> | null = null
+  private providerInterval: ReturnType<typeof setInterval> | null = null
   private stopped = false
 
   constructor(private readonly deps: UpdateServiceDeps) {
@@ -74,17 +77,21 @@ export class UpdateStatusService {
     if (this.firstTimer || this.interval || this.deps.install === 'cloud') return
     this.stopped = false
     this.firstTimer = setTimeout(() => { void this.check(false) }, FIRST_CHECK_DELAY_MS)
-    this.interval = setInterval(() => { void this.check(false) }, CHECK_INTERVAL_MS)
+    this.interval = setInterval(() => { void this.refreshServer() }, CHECK_INTERVAL_MS)
+    this.providerInterval = setInterval(() => { void this.refreshProviders() }, PROVIDER_CHECK_INTERVAL_MS)
     this.firstTimer.unref?.()
     this.interval.unref?.()
+    this.providerInterval.unref?.()
   }
 
   stop(): void {
     this.stopped = true
     if (this.firstTimer) clearTimeout(this.firstTimer)
     if (this.interval) clearInterval(this.interval)
+    if (this.providerInterval) clearInterval(this.providerInterval)
     this.firstTimer = null
     this.interval = null
+    this.providerInterval = null
   }
 
   check(manual = true): Promise<HostUpdateStatus> {
@@ -92,9 +99,16 @@ export class UpdateStatusService {
     if (this.pending) return this.pending
     if (manual && this.now() - this.lastManualCheck < 60_000) return Promise.resolve(this.status)
     if (manual) this.lastManualCheck = this.now()
-    this.pending = Promise.all([this.checkHost(), this.refreshProviders()])
+    this.pending = Promise.all([this.refreshServer(), this.refreshProviders()])
       .then(() => this.status).finally(() => { this.pending = null })
     return this.pending
+  }
+
+  /** Refresh the target before installation, independent of provider checks and the manual check limit. */
+  refreshServer(): Promise<void> {
+    if (!this.canCheck() || this.deps.install === 'desktop' || this.deps.install === 'source') return Promise.resolve()
+    if (!this.pendingServerCheck) this.pendingServerCheck = this.checkHost().finally(() => { this.pendingServerCheck = null })
+    return this.pendingServerCheck
   }
 
   /** A changed model list can require a newer agent before the next schedule. */
@@ -114,13 +128,18 @@ export class UpdateStatusService {
   }
 
   private async checkHost(): Promise<void> {
-    if (this.deps.install === 'desktop' || this.deps.install === 'source') return
     const previous = this.status.check
     const latestVersion = 'latestVersion' in previous ? previous.latestVersion : null
-    this.status.check = { kind: 'checking' }
-    this.publish()
+    if (previous.kind !== 'available') {
+      this.status.check = { kind: 'checking' }
+      this.publish()
+    }
     try {
       const latest = await this.deps.latest()
+      if (!this.canCheck()) {
+        this.status.check = previous
+        return
+      }
       this.status.releaseUrl = latest.url
       this.status.remediation = this.status.install === 'managed'
         ? 'Run solus update on this host, or use Update Solus from a connected client.'
@@ -129,6 +148,7 @@ export class UpdateStatusService {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       log.warn('host_update_check_failed', { target: 'solus', error: message })
+      if (previous.kind === 'available') return
       this.status.check = { kind: 'error', message, latestVersion, checkedAt: this.now() }
     }
     this.publish()

@@ -39,7 +39,7 @@ import { workOrganizationId } from './data/works/works'
 import { publishedDestination } from './sync/mirror/transcript-mirror'
 import { appendDelivery, deliveryBacklog, dropQueuedFor, retryUnsupportedKinds } from './sync/delivery-queue'
 import { RemoteUpdateService } from './updates/remote-update-service'
-import type { ServerUpdateSupport, SupervisorMessage } from '@solus/contracts/server-update'
+import { serverArchiveName, type ServerUpdateSupport, type SupervisorMessage } from '@solus/contracts/server-update'
 import { UpdateStatusService } from './updates/update-status-service'
 import { ModelProfilesService, downloadModelProfiles } from './updates/model-profiles-service'
 import { ModelPricesService, downloadLiteLlmPrices } from './updates/model-prices-service'
@@ -1723,10 +1723,11 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   registerPersonHistoryHandlers(server, () => LOCAL_ORGANIZATION_ID)
   phaseDone('domain_handlers_registered')
   const updatesAllowed = () => hostPolicies().hostSetting('updates')?.value.mode !== 'off'
+  const supervisor = opts.updateSupervisor
   const hostUpdates = new UpdateStatusService({
     currentVersion: packageJson.version,
     install: hasManagedCompute() ? 'cloud' : detectInstallKind(),
-    latest: () => fetchLatestRelease(packageJson.version),
+    latest: () => fetchLatestRelease(packageJson.version, supervisor?.support.supported ? serverArchiveName(process.platform, process.arch) : undefined),
     activateCodex: codexBackend instanceof CodexBackend ? (update) => codexBackend.activateRelease(update) : undefined,
     automaticUpdates: () => getServerSettings().hostConfig.agentAutoUpdates,
     canCheck: updatesAllowed,
@@ -1734,10 +1735,10 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     publish: (status) => { events.broadcast('host.updateStatusChanged', status) },
   })
   let activeSetupSteps = 0
-  const supervisor = opts.updateSupervisor
   server.setUpdateTrial(supervisor?.support.operation?.phase === 'restarting')
   const remoteUpdates = new RemoteUpdateService({
     status: () => hostUpdates.status,
+    refresh: async () => { await hostUpdates.refreshServer(); assertUpdatesAllowed() },
     publish: (support) => hostUpdates.setServerUpdate(support),
     blockNewTurns: (blocked) => { opts.sessionRuntime.setUpdatePending(blocked); setAutomationUpdatesPaused(blocked) },
     hasWork: () => hostUpdates.isUpdatingAgents || activeSetupSteps > 0 || hasAutomationWork() || opts.sessionRuntime.hasWorkForUpdate(),
@@ -1781,7 +1782,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     const rule = hostPolicies().hostSetting('updates')
     if (rule?.value.mode === 'off') throw new PolicyRefusedError('UPDATES_MANAGED', `${rule.source.document.organization.name} manages Solus updates.`)
   }
-  server.register('hostInstallUpdate', () => { assertUpdatesAllowed(); remoteUpdates.install(); return structuredClone(hostUpdates.status) })
+  server.register('hostInstallUpdate', async () => { assertUpdatesAllowed(); await remoteUpdates.install(); return structuredClone(hostUpdates.status) })
   server.register('hostCancelUpdate', () => { remoteUpdates.cancel(); return structuredClone(hostUpdates.status) })
   server.register('hostUpdateStatus', () => structuredClone(hostUpdates.status))
   server.register('hostCheckForUpdates', () => { assertUpdatesAllowed(); return hostUpdates.check() })
