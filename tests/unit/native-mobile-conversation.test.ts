@@ -1091,27 +1091,34 @@ describe('a child report in the native thread', () => {
     expect(shown(model)).toEqual([])
   })
 
-  // WHY: the person hears what each session did when it ends, with no turn of
-  // the parent's model. On the phone it is T3's info notice: the session's
-  // name, then the line the session wrote for them, once. The host gives the
-  // line only when the session's report does not wake the parent.
-  test('shows the line the session wrote for the person, live once and from history', () => {
+  test('keeps updates on the child card without repeating them above the parent reply', () => {
     const reply = 'Update: finished the preview and opened a pull request.\nBranch feat/preview.'
+    const updateLine = 'Finished the preview and opened a pull request'
+    const parentReply = assistantRow('The preview is ready to review.', 'parent-reply')
     const live = new TranscriptModel('s')
     live.apply({ type: 'agent_conversation_update', update: { phase: 'dispatched', sessionId: 'child-1', messageId: 'm1', origin: 'created', prompt: 'Add a preview', provider: 'codex', title: 'Authenticated preview', cwd: '', dispatchedAt: 1 } })
-    const settled = { type: 'agent_conversation_update' as const, update: { phase: 'settled' as const, sessionId: 'child-1', messageId: 'm1', status: 'completed' as const, replyText: reply, updateLine: 'Finished the preview and opened a pull request', settledAt: 2 } }
-    live.apply(settled)
-    live.apply(settled)
-    const notice = { kind: 'notice', id: 'update-line:m1', text: 'Authenticated preview finished the preview and opened a pull request.', tone: 'info' }
-    expect(shown(live)).toEqual([notice])
+    live.apply({ type: 'agent_conversation_update', update: { phase: 'settled', sessionId: 'child-1', messageId: 'm1', status: 'completed', replyText: reply, updateLine, settledAt: 2 } })
+    expect(shown(live)).toEqual([])
+    expect([...live.items.values()]).toContainEqual(expect.objectContaining({ kind: 'agent', reply, exchanges: [{ messageId: 'm1', status: 'done' }] }))
+
+    const launch = {
+      role: 'tool', toolId: 'start', toolName: 'start_sessions', toolInput: JSON.stringify({ sessions: [{ prompt: 'Add a preview', title: 'Authenticated preview' }] }), content: '', timestamp: 1,
+      agentConversationResults: [{ sessionId: 'child-1', messageId: 'm1', item: 0, progress: { state: 'settled', outcome: 'completed', updateLine } }],
+    } satisfies SessionHistoryPage['messages'][number]
+    const pendingReport = new TranscriptModel('s')
+    pendingReport.prependHistory(page([launch]))
+    expect(shown(pendingReport)).toEqual([])
+    expect([...pendingReport.items.values()]).toContainEqual(expect.objectContaining({ kind: 'agent', reply: updateLine }))
 
     const saved = new TranscriptModel('s')
-    saved.prependHistory({ before: null, messages: [
-      { role: 'tool', toolId: 'start', toolName: 'start_sessions', toolInput: JSON.stringify({ sessions: [{ prompt: 'Add a preview', title: 'Authenticated preview' }] }), content: '', timestamp: 1,
-        agentConversationResults: [{ sessionId: 'child-1', messageId: 'm1', item: 0 }] },
+    saved.prependHistory(page([
+      launch,
       { role: 'user', content: formatParentPrompt([{ type: 'report', report: { messageId: 'm1', sessionId: 'child-1', provider: 'codex', status: 'completed', outputs: [], reply, updateShown: true } }]), timestamp: 2 },
-    ] })
-    expect(shown(saved)).toEqual([notice])
+      { ...parentReply, timestamp: 3 },
+    ]))
+    expect(shown(saved)).toEqual([])
+    expect([...saved.items.values()]).toContainEqual(expect.objectContaining({ kind: 'agent', reply }))
+    expect(saved.items.get('parent-reply')).toMatchObject({ kind: 'assistant', text: parentReply.content })
   })
 
   test('adds nothing from history', () => {

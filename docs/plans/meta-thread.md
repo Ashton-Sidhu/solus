@@ -4,7 +4,7 @@ A person who starts work in many sessions from one conversation must hear about
 that work in that conversation. The parent session hears from each child, and
 the parent's model tells the person in its own words, in an ordinary reply that
 names each session with the session chip. When a session ends and its report
-does not wake the parent, the thread shows one update line at once, with no turn
+does not wake the parent, desktop and web show one update line at once, with no turn
 of the parent's model: the session chip, then the rest of the sentence, which
 the session wrote for the person: "`Mobile` finished the offline queue and
 opened a pull request." The parent's model runs only when it must, so a batch of
@@ -33,7 +33,7 @@ sessions costs one turn, not one turn for each session.
   begins with its name (`ANSWERING_ANOTHER_SESSION`, `updateLineOf`). The
   session is told to use at most ten plain words for the one result that
   matters most. The host shows the line whole and cuts nothing.
-  The thread shows the session chip, then that text, in the type of a reply. The
+  Desktop and web show the session chip, then that text, in the type of a reply. The
   client makes it one sentence: no leading session name, a small first letter,
   and a full stop (`tidyUpdateLine`). A parent gives each session a name of one
   to three words, so the sentence reads well (the `title` of `start_sessions`).
@@ -104,7 +104,7 @@ sessions costs one turn, not one turn for each session.
    final report" (`formatParentPrompt`, `openSessionsOf`). The line is before
    the items, so a client that reads the prompt back takes no part of it for a
    session's reply.
-9. **A session's update line shows when the session ends and its report does
+9. **Desktop and web show an update line when the session ends and its report does
    not wake the parent.** The session writes it; the host adds no model call. A
    reply with no `Update:` first line shows no line.
    - The host decides (`settle`): the line shows when the report waits for its
@@ -113,9 +113,8 @@ sessions costs one turn, not one turn for each session.
      person at once. The report records it (`SessionReport.updateShown`, the
      head field `update_shown=1`), and the guidance tells the parent not to
      repeat the line of such a report.
-   - Live: the `settled` update carries the line (`updateLine`), and each
-     client shows it (`CardIndex.showUpdateLine`; on mobile
-     `AgentCards.updateLine`). The parent's tab gets its unread mark.
+   - Live: the `settled` update carries the line (`updateLine`).
+     `CardIndex.showUpdateLine` adds the row. The parent's tab gets its unread mark.
    - On reload: from a report with `update_shown=1` in the parent's transcript.
      While a report still waits, and for an independent session, no row carries
      the line, so the host gives it with the exchange's progress
@@ -129,7 +128,8 @@ sessions costs one turn, not one turn for each session.
      record page shows it too.
    - The session's own thread shows its reply without the `Update:` mark
      (`replyWithoutUpdateMark`, desktop and web).
-   - Mobile: T3's info notice, "{session} {text}" (`apps/mobile/UPSTREAM.md`).
+   - Mobile: the child session's T3 subagent card holds its result. When history
+     has only the short update, the card uses it until the full report arrives.
 10. **The thread shows nothing else for an update.** The delivered prompt is in
    the parent's transcript as structured items. Each client reads it with
    `parseOrchestrationItems`, live from the `session-report` user message and
@@ -179,8 +179,7 @@ Known limits:
 - A session that fails for lack of a sign-in to its provider shows the sign-in
   notice on its card (`SeatNeededNotice`), on a host that gives the person a
   seat. On a personal host the person signs in with `/login` in a tab.
-- Mobile shows the session's name in the update line as text, and the session's
-  own reply with its `Update:` mark. Both need a change to the upstream feed.
+- Mobile shows the session's own reply with its `Update:` mark.
 
 ## Stored data
 

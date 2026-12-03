@@ -993,7 +993,11 @@ Solus uses its state marks in the subagent rows and group header. The group
 shows active work first, then failure or completion. Screen readers still
 read the individual status and the group status counts.
 
-A report or notice that a child session sends its parent is turn input for the parent's model, not a prompt, so T3 has no row for it. When a child's turn ends, Solus shows the line the child wrote for the person as T3's info system notice, "{session} {text}" (for example "Mobile finished the offline queue."), live from the card's `settled` update and from the history row (`AgentCards.updateLine`, `applyUserRow`, and `applyToolRow`). The host gives the line only when the child's report does not wake the parent; then the parent's reply tells the person. The parent's reply says the rest and names the session with its session link (`docs/plans/meta-thread.md`). T3 Code has no parent that relays its children's news, so there is no upstream row to follow; the notice is the smallest existing one.
+On phones and tablets, a child session's report updates its existing T3
+subagent card in live and saved conversations. When history has only the
+short update, the card shows it until the full report arrives. The parent
+can summarize the results in its reply and link to each session
+(`docs/plans/meta-thread.md`).
 
 The conversation adapter passes the recorded sender of each delivered prompt to the T3 feed. Agent follow-ups and scheduled runs use the upstream folded rows. Text-only pull request and resource watch notices use the upstream monitor activity in live and saved conversations. Notices with attachments keep their message row so the attachments can be opened.
 

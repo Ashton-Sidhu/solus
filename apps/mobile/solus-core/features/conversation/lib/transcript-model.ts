@@ -14,7 +14,7 @@ import type { BackgroundTask, BackgroundTaskKind, ContextCompaction, PermissionO
 import type { HistoryFindWindow, SessionHistoryPage, WireSessionLoadMessage } from '@solus/contracts/session-history'
 import { planKey } from '@solus/contracts/types'
 import { settleSetupCard } from '@solus/contracts/setup-card'
-import { AgentCards, isAgentConversationTool, type AgentItem, type UpdateLineNotice } from './agent-cards'
+import { AgentCards, isAgentConversationTool, type AgentItem } from './agent-cards'
 import { promptImageAttachments, splitAttachedFiles, type MessageAttachment } from './message-attachments'
 import { AgentPlans } from './agent-plans'
 import { artifactFromCreated, artifactFromHistory, type ArtifactRender } from './artifacts'
@@ -312,11 +312,6 @@ export class TranscriptModel {
     return ids
   }
 
-  /** What sessions this one started did, each as T3's info notice (docs/plans/meta-thread.md). */
-  private placeUpdateLines(lines: readonly UpdateLineNotice[]): void {
-    for (const line of lines) this.place({ kind: 'notice', id: line.id, text: line.text, tone: 'info' })
-  }
-
   /** A row added now: at the end of the feed, or in the history page being read. */
   private place(item: TranscriptItem): void {
     if (this.collecting) {
@@ -349,14 +344,8 @@ export class TranscriptModel {
     }
     if (row.role === 'user') {
       const backgroundCommand = row.attachedFilePaths ? null : backgroundCommandWake(row.content)
-      // A [session report] or notice is the orchestrator's, not the person's: it
-      // settles a card and never shows. In its place is the line each session
-      // wrote for the person; the parent's reply says the rest.
-      const updateLines = !row.attachedFilePaths && !backgroundCommand ? this.agentCards.applyUserRow(row.content, row.timestamp) : null
-      if (updateLines) {
-        this.placeUpdateLines(updateLines)
-        return null
-      }
+      // The orchestrator's report settles the card. The parent speaks in its reply.
+      if (!row.attachedFilePaths && !backgroundCommand && this.agentCards.applyUserRow(row.content, row.timestamp)) return null
       this.agentCards.closeTurn()
       if (backgroundCommand) {
         this.items.set(id, { kind: 'user', id, sender: row.sender, text: row.content, timestamp: row.timestamp, sourceSessionId: row.sourceSessionId, delivery: 'sent', error: null, attachments: [], backgroundCommand })
@@ -389,7 +378,7 @@ export class TranscriptModel {
         secretOutcomes: row.secretOutcomes,
       })
       if (!isAgentConversationTool(toolName)) return id
-      this.placeUpdateLines(this.agentCards.applyToolRow(toolName, row.toolInput, row.agentConversationResults ?? [], row.timestamp))
+      this.agentCards.applyToolRow(toolName, row.toolInput, row.agentConversationResults ?? [], row.timestamp)
       if (status === 'error') return id
       this.heldTools.add(id)
       return null
@@ -713,10 +702,6 @@ export class TranscriptModel {
       case 'agent_conversation_update':
         this.agentPlans.apply(event.update)
         this.agentCards.apply(event.update)
-        if (event.update.phase === 'settled') {
-          const line = this.agentCards.updateLine(event.update.sessionId, event.update.messageId, event.update.updateLine ?? null)
-          if (line) this.placeUpdateLines([line])
-        }
         this.metaChanged = true
         return true
       case 'pending_input_sync':

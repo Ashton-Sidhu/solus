@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import type { AgentConversationResultProjection } from '@solus/contracts/session-history'
-import { isSessionStartTool, orchestrationToolOf, parseOrchestrationItems, promptTitle, tidyUpdateLine, updateLineOf, type ExchangeOutcome, type SessionReport } from '@solus/contracts/session-exchange'
+import { isSessionStartTool, orchestrationToolOf, parseOrchestrationItems, promptTitle, type ExchangeOutcome, type SessionReport } from '@solus/contracts/session-exchange'
 import { agentIdSchema, type AgentConversationUpdate, type AgentExchangeStatus, type AgentId, type ExchangeProgress } from '@solus/contracts/types'
 
 /**
@@ -29,7 +29,7 @@ export interface AgentItem {
   readonly model: string | null
   /** The newest message this conversation sent it. */
   readonly prompt: string
-  /** Its newest reply, once an exchange settled. */
+  /** Its newest reply, or the saved update when the full report is still pending. */
   readonly reply: string | null
   readonly exchanges: readonly AgentExchangeState[]
   readonly startedAt: number
@@ -113,15 +113,7 @@ const sessionToolInput = (input: string | undefined): z.infer<typeof sessionTool
   }
 }
 
-/** One update line as the feed shows it: T3's info notice. */
-export interface UpdateLineNotice {
-  id: string
-  text: string
-}
-
 export class AgentCards {
-  /** The update lines already given: a line shows once. */
-  private readonly updateLineIds = new Set<string>()
   /** Session id → this turn's card. Cleared by every genuine user turn. */
   private readonly currentBySession = new Map<string, string>()
   /** Exchange id → its card, so a late result lands in the card that sent it. */
@@ -171,30 +163,9 @@ export class AgentCards {
     }
   }
 
-  /** What a session did, in the line it wrote for the person, after its name:
-   *  "Mobile finished the offline queue." (docs/plans/meta-thread.md). Once for
-   *  each reply; null for a reply with no line, and for a session with no card here. */
-  updateLine(sessionId: string, messageId: string | undefined, text: string | null): UpdateLineNotice | null {
-    const id = `update-line:${messageId ?? sessionId}`
-    const card = (messageId ? this.cardFor(messageId) : undefined) ?? this.latestCard(sessionId)
-    if (!text || !card || this.updateLineIds.has(id)) return null
-    this.updateLineIds.add(id)
-    return { id, text: `${card.title} ${tidyUpdateLine(text, card.title)}` }
-  }
-
   /** One acting orchestration tool row from history, with one result for each
-   *  exchange it opened. It returns the update lines that no later row carries:
-   *  of a reply that still waits for this conversation's model, and of an
-   *  independent session. */
-  applyToolRow(toolName: string, toolInput: string | undefined, results: readonly AgentConversationResultProjection[], timestamp: number): UpdateLineNotice[] {
-    this.openFromToolRow(toolName, toolInput, results, timestamp)
-    return results.flatMap((result) => {
-      const line = result.sessionId ? this.updateLine(result.sessionId, result.messageId, result.progress?.updateLine ?? null) : null
-      return line ? [line] : []
-    })
-  }
-
-  private openFromToolRow(toolName: string, toolInput: string | undefined, results: readonly AgentConversationResultProjection[], timestamp: number): void {
+   *  exchange it opened. */
+  applyToolRow(toolName: string, toolInput: string | undefined, results: readonly AgentConversationResultProjection[], timestamp: number): void {
     const input = sessionToolInput(toolInput)
     if (orchestrationToolOf(toolName) === 'stop_session') {
       if (input.session_id) this.stop(input.session_id)
@@ -229,25 +200,19 @@ export class AgentCards {
       timestamp,
     })
     const messageId = card.exchanges.at(-1)!.messageId
-    this.setExchange(card, messageId, progressStatus(result?.progress))
+    this.setExchange(card, messageId, progressStatus(result?.progress), result?.progress?.updateLine)
     // A call that waited for its exchange carries the report no later turn does.
     if (result?.report) this.settleReport(result.report, timestamp)
   }
 
-  /** A user row from the orchestrator (reports and notices) settles the cards
-   *  of its reports. It returns the update line of each report, to show in its
-   *  place: the row itself never shows (docs/plans/meta-thread.md). Null for
-   *  the person's own prompt. */
-  applyUserRow(text: string, timestamp: number): UpdateLineNotice[] | null {
+  /** Settle the cards in a report row and identify it as internal turn input. */
+  applyUserRow(text: string, timestamp: number): boolean {
     const items = parseOrchestrationItems(text)
-    if (!items) return null
-    return items.flatMap((item) => {
-      if (item.type !== 'report') return []
-      this.settleReport(item.report, timestamp)
-      // Only a report that did not wake this conversation showed its line to the person.
-      const line = this.updateLine(item.report.sessionId, item.report.messageId, item.report.updateShown ? updateLineOf(item.report.reply) : null)
-      return line ? [line] : []
-    })
+    if (!items) return false
+    for (const item of items) {
+      if (item.type === 'report') this.settleReport(item.report, timestamp)
+    }
+    return true
   }
 
   private settleReport(report: SessionReport, timestamp: number): void {
@@ -344,10 +309,10 @@ export class AgentCards {
     this.setExchange(card, messageId, status)
   }
 
-  private setExchange(card: AgentItem, messageId: string, status: AgentExchangeStatus): void {
+  private setExchange(card: AgentItem, messageId: string, status: AgentExchangeStatus, updateLine?: string): void {
     const latest = this.store.get(card.id) ?? card
     const exchanges = latest.exchanges.map((exchange) => exchange.messageId === messageId ? { messageId, status } : exchange)
-    this.store.update({ ...latest, exchanges })
+    this.store.update({ ...latest, exchanges, reply: updateLine ?? latest.reply })
   }
 
   private cardFor(messageId: string): AgentItem | undefined {
