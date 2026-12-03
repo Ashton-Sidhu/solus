@@ -9,12 +9,14 @@ import {
   type ManagedWorktreeRemoveResult,
   type ManagedWorktreeSize,
 } from '@solus/contracts/types'
-import { runBounded } from '../lib/concurrency'
+import { runBounded, runOneAtATime } from '../lib/concurrency'
 import { createLogger } from '../logger'
+import { isInsideRoot } from '../paths'
 import { runAsync } from './exec'
 import type { TaskFolderRecord } from './task-folder-store'
 import { checkoutsOf, removeTaskFolder, type Checkout } from './task-folders'
 import { getDefaultBranchLocal, parseWorktreeList, type ListedWorktree } from './worktree-manager'
+import { eligibleCleanupHead, hasTaskFolderFiles, sameCleanupHead } from './worktree-cleanup'
 
 const log = createLogger('main', 'managed-worktrees')
 
@@ -23,6 +25,8 @@ const GIT_READS = 6
 /** `du` runs at one time. Each one walks a whole checkout and its dependencies. */
 const SIZE_READS = 2
 const SIZE_TIMEOUT_MS = 120_000
+export const WORKTREE_CLEANUP_INTERVAL_MS = 15 * 60_000
+export const WORKTREE_CLEANUP_GRACE_MS = 24 * 60 * 60_000
 
 type WorktreeSessions = ManagedWorktree['sessions']
 
@@ -198,6 +202,10 @@ export async function removeManagedWorktree(folder: string, options: { force: bo
   const taskFolder = taskFolderAt(target, host)
   if (taskFolder) return removeTaskFolderOf(taskFolder, options, host)
   if (!isManaged(target)) return { status: 'failed', error: `${target} is not a worktree that Solus made.` }
+  return runOneAtATime(`managed-worktree:${target}`, () => removeSingleWorktree(target, options, host))
+}
+
+async function removeSingleWorktree(target: string, options: { force: boolean }, host: ManagedWorktreeHost): Promise<ManagedWorktreeRemoveResult> {
   const projectPath = worktreeProjectRoot(target)
   const entry = (await managedWorktreesOf(projectPath)).find((each) => each.path === target)
   if (!entry) return { status: 'failed', error: `${projectPath} has no worktree at ${target}.` }
@@ -227,6 +235,87 @@ export async function removeManagedWorktree(folder: string, options: { force: bo
     const message = error instanceof Error ? error.message : String(error)
     log.warn('managed_worktree_branch_kept', { worktreePath: target, error: message })
     return { status: 'removed', branchError: message }
+  }
+}
+
+export interface ManagedWorktreeCleanup {
+  enabled(): boolean
+  projectPaths(): Promise<string[]>
+  taskFolders(): TaskFolderRecord[]
+  isProtected(folder: string, ownerSessionId: string | null): boolean | Promise<boolean>
+}
+
+/** Use the same managed inventory as manual removal. Automatic removal keeps every branch. */
+export async function sweepManagedWorktrees(host: ManagedWorktreeCleanup, now = Date.now()): Promise<void> {
+  if (!host.enabled()) return
+  const olderThan = now - WORKTREE_CLEANUP_GRACE_MS
+  const mayRemove = async (folder: string, owner: string | null) => host.enabled() && !await host.isProtected(folder, owner) && host.enabled()
+  const folders = new Set<string>()
+  const attempt = async (folder: string, cleanup: () => Promise<boolean>) => {
+    try {
+      if (await cleanup()) log.info('managed_worktree_auto_removed', { worktreePath: folder })
+    } catch (error) {
+      log.warn('managed_worktree_auto_remove_failed', { worktreePath: folder, error: String(error) })
+    }
+  }
+  const records = host.taskFolders()
+  // A task folder may only be removed as a group, even if a record's path also matches the single-repo layout.
+  const grouped = new Set(records.flatMap((record) => checkoutsOf(record).map((checkout) => path.resolve(checkout.worktreePath))))
+  for (const repository of await host.projectPaths()) {
+    if (!host.enabled()) return
+    for (const entry of await managedWorktreesOf(repository)) {
+      if (grouped.has(entry.path) || folders.has(entry.path)) continue
+      folders.add(entry.path)
+      await attempt(entry.path, () => runOneAtATime(`managed-worktree:${entry.path}`, async () => {
+        if (!await mayRemove(entry.path, null)) return false
+        const checkout = { worktreePath: entry.path, repositoryPath: worktreeProjectRoot(entry.path) }
+        const head = await eligibleCleanupHead(checkout, olderThan, false)
+        if (!head || !sameCleanupHead(head, await eligibleCleanupHead(checkout, olderThan, false)) || !await mayRemove(entry.path, null)) return false
+        await runAsync('git', ['worktree', 'remove', entry.path], checkout.repositoryPath)
+        return true
+      }))
+    }
+  }
+  for (const record of records) {
+    if (!host.enabled()) return
+    if (!record.sessionId || record.createdAt >= olderThan || !await mayRemove(record.root, record.sessionId)) continue
+    await attempt(record.root, async () => {
+      if (!(await stat(record.root).catch(() => null))?.isDirectory()) return false
+      const checkouts = checkoutsOf(record)
+      const paths = new Set(checkouts.map((checkout) => path.resolve(checkout.worktreePath)))
+      if (!paths.size || [...paths].some((folder) => !isInsideRoot(record.root, folder))) return false
+      const read = (checkout: Checkout) => eligibleCleanupHead(checkout, olderThan, record.primaryIsWorktree && checkout.worktreePath !== record.primaryPath)
+      const expected = new Map<string, NonNullable<Awaited<ReturnType<typeof read>>>>()
+      for (const checkout of checkouts) {
+        const head = await read(checkout)
+        if (!head || head.branch !== record.branch) return false
+        expected.set(checkout.worktreePath, head)
+      }
+      const unchanged = async (checkout: Checkout) => {
+        const head = expected.get(checkout.worktreePath)
+        return !!head && sameCleanupHead(head, await read(checkout))
+      }
+      const removal = await removeTaskFolder(record.root, {
+        force: false,
+        cleanup: async (current, checkout) => {
+          if (JSON.stringify(current) !== JSON.stringify(record) || !await mayRemove(record.root, record.sessionId)) return false
+          if (checkout) return await unchanged(checkout) && mayRemove(record.root, record.sessionId)
+          const realRoot = await realpath(record.root)
+          for (const folder of paths) {
+            const realFolder = await realpath(folder)
+            if (!isInsideRoot(realRoot, realFolder)) return false
+          }
+          const linksFrom = record.primaryIsWorktree ? null : { source: record.primaryRepositoryPath, standIn: record.primaryPath }
+          if (!paths.has(record.root) && await hasTaskFolderFiles(record.root, paths, linksFrom)) return false
+          for (const each of checkouts) if (!await unchanged(each)) return false
+          return mayRemove(record.root, record.sessionId)
+        },
+      })
+      if (removal.removed.length && removal.kept.length) {
+        log.warn('managed_task_folder_auto_remove_incomplete', { root: record.root, kept: removal.kept })
+      }
+      return removal.removed.includes(record.root)
+    })
   }
 }
 

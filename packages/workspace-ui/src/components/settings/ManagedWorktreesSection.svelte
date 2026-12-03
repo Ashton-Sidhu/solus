@@ -9,14 +9,17 @@
   import { diskFreeText, formatResourceBytes } from "@solus/client-core/host-resource-watch";
   import { worktreeStatusText } from "@solus/client-core/managed-worktrees";
   import { managedWorktreeState, type ManagedWorktree } from "@solus/contracts/git-types";
-  import { getWorkspaceContext } from "../../contexts";
+  import { getWorkspaceContext, hosts } from "../../contexts";
+  import { hostSettingsStore } from "../../contexts/app/host-settings.store.svelte";
   import { useScope } from "../../lib/keybindings/use-keybinding.svelte";
   import { Button } from "../ui/button";
   import { RowCard } from "../ui/row-card";
+  import { Switch } from "../ui/switch";
   import { ListBulkBar, ListFilterGroup, ListFilterMenu, ListSelection } from "../ui/list-page";
   import ManagedWorktreeRow from "./ManagedWorktreeRow.svelte";
   import ManagedWorktreesSkeleton from "./ManagedWorktreesSkeleton.svelte";
   import SettingsSection from "./SettingsSection.svelte";
+  import SettingsRow from "./SettingsRow.svelte";
   import { managedWorktreesForHost, type WorktreeRemovalFailure } from "./managed-worktrees.store.svelte";
   import {
     deleteSummaryText,
@@ -39,6 +42,8 @@
 
   const workspace = getWorkspaceContext();
   const store = $derived(managedWorktreesForHost(serverId));
+  const hostSettings = $derived(hostSettingsStore.states.get(serverId));
+  const mayAdminister = $derived(hosts.get(serverId).me.may("host.admin"));
   let groupFilter = $state("all");
   let statusFilter = $state<WorktreeStatusFilter>("all");
   const selection = new ListSelection();
@@ -125,6 +130,28 @@
       <RefreshCw size={14} class={store.loading ? "animate-spin motion-reduce:animate-none" : ""} />
     </Button>
   {/snippet}
+
+  {#if hostSettings?.worktreeCleanupEnabled !== undefined}
+    <SettingsRow
+      label="Automatic worktree cleanup"
+      description={hostSettings.worktreeCleanupUnavailable
+        ? "Available on personal hosts that are not shared."
+        : "Remove clean, merged or unchanged worktrees. Keep their branches."}
+      bodyVisible={!!hostSettings.error}
+    >
+      {#snippet control()}
+        <Switch
+          checked={hostSettings.worktreeCleanupEnabled}
+          disabled={!mayAdminister || hostSettings.saving || hostSettings.worktreeCleanupUnavailable}
+          onCheckedChange={(enabled) => void hostSettingsStore.setWorktreeCleanupEnabled(serverId, enabled)}
+          aria-label="Automatic worktree cleanup"
+        />
+      {/snippet}
+      {#snippet body()}
+        <p class="text-xs text-destructive" role="alert">{hostSettings.error}</p>
+      {/snippet}
+    </SettingsRow>
+  {/if}
 
   <!-- While the bar floats over the pane, the list gets room to scroll out from under it. -->
   <div class="flex flex-col gap-5 {showBulkBar ? 'pb-16' : ''}" role="presentation" onkeydown={onListKeydown}>

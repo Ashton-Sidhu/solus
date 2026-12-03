@@ -34,6 +34,27 @@ afterAll(() => {
 })
 
 describe('host settings under a policy', () => {
+  test('a shared host suspends automatic cleanup and refuses opt-in', () => {
+    const personal = new policy.HostPolicyStore({ mdm: null, standing: () => null })
+    policy.useHostPolicyStore(personal)
+    settings.setHostConfig({ worktreeCleanupEnabled: true })
+    try {
+      policy.useHostPolicyStore(new policy.HostPolicyStore({
+        mdm: null,
+        standing: () => ({
+          hostId: 'host', kind: 'personal', owner: null, organizations: [],
+          hostOwnerOrganizationId: 'organization', refreshedAt: Date.now(),
+        }),
+      }))
+      expect(settings.getHostConfig()).toMatchObject({ config: { worktreeCleanupEnabled: false }, worktreeCleanupUnavailable: true })
+      expect(() => settings.setHostConfig({ worktreeCleanupEnabled: true })).toThrow('personal hosts')
+      settings.setHostConfig({ worktreeCleanupEnabled: false })
+    } finally {
+      policy.useHostPolicyStore(personal)
+    }
+    expect(settings.getHostConfig().config.worktreeCleanupEnabled).toBe(false)
+  })
+
   test('a locked key reads as the policy says, refuses a write, and is never written to the file', () => {
     settings.setHostConfig({ previewTunnelEnabled: true, analyticsEnabled: true, archivedAutomationRetentionDays: 30 })
     settings.setRemoteAccess('any')

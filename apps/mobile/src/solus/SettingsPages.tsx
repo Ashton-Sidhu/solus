@@ -442,13 +442,22 @@ export function SolusHostDetail({
               ],
               ...(!uplink?.hasManagedCompute ? [["agentAutoUpdates", AGENT_AUTO_UPDATES_LABEL] as const] : []),
               ["analyticsEnabled", "Host analytics"],
+              ...(settings.worktreeCleanupEnabled !== undefined ? [["worktreeCleanupEnabled", "Automatic worktree cleanup"] as const] : []),
             ] as const
           ).map(([key, label]) => (
             <SettingsSwitchRow
               key={key}
               label={label}
-              subtitle={key === "agentAutoUpdates" ? updatesLock ?? "Active turns keep their version." : undefined}
-              disabled={!solus.connections.may(id, "host.admin") || (key === "agentAutoUpdates" && !!updatesLock)}
+              subtitle={key === "agentAutoUpdates"
+                ? updatesLock ?? "Active turns keep their version."
+                : key === "worktreeCleanupEnabled"
+                  ? state.kind === "loaded" && state.worktreeCleanupUnavailable
+                    ? "Available on personal hosts that are not shared."
+                    : "Remove clean, merged or unchanged worktrees. Keep their branches."
+                  : undefined}
+              disabled={!solus.connections.may(id, "host.admin")
+                || (key === "agentAutoUpdates" && !!updatesLock)
+                || (key === "worktreeCleanupEnabled" && state.kind === "loaded" && !!state.worktreeCleanupUnavailable)}
               value={settings[key]}
               onValueChange={(value) =>
                 void solus.hostSettings

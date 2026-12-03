@@ -16,11 +16,12 @@ import {
 import type { HostConfig, HostConfigKey, HostConfigPatch, HostConfigSnapshot } from '@solus/contracts/host-config'
 import type { ManagedHostKey } from '@solus/contracts/policy'
 import { withRenamedSolusTools } from '@solus/contracts/agent-tools'
-import { enforce, hostPolicies } from './policy/host-policy-store'
+import { enforce, hostPolicies, hostPolicyStore } from './policy/host-policy-store'
 import { z } from 'zod'
 import { DEFAULT_EXECUTION_PREFERENCES, DEFAULT_TEXT_GENERATION_MODELS, type ExecutionPreferences } from '@solus/contracts/settings'
 import type { RemoteAccessMode } from '@solus/contracts/host-api'
 import { machineKind } from './machine-kind'
+import { isApiMode } from './api-mode'
 
 const log = createLogger('main', 'server-settings')
 
@@ -155,10 +156,15 @@ function storedHostConfig(stored: z.infer<typeof persistedServerSettingsSchema>[
 
 export function getHostConfig(): HostConfigSnapshot {
   const stored = getServerSettings().hostConfig
-  const config = machineKind() === 'cloud' && stored.continueSessionsAfterHostRestart
+  const config = withHostLocks(machineKind() === 'cloud' && stored.continueSessionsAfterHostRestart
     ? { ...stored, continueSessionsAfterHostRestart: false }
-    : stored
-  return { config: withHostLocks(config) }
+    : stored)
+  if (!canEnableWorktreeCleanup()) return { config: { ...config, worktreeCleanupEnabled: false }, worktreeCleanupUnavailable: true }
+  return { config }
+}
+
+function canEnableWorktreeCleanup(): boolean {
+  return machineKind() === 'personal' && !isApiMode() && !hostPolicyStore().isSharedHost()
 }
 
 /** Host config keys a policy can lock (plans/030 §4.4), with the label a refusal names. */
@@ -237,6 +243,9 @@ export function setHostUserSettings(hostUser: HostUserSettings): void {
 }
 
 export function setHostConfig(patch: HostConfigPatch): HostConfigSnapshot {
+  if (patch.worktreeCleanupEnabled === true && !canEnableWorktreeCleanup()) {
+    throw new Error('Automatic worktree cleanup is available only on personal hosts that are not shared.')
+  }
   for (const [key, label] of LOCKABLE_HOST_CONFIG) {
     if (key in patch) enforce(hostPolicies().settingChangeDenial(key, label))
   }

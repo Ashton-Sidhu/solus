@@ -61,6 +61,11 @@ export class HostPolicyStore {
     return this.deps.standing()?.sessionCloudSync !== false
   }
 
+  isSharedHost(): boolean {
+    const standing = this.deps.standing()
+    return !!standing && (standing.hostOwnerOrganizationId !== null || standing.organizations.some((organization) => organization.shared))
+  }
+
   /** The standing changed: forget the built policies and tell the listeners. */
   standingChanged(): void {
     this.cached = null

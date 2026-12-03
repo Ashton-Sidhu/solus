@@ -12,6 +12,7 @@ import { onHostRecordRemoved, readHostList } from './host/host-list'
 import type { VoiceTranscriptionOptions } from '@solus/contracts/voice-dictionary'
 import { configureOtel } from './otel'
 import { getHostConfig } from './host/settings'
+import { startManagedWorktreeCleanup } from './execution/sessions/managed-worktree-cleanup'
 import { startWorkStorage } from './sync/works/work-storage-runtime'
 import { SessionArchiveWriter } from './sync/sessions/session-archive-writer'
 import { SessionPusher } from './sync/sessions/session-push'
@@ -1700,8 +1701,10 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   const serverRegistry = initRunningServers((clientIds, servers, error) => { void events.publish(clientIds, 'runningServers.changed', { servers, error }) }, withHostScope)
   const serverTunnels = registerRunningServerHandlers(server, serverRegistry, (port) => port === actualPort || port === tunnelPort)
   let previewTunnelEnabled = getHostConfig().config.previewTunnelEnabled
+  let worktreeCleanupUnavailable = getHostConfig().worktreeCleanupUnavailable
   function publishHostConfig(snapshot: ReturnType<typeof getHostConfig>): void {
     previewTunnelEnabled = snapshot.config.previewTunnelEnabled
+    worktreeCleanupUnavailable = snapshot.worktreeCleanupUnavailable
     serverTunnels.applyPolicy()
     events.broadcast('config.changed', snapshot)
   }
@@ -2773,7 +2776,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   // A policy change applies at once (plans/030 §5.2): the bind moves, the tunnel closes, telemetry export follows.
   policyStore.onChanged(() => {
     const settings = getHostConfig()
-    if (previewTunnelEnabled !== settings.config.previewTunnelEnabled) publishHostConfig(settings)
+    if (previewTunnelEnabled !== settings.config.previewTunnelEnabled || worktreeCleanupUnavailable !== settings.worktreeCleanupUnavailable) publishHostConfig(settings)
     hostUpdates.refreshInstallations()
     void rebind(effectiveRemoteAccess()).catch((error) => log.warn('policy_rebind_failed', { error: error instanceof Error ? error.message : String(error) }))
     if (hostPolicies().hostSetting('cloudTunnel')?.value === false && uplinkManager.status().linked) {
@@ -2860,6 +2863,10 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   console.log(`\n  Solus web UI → http://localhost:${actualPort}\n`)
   // Once the address is known: a machine held since the last start joins the others.
   meshHosts()
+  const stopWorktreeCleanup = startManagedWorktreeCleanup(opts.sessionRuntime, () => {
+    const registration = registrar.current()
+    return !registration || hostOrganizations.current()?.hostId === registration.hostId
+  })
 
   let shutdownPromise: Promise<void> | null = null
 
@@ -2874,6 +2881,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       if (shutdownPromise) return shutdownPromise
       const isRestarting = isStoppingForUpdate || options?.isRestarting === true
       shutdownPromise = (async () => {
+        await stopWorktreeCleanup()
         await tailscaleServe.shutdown(actualPort).catch((error) => log.warn('tailscale_serve_shutdown_failed', { error: error instanceof Error ? error.message : String(error) }))
         setHostPairingTools(null)
         setHostDiscovery(null)

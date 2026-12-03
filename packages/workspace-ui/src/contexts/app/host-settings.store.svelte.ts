@@ -12,6 +12,8 @@ import { settingsSyncStore } from './settings-sync.store.svelte'
  */
 export interface HostSettingsState {
   previewTunnelEnabled: boolean | undefined
+  worktreeCleanupEnabled: boolean | undefined
+  worktreeCleanupUnavailable: boolean
   agentAutoUpdates: boolean
   /** The https origin of the person's own ingress for outside apps; empty for none (plans/035 §0.8). */
   publicAddress: string
@@ -82,6 +84,10 @@ class HostSettingsStore {
     await this.write(serverId, { previewTunnelEnabled: enabled }, { previewTunnelEnabled: enabled })
   }
 
+  async setWorktreeCleanupEnabled(serverId: string, enabled: boolean): Promise<void> {
+    await this.write(serverId, { worktreeCleanupEnabled: enabled }, { worktreeCleanupEnabled: enabled })
+  }
+
   async setAgentAutoUpdates(serverId: string, enabled: boolean): Promise<void> {
     await this.write(serverId, { agentAutoUpdates: enabled }, { agentAutoUpdates: enabled })
   }
@@ -120,6 +126,8 @@ class HostSettingsStore {
   private adopt(serverId: string, snapshot: HostConfigSnapshot): void {
     this.states.set(serverId, {
       previewTunnelEnabled: snapshot.config.previewTunnelEnabled,
+      worktreeCleanupEnabled: snapshot.config.worktreeCleanupEnabled,
+      worktreeCleanupUnavailable: snapshot.worktreeCleanupUnavailable === true,
       agentAutoUpdates: snapshot.config.agentAutoUpdates ?? false,
       publicAddress: snapshot.config.publicAddress ?? '',
       reviewWarmingByProject: { ...snapshot.config.reviewWarmingByProject },

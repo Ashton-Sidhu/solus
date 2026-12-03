@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, mock, test } from 'bun:test'
 import { DatabaseSync } from './helpers/bun-sqlite'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { TaskFolderRecord } from '@solus/server/git/task-folder-store'
@@ -66,6 +66,18 @@ function hostWith(bound: [string, string][] = [], taskFolders: () => TaskFolderR
     codebaseName: async (id) => (id === 'cb1' ? 'Platform' : null),
   }
 }
+
+function cleanupHost(repositories: string[], overrides: Partial<import('@solus/server/git/managed-worktrees').ManagedWorktreeCleanup> = {}) {
+  return {
+    enabled: () => true,
+    projectPaths: async () => repositories,
+    taskFolders: () => [],
+    isProtected: () => false,
+    ...overrides,
+  }
+}
+
+const afterGrace = () => Date.now() + managed.WORKTREE_CLEANUP_GRACE_MS + 60_000
 
 describe('managed worktrees in Settings', () => {
   test('lists only the worktrees Solus made, once for each repository', async () => {
@@ -189,6 +201,62 @@ describe('managed worktrees in Settings', () => {
     expect(await managed.removeManagedWorktree(path, { force: false }, hostWith())).toEqual({ status: 'removed' })
     expect(branches(repo)).toContain('main')
   })
+
+  test('automatic cleanup waits for opt-in and keeps branches when it removes integrated worktrees', async () => {
+    const repo = makeRepo()
+    const unchanged = addManaged(repo, 'unchanged', 'solus/unchanged')
+    const merged = addManaged(repo, 'merged', 'solus/merged')
+    const squashed = addManaged(repo, 'squashed', 'solus/squashed')
+    commitIn(merged, 'feature.txt')
+    git(repo, 'merge', '--no-ff', '--no-edit', 'solus/merged')
+    commitIn(squashed, 'squashed.txt')
+    git(repo, 'merge', '--squash', 'solus/squashed')
+    git(repo, 'commit', '-qm', 'Squashed change')
+    let enabled = false
+    const host = cleanupHost([repo], { enabled: () => enabled })
+
+    await managed.sweepManagedWorktrees(host, afterGrace())
+    expect(existsSync(unchanged)).toBe(true)
+    enabled = true
+    await managed.sweepManagedWorktrees(host)
+    expect(existsSync(unchanged)).toBe(true)
+    await managed.sweepManagedWorktrees(host, afterGrace())
+    expect(existsSync(unchanged)).toBe(false)
+    expect(existsSync(merged)).toBe(false)
+    expect(existsSync(squashed)).toBe(false)
+    expect(branches(repo)).toEqual(['main', 'solus/merged', 'solus/squashed', 'solus/unchanged'])
+    const { recreateMissingWorktree } = await import('@solus/server/git/worktree-manager')
+    await recreateMissingWorktree({ repoRoot: repo, branch: 'solus/merged', targetBranch: 'main', worktreePath: merged })
+    expect(git(merged, 'log', '-1', '--format=%s')).toBe('add feature.txt')
+
+    const later = addManaged(repo, 'later', 'solus/later')
+    enabled = false
+    await managed.sweepManagedWorktrees(host, afterGrace())
+    expect(existsSync(later)).toBe(true)
+  })
+
+  test('automatic cleanup keeps dirty, ignored, unpushed, locked, default and protected worktrees', async () => {
+    const repo = makeRepo()
+    const dirty = addManaged(repo, 'dirty', 'solus/dirty')
+    const hidden = addManaged(repo, 'hidden', 'solus/hidden')
+    const ignored = addManaged(repo, 'ignored', 'solus/ignored')
+    const unpushed = addManaged(repo, 'unpushed', 'solus/unpushed')
+    const locked = addManaged(repo, 'locked', 'solus/locked')
+    const protectedPath = addManaged(repo, 'protected', 'solus/protected')
+    const defaultPath = join(repo, '.git', 'solus', 'worktrees', 'default')
+    git(repo, 'checkout', '-q', '-b', 'other')
+    git(repo, 'worktree', 'add', '-q', defaultPath, 'main')
+    git(repo, 'worktree', 'lock', locked)
+    writeFileSync(join(repo, '.git', 'info', 'exclude'), 'private.txt\n')
+    writeFileSync(join(ignored, 'private.txt'), 'local only\n')
+    writeFileSync(join(dirty, 'README.md'), 'dirty\n')
+    git(hidden, 'update-index', '--assume-unchanged', 'README.md')
+    writeFileSync(join(hidden, 'README.md'), 'hidden local edit\n')
+    commitIn(unpushed, 'local.txt')
+
+    await managed.sweepManagedWorktrees(cleanupHost([repo], { isProtected: (folder) => folder === protectedPath }), afterGrace())
+    expect([dirty, hidden, ignored, unpushed, locked, defaultPath, protectedPath].every(existsSync)).toBe(true)
+  })
 })
 
 describe('task folders in Settings', () => {
@@ -244,5 +312,136 @@ describe('task folders in Settings', () => {
 
     expect(folder.bytes).toBeGreaterThan(0)
     expect(other).toEqual({ path: root, bytes: null })
+  })
+
+  test('automatic cleanup removes merged and unchanged task folders after checking every checkout', async () => {
+    const merged = makeTaskFolder()
+    const unchanged = makeTaskFolder()
+    commitIn(merged.record.primaryPath, 'feature.txt')
+    git(merged.api, 'merge', '--no-ff', '--no-edit', merged.record.branch)
+    const sibling = unchanged.record.repositories[0].worktreePath
+    const remote = join(root, `task-remote-${repoCount}.git`)
+    git(root, 'init', '-q', '--bare', remote)
+    git(unchanged.web, 'remote', 'add', 'origin', remote)
+    git(unchanged.web, 'push', '-q', 'origin', 'main')
+    git(unchanged.web, 'remote', 'set-head', 'origin', 'main')
+    commitIn(sibling, 'companion.txt')
+    git(sibling, 'push', '-q', 'origin', unchanged.record.branch)
+
+    const host = cleanupHost([], { taskFolders: () => [merged.record, unchanged.record] })
+    await managed.sweepManagedWorktrees(host, afterGrace())
+
+    for (const { record, api, web } of [merged, unchanged]) {
+      expect(existsSync(record.root)).toBe(false)
+      expect(git(api, 'worktree', 'list', '--porcelain')).not.toContain(record.root)
+      expect(git(web, 'worktree', 'list', '--porcelain')).not.toContain(record.root)
+      expect(taskFolderStore.findTaskFolderContaining(record.root)).toEqual(record)
+      expect(branches(api)).toContain(record.branch)
+      expect(branches(web)).toContain(record.branch)
+    }
+    const { restoreTaskFolder } = await import('@solus/server/git/task-folders')
+    await restoreTaskFolder(unchanged.record)
+    expect(git(sibling, 'log', '-1', '--format=%s')).toBe('add companion.txt')
+    expect(git(unchanged.record.primaryPath, 'branch', '--show-current')).toBe(unchanged.record.branch)
+  })
+
+  test('automatic cleanup keeps the whole task folder for dirty, unpushed or unrecorded files', async () => {
+    const { record } = makeTaskFolder()
+    const sibling = record.repositories[0].worktreePath
+    const dirty = join(sibling, 'draft.txt')
+    const loose = join(record.root, 'draft.txt')
+    const host = cleanupHost([], { taskFolders: () => [record] })
+    writeFileSync(dirty, 'draft\n')
+    await managed.sweepManagedWorktrees(host, afterGrace())
+    expect(existsSync(record.primaryPath)).toBe(true)
+    expect(existsSync(dirty)).toBe(true)
+    rmSync(dirty)
+    writeFileSync(loose, 'outside the checkout\n')
+    await managed.sweepManagedWorktrees(host, afterGrace())
+    expect(existsSync(record.primaryPath)).toBe(true)
+    expect(existsSync(loose)).toBe(true)
+    rmSync(loose)
+    commitIn(sibling, 'local.txt')
+    await managed.sweepManagedWorktrees(host, afterGrace())
+    expect(existsSync(record.primaryPath)).toBe(true)
+    expect(existsSync(sibling)).toBe(true)
+  })
+
+  test('automatic cleanup handles a plain working member and keeps its original files', async () => {
+    const { record, api } = makeTaskFolder()
+    const plain = join(root, `notes-${repoCount}`)
+    const source = join(plain, 'notes.txt')
+    mkdirSync(plain)
+    writeFileSync(source, 'original notes\n')
+    record.repositories.push({ repositoryPath: api, worktreePath: record.primaryPath, name: 'api' })
+    record.primaryIsWorktree = false
+    record.primaryRepositoryPath = plain
+    record.primaryPath = join(record.root, 'notes')
+    mkdirSync(record.primaryPath)
+    symlinkSync(source, join(record.primaryPath, 'notes.txt'))
+    const localLink = join(record.root, 'local-link')
+    symlinkSync(source, localLink)
+    taskFolderStore.putTaskFolder(record)
+
+    const host = cleanupHost([], { taskFolders: () => [record] })
+    await managed.sweepManagedWorktrees(host, afterGrace())
+    expect(existsSync(localLink)).toBe(true)
+    expect(existsSync(record.repositories[0].worktreePath)).toBe(true)
+    rmSync(localLink)
+    await managed.sweepManagedWorktrees(host, afterGrace())
+    expect(existsSync(record.root)).toBe(false)
+    expect(existsSync(source)).toBe(true)
+  })
+
+  test('automatic cleanup rereads task folder heads and policy under the removal lock', async () => {
+    const { record, web } = makeTaskFolder()
+    const sibling = record.repositories[0].worktreePath
+    let checks = 0
+    const host = cleanupHost([], {
+      taskFolders: () => [record],
+      isProtected: () => {
+        if (++checks === 2) {
+          commitIn(sibling, 'late.txt')
+          git(web, 'merge', '--no-ff', '--no-edit', record.branch)
+        }
+        return false
+      },
+    })
+    await managed.sweepManagedWorktrees(host, afterGrace())
+    expect(existsSync(record.primaryPath)).toBe(true)
+    expect(existsSync(sibling)).toBe(true)
+    expect(taskFolderStore.findTaskFolderContaining(record.root)).not.toBeNull()
+
+    let enabled = true
+    await managed.sweepManagedWorktrees({
+      ...host,
+      enabled: () => enabled,
+      isProtected: () => { enabled = false; return false },
+    }, afterGrace())
+    expect(existsSync(record.primaryPath)).toBe(true)
+    expect(existsSync(sibling)).toBe(true)
+  })
+
+  test('automatic cleanup protects unloaded sessions until they settle and stops after they reopen', async () => {
+    const { record } = makeTaskFolder()
+    const { upsertSessionRecord } = await import('@solus/server/data/sessions/session-records')
+    const { SessionShelf } = await import('@solus/server/data/sessions/session-states')
+    const { readWorktreeCleanupProtection } = await import('@solus/server/data/sessions/worktree-cleanup-protection')
+    const ownerKey = 'user:worktree-cleanup'
+    const sessionId = 'worktree-cleanup-owner'
+    await upsertSessionRecord('local', {
+      sessionId, cwd: record.primaryPath, provider: 'codex', projectPath: '-repo',
+      lastActivityAt: 1, startedBy: { kind: 'person', personKey: ownerKey },
+      attachedFolders: [{ path: record.repositories[0].worktreePath, source: 'attached' }],
+    }, { organizationId: 'local', ownerKey })
+    const state = new SessionShelf(sessionId)
+    const read = () => readWorktreeCleanupProtection(Date.now(), sessionId)
+    expect((await read()).find((row) => row.sessionId === sessionId)).toMatchObject({
+      isProtected: true, directories: [record.primaryPath, record.repositories[0].worktreePath],
+    })
+    expect(await state.settle('person', 2)).not.toBeNull()
+    expect((await read()).find((row) => row.sessionId === sessionId)?.isProtected).toBe(false)
+    expect(await state.unsettle()).toBe(true)
+    expect((await read()).find((row) => row.sessionId === sessionId)?.isProtected).toBe(true)
   })
 })

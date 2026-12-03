@@ -13,7 +13,7 @@ import type { HostConnection } from '../hosts/host-connections'
 export type HostSettingsState =
   | { kind: 'idle' }
   | { kind: 'loading' }
-  | { kind: 'loaded'; settings: HostConfig }
+  | { kind: 'loaded'; settings: HostConfig; worktreeCleanupUnavailable?: true }
   | { kind: 'error'; message: string }
 
 const IDLE = { kind: 'idle' } as const
@@ -52,7 +52,7 @@ export class HostSettings {
     try {
       const snapshot = await connection.api.configGet()
       if (this.connectionFor(hostId) !== connection) return
-      this.set(hostId, { kind: 'loaded', settings: snapshot.config })
+      this.set(hostId, { kind: 'loaded', settings: snapshot.config, worktreeCleanupUnavailable: snapshot.worktreeCleanupUnavailable })
     } catch (error) {
       if (this.connectionFor(hostId) !== connection) return
       this.set(hostId, { kind: 'error', message: error instanceof Error ? error.message : String(error) })
@@ -68,9 +68,11 @@ export class HostSettings {
     const connection = this.connectionFor(hostId)
     const current = this.stateOf(hostId)
     if (!connection || current.kind !== 'loaded') throw new Error('This host cannot be reached now.')
-    this.set(hostId, { kind: 'loaded', settings: mergeHostConfig(current.settings, patch) })
+    this.set(hostId, { ...current, settings: mergeHostConfig(current.settings, patch) })
     try {
-      this.set(hostId, { kind: 'loaded', settings: (await connection.api.configUpdate(patch)).config })
+      const snapshot = await connection.api.configUpdate(patch)
+      if (this.connectionFor(hostId) !== connection) return
+      this.set(hostId, { kind: 'loaded', settings: snapshot.config, worktreeCleanupUnavailable: snapshot.worktreeCleanupUnavailable })
       this.onWritten(hostId, patch)
     } catch (error) {
       await this.load(hostId)
@@ -90,7 +92,7 @@ export class HostSettings {
     if (existing?.connection === connection) return
     existing?.stop()
     const stop = connection.events.subscribe('config.changed', (snapshot) => {
-      this.set(hostId, { kind: 'loaded', settings: snapshot.config })
+      this.set(hostId, { kind: 'loaded', settings: snapshot.config, worktreeCleanupUnavailable: snapshot.worktreeCleanupUnavailable })
     })
     this.watches.set(hostId, { connection, stop })
   }

@@ -91,16 +91,19 @@ export async function openPlaceInLinks(original: string, folder: string, place: 
  * the checkouts that stay. Answers the files that are real, thus that exist
  * only in the task folder; they stay, and so do the folders that hold them.
  */
-export async function removeLinks(folder: string, kept: readonly string[]): Promise<string[]> {
+export async function removeLinks(folder: string, kept: readonly string[], mayUnlink?: (path: string) => Promise<boolean>): Promise<string[]> {
   const entries = await readdir(folder, { withFileTypes: true }).catch(() => null)
   if (!entries) return []
   const realFiles: string[] = []
   for (const entry of entries) {
     const path = join(folder, entry.name)
     if (kept.some((place) => samePlace(place, path))) continue
-    if (entry.isSymbolicLink()) await unlink(path)
+    if (entry.isSymbolicLink()) {
+      if (!mayUnlink || await mayUnlink(path)) await unlink(path)
+      else realFiles.push(path)
+    }
     // A checkout that nothing recorded is not entered: the links in it are its own.
-    else if (entry.isDirectory() && !(await isCheckout(path))) realFiles.push(...await removeLinks(path, kept))
+    else if (entry.isDirectory() && !(await isCheckout(path))) realFiles.push(...await removeLinks(path, kept, mayUnlink))
     else realFiles.push(path)
   }
   // The folder stays when a file or a kept checkout is in it.

@@ -45,6 +45,7 @@ const hostNameFiles = new Map([
   ['packages/server/src/execution/sessions/prompt-dispatch.ts', 'a new session no person starts is admitted as the host’s'],
   ['packages/server/src/execution/sessions/run-scheduler.ts', 'turns with no actor are the host’s'],
   ['packages/server/src/execution/sessions/restart-recovery.ts', 'recovery of the host’s own runs'],
+  ['packages/server/src/execution/sessions/managed-worktree-cleanup.ts', 'removes only local Solus checkouts on an opted-in, unshared personal host'],
   ['packages/server/src/execution/orchestration/orchestrate-sessions.ts', 'the orchestrator stops and answers as the host'],
   ['packages/server/src/execution/automations/automation-runner.ts', 'a system automation is the host’s'],
   ['packages/server/src/execution/webhooks/webhook-runtime.ts', 'a webhook of the host’s own user, or of no person, is the host’s'],

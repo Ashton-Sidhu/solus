@@ -25,6 +25,8 @@ export interface HostConfig {
   solusTools: SolusToolPreferences
   /** Restart continuation policy; managed cloud hosts always disable it. */
   continueSessionsAfterHostRestart: boolean
+  /** Remove clean, integrated Solus worktrees on this personal host. */
+  worktreeCleanupEnabled: boolean
   /**
    * Keyed by project path on this host. The same map on another machine would
    * name directories that do not exist there.
@@ -102,6 +104,7 @@ export const HOST_CONFIG_FIELDS = {
   agentAutoUpdates: field(z.boolean().describe('Automatically download, verify, and select new native agent releases installed through Solus on this host. Active agent processes keep their current version. Other installations remain under their existing package manager.'), true),
   solusTools: field(z.partialRecord(z.enum(CONFIGURABLE_SOLUS_TOOL_NAMES), z.boolean()).describe('Solus agent tools on or off on this host, by tool name. A tool that is off is removed from the tool list of every agent and refused if called. A tool not named is on.'), {}),
   continueSessionsAfterHostRestart: field(z.boolean().catch(true), true),
+  worktreeCleanupEnabled: field(z.boolean().describe('Automatically remove clean, integrated Solus worktrees on this personal host. Off by default.'), false),
   reviewWarmingByProject: field(z.record(z.string(), z.boolean()).catch({}).describe('By project path on this host: when true, the host writes review guides before they are asked for, for open pull requests that are not drafts, when their head has not changed for a minute.'), {}),
   archivedAutomationRetentionDays: field(z.number().int().min(1).max(3650), 30),
   unfiledRecordingRetentionDays: field(z.number().int().min(1).max(3650).describe('Browser recordings that are not filed on an issue or a pull request, or sent to an agent, are deleted after this number of days.'), 30),
@@ -141,7 +144,7 @@ export const DEFAULT_HOST_CONFIG: HostConfig = column('default')
 export const HOST_CONFIG_AGENT_HIDDEN_KEYS: readonly HostConfigKey[] = ['otel']
 
 /** Host access controls (how the machine is reached) and collector credentials are writable only through host administration. */
-export const agentHostConfigPatchSchema = hostConfigPatchSchema.omit({ otel: true, previewTunnelEnabled: true, publicAddress: true })
+export const agentHostConfigPatchSchema = hostConfigPatchSchema.omit({ otel: true, previewTunnelEnabled: true, publicAddress: true, worktreeCleanupEnabled: true })
 
 /**
  * The host config keys that do not name this machine: a signed-out person's Sync
@@ -159,7 +162,7 @@ export const SHARED_HOST_CONFIG_KEYS = [
 ] as const satisfies readonly HostConfigKey[]
 
 /** Network access to this machine's ports, the agent binaries installed on it, and paths on its disk. */
-export const MACHINE_HOST_CONFIG_KEYS = ['previewTunnelEnabled', 'publicAddress', 'agentAutoUpdates', 'reviewWarmingByProject'] as const satisfies readonly HostConfigKey[]
+export const MACHINE_HOST_CONFIG_KEYS = ['previewTunnelEnabled', 'publicAddress', 'agentAutoUpdates', 'reviewWarmingByProject', 'worktreeCleanupEnabled'] as const satisfies readonly HostConfigKey[]
 
 export type SharedHostConfigKey = (typeof SHARED_HOST_CONFIG_KEYS)[number]
 
@@ -186,6 +189,7 @@ export interface TypeSafeKeyStatus {
 
 export interface HostConfigSnapshot {
   config: HostConfig
+  worktreeCleanupUnavailable?: true
 }
 
 /** Applies a validated patch. Only keys the patch actually carries change. */

@@ -3,7 +3,7 @@ import { DatabaseSync } from './helpers/bun-sqlite'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { DEFAULT_HOST_CONFIG, hostConfigPatchSchema, mergeHostConfig, type HostConfigSnapshot } from '@solus/contracts/host-config'
+import { DEFAULT_HOST_CONFIG, agentHostConfigPatchSchema, hostConfigPatchSchema, mergeHostConfig, sharedHostConfigOf, type HostConfigSnapshot } from '@solus/contracts/host-config'
 import type { DeviceSettingsState } from '@solus/contracts/device-types'
 import { createHash } from 'node:crypto'
 import type { AgentDeviceSettings, AgentPersonalRequest } from '@solus/contracts/agent-personal-request'
@@ -76,6 +76,7 @@ describe('host config', () => {
       'reviewWarmingByProject',
       'solusTools',
       'unfiledRecordingRetentionDays',
+      'worktreeCleanupEnabled',
     ])
   })
 
@@ -120,6 +121,16 @@ describe('the configUpdate RPC', () => {
 
     expect(snapshot.config.archivedAutomationRetentionDays).toBe(33)
     expect(broadcasts.at(-1)?.config.archivedAutomationRetentionDays).toBe(33)
+  })
+
+  test('opts in and out on this host without syncing the setting or exposing it to agent writes', async () => {
+    const { update, broadcasts } = await configUpdateHandler()
+    expect(DEFAULT_HOST_CONFIG.worktreeCleanupEnabled).toBe(false)
+    expect((await update({ worktreeCleanupEnabled: true })).config.worktreeCleanupEnabled).toBe(true)
+    expect(sharedHostConfigOf({ worktreeCleanupEnabled: true })).toEqual({})
+    expect(agentHostConfigPatchSchema.safeParse({ worktreeCleanupEnabled: true }).success).toBe(false)
+    expect((await update({ worktreeCleanupEnabled: false })).config.worktreeCleanupEnabled).toBe(false)
+    expect(broadcasts.at(-1)?.config.worktreeCleanupEnabled).toBe(false)
   })
 
   test('refuses a patch that carries a personal key, names it, and changes nothing', async () => {
@@ -422,6 +433,7 @@ describe('the agent write policy', () => {
       'reviewWarmingByProject',
       'solusTools',
       'unfiledRecordingRetentionDays',
+      'worktreeCleanupEnabled',
     ])
     expect(Object.keys(payload.deviceManager).sort()).toEqual(['agentAccessEnabled', 'autoShowAgentDevices', 'enabled', 'sshHosts'])
     expect(payload.device.zoomFactor).toBe(1)

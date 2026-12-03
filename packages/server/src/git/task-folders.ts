@@ -16,6 +16,7 @@ import { runLayoutCommand } from './task-folder-layout-command'
 import { linkPlainFolder, openPlaceInLinks, removeLinks } from './task-folder-links'
 import type { TaskFolderPlan } from './task-folder-plan'
 import { findTaskFolderContaining, putTaskFolder, removeTaskFolderRecord, type TaskFolderRecord } from './task-folder-store'
+import { isTaskFolderStandInLink } from './worktree-cleanup'
 import {
   COMMIT_HASH, checkOutMissingWorktree, createWorktree, freeBranchName, getWorkingBranch, listProjectWorktrees, localBranchNames,
   type WorktreeSetupStage, type WorktreeStageUpdate,
@@ -88,6 +89,8 @@ export interface RemoveTaskFolderOptions {
   force: boolean
   /** Also delete the branch in each repository whose worktree was removed. Without `force`, only a merged branch. */
   deleteBranch?: boolean
+  /** Automatic removal must verify the current record and each checkout under the task folder lock. */
+  cleanup?: (record: TaskFolderRecord, checkout?: Checkout) => Promise<boolean>
 }
 
 export interface TaskFolderRemoval {
@@ -560,6 +563,29 @@ async function removeCheckout(checkout: Checkout, branch: string, removal: TaskF
 export function removeTaskFolder(root: string, options: RemoveTaskFolderOptions): Promise<TaskFolderRemoval> {
   if (!findTaskFolderContaining(root)) return Promise.resolve({ removed: [], kept: [] })
   return changeTaskFolder(root, async (record) => {
+    if (options.cleanup) {
+      const removal: TaskFolderRemoval = { removed: [], kept: [] }
+      const keep = (path: string, reason: string): TaskFolderRemoval => {
+        removal.kept.push({ path, reason })
+        return removal
+      }
+      if (!await options.cleanup(record)) return keep(record.root, 'changed before automatic cleanup')
+      for (const checkout of checkoutsOf(record).reverse()) {
+        if (!await options.cleanup(record, checkout)) return keep(checkout.worktreePath, 'changed before automatic cleanup')
+        try {
+          await runAsync('git', ['worktree', 'remove', checkout.worktreePath], checkout.repositoryPath)
+          removal.removed.push(checkout.worktreePath)
+        } catch (error) {
+          return keep(checkout.worktreePath, messageOf(error))
+        }
+      }
+      // Keep the original record so the session can restore any removed checkouts.
+      const linksFrom = record.primaryIsWorktree ? null : { source: record.primaryRepositoryPath, standIn: record.primaryPath }
+      const files = await removeLinks(record.root, [], (path) => isTaskFolderStandInLink(path, linksFrom))
+      if (await lstat(record.root).catch(() => null)) return keep(record.root, files.join(', ') || 'could not remove the task folder')
+      if (!removal.removed.some((folder) => samePlace(folder, record.root))) removal.removed.push(record.root)
+      return removal
+    }
     const layout = await readWorktreeLayout(record.primaryRepositoryPath)
     if (layout?.remove) {
       await runRemoveCommand(layout.remove, record)
