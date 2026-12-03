@@ -184,6 +184,7 @@ export function progressLine(steps: readonly OnboardingStep[], open: OnboardingS
 /** What the page knows that changes the footer's words. */
 export interface FooterFacts {
   choice: SetupChoice
+  machineNoun: string
   signingIn: boolean
   signedIn: boolean
   /** Agents signed in on the host. */
@@ -230,7 +231,7 @@ function startLabel(project: string | null): string {
 function setupFooter(facts: FooterFacts, ready: boolean): Footer {
   if (facts.signingIn) return { hint: 'Waiting for your browser…', primaryLabel: 'Continue', primaryEnabled: false, secondary: 'skip' }
   if (facts.choice === 'account' && !facts.signedIn) {
-    return { hint: 'Skip keeps everything on this Mac.', primaryLabel: 'Sign in to Solus Cloud', primaryEnabled: ready, secondary: 'skip' }
+    return { hint: `Skip keeps everything on this ${facts.machineNoun}.`, primaryLabel: 'Sign in to Solus Cloud', primaryEnabled: ready, secondary: 'skip' }
   }
   return { hint: 'You can change this in Settings.', primaryLabel: 'Continue', primaryEnabled: ready, secondary: 'skip' }
 }

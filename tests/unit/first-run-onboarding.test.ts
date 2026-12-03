@@ -29,6 +29,7 @@ const NONE = new Set<OnboardingStep>()
 
 const FACTS: FooterFacts = {
   choice: 'account',
+  machineNoun: 'Mac',
   signingIn: false,
   signedIn: false,
   readyAgents: 0,
@@ -148,6 +149,12 @@ describe('the timeline', () => {
 })
 
 describe('the footer', () => {
+  test('the setup Skip hint uses the same machine name as the setup choice', () => {
+    const computer = { ...FACTS, machineNoun: 'computer' }
+    expect(footerFor('setup', FACTS).hint).toBe('Skip keeps everything on this Mac.')
+    expect(footerFor('setup', computer).hint).toBe('Skip keeps everything on this computer.')
+  })
+
   test('step 1 signs in with the account preselected, and waits on the browser while it runs', () => {
     expect(footerFor('setup', FACTS).primaryLabel).toBe('Sign in to Solus Cloud')
     expect(footerFor('setup', { ...FACTS, choice: 'local' }).primaryLabel).toBe('Continue')

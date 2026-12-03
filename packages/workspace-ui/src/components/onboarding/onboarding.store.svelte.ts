@@ -177,6 +177,12 @@ class OnboardingStore {
     return [...history, ...this.otherFolders].find((path) => this.checkedProjects.has(path)) ?? null
   }
 
+  private get machineNoun(): string {
+    if (this.flow === 'cloud') return 'host'
+    const isDesktop = this.flow === 'desktop' || this.flow === 'link'
+    return isDesktop && localApi.getPlatform() === 'darwin' ? 'Mac' : 'computer'
+  }
+
   /** What the timeline's words depend on (`stepCopy`). */
   get copyFacts(): StepCopyFacts {
     const ready = SETUP_PROVIDERS.filter(({ id }) => this.isAgentReady(id)).map(({ label }) => label)
@@ -190,7 +196,7 @@ class OnboardingStore {
       flow: this.flow,
       choice: this.choice,
       email: state.kind === 'signed-in' ? state.identity.email : null,
-      machineNoun: this.flow === 'cloud' ? 'host' : (this.flow === 'desktop' || this.flow === 'link') && localApi.getPlatform() === 'darwin' ? 'Mac' : 'computer',
+      machineNoun: this.machineNoun,
       readyAgentNames: ready,
       laterAgentNames: later,
       projectNames,
@@ -252,6 +258,7 @@ class OnboardingStore {
     const embeddedTarget = hostOnboardingStore.isEmbedded ? hostOnboardingStore.pairingTarget : null
     return footerFor(this.open, {
       choice: this.choice,
+      machineNoun: this.machineNoun,
       signingIn: this.signingIn,
       signedIn: accountStore.isSignedIn,
       readyAgents: this.readyAgents,
