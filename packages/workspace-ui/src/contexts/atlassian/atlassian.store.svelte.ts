@@ -21,7 +21,6 @@ export interface AtlassianConnectFailure {
 export const ATLASSIAN_SIGNUP_URL = 'https://www.atlassian.com/software/jira/free'
 
 const PRODUCT_LABELS = {
-  confluence: 'Confluence',
   jira: 'Jira',
 } satisfies Record<AtlassianProduct, string>
 
@@ -69,7 +68,7 @@ export class AtlassianStore {
     return status?.siteName || (status?.siteUrl ?? '').replace(/^https:\/\//, '')
   }
 
-  /** "Confluence and Jira", or the single product the grant reaches. */
+  /** The products the grant reaches, in words. */
   productSummary(serverId: string | null | undefined): string {
     const labels = (this.status(serverId)?.products ?? []).map((product) => PRODUCT_LABELS[product])
     if (labels.length === 0) return 'No products'

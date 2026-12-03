@@ -56,7 +56,7 @@ test('private records are excluded before LIMIT and individual reads do not reve
   expect(continued.items.every(item => item.ownerKey === 'bob')).toBe(true)
 })
 
-test('work writes check versions and save old Google-linked works locally', async () => {
+test('work writes check versions', async () => {
   const work = await operations.createWork(context, { title: 'Notes', type: 'doc', content: '# One' }, 'work-create-key-001')
   expect(workspaceWorkSchema.parse(work).content).toBe('# One')
   // WHY: a record version can be fetched at write time; only the body version the writer read proves it saw the body.
@@ -65,13 +65,6 @@ test('work writes check versions and save old Google-linked works locally', asyn
   expect(updated.content).toBe('# Two')
   await expect(operations.updateWork(context, work.id, { content: '# Three', expectedContentVersion: work.contentVersion }, work.version)).rejects.toThrow('latest version')
   await expect(operations.getWork(bob, work.id)).rejects.toThrow('not found')
-  const { Work } = await import('@solus/server/data/works/work')
-  await (await Work.byId('A', work.id)).setMirroredDoc({ provider: 'gdrive', externalKey: 'root', externalId: 'doc', url: 'https://docs.google.com/document/d/doc/edit', scope: 'root', syncState: 'ok' })
-  const linked = await operations.getWork(context, work.id)
-  expect(linked.editable).toBe(true)
-  const saved = await operations.updateWork(context, work.id, { content: '# Local edit', expectedContentVersion: linked.contentVersion }, linked.version)
-  expect(saved.content).toBe('# Local edit')
-  expect(saved.mirroredDoc?.url).toBe(linked.mirroredDoc?.url)
 })
 
 test('an artifact keeps its session and is not filed on the task of that session', async () => {

@@ -439,9 +439,6 @@ export const RPC_PLANES = {
   loadWorkAnnotations: 'collaboration',
   applyWorkComment: 'collaboration',
   markWorkCommentRead: 'collaboration',
-  readWorkExternalComments: 'collaboration',
-  refreshWorkExternalComments: 'collaboration',
-  sendWorkExternalComment: 'collaboration',
   agentSaveWork: 'collaboration',
   loadWorkRevisions: 'collaboration',
   loadWorkRevision: 'collaboration',
@@ -457,24 +454,6 @@ export const RPC_PLANES = {
   workLiveAwareness: 'collaboration',
   workLiveClose: 'collaboration',
   setWorkPinned: 'collaboration',
-
-  // Upstream doc mirror
-  docProviderStatuses: 'collaboration',
-  docDestinations: 'collaboration',
-  publishWork: 'collaboration',
-  pullWorkUpstream: 'collaboration',
-  refreshWorkUpstream: 'collaboration',
-  unlinkWorkUpstream: 'collaboration',
-  publishPlan: 'collaboration',
-  pullPlanUpstream: 'collaboration',
-  refreshPlanUpstream: 'collaboration',
-  unlinkPlanUpstream: 'collaboration',
-  importDocFromUrl: 'collaboration',
-
-  // Google Drive
-  googleStatus: 'collaboration',
-  googleConnect: 'collaboration',
-  googleDisconnect: 'collaboration',
 
   // Atlassian
   atlassianStatus: 'collaboration',

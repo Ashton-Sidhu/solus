@@ -11,7 +11,6 @@ import {
   linkRow,
   linkedArtifactForActivity,
   linkedTableLinks,
-  linkedWorkProvider,
   statusTextColor,
   taskFieldLocks,
   taskSessionRow,
@@ -25,7 +24,6 @@ import { taskRow } from '@solus/workspace-ui/components/tasks/lib/tasks-list-vie
 import type { Issue, IssueField, IssueLink, IssueSessionLink } from '@solus/contracts/task-types'
 import type { Activity } from '@solus/contracts/activity'
 import { activityLine } from '@solus/workspace-ui/components/activity/lib/activity-line'
-import type { Work } from '@solus/contracts/types'
 import type { User } from '@solus/contracts/user'
 
 /** The reader on the task's host. */
@@ -352,30 +350,6 @@ describe('linked pull requests', () => {
       (link) => resolved(link, 'The name the PR has now'),
     )
     expect(row.title).toBe('The name the PR has now')
-  })
-})
-
-describe('linked work providers', () => {
-  const workLink = {
-    issueId: '01J',
-    kind: 'work',
-    targetScope: '',
-    targetKey: 'work-1',
-    title: 'Published RFC',
-    createdBy: { kind: 'user', user: ME },
-    linkedAt: 1,
-  } satisfies IssueLink
-
-  test('shows a provider only when the linked work has a mirrored doc', () => {
-    const linkedWork = {
-      id: 'work-1',
-      mirroredDoc: { provider: 'confluence' },
-    } as Work
-    const localWork = { id: 'work-1' } as Work
-
-    expect(linkedWorkProvider(workLink, () => linkedWork)).toBe('confluence')
-    expect(linkedWorkProvider(workLink, () => localWork)).toBeNull()
-    expect(linkedWorkProvider({ ...workLink, kind: 'plan' }, () => linkedWork)).toBeNull()
   })
 })
 

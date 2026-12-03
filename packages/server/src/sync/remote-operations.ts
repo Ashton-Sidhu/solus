@@ -26,9 +26,6 @@ export function remoteWorkspaceOperations(client: SolusApiClient): WorkspaceOper
   }
   return {
     listWorks: (_context, query) => call(() => client.request('listWorks', { query })),
-    importWork: (_context, input, key) => call(() => client.request('importWork', { body: input, key })),
-    publishWork: (_context, workId, input) => call(() => client.request('publishWork', { id: workId, body: input })),
-    pullWorkUpstream: (_context, workId) => call(() => client.request('pullWorkUpstream', { id: workId, body: {} })),
     requestWorkReview: (_context, workId, input) => call(() => client.request('requestWorkReview', { id: workId, body: input })),
     searchWorks: (_context, query) => call(() => client.request('searchWorks', { query })),
     getWorkVersion: async (_context, workId) => (await call(() => client.request('getWork', { id: workId }))).version,

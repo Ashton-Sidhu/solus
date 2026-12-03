@@ -9,7 +9,6 @@ import type {
   WorkRevisionSummary,
   WorkType,
 } from '@solus/contracts/types'
-import type { WorkExternalLink } from '@solus/contracts/docs'
 import type { Attribution } from '@solus/contracts/user'
 import { workPreview } from '@solus/contracts/work-preview'
 import { afterDatabaseCommit, getDatabase, type Db } from '../../db/database'
@@ -35,7 +34,6 @@ import {
   insertRevision,
   isoTime,
   metaFromRow,
-  mirroredDocJson,
   revisionRow,
   revisionSummaryRowSchema,
   revisionSummaryFromRow,
@@ -112,8 +110,7 @@ async function writeMeta(db: Db, id: string, meta: WorkMeta): Promise<void> {
       agent_provider = ${meta.agentProvider},
       cwd = ${meta.cwd},
       pinned = ${meta.pinned === undefined ? null : meta.pinned ? 1 : 0},
-      updated_at = ${Date.parse(meta.updatedAt)},
-      mirrored_doc = ${mirroredDocJson(meta)}
+      updated_at = ${Date.parse(meta.updatedAt)}
     WHERE id = ${id}
   `)
 }
@@ -223,7 +220,6 @@ export class Work implements WorkRecord {
   agentProvider!: AgentId
   cwd!: string
   pinned?: boolean
-  mirroredDoc?: WorkExternalLink
   content!: string
   contentVersion!: number
   contentHash!: string
@@ -292,7 +288,7 @@ export class Work implements WorkRecord {
       const committed = await workRow(db, this.#organizationId, this.id)
       if (!committed) throw new Error(`Work not found: ${this.id}`)
       this.hydrate(committed)
-      if (committed.updated_at !== row.updated_at || committed.content_version !== row.content_version || committed.mirrored_doc !== row.mirrored_doc || committed.pinned !== row.pinned) {
+      if (committed.updated_at !== row.updated_at || committed.content_version !== row.content_version || committed.pinned !== row.pinned) {
         await (await storageForWork(db, this.#organizationId, this.id)).changed(db, this.#organizationId, this.id, false)
         emitWorkChanged({ workId: this.id, version: this.updatedAt, contentVersion: this.contentVersion })
       }
@@ -420,8 +416,8 @@ export class Work implements WorkRecord {
     return { ...revisionSummaryFromRow(row), content: row.content ?? '' }
   }
 
-  /** The existing previous-version comparison: the body the last agent write,
-   * upstream pull, or restore displaced. */
+  /** The existing previous-version comparison: the body the last agent write
+   * or restore displaced. */
   async previous(): Promise<WorkPrevious | null> {
     if (this.#previousRevisionId === null) return null
     const row = await revisionRow(getDatabase(), this.#organizationId, this.id, this.#previousRevisionId)
@@ -435,17 +431,6 @@ export class Work implements WorkRecord {
       if (pinned) meta.pinned = true
       else delete meta.pinned
       await writeMeta(db, row.id, meta)
-    })
-  }
-
-  /**
-   * Attach, update, or drop the upstream doc link. Null unlinks, which never
-   * touches the upstream doc. Writes only the link, so a publish cannot make
-   * the work look locally edited.
-   */
-  async setMirroredDoc(link: WorkExternalLink | null): Promise<this> {
-    return this.mutate(async (db, row) => {
-      await db.run(sql`UPDATE ${works} SET mirrored_doc = ${link ? JSON.stringify(link) : null} WHERE id = ${row.id}`)
     })
   }
 

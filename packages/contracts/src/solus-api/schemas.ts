@@ -87,19 +87,6 @@ export type WorkspaceCapabilities = z.infer<typeof workspaceCapabilitiesSchema>
 const workType = z.enum(['doc', 'slides', 'artifact'])
 const workExample = { id: 'work_example', home: { kind: 'local', hostId: 'host_example' }, organizationId: null, ownerKey: 'local:host_user_example', role: 'owner', version: 'v1-example', createdAt: '2026-09-28T16:00:00Z', updatedAt: '2026-09-28T16:00:00Z', title: 'API notes', type: 'doc', preview: 'Review notes', sessionIds: [], projectId: null, pinned: false, editable: true, cwd: '~', agentProvider: 'codex' }
 
-export const workspaceLinkedDocumentSchema = z.strictObject({
-  provider: z.enum(['gdrive', 'confluence']),
-  externalKey: z.string().max(512),
-  externalId: z.string().max(512),
-  url: z.string().max(4096),
-  scope: z.string().max(512),
-  upstreamVersion: z.string().max(256).optional(),
-  lastPushedContentHash: z.string().max(256).optional(),
-  upstreamContentHash: z.string().max(256).optional(),
-  syncState: z.enum(['ok', 'dirty', 'upstream_changed', 'conflict', 'error', 'auth_error']),
-  syncError: z.string().max(4096).optional(),
-})
-
 export const workspaceWorkSummarySchema = z.strictObject({
   ...record,
   title: z.string().min(1).max(500),
@@ -112,7 +99,6 @@ export const workspaceWorkSummarySchema = z.strictObject({
   editable: z.boolean(),
   cwd: z.string().max(4096),
   agentProvider: agentIdSchema,
-  mirroredDoc: workspaceLinkedDocumentSchema.optional(),
   /** Who else may open it (docs/workspace-page.md). Absent from a host older than the field. */
   share: shareSummarySchema.optional(),
 }).meta({ description: 'Work metadata without the content. Read an individual work for its content.', examples: [workExample] })
@@ -133,7 +119,7 @@ export const workspaceAttributionSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('user'), user: workspaceUserSchema }),
   z.strictObject({ kind: z.literal('agent'), sessionId: z.string().max(256), provider: agentIdSchema.optional(), title: z.string().max(500).optional(), for: workspaceUserSchema.optional() }),
   z.strictObject({ kind: z.literal('automation'), automationId: z.string().max(256), name: z.string().max(500).optional(), for: workspaceUserSchema.optional() }),
-  z.strictObject({ kind: z.literal('upstream'), provider: z.enum(['gdrive', 'confluence', 'github', 'jira', 'linear']) }),
+  z.strictObject({ kind: z.literal('upstream'), provider: z.enum(['github', 'jira', 'linear']) }),
   z.strictObject({ kind: z.literal('system') }),
 ]).meta({ description: 'Who did something: a person, an agent\'s session and the person it worked for, an automation, an upstream system, or Solus itself.' })
 
@@ -157,33 +143,6 @@ export const workspaceCreateWorkSchema = z.strictObject({
   originSessionId: workspaceIdSchema.nullable().optional(),
 }).meta({ examples: [{ title: 'API notes', type: 'doc', content: '# API notes' }] })
 export type WorkspaceCreateWork = z.infer<typeof workspaceCreateWorkSchema>
-
-export const workspaceImportWorkSchema = z.strictObject({
-  /** A Confluence page or Google Doc the caller's own account connection can read. */
-  url: z.url().max(4096),
-  projectKey: nullableText(4096).optional(),
-  originSessionId: workspaceIdSchema.nullable().optional(),
-}).meta({ description: 'Imports an upstream document as a work linked to its source, read with the caller\'s own account connection. An agent run\'s credential uses its person\'s connection for that run.', examples: [{ url: 'https://example.atlassian.net/wiki/spaces/ENG/pages/1/Plan' }] })
-export type WorkspaceImportWork = z.infer<typeof workspaceImportWorkSchema>
-
-export const workspacePublishWorkSchema = z.strictObject({
-  /** The provider and destination of a first publish: `confluence` with a space key, or `gdrive` with a folder id. */
-  provider: z.string().min(1).max(64).optional(),
-  scope: z.string().min(1).max(1024).optional(),
-  /** Publish over an upstream change the person decided to discard. */
-  overwrite: z.boolean().optional(),
-}).meta({ description: 'Publishes the work to its linked upstream document with the caller\'s own account connection, or creates that document on the first publish.', examples: [{ provider: 'confluence', scope: 'ENG' }] })
-export type WorkspacePublishWork = z.infer<typeof workspacePublishWorkSchema>
-
-export const workspaceWorkUpstreamSchema = z.strictObject({
-  /** `conflict`: the upstream document changed since Solus last saw it; nothing was written. */
-  outcome: z.enum(['published', 'conflict', 'pulled']),
-  title: z.string().max(500),
-  url: z.string().max(4096),
-  /** What the conversion could not carry, such as an embedded artifact. */
-  lossyParts: z.array(z.string().max(500)).max(50),
-}).meta({ examples: [{ outcome: 'published', title: 'API notes', url: 'https://example.atlassian.net/wiki/spaces/ENG/pages/1', lossyParts: [] }] })
-export type WorkspaceWorkUpstream = z.infer<typeof workspaceWorkUpstreamSchema>
 
 export const workspaceRequestWorkReviewSchema = z.strictObject({
   /** Members of the work's organization, by user id. A member who cannot open the work is given it as a commenter. */

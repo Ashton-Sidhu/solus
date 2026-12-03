@@ -927,7 +927,7 @@ ipcMain.on('solus:app-window-workspace-request', (_event, rawRequest) => {
  * Loaded here rather than at module scope, and deliberately after the
  * window exists. `bootCore` reaches 279 of the main process's 342 eager
  * modules and nearly every heavy dependency it has — ws, hono,
- * Octokit, google-auth-library, the Claude SDK — so a static import made
+ * Octokit, the Claude SDK — so a static import made
  * all of it evaluate before Electron was even ready, delaying the window
  * and therefore the renderer behind it. None of it is needed to open a
  * window, and the renderer's first IPC already awaits `bootPromise`, so

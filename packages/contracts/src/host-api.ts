@@ -18,7 +18,6 @@ import type { CheckoutSnapshot } from './checkout'
 import type { HostLoad, HostResources, HostTelemetry } from './host-resources'
 import type { WorktreeOfferResolution } from './activity'
 import type { BrowserRuntimeStatus } from './browser-runtime'
-import type { ExternalCommentCommand, WorkExternalComments } from './work-comments'
 import type { WorkCommentCommand } from './comment-commands'
 import type { AgentId, AgentUsageLimits, UsageLimitsReadOptions, IpcContext, PromptOptions, PromptDispatchResult, Attachment, SessionMeta, SessionGeneratedMetadata, SessionMetadataGenerationContext, RecentProject, DetectedEditor, DetectedTerminal, ResolvedTerminal, TerminalAppId, OpenWorkspaceTargetRequest, FilePreviewRequest, FilePreviewResult, ProjectContentSearchRequest, ProjectContentSearchResult, ProjectFilesRequest, ProjectFilesResult, ProjectFileMutationRequest, ProjectFileMutationResult, WriteFileRequest, WriteFileResult, FileMatch, DirectoryListResult, CreateDirectoryResult, HostPathMutation, HostPathMutationResult, PluginCommandsResult, RemoteSkill, SkillInstallResult, GitCheckout, TurnSnapshot, DiffResult, DiffFileContentsRequest, DiffFileContentsResult, ChangedFileStat, WorktreeEntry, ManagedWorktree, ManagedWorktreeRemoveResult, ManagedWorktreeSize, BranchRef, GitActionRequest, GitActionResult, GitDiscardResult, GitSyncResult, GitCheckoutBranchResult, GitIdentity, GitState, GitStateOptions, GitRepositoryStatus, GitInitRepositoryResult, GithubPublishRepositoryRequest, GithubPublishRepositoryResult, ProjectConfig, ProjectEntry, ProjectIdentity, DispatchHistoryRoot, PlanDescriptor, PlanAnnotations, DiffRequest, RateLimitDecisionAction, RuntimeSessionInfo, SessionDescription, AcceptPlanRequest, AcceptPlanResult, WatchSessionInput, WatchSessionResult, ThreadGoal, ThreadGoalSetRequest, Work, WorkListingMeta, WorkMeta, WorkType, WorkAnnotations, WorkRevision, WorkRevisionSummary, WorkExportRequest, WorkExportResult, SessionRecord, SessionRecordUpsert, SessionRecordListFilter, SessionRecordList, SessionRecordSearchQuery, SessionRecordSearch, PinnedSession, AppGlobalShortcuts, SetAppGlobalShortcutsResult, StartInfo, Automation, AutomationAction, AutomationRun, AutomationRunPoint, AutomationTrigger, AuthStatus, PrCheckoutContext, PrReviewContext, MergeMethod, PrMergeResult, PrConflictResolutionResult, HostCapabilities, DiscoveredServer, SetupAgent, SetupAdoptProjectResult, SetupAgentAuthCheckResult, SetupCloneProjectRequest, SetupCloneProjectResult, SetupSyncProjectRequest, SetupGithubReposResult, SetupSshAccessResult, SetupStepResult, HostReadiness, GitCommitIdentity, VoiceModelStatus, HeadlessSessionRequest, HeadlessPromptRequest, GithubDelegatedCredential, OtelSettings, OtelSettingsSnapshot, TextGenerationSettings, TextGenerationSettingsSnapshot, ProviderId, ModelProfilesStatus, IgnoredProjectFiles, WorktreeIncludeChange, CopiedProjectFile } from './types'
 import type { PrDiffFileContents, PrDiffFileContentsRequest, PrDiffRequest, PrDiffSlice, PrFilter, PrFilterChoice, PrFilterField, PrInterest, PrLabel, PrListPage, PrProjectCursor, PrProjectListing, PrPendingWorkflowRuns, PrRevertResult, PrStackMergeRequest, PrStackMergeResult, PrStateAction, PrViewedFileChange, PrViewedFiles, PrWorkflowApprovalResult, PrSyncChange, PrReviewer, PrReviewerCandidate, PrReviewerKind, PrReviewTarget, PrStack, PullRequest, PullRequestOverview, PullRequestUpdate, ReviewThread, ReviewComment, PrCommit, PrConversationItem, DraftReview, ProviderRepository, ProviderViewer } from './providers'
@@ -69,8 +68,6 @@ import type {
   AppTailscaleKeySetRequest,
 } from './app-deployments'
 import type { CodeIntelDocsRequest, CodeIntelDocsResult, CodeIntelInstallRequest, CodeIntelInstallResult, CodeIntelReferencesRequest, CodeIntelReferencesResult, CodeIntelReindexRequest, CodeIntelReindexResult, CodeIntelStatus, CodeIntelStatusRequest, CodeIntelSymbolRequest, CodeIntelSymbolResult } from './code-intel'
-import type { DocDestination, DocProviderId, DocProviderStatus, PlanPublishRequest, WorkExternalLink, WorkPublishRequest, WorkPublishResult, WorkPullResult } from './docs'
-import type { GoogleAuthStatus } from './google-auth'
 import type { HostConfigPatch, HostConfigSnapshot, TypeSafeKeyStatus } from './host-config'
 import type { AccountSettingsPatchRequest, AccountSettingsResponse, ExecutionPreferences, HostPersonalSettings, PersonalSettingsPatch, PersonalSettingsPatchResult } from './settings'
 import type { OrganizationInsightsFilter, OrganizationInsightsPage, OrganizationInsightsPageRequest, OrganizationInsightsSummary, OrganizationInsightsTrace, OrganizationInsightsTraceRequest } from './organization-insights'
@@ -536,10 +533,6 @@ export interface SolusAPI {
   savePlanAnnotations(annotations: PlanAnnotations, ctx?: IpcContext): Promise<{ ok: boolean }>
   toggleBookmarkPlan(sessionId: string, projectPath: string, cwd: string, planToolUseId: string, title: string, ctx?: IpcContext): Promise<PlanAnnotations>
   detectEditors(ctx?: IpcContext): Promise<{ editors: DetectedEditor[]; terminals: DetectedTerminal[] }>
-
-  googleDisconnect(): Promise<void>
-  googleStatus(): Promise<GoogleAuthStatus>
-  googleConnect(callbackBaseUrl?: string): Promise<{ authUrl: string; expiresAt: number }>
 
   atlassianStatus(): Promise<AtlassianStatus>
   /** `callbackBaseUrl` is the origin the client reached the workspace service by; a host ignores it and uses its loopback listener. */
@@ -1274,9 +1267,6 @@ export interface SolusAPI {
   applyWorkComment(workId: string, command: WorkCommentCommand): Promise<WorkAnnotations>
   /** The caller's own read mark on a thread; a viewer may leave one. */
   markWorkCommentRead(workId: string, commentId: string): Promise<WorkAnnotations>
-  readWorkExternalComments(workId: string): Promise<WorkExternalComments>
-  refreshWorkExternalComments(workId: string): Promise<WorkExternalComments>
-  sendWorkExternalComment(workId: string, command: ExternalCommentCommand): Promise<WorkExternalComments>
   /** An agent's save. `expectedContentVersion` is the `contentVersion` the agent read;
    *  a save against a later body is refused, never merged. */
   agentSaveWork(id: string, updates: Partial<Pick<Work, 'title' | 'preview' | 'content'>>, expectedContentVersion: number): Promise<Work>
@@ -1312,20 +1302,6 @@ export interface SolusAPI {
   workLiveClose(request: WorkLiveCloseRequest): Promise<void>
   setWorkPinned(id: string, pinned: boolean): Promise<void>
 
-  docProviderStatuses(): Promise<DocProviderStatus[]>
-  docDestinations(provider: DocProviderId): Promise<DocDestination[]>
-  /** `destination` is required on the first publish and ignored afterwards;
-   *  `force` publishes over an upstream change the user chose to discard. */
-  publishWork(id: string, opts?: WorkPublishRequest): Promise<WorkPublishResult>
-  pullWorkUpstream(id: string): Promise<WorkPullResult>
-  /** Version metadata only — the presence-scoped staleness check. */
-  refreshWorkUpstream(id: string): Promise<WorkExternalLink | null>
-  unlinkWorkUpstream(id: string): Promise<void>
-  publishPlan(request: PlanPublishRequest): Promise<WorkPublishResult>
-  pullPlanUpstream(sessionId: string, planToolUseId: string): Promise<WorkPullResult>
-  refreshPlanUpstream(sessionId: string, planToolUseId: string): Promise<WorkExternalLink | null>
-  unlinkPlanUpstream(sessionId: string, planToolUseId: string): Promise<void>
-  importDocFromUrl(url: string, cwd?: string): Promise<Work>
   getPluginCommands(workingDirectory: string, ctx?: IpcContext): Promise<PluginCommandsResult>
 
   /**

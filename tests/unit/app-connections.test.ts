@@ -40,7 +40,7 @@ function setup(mcpSlugs: string[] = []) {
 }
 
 test('a role with no MCP integration of that slug reaches the built-in connection, as the caller', async () => {
-  // WHY: an app uses the person's own GitHub, Atlassian, or Google sign-in, and never holds the token.
+  // WHY: an app uses the person's own GitHub or Atlassian sign-in, and never holds the token.
   const { calls, requests } = setup()
   expect(await calls.call(app, version(['github']), 'github', 'request', { path: '/user' }, TEST_HANDLER_CTX)).toEqual({ from: 'github' })
   expect(requests).toEqual([{ provider: 'github', input: { path: '/user' }, person: 'caller' }])
@@ -62,7 +62,7 @@ test('the person\'s MCP integration with the same slug comes before the built-in
 
 test('a built-in connection has one tool, and only for an app that names it', async () => {
   const { calls } = setup()
-  await expect(calls.call(app, version(['google']), 'google', 'list_files', {}, TEST_HANDLER_CTX)).rejects.toThrow('Google Drive has one tool for an app: request.')
+  await expect(calls.call(app, version(['atlassian']), 'atlassian', 'list_issues', {}, TEST_HANDLER_CTX)).rejects.toThrow('Atlassian has one tool for an app: request.')
   await expect(calls.call(app, version([]), 'github', 'request', { path: '/user' }, TEST_HANDLER_CTX)).rejects.toThrow('This app does not name the integration github.')
 })
 
@@ -80,7 +80,6 @@ test('a request path cannot name another host, so the credential stays with its 
   // WHY: the host adds the person's token; a full URL would send it to whoever the app names.
   for (const path of ['https://evil.example/x', '//evil.example/x', 'repos/acme/web']) {
     await expect(hostConnections.request('github', { path })).rejects.toThrow('A path starts with one /')
-    await expect(hostConnections.request('google', { path })).rejects.toThrow('A path starts with one /')
     await expect(hostConnections.request('atlassian', { product: 'jira', path })).rejects.toThrow('A path starts with one /')
   }
 })

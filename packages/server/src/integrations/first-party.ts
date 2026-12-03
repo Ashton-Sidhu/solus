@@ -27,8 +27,7 @@ export function firstPartyFor(server: AuthorizationServerEndpoints, url: string)
 /**
  * The OAuth client a first-party sign-in on this host runs with. Google's two
  * go through the integration's OAuth flow: a Google desktop app's secret is
- * not confidential and ships with the build, as the Google connection's does
- * (`google/client-secret.ts`). GitHub's credential is the person's Solus
+ * not confidential and ships with the build (`google/client-secret.ts`). GitHub's credential is the person's Solus
  * GitHub connection, so it has no client here.
  */
 export function firstPartyOAuthClient(id: FirstPartyClientId): OAuthClient | null {

@@ -7,8 +7,6 @@ import { serverConnections } from '@solus/client-core/server-connections'
 import type { HostApi } from '@solus/client-core/host-api'
 import { hostKey } from '@solus/client-core/host-key'
 import { SvelteMap } from 'svelte/reactivity'
-import type { DocDestination, WorkPublishResult, WorkPullResult } from '@solus/contracts/docs'
-import { PresenceWatch } from '../../lib/presence-watch'
 
 function extractPlanTitle(planContent: string): string {
   const match = planContent.match(/^#{1,2}\s+(.+)$/m)
@@ -43,8 +41,6 @@ export class PlanStore {
    *  save sends back, so the host reconciles the threads against the state this
    *  client saw and deletes nothing it never showed. */
   private _annotationsReadAt = new Map<string, number>()
-  private upstreamWatches = new PresenceWatch()
-  readonly upstreamCheckTimes = this.upstreamWatches.timings
   /** Which host owns each loaded or listed plan. */
   private hostByPlanId = new SvelteMap<string, string>()
 
@@ -206,7 +202,6 @@ export class PlanStore {
       comments: ann?.comments ?? existing?.comments ?? [],
       bookmarked: ann?.bookmarked ?? opts.bookmarked ?? existing?.bookmarked ?? false,
       bookmarkedAt: ann?.bookmarkedAt ?? opts.bookmarkedAt ?? existing?.bookmarkedAt,
-      mirroredDoc: ann?.mirroredDoc ?? existing?.mirroredDoc,
     }
 
     if (existing) {
@@ -222,7 +217,6 @@ export class PlanStore {
       existing.comments.splice(0, existing.comments.length, ...next.comments)
       existing.bookmarked = next.bookmarked
       existing.bookmarkedAt = next.bookmarkedAt
-      existing.mirroredDoc = next.mirroredDoc
     } else {
       this.plans[id] = {
         id,
@@ -258,9 +252,8 @@ export class PlanStore {
       current.status = ann.status ?? current.status
       current.bookmarked = ann.bookmarked
       current.bookmarkedAt = ann.bookmarkedAt
-      current.mirroredDoc = ann.mirroredDoc
     } catch (error) {
-      console.warn('plan upstream refresh failed', planId, error)
+      console.warn('plan annotations refresh failed', planId, error)
     }
   }
 
@@ -324,70 +317,7 @@ export class PlanStore {
     if (plan) {
       plan.content = newContent
       plan.title = extractPlanTitle(newContent)
-      if (plan.mirroredDoc && plan.mirroredDoc.syncState === 'ok') {
-        plan.mirroredDoc.syncState = 'dirty'
-        this.scheduleSave(planId)
-      }
     }
-  }
-
-  async publish(
-    planId: string,
-    options: { allowCommentAnchorLoss?: boolean; content: string; destination?: DocDestination; force?: boolean },
-  ): Promise<WorkPublishResult> {
-    const plan = this.plans[planId]
-    if (!plan) return { ok: false, error: 'The plan is no longer available.' }
-    plan.content = options.content
-    await this.persist(planId)
-    const request = {
-      sessionId: plan.sessionId,
-      planToolUseId: plan.planToolUseId,
-      title: plan.title,
-      content: options.content,
-      destination: options.destination,
-      force: options.force,
-      allowCommentAnchorLoss: options.allowCommentAnchorLoss,
-    }
-    const result = await this.apiForPlan(planId).publishPlan(request)
-    if (result.link) {
-      const current = this.plans[planId]
-      if (current) current.mirroredDoc = result.link
-    }
-    return result
-  }
-
-  async pullUpstream(planId: string): Promise<WorkPullResult> {
-    const plan = this.plans[planId]
-    if (!plan) return { ok: false, error: 'The plan is no longer available.' }
-    const result = await this.apiForPlan(planId).pullPlanUpstream(plan.sessionId, plan.planToolUseId)
-    if (!result.ok) return result
-    plan.content = result.content
-    plan.title = result.title
-    plan.mirroredDoc = result.link
-    await this.flushContentSave(planId)
-    await this.persist(planId)
-    return result
-  }
-
-  async refreshUpstream(planId: string): Promise<void> {
-    const plan = this.plans[planId]
-    if (!plan) return
-    try {
-      const link = await this.apiForPlan(planId).refreshPlanUpstream(plan.sessionId, plan.planToolUseId)
-      const current = this.plans[planId]
-      if (current && link) current.mirroredDoc = link
-    } catch {}
-  }
-
-  async unlinkUpstream(planId: string): Promise<void> {
-    const plan = this.plans[planId]
-    if (!plan) return
-    await this.apiForPlan(planId).unlinkPlanUpstream(plan.sessionId, plan.planToolUseId)
-    delete plan.mirroredDoc
-  }
-
-  watchUpstream(planId: string): () => void {
-    return this.upstreamWatches.watch(planId, () => this.refreshUpstream(planId))
   }
 
   setStatus(planId: string, status: Plan['status']): void {
@@ -692,7 +622,6 @@ export class PlanStore {
       comments: plan.comments,
       bookmarked: plan.bookmarked,
       bookmarkedAt: plan.bookmarkedAt,
-      mirroredDoc: plan.mirroredDoc,
       // The state this copy was read at, not the clock: the host deletes only threads this client saw.
       updatedAt: this._annotationsReadAt.get(planId) ?? 0,
     }

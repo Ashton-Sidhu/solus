@@ -134,8 +134,8 @@ const PERMISSION_OF_METHOD = {
   vaultKeyStatus: HOST_USE,
   vaultKeySave: 'host.admin.connections',
   vaultKeyDisconnect: 'host.admin.connections',
-  googleConnect: 'host.admin.connections',
-  googleDisconnect: 'host.admin.connections',
+  
+  
   atlassianStartOAuth: 'host.admin.connections',
   atlassianCancelOAuth: 'host.admin.connections',
   atlassianConnectApiToken: 'host.admin.connections',
@@ -294,8 +294,8 @@ const PERMISSION_OF_METHOD = {
   setupCloneProject: HOST_USE, setupSyncProject: HOST_USE, setupAdoptProject: HOST_USE, setupCreateProject: HOST_USE,
   setupHostReadiness: HOST_USE, setupCheckSshAccess: HOST_USE, hostUpdateStatus: HOST_USE,
   notificationsCapability: HOST_USE, notificationsList: HOST_USE, notificationsCount: HOST_USE,
-  workReviewInbox: HOST_USE, workReviewStates: HOST_USE, docProviderStatuses: HOST_USE, docDestinations: HOST_USE,
-  importDocFromUrl: HOST_USE, googleStatus: HOST_USE, atlassianStatus: HOST_USE, atlassianJiraProjects: HOST_USE,
+  workReviewInbox: HOST_USE, workReviewStates: HOST_USE, 
+  atlassianStatus: HOST_USE, atlassianJiraProjects: HOST_USE,
   providerStatus: HOST_USE, providerViewer: HOST_USE, providerRepositories: HOST_USE, prList: HOST_USE,
   prListProjects: HOST_USE, prSetInterest: HOST_USE, prRepository: HOST_USE, prGuideMetadata: HOST_USE, prOpenReview: HOST_USE,
   prGetDiff: HOST_USE, prGetDiffFileContents: HOST_USE, prPrepareCheckout: HOST_USE, prGetDetail: HOST_USE,
@@ -489,14 +489,14 @@ export const RESOURCE_ACTION_OF_METHOD = {
   sessionAttachFolder: 'drive.prompt', sessionDetachFolder: 'drive.prompt',
   // A new worktree in the task folder of a session changes where its agent works.
   sessionAddRepositoryWorktree: 'drive.prompt', sessionWorktreeCandidates: 'drive.prompt',
-  setThreadGoal: 'edit', clearThreadGoal: 'edit', savePlanAnnotations: 'edit', toggleBookmarkPlan: 'edit', publishPlan: 'edit',
-  pullPlanUpstream: 'edit', refreshPlanUpstream: 'edit', unlinkPlanUpstream: 'edit', issuesLinkSession: 'edit', issuesUnlinkSession: 'edit',
+  setThreadGoal: 'edit', clearThreadGoal: 'edit', savePlanAnnotations: 'edit', toggleBookmarkPlan: 'edit', 
+  issuesLinkSession: 'edit', issuesUnlinkSession: 'edit',
   // An app's linked session: the app is its host owner's, and the edge is the session's.
   appSessionLink: 'edit', appSessionUnlink: 'edit',
   // Works — reading
   loadWorkRevisions: 'read', loadWorkRevision: 'read', workReviewGet: 'read', workLiveOpen: 'read', workLiveAwareness: 'read',
   workLiveClose: 'read', loadWorkAnnotations: 'read', markWorkCommentRead: 'read', 
-  readWorkExternalComments: 'read', duplicateWork: 'read', worksExport: 'read',
+  duplicateWork: 'read', worksExport: 'read',
   // The share list of a session or a work: a session's base read covers a work's read
   shareGet: 'read.transcript',
   // Works — commenting and reviewing
@@ -504,8 +504,6 @@ export const RESOURCE_ACTION_OF_METHOD = {
   // Works — editing
   agentSaveWork: 'edit', restoreWorkRevision: 'edit', workReviewRequest: 'edit', workReviewRemove: 'edit', workLivePush: 'edit',
   presenceSetEditing: 'edit', setWorkPinned: 'edit', linkWorkSession: 'edit', 
-  refreshWorkExternalComments: 'edit', sendWorkExternalComment: 'edit', publishWork: 'edit',
-  pullWorkUpstream: 'edit', refreshWorkUpstream: 'edit', unlinkWorkUpstream: 'edit',
   // The share list
   shareSet: 'share', shareSetLink: 'share',
   // Owner only: transfer, and taking the record off its host (docs/plans/cloud-sharing.md)

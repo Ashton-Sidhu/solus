@@ -498,22 +498,6 @@ export function createDesktopPalette(
       keywords: ["work", "document", "folio", "open"],
       children: workChildren,
     });
-    commands.push({
-      id: "import-doc",
-      label: "Import document from URL…",
-      group: "View",
-      icon: FoldersIcon,
-      keywords: [
-        "import",
-        "confluence",
-        "google",
-        "docs",
-        "url",
-        "link",
-        "document",
-      ],
-      run: () => (ui.importDocOpen = true),
-    });
 
     const automationChildren: Command[] = session.automationsStore.items.map(
       (a) => ({

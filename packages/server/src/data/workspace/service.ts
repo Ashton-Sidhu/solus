@@ -18,9 +18,6 @@ export function createWorkspaceOperations(shares: ShareManager): WorkspaceOperat
   return {
     listWorks: withWorkspaceBudget((context, query) => works.list(context, query)),
     searchWorks: withWorkspaceBudget((context, query) => works.search(context, query)),
-    importWork: withWorkspaceBudget((context, input, key) => works.import(context, input, key)),
-    publishWork: withWorkspaceBudget((context, workId, input) => works.publish(context, workId, input)),
-    pullWorkUpstream: withWorkspaceBudget((context, workId) => works.pullUpstream(context, workId)),
     requestWorkReview: withWorkspaceBudget((context, workId, input) => works.requestReview(context, workId, input)),
     getWorkVersion: withWorkspaceBudget((context, workId) => works.version(context, workId)),
     getWork: withWorkspaceBudget((context, workId) => works.get(context, workId)),

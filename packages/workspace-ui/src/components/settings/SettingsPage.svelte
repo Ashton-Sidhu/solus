@@ -314,7 +314,7 @@
     organization: organizationSearch,
     policy: policySearch,
     voice: ["dictation", "dictionary", "custom words", "vocabulary", "aliases", "spelling", "transcription"],
-    integrations: ["integration", "github", "google", "drive", "atlassian", "jira", "confluence", "linear", "account", "accounts"],
+    integrations: ["integration", "github", "atlassian", "jira", "linear", "account", "accounts"],
     mcp: [...mcpSearch, "google", "drive", "atlassian", "jira", "confluence"],
     providers: ["claude", "claude code", "codex", "agent", "harness", "seat", "sign in", "login", "cli", "default", "default model", "model options", "model", "reasoning", "context", "fast", "instructions", "project", "projects", "override"],
     usage: usageSearch,

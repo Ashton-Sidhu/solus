@@ -16,7 +16,6 @@
     Link2 as LinkIcon,
     Building2 as OrganizationIcon,
   } from "@lucide/svelte";
-  import DocProviderLogo from "../work/DocProviderLogo.svelte";
   import ReviewerAvatars from "../work/ReviewerAvatars.svelte";
   import { PR_CHECKS_TONE, PR_STATUS_TONE } from "../prs/lib/pr-row-styles";
   import type { WorkspaceItem } from "./lib/workspace-items";
@@ -27,7 +26,6 @@
     roleLabel,
     rowStatus,
     shareStateLabel,
-    upstreamProviderFor,
   } from "./lib/workspace-items";
   import { highlightRuns } from "../../lib/searchHighlight";
   import PresenceStack from "../presence/PresenceStack.svelte";
@@ -82,7 +80,6 @@
 
   const status = $derived(rowStatus(item));
   const titleRuns = $derived(highlightRuns(item.title, query));
-  const upstreamProvider = $derived(upstreamProviderFor(item));
   const shared = $derived(isSharedWithMe(item.role));
   /** Who else may open the reader's own work; null when its host did not say. */
   const shareState = $derived(shared ? null : shareStateLabel(item.share));
@@ -135,9 +132,6 @@
       {/if}
     </span>
     <span class="truncate">{KIND_LABEL[item.glyph]}</span>
-    {#if upstreamProvider}
-      <DocProviderLogo provider={upstreamProvider} size={13} />
-    {/if}
     {#if homeLabel}
       <span class="flex text-(--solus-text-tertiary)" role="img" aria-label={homeLabel} title={homeLabel} data-testid="workspace-row-home">
         <CloudIcon size={14} />

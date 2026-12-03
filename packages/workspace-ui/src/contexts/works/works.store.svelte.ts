@@ -13,11 +13,6 @@ import { hosts } from '../hosts/hosts.svelte'
 import { organizationSelection } from '../connections/organization-selection.store.svelte'
 import { LOCAL_ORGANIZATION_ID, recordVisibleInWindow } from '../../lib/organization-filter'
 import { createSubscriber, SvelteMap } from 'svelte/reactivity'
-import type {
-  DocDestination,
-  DocProviderId,
-  DocProviderStatus,
-} from '@solus/contracts/docs'
 import { firstHeadingTitle, isPlaceholderWorkTitle } from './work-title'
 import { reconcileComments } from './comment-sync'
 import { OpenWork, unavailableReasonOf, type OpenWorkHost } from './open-work.svelte'
@@ -692,32 +687,6 @@ export class WorksStore {
     this.clearCachedSidecars(workId)
     this.reviews.forget(workId)
   }
-  // ─── Upstream doc mirror ───
-
-  /** Which document providers this host can reach right now. */
-  async loadDocProviders(serverId?: string): Promise<DocProviderStatus[]> {
-    const api = serverId ? serverConnections.apiFor(serverId) : this.primaryApi()
-    try {
-      return await api.docProviderStatuses()
-    } catch (err) {
-      logWorkLoad('error', 'doc provider status load failed', { error: formatError(err) })
-      return []
-    }
-  }
-
-  /** Spaces or folders a first publish can target. Read live because provider
-   * destinations can change while the workspace stays mounted. */
-  async loadDocDestinations(provider: DocProviderId, serverId?: string): Promise<DocDestination[]> {
-    const api = serverId ? serverConnections.apiFor(serverId) : this.primaryApi()
-    return api.docDestinations(provider)
-  }
-
-  private primaryApi(): HostApi {
-    const serverId = serverConnections.defaultServerId()
-    if (!serverId) throw new Error('Primary Solus connection has not been registered')
-    return serverConnections.apiFor(serverId)
-  }
-
   private ensureAnnotationsEntry(workId: string): WorkAnnotations {
     let entry = this.annotations[workId]
     if (!entry) {
@@ -769,7 +738,6 @@ function applyMeta(work: WorkListing, meta: WorkListing): void {
   work.agentProvider = meta.agentProvider
   work.cwd = meta.cwd
   work.pinned = meta.pinned
-  work.mirroredDoc = meta.mirroredDoc
   // What the host knows of the reader's standing and the work's sharing: the
   // Workspace page's shared tabs and share chips read these.
   work.role = meta.role
@@ -809,7 +777,6 @@ function newWorkComment(comment: PlanComment): NewWorkComment {
   const next: NewWorkComment = { id: comment.id, selectedText: comment.selectedText, comment: comment.comment }
   if (comment.textOffset !== undefined) next.textOffset = comment.textOffset
   if (comment.pin) next.pin = comment.pin
-  if (comment.externalThreadId) next.externalThreadId = comment.externalThreadId
   return next
 }
 

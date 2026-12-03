@@ -66,12 +66,10 @@ describe('deliveries', () => {
   test("a provider delivery has today's /v1/integrations shapes, so the host's provider readers keep parsing", () => {
     const github = { accessToken: 'gho', scope: 'repo,read:org', login: 'ada' }
     expect(deliverySchemaOf({ kind: 'provider', provider: 'github' }).parse(github)).toEqual(github)
-    const google = { accessToken: 'ya29', refreshToken: '', expiresAt: 1, scopes: ['drive.file'] }
-    expect(deliverySchemaOf({ kind: 'provider', provider: 'google' }).parse(google)).toEqual(google)
-    const atlassian = { ...google, siteUrl: 'https://a.atlassian.net', cloudId: 'site-a', siteName: 'A', products: ['jira'] }
+    const atlassian = { accessToken: 'at', refreshToken: '', expiresAt: 1, scopes: ['read:jira-work'], siteUrl: 'https://a.atlassian.net', cloudId: 'site-a', siteName: 'A', products: ['jira'] }
     expect(deliverySchemaOf({ kind: 'provider', provider: 'atlassian' }).parse(atlassian)).toEqual(atlassian)
     // A delivery never carries a refresh token.
-    expect(deliverySchemaOf({ kind: 'provider', provider: 'google' }).safeParse({ ...google, refreshToken: 'r' }).success).toBe(false)
+    expect(deliverySchemaOf({ kind: 'provider', provider: 'atlassian' }).safeParse({ ...atlassian, refreshToken: 'r' }).success).toBe(false)
   })
 
   test('an MCP and a TypeSafe delivery each have their own shape', () => {
@@ -103,7 +101,7 @@ describe('requests', () => {
   })
 
   test('a connect names a ref, and an MCP server the profile does not name brings its auth', () => {
-    expect(vaultConnectRequestSchema.parse({ ref: { kind: 'provider', provider: 'google' } })).toEqual({ ref: { kind: 'provider', provider: 'google' } })
+    expect(vaultConnectRequestSchema.parse({ ref: { kind: 'provider', provider: 'atlassian' } })).toEqual({ ref: { kind: 'provider', provider: 'atlassian' } })
     expect(vaultConnectRequestSchema.safeParse({ ref: mcp, auth: { kind: 'bearer', scheme: 'bearer' } }).success).toBe(true)
   })
 })

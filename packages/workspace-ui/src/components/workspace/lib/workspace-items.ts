@@ -1,6 +1,5 @@
 import type { WorkListing } from '../../../contexts/works/works.store.svelte'
 import type { ListedSession } from '../../../contexts/workspace/session-list.store.svelte'
-import type { DocProviderId } from '@solus/contracts/docs'
 import type { ResourceRole, ShareSummary } from '@solus/contracts/sharing'
 import type { SessionRecordStatus } from '@solus/contracts/types'
 import type { WorkReviewerSummary, WorkReviewState, WorkReviewStateEntry } from '@solus/contracts/work-review'
@@ -303,11 +302,6 @@ export function rowStatus(item: Pick<WorkspaceItem, 'reviewState' | 'awaitingMyR
  * useful mobile representation. */
 export function isHtmlArtifact(item: WorkspaceItem): boolean {
   return item.work.type === 'artifact'
-}
-
-/** The external product whose mark belongs in the Workspace upstream column. */
-export function upstreamProviderFor(item: WorkspaceItem): DocProviderId | null {
-  return item.work.mirroredDoc?.provider ?? null
 }
 
 /** Every work on every host, newest first. The Workspace is global: it spans

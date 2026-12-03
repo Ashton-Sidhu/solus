@@ -20,7 +20,7 @@ export interface AtlassianOAuthCredential {
   siteUrl: string
   cloudId: string
   siteName?: string
-  products: Array<'confluence' | 'jira'>
+  products: Array<'jira'>
   accessToken: string
   /** Atlassian rotates this on every use; the new one must replace the old or
    *  the grant is lost. */
@@ -40,7 +40,7 @@ const atlassianStoredCredentialSchema = z.union([
     siteUrl: z.string(),
     cloudId: z.string(),
     siteName: z.string().optional(),
-    products: z.array(z.enum(['confluence', 'jira'])),
+    products: z.array(z.literal('jira')),
     accessToken: z.string(),
     refreshToken: z.string(),
     expiresAt: z.number(),

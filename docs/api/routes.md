@@ -8,10 +8,7 @@ Generated contract: [openapi.json](openapi.json).
 | GET | `/v1/openapi.json` | `openApi` |
 | GET | `/v1/works` | `listWorks` |
 | POST | `/v1/works` | `createWork` |
-| POST | `/v1/works/{workId}/publish` | `publishWork` (retired) |
-| POST | `/v1/works/{workId}/pull` | `pullWorkUpstream` (retired) |
 | POST | `/v1/works/{workId}/review-requests` | `requestWorkReview` |
-| POST | `/v1/works/import` | `importWork` (retired) |
 | GET | `/v1/works/search` | `searchWorks` |
 | GET | `/v1/works/{workId}` | `getWork` |
 | PATCH | `/v1/works/{workId}` | `updateWork` |

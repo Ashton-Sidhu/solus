@@ -42,7 +42,7 @@ describe('the action tables', () => {
     // unless it is a catalog read (listSessions, listWorks) or a creation. A workflow run is not a work.
     // `issuesPrepareForSession` binds an issue before any session exists; `appSessions` lists the sessions linked to
     // an app of the host's owner; the others list or create.
-    const catalog = new Set(['appSessions', 'sessionRecordList', 'sessionRecordUpsert', 'listWorks', 'createWork', 'createHeadlessSession', 'connectionsListSessions', 'pinnedSessionsList', 'issuesPrepareForSession', 'generateSessionMetadata', 'importDocFromUrl', 'docDestinations', 'docProviderStatuses', 'connectionsSetTrustLocalNetwork', 'workReviewInbox', 'workReviewStates', 'workUpload'])
+    const catalog = new Set(['appSessions', 'sessionRecordList', 'sessionRecordUpsert', 'listWorks', 'createWork', 'createHeadlessSession', 'connectionsListSessions', 'pinnedSessionsList', 'issuesPrepareForSession', 'generateSessionMetadata', 'connectionsSetTrustLocalNetwork', 'workReviewInbox', 'workReviewStates', 'workUpload'])
     const unclassified = RPC_INVOKE_METHODS.filter((method) => /session|work(?!tree|space|flow)/i.test(method) && !catalog.has(method) && !isResourceMethod(method))
     expect(unclassified).toEqual([])
   })
@@ -456,7 +456,7 @@ describe('host administration', () => {
     process.env.SOLUS_API = '1'
     resetApiModeForTests()
     try {
-      for (const method of ['googleConnect', 'googleDisconnect', 'atlassianStartOAuth', 'atlassianCancelOAuth', 'atlassianConnectApiToken', 'atlassianDisconnect', 'providerConnect', 'providerCancelConnect', 'providerDisconnect'] as const) {
+      for (const method of ['atlassianStartOAuth', 'atlassianCancelOAuth', 'atlassianConnectApiToken', 'atlassianDisconnect', 'providerConnect', 'providerCancelConnect', 'providerDisconnect'] as const) {
         await expect(assertRpcAccess(method, MEMBER, [ctx('s1')], undefined, true)).resolves.toBeUndefined()
         await expect(assertRpcAccess(method, GUEST, [ctx('s1')], undefined, true)).rejects.toThrow(/not available to a guest/)
       }

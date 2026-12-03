@@ -10,20 +10,13 @@ import { actAsHostForTests } from '@solus/server/execution/seats/acting-identity
 /**
  * The tool an agent reaches for when it needs an external account. What matters
  * is that it never carries a credential, that it raises the interrupt for the
- * conversation that is waiting, and that Confluence and Jira both resolve to the
- * one Atlassian grant they actually share.
+ * conversation that is waiting, and that Jira resolves to the Atlassian grant.
  */
 
 // The gateway's input requests open the session store, which Bun reads through its own SQLite.
 mock.module('node:sqlite', () => ({ DatabaseSync }))
 
 
-// A build ships an Atlassian OAuth client or it does not, and the tool answers
-// differently for each. Both branches are exercised below.
-let atlassianOAuthConfigured = true
-mock.module('@solus/server/atlassian/oauth', () => ({
-  isOAuthConfigured: () => atlassianOAuthConfigured,
-}))
 
 type ToolsModule = typeof import('@solus/server/connections/connection-tools')
 type AgentToolModule = typeof import('@solus/server/execution/agents/tools/agent-tool')
@@ -93,17 +86,14 @@ describe('connection_status', () => {
     ])
   })
 
-  test('Jira and Confluence both resolve to the one Atlassian connection', async () => {
-    // They share a grant. Asking twice, or naming the wrong account back to the
-    // user, would both be wrong.
+  test('Jira resolves to the Atlassian connection', async () => {
     raised.length = 0
 
     await runTool(tools.connectionStatusAgentTool, { reason: 'jira' }, contextFor('session-b'))
-    await runTool(tools.connectionStatusAgentTool, { reason: 'confluence' }, contextFor('session-b'))
 
-    expect(raised.map((request) => request.provider)).toEqual(['atlassian', 'atlassian'])
+    expect(raised.map((request) => request.provider)).toEqual(['atlassian'])
     // The reason survives, so the card can say "Jira" to the user who said Jira.
-    expect(raised.map((request) => request.reason)).toEqual(['jira', 'confluence'])
+    expect(raised.map((request) => request.reason)).toEqual(['jira'])
   })
 
   test('a run with no conversation reports the gap instead of raising a card', async () => {
@@ -119,26 +109,6 @@ describe('connection_status', () => {
 
     expect(payloadOf(result.text).askedUser).toBe(false)
     expect(raised).toEqual([])
-  })
-
-  test('a build with no OAuth client says so instead of offering a dead button', async () => {
-    // Raising a card here would put a "Sign in" button in front of the user
-    // that provably cannot work.
-    raised.length = 0
-    atlassianOAuthConfigured = false
-    try {
-      const result = await runTool(
-        tools.connectionStatusAgentTool,
-        { reason: 'jira' },
-        contextFor('session-e'),
-      )
-
-      expect(payloadOf(result.text).askedUser).toBe(false)
-      expect(payloadOf(result.text).note).toContain('no Atlassian OAuth client')
-      expect(raised).toEqual([])
-    } finally {
-      atlassianOAuthConfigured = true
-    }
   })
 
   test('an unknown account is refused rather than guessed at', async () => {

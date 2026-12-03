@@ -538,9 +538,6 @@ export const RPC_INVOKE_METHODS = [
   'loadWorkAnnotations',
   'applyWorkComment',
   'markWorkCommentRead',
-  'readWorkExternalComments',
-  'refreshWorkExternalComments',
-  'sendWorkExternalComment',
   'agentSaveWork',
   'loadWorkRevisions',
   'loadWorkRevision',
@@ -557,25 +554,7 @@ export const RPC_INVOKE_METHODS = [
   'workLiveClose',
   'setWorkPinned',
 
-  // Upstream doc mirror for works (Confluence pages, Google Docs)
-  'docProviderStatuses',
-  'docDestinations',
-  'publishWork',
-  'pullWorkUpstream',
-  'refreshWorkUpstream',
-  'unlinkWorkUpstream',
-  'publishPlan',
-  'pullPlanUpstream',
-  'refreshPlanUpstream',
-  'unlinkPlanUpstream',
-  'importDocFromUrl',
-
-  // Google Drive integration
-  'googleStatus',
-  'googleConnect',
-  'googleDisconnect',
-
-  // Atlassian site credentials (Confluence docs + Jira tasks)
+  // Atlassian site credentials (Jira tasks)
   'atlassianStatus',
   'atlassianStartOAuth',
   'atlassianCancelOAuth',

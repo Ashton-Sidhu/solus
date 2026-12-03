@@ -18,12 +18,6 @@ export function provideMentionScope(read: () => MentionScope | null): void {
   })
 }
 
-/** A composer under a work surface that writes somewhere else (a Google Docs
- *  reply) must not store a Solus mention. */
-export function clearMentionScope(): void {
-  setMentionContext(NO_MENTIONS)
-}
-
 /** The record organization's people, as `sharesStore` last loaded them. */
 export function mentionDirectory(scope: MentionScope | null): OrganizationPeople | null {
   return hasOrganization(scope) ? scopeDirectory(scope, sharesStore.directory) : null

@@ -23,7 +23,7 @@ const { installTestIdentities } = await import('./helpers/acting-identities')
 installTestIdentities()
 const { credentialLocationOf, vault } = await import('@solus/server/vault/vault')
 const GITHUB = { kind: 'provider', provider: 'github' } as const
-const GOOGLE = { kind: 'provider', provider: 'google' } as const
+const ATLASSIAN = { kind: 'provider', provider: 'atlassian' } as const
 const { useHostUser } = await import('@solus/server/host/host-user')
 const { AccountReads, useAccountReads } = await import('@solus/server/vault/account-reads')
 type DelegationScope = import('@solus/server/sync/delegations').DelegationScope
@@ -98,10 +98,10 @@ describe('account integration identity', () => {
     useHostUser({ localId: 'mac' })
     try {
       const calls = linkAccount(() => Response.json({ accessToken: 'account-copy' }))
-      values.set('google-oauth', JSON.stringify({ accessToken: 'host-only' }))
+      values.set('atlassian-oauth', JSON.stringify({ accessToken: 'host-only' }))
       expect(credentialKeyFor(localOwner)).toBe('local:mac')
       expect(credentialLocationOf('local:mac')).toEqual({ kind: 'host' })
-      expect(await vault().read('local:mac', GOOGLE, token)).toEqual({ accessToken: 'host-only' })
+      expect(await vault().read('local:mac', ATLASSIAN, token)).toEqual({ accessToken: 'host-only' })
       expect(calls).toEqual([])
       useHostUser({ localId: 'mac', account: { accountId: 'alice' } })
       for (const owner of [localOwner, remoteOwner]) {
@@ -109,7 +109,7 @@ describe('account integration identity', () => {
         const personKey = credentialKeyFor(owner)
         expect(personKey).toBe('local:mac')
         expect(credentialLocationOf(personKey)).toEqual({ kind: 'account', accountId: 'alice' })
-        expect(await vault().read(personKey, GOOGLE, token)).toEqual({ accessToken: 'account-copy' })
+        expect(await vault().read(personKey, ATLASSIAN, token)).toEqual({ accessToken: 'account-copy' })
       }
       expect(calls.map((call) => call.path)).toEqual(['/v1/vault', '/v1/vault'])
     } finally {
@@ -142,8 +142,8 @@ describe('account integration identity', () => {
     expect(touches).toEqual([])
   })
   test('an account-scoped call never writes or clears the host store', async () => {
-    expect(() => vault().save('bob', GOOGLE, { accessToken: 'x' })).toThrow('account website')
-    expect(() => vault().remove('bob', GOOGLE)).toThrow('account website')
+    expect(() => vault().save('bob', ATLASSIAN, { accessToken: 'x' })).toThrow('account website')
+    expect(() => vault().remove('bob', ATLASSIAN)).toThrow('account website')
     expect(touches).toEqual([])
   })
   test('disconnect and outage are checked on the next call without a stale token cache', async () => {

@@ -37,7 +37,7 @@ const workTransferOutlineSchema = z.object({
     content: z.string(),
     contentHash: z.string().min(1),
     sourceContentVersion: z.number().int().positive().nullable(),
-    reason: z.enum(['baseline', 'checkpoint', 'agent', 'upstream', 'review', 'restore']),
+    reason: z.enum(['baseline', 'checkpoint', 'agent', 'review', 'restore']),
     author: attributionOutlineSchema,
     capturedAt: z.string().min(1),
   }).loose()),

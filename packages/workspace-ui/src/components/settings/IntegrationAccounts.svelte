@@ -4,10 +4,8 @@
   import { localApi } from "@solus/client-core/local-api";
   import { getWorkspaceContext, serversStore, sharesStore, accountStore, connectionsStore } from "../../contexts";
   import { atlassianStore } from "../../contexts/atlassian/atlassian.store.svelte";
-  import { googleStore } from "../../contexts/google/google.store.svelte";
   import AtlassianIntegrationRow from "../atlassian/AtlassianIntegrationRow.svelte";
   import GitHubIntegrationRow from "../connections/GitHubIntegrationRow.svelte";
-  import GoogleIntegrationRow from "../google/GoogleIntegrationRow.svelte";
   import { accountVaultStore } from "../seats/account-vault.store.svelte";
   import { accountConnectionAction, accountConnectionDescription, cloudConnectionsPointerUrl, type AccountConnectionStatus } from "../seats/lib/cloud-connections";
   import { Button } from "../ui/button";
@@ -23,7 +21,7 @@
 
   let { serverId }: Props = $props();
 
-  type IntegrationId = "github" | "google" | "atlassian" | "linear";
+  type IntegrationId = "github" | "atlassian" | "linear";
   /** Where each integration sits on the page: still checking, hidden because
    *  this build cannot connect it, or in one of the two lists. */
   type Placement = "checking" | "unavailable" | "connected" | "available";
@@ -59,7 +57,6 @@
     const targetServerId = serverId;
     untrack(() => {
       void connectionsStore.refreshProviderStatus(targetServerId, session.ctx);
-      void googleStore.ensureStatus(targetServerId);
       void atlassianStore.ensureStatus(targetServerId);
     });
   });
@@ -94,11 +91,6 @@
     ["github", cloudConnectionsUrl
       ? accountPlacement(accountIntegrations.github?.status ?? null)
       : !connectionsStore.providerLoaded ? "checking" : connectionsStore.providerStatus?.connected ? "connected" : "available"],
-    ["google", cloudConnectionsUrl
-      ? "unavailable"
-      : !googleStore.statusLoaded(serverId) ? "checking"
-        : googleStore.connected(serverId) ? "connected"
-        : googleStore.configured(serverId) ? "available" : "unavailable"],
     ["atlassian", cloudConnectionsUrl
       ? accountPlacement(accountIntegrations.atlassian?.status ?? null)
       : !atlassianStore.statusLoaded(serverId) ? "checking"
@@ -135,8 +127,6 @@
     </IntegrationRow>
   {:else if id === "github"}
     <GitHubIntegrationRow {serverId} />
-  {:else if id === "google"}
-    <GoogleIntegrationRow {serverId} />
   {:else if id === "atlassian"}
     <AtlassianIntegrationRow {serverId} />
   {:else}

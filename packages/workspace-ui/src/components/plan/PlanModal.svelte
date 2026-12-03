@@ -25,7 +25,6 @@
   import * as DropdownMenu from "../ui/dropdown-menu";
   import SaveFilePicker from "../pickers/SaveFilePicker.svelte";
   import { exportFileName } from "../pickers/lib/export-file-name";
-  import WorkPublishMenu from "../work/WorkPublishMenu.svelte";
   import { PAGE_PILL_GROUP } from "../../lib/page-chrome";
   import { setCommentViewer } from "../comments/lib/comment-viewer";
   import { SINGLE_READER } from "../comments/lib/thread";
@@ -57,7 +56,7 @@
   const planServerId = $derived(planStore.hostFor(plan.id));
   const planProjectRoot = $derived(plan.cwd || plan.projectPath);
   // A plan belongs to its session: a member who may only read that session
-  // reads the plan, and its comments, but does not edit, publish, bookmark,
+  // reads the plan, and its comments, but does not edit, bookmark,
   // comment on, or decide it. The host requires an editor for each.
   const canDrive = $derived(canDriveSession(planServerId, plan.sessionId));
   setCommentViewer(() => ({ ...SINGLE_READER, canModerate: canDrive, canReply: canDrive }));
@@ -240,13 +239,6 @@
   {/snippet}
 
   {#snippet documentActions({ copied, copy })}
-    {#if canDrive}
-      <WorkPublishMenu
-        planId={plan.id}
-        getCurrentContent={() => shell?.getCurrentMarkdown() ?? plan.content}
-        flushSave={() => shell?.flushSave() ?? Promise.resolve()}
-      />
-    {/if}
     <!-- Comments, Bookmark and ⋯ share one pill, like the pull request
          header's link group. -->
     <div class={PAGE_PILL_GROUP} role="group" aria-label="Plan comments and more actions">
@@ -273,7 +265,7 @@
       <BookmarkSimpleIcon size={14} weight={isBookmarked ? "fill" : "regular"} class={isBookmarked ? "text-(--solus-accent)" : ""} />
     </button>
     {/if}
-    <!-- Secondary actions (open session, Google Docs, copy) collapse into one overflow menu. -->
+    <!-- Secondary actions (open session, copy) collapse into one overflow menu. -->
     <DropdownMenu.Root bind:open={overflowOpen}>
       <DropdownMenu.Trigger>
         {#snippet child({ props })}

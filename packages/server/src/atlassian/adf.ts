@@ -3,8 +3,8 @@
  *
  * Jira Cloud's REST v3 will not take a string for a description or a comment;
  * every body is an ADF document. Solus stores markdown everywhere, so the
- * conversion lives here — adapter-private, exactly like Confluence's storage
- * XHTML — and nothing outside this file knows ADF exists.
+ * conversion lives here, adapter-private, and nothing outside this file knows
+ * ADF exists.
  *
  * The conversion is deliberately narrow: the block and inline shapes Solus
  * actually writes. An ADF node this file has no markdown for renders as its own

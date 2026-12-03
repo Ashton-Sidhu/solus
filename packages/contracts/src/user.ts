@@ -5,7 +5,6 @@
  */
 
 import { z } from 'zod'
-import type { DocProviderId } from './docs'
 import { PRESENCE_COLOR_COUNT } from './presence'
 import type { IssueProviderId } from './task-types'
 import type { AgentId } from './types'
@@ -34,7 +33,7 @@ export type Attribution =
    *  `provider` is absent only on a record written before Solus stored it. */
   | { kind: 'agent'; sessionId: string; provider?: AgentId; title?: string; for?: User }
   | { kind: 'automation'; automationId: string; name?: string; for?: User }
-  | { kind: 'upstream'; provider: DocProviderId | IssueProviderId }
+  | { kind: 'upstream'; provider: IssueProviderId }
   | { kind: 'system' }
 
 export const userIdSchema: z.ZodType<UserId> = z.discriminatedUnion('kind', [
@@ -60,7 +59,7 @@ export const attributionSchema: z.ZodType<Attribution> = z.discriminatedUnion('k
     for: userSchema.optional(),
   }),
   z.object({ kind: z.literal('automation'), automationId: z.string(), name: z.string().optional(), for: userSchema.optional() }),
-  z.object({ kind: z.literal('upstream'), provider: z.enum(['gdrive', 'confluence', 'github', 'jira', 'linear']) }),
+  z.object({ kind: z.literal('upstream'), provider: z.enum(['github', 'jira', 'linear']) }),
   z.object({ kind: z.literal('system') }),
 ])
 
@@ -118,8 +117,6 @@ export function userInitials(user: User): string {
 }
 
 const UPSTREAM_NAMES = {
-  gdrive: 'Google Docs',
-  confluence: 'Confluence',
   github: 'GitHub',
   jira: 'Jira',
   linear: 'Linear',

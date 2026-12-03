@@ -16,7 +16,7 @@ export const atlassianApiTokenCredentialSchema = z.object({
   siteUrl: z.string(),
   cloudId: z.string(),
   siteName: z.string().optional(),
-  products: z.array(z.enum(['confluence', 'jira'])),
+  products: z.array(z.literal('jira')),
   email: z.string(),
   apiToken: z.string(),
   apiBase: z.enum(['site', 'gateway']),
@@ -32,12 +32,11 @@ export class AtlassianApiTokenError extends Error {
 }
 
 const PROBE_TIMEOUT_MS = 15_000
-const PRODUCTS: AtlassianProduct[] = ['jira', 'confluence']
+const PRODUCTS: AtlassianProduct[] = ['jira']
 
 /** One cheap read per product, made the way every later call will be made. */
 const PRODUCT_PROBES = {
   jira: '/rest/api/3/myself',
-  confluence: '/wiki/api/v2/spaces?limit=1',
 } satisfies Record<AtlassianProduct, string>
 
 const tenantInfoSchema = z.object({ cloudId: z.string().min(1) })

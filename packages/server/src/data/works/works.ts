@@ -145,25 +145,8 @@ export async function duplicateWork(scope: RecordScope, id: string, ownerKey: st
     sessionId: undefined,
     sessionIds: [],
     pinned: undefined,
-    // A copy must never inherit the link: two works publishing to one upstream
-    // doc would overwrite each other with no way to tell which won.
-    mirroredDoc: undefined,
   }
   return insertNewWork(row.organization_id, ownerKey, randomUUID(), meta, source.content, source.contentAuthor)
-}
-
-/**
- * `dirty` cannot be stored, only derived: a work's content changes without the
- * link being touched. Every state the provider owns — conflict, error, upstream
- * change — is stored and left alone here. `contentHash` is the row's stored
- * hash of its body, so a list derives the state without reading a body.
- */
-function withDerivedSyncState<T extends WorkMeta>(meta: T, contentHash: string): T {
-  const link = meta.mirroredDoc
-  if (!link || link.syncState !== 'ok' && link.syncState !== 'dirty') return meta
-  const dirty = link.lastPushedContentHash !== contentHash
-  if ((link.syncState === 'dirty') === dirty) return meta
-  return { ...meta, mirroredDoc: { ...link, syncState: dirty ? 'dirty' : 'ok' } }
 }
 
 /** A work's organization, or null when there is no such work: the one column the access policy reads on every call. */
@@ -180,8 +163,7 @@ export async function loadWork(scope: RecordScope, id: string): Promise<Work | n
     await workLiveBridge()?.flush(id)
     const row = await workRow(database(), scope, id)
     if (!row) return null
-    const work = workFromRow(row)
-    return withDerivedSyncState(work, work.contentHash)
+    return workFromRow(row)
   } catch (err: any) {
     log.error('work_load_failed', { workId: id, error: err instanceof Error ? err.message : String(err) })
     return null
@@ -198,7 +180,7 @@ export async function listWorks(scope: RecordScope): Promise<(WorkMeta & { id: s
     `))
     return rows.map((row) => ({
       id: row.id,
-      ...withDerivedSyncState(metaFromRow(row), row.content_hash),
+      ...metaFromRow(row),
     }))
   } catch (err: any) {
     log.error('works_list_failed', { error: err instanceof Error ? err.message : String(err) })
@@ -286,7 +268,7 @@ type WorkSnapshot = Omit<WorkTransfer, 'fingerprint'>
  */
 export function workTransferFingerprint(snapshot: WorkSnapshot): string {
   const { organizationId: _organizationId, ...work } = snapshot.work
-  const annotations = snapshot.annotations && { comments: snapshot.annotations.comments, externalComments: snapshot.annotations.externalComments }
+  const annotations = snapshot.annotations && { comments: snapshot.annotations.comments }
   return createHash('sha256').update(JSON.stringify({
     work,
     previousRevisionId: snapshot.previousRevisionId,

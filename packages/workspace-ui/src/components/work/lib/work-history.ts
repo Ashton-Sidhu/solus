@@ -6,7 +6,6 @@ export function revisionReasonLabel(reason: WorkRevisionReason): string {
     case 'baseline': return 'Created'
     case 'checkpoint': return 'Saved'
     case 'agent': return 'Agent edit'
-    case 'upstream': return 'Pulled from upstream'
     case 'review': return 'Sent for review'
     case 'restore': return 'Restored'
   }

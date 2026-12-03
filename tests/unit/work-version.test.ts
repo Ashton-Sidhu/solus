@@ -94,7 +94,6 @@ test('metadata-only writes move the record version and never the content version
   await work.updateContent({ content: 'Original', title: 'Renamed again', expectedContentVersion: work.contentVersion, author: MEMBER_B, reason: 'edit' })
   await work.setPinned(true)
   await work.linkSession('session-2')
-  await work.setMirroredDoc({ provider: 'confluence', externalId: '1', externalKey: 'site/ENG', scope: 'ENG', url: 'https://example.atlassian.net/wiki/1', syncState: 'ok' })
   const reloaded = await workModule.Work.byId('org-a', work.id)
   expect(reloaded.title).toBe('Renamed again')
   expect(reloaded.pinned).toBe(true)

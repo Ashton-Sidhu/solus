@@ -17,7 +17,6 @@ let sessionTools: SessionToolsModule
 let planAnnotations: PlanAnnotationsModule
 let workAnnotations: WorkAnnotationsModule
 let works: WorksModule
-let workModule: typeof import('@solus/server/data/works/work')
 let closeDb: () => void
 
 const CWD = '/Users/test/proj'
@@ -51,7 +50,6 @@ beforeAll(async () => {
   planAnnotations = await import('@solus/server/plans/annotations')
   workAnnotations = await import('@solus/server/data/works/work-annotations')
   works = await import('@solus/server/data/works/works')
-  workModule = await import('@solus/server/data/works/work')
   ;({ closeDb } = await import('@solus/server/db'))
 })
 afterAll(() => {
@@ -235,36 +233,6 @@ describe('replies and resolution round-trip through both stores', () => {
     const saved = await planAnnotations.loadAnnotations('local', 'peer-1', 'toolu_fresh')
     expect(saved).toMatchObject({ title: 'Evict on write', status: 'pending', cwd: CWD })
     expect(saved!.comments).toHaveLength(1)
-  })
-
-  test('a reply to a provider thread id lands on a private linked thread, never in the provider', async () => {
-    // WHY: read_work serves Google Docs threads by their provider id. An agent
-    // answering one used to get "no thread" and fall back to a new comment,
-    // which the user then published beside the thread instead of into it. The
-    // answer belongs on a local thread linked to the provider thread, so the
-    // rail can publish it as a reply — and nothing may be sent from here.
-    const work = await works.createWork('local', 'Spec', 'doc', 'The launch date is Friday.', '', 'peer-1', 'claude-code', CWD)
-    await (await workModule.Work.byId('local', work.id)).setMirroredDoc({ provider: 'gdrive', externalId: 'doc-1', externalKey: 'root', scope: 'root', url: 'https://docs.google.com/document/d/doc-1/edit', syncState: 'ok' })
-    await workAnnotations.saveExternalComments('local', work.id, {
-      provider: 'gdrive', externalKey: 'root', documentId: 'doc-1', operations: [],
-      threads: [{ id: 'AAAA', text: 'Is Friday right?', quote: 'launch date is Friday', author: { name: 'Reviewer', isMe: false }, createdAt: '', modifiedAt: '', resolved: false, deleted: false, replies: [] }],
-    })
-
-    const first = await run('reply_comment', { target_id: work.id, comment_id: 'AAAA', text: 'Yes, confirmed.' })
-    expect(first.ok).toBe(true)
-    expect(first.text).toContain('private')
-    let threads = (await workAnnotations.loadWorkAnnotations('local', work.id))!.comments
-    expect(threads).toHaveLength(1)
-    expect(threads[0]).toMatchObject({ externalThreadId: 'AAAA', selectedText: 'launch date is Friday', comment: 'Yes, confirmed.', author: { kind: 'agent', sessionId: 'caller-1' } })
-    expect(typeof threads[0].textOffset).toBe('number')
-
-    // A second answer joins the same linked thread rather than opening another.
-    expect((await run('reply_comment', { target_id: work.id, comment_id: 'AAAA', text: 'And Monday is the backup.' })).ok).toBe(true)
-    threads = (await workAnnotations.loadWorkAnnotations('local', work.id))!.comments
-    expect(threads).toHaveLength(1)
-    expect(threads[0].replies).toMatchObject([{ author: { kind: 'agent', sessionId: 'caller-1' }, text: 'And Monday is the backup.' }])
-    // The provider snapshot is untouched: publishing is the user's call.
-    expect((await workAnnotations.loadWorkAnnotations('local', work.id))!.externalComments?.operations).toEqual([])
   })
 
   test('an unknown target and an unknown thread are both refused by name', async () => {

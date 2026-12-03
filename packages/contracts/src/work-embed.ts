@@ -41,9 +41,7 @@ export function serializeWorkEmbed(reference: WorkEmbedReference): string {
   return `[${escapeLabel(reference.title)}](work://embed?${params})`
 }
 
-/** The work a link target embeds, or null when it embeds nothing. Separate
- *  from `parseWorkEmbed` because a provider that rewrites links one at a
- *  time — Confluence's storage renderer — sees an href without its line. */
+/** The work a link target embeds, or null when it embeds nothing. */
 export function workEmbedTarget(href: string): { workId: string; type: WorkEmbedType } | null {
   try {
     const url = new URL(href)

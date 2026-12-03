@@ -39,14 +39,8 @@ export const ATLASSIAN_CALLBACK_PATH = '/oauth/atlassian/callback'
 export const REGISTERED_REDIRECT_URI = `http://127.0.0.1:${CALLBACK_PORT}${ATLASSIAN_CALLBACK_PATH}`
 
 /**
- * `offline_access` is what makes the grant survive the first hour. The rest is
- * the v1 field scope: read and write docs and issues, and identify the user.
- *
- * The two Confluence generations need different scope styles, and Solus calls
- * both. Page and space CRUD runs on the v2 API, which accepts only *granular*
- * scopes — a classic scope there is refused with `401 Unauthorized; scope does
- * not match`, not a 403, which makes it read like a broken token. CQL search
- * has no v2 endpoint, so it stays on v1 and keeps its classic scopes.
+ * `offline_access` is what makes the grant survive the first hour. The rest
+ * reads and writes Jira issues and identifies the user.
  *
  * Adding a scope invalidates nothing, but an existing grant does not gain it:
  * the user has to sign in again, and the app registration has to offer it.
@@ -56,18 +50,6 @@ const OAUTH_SCOPES = [
   'write:jira-work',
   'read:jira-user',
   'write:servicedesk-request',
-  // Confluence v2 — pages and spaces.
-  'read:space:confluence',
-  'read:page:confluence',
-  'write:page:confluence',
-  'read:comment:confluence',
-  'write:comment:confluence',
-  'delete:comment:confluence',
-  'read:user:confluence',
-  'read:confluence-user',
-  // Confluence v1 — CQL search only.
-  'read:confluence-content.all',
-  'search:confluence',
   'offline_access',
 ]
 
@@ -273,7 +255,7 @@ export function cancelOAuthFlow(): void {
 }
 
 export type AtlassianOAuthCallbackOutcome =
-  | { kind: 'connected'; siteUrl: string; products: Array<'confluence' | 'jira'> }
+  | { kind: 'connected'; siteUrl: string; products: Array<'jira'> }
   | { kind: 'denied' }
   | { kind: 'expired' }
   | { kind: 'no-sites' }
@@ -367,7 +349,7 @@ function oauthResultCopy(outcome: AtlassianOAuthCallbackOutcome): OAuthResultCop
     case 'expired':
       return { status: 400, title: 'This sign-in expired', body: 'A sign-in is only valid for five minutes. Return to Solus and start it again.' }
     case 'no-sites':
-      return { status: 400, title: 'No Atlassian site found', body: 'This account is not associated with a Jira or Confluence site, so there is nothing for Solus to connect to.' }
+      return { status: 400, title: 'No Atlassian site found', body: 'This account is not associated with a Jira site, so there is nothing for Solus to connect to.' }
     case 'failed':
       return { status: 400, title: 'Connection failed', body: outcome.error }
   }
@@ -416,11 +398,8 @@ function escapeHtml(value: string): string {
  * rather than probed, because the authorization server has already decided —
  * a scope the user declined is a product Solus must not offer.
  */
-function productsFromScopes(scopes: string[]): Array<'confluence' | 'jira'> {
-  const products: Array<'confluence' | 'jira'> = []
-  if (scopes.some((scope) => scope.includes('jira'))) products.push('jira')
-  if (scopes.some((scope) => scope.includes('confluence'))) products.push('confluence')
-  return products
+function productsFromScopes(scopes: string[]): Array<'jira'> {
+  return scopes.some((scope) => scope.includes('jira')) ? ['jira'] : []
 }
 
 interface AuthorizationCodeExchange {

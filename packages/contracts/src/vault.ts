@@ -40,9 +40,9 @@ export type VaultSignInMessage = z.infer<typeof vaultSignInMessageSchema>
 
 // ── Credential refs ─────────────────────────────────────────────────────────
 
-export const vaultOAuthProviderSchema = z.enum(['github', 'google', 'atlassian'])
+export const vaultOAuthProviderSchema = z.enum(['github', 'atlassian'])
 export type VaultOAuthProvider = z.infer<typeof vaultOAuthProviderSchema>
-export const vaultProviderSchema = z.enum(['github', 'google', 'atlassian', 'linear'])
+export const vaultProviderSchema = z.enum(['github', 'atlassian', 'linear'])
 export type VaultProvider = z.infer<typeof vaultProviderSchema>
 
 export const providerRefSchema = z.object({ kind: z.literal('provider'), provider: vaultProviderSchema }).strict()
@@ -161,14 +161,16 @@ export const isUploadable = (ref: CredentialRef) => ref.kind !== 'provider' || r
 
 /** GitHub: the access token, its scopes, and the account's login. */
 export const githubDeliverySchema = z.object({ accessToken: z.string(), scope: z.string(), login: z.string().optional() })
-/** Google: an access token; `refreshToken` is always empty, as the host's provider readers expect. */
-export const googleDeliverySchema = z.object({ accessToken: z.string(), refreshToken: z.literal(''), expiresAt: z.number(), scopes: z.array(z.string()) })
-/** Atlassian: Google's shape and the site the person chose. */
-export const atlassianDeliverySchema = googleDeliverySchema.extend({
+/** Atlassian: an access token (`refreshToken` is always empty, as the host's provider readers expect) and the site the person chose. */
+export const atlassianDeliverySchema = z.object({
+  accessToken: z.string(),
+  refreshToken: z.literal(''),
+  expiresAt: z.number(),
+  scopes: z.array(z.string()),
   siteUrl: z.string(),
   cloudId: z.string(),
   siteName: z.string(),
-  products: z.array(z.enum(['jira', 'confluence'])),
+  products: z.array(z.literal('jira')),
 })
 /** Atlassian connected with a pasted API token: the token itself, which does not expire on Solus's side. */
 export const atlassianTokenDeliverySchema = atlassianApiTokenCredentialSchema
@@ -181,18 +183,16 @@ export type LinearDelivery = z.infer<typeof linearDeliverySchema>
 export const typesafeDeliverySchema = z.object({ key: z.string().min(1) })
 
 export type GithubDelivery = z.infer<typeof githubDeliverySchema>
-export type GoogleDelivery = z.infer<typeof googleDeliverySchema>
 export type AtlassianDelivery = z.infer<typeof atlassianDeliverySchema>
 export type AtlassianTokenDelivery = z.infer<typeof atlassianTokenDeliverySchema>
 export type McpDelivery = z.infer<typeof mcpDeliverySchema>
 export type TypesafeDelivery = z.infer<typeof typesafeDeliverySchema>
-export type ProviderDelivery = GithubDelivery | GoogleDelivery | AtlassianDelivery | AtlassianTokenDelivery | LinearDelivery
+export type ProviderDelivery = GithubDelivery | AtlassianDelivery | AtlassianTokenDelivery | LinearDelivery
 
 /** `POST /v1/vault`'s answer: its shape is the ref's (`deliverySchemaOf`). */
 export const vaultDeliverySchema = z.union([
   atlassianTokenDeliverySchema,
   atlassianDeliverySchema,
-  googleDeliverySchema,
   githubDeliverySchema,
   mcpDeliverySchema,
   typesafeDeliverySchema,
@@ -203,7 +203,7 @@ export type VaultDelivery = z.infer<typeof vaultDeliverySchema>
 export function deliverySchemaOf(ref: CredentialRef): z.ZodType<VaultDelivery> {
   switch (ref.kind) {
     case 'provider':
-      return { github: githubDeliverySchema, google: googleDeliverySchema, atlassian: atlassianProviderDeliverySchema, linear: linearDeliverySchema }[ref.provider]
+      return { github: githubDeliverySchema, atlassian: atlassianProviderDeliverySchema, linear: linearDeliverySchema }[ref.provider]
     case 'mcp':
       return mcpDeliverySchema
     case 'typesafe':

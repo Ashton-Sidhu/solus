@@ -49,14 +49,13 @@ test('a connect request stays with the session and host that raised it', async (
 })
 
 test('the request carries which account is missing and what it is for', async () => {
-  // Confluence and Jira are one Atlassian grant, so the provider cannot say
-  // which product the user asked about — the reason has to.
+  // The provider is the account; the reason says which product the user asked about.
   const store = await newStore()
   const unsubscribe = store.listen()
 
   mockedServerConnections.emit('studio', 'connection.connectNeeded', {
     provider: 'atlassian',
-    reason: 'confluence',
+    reason: 'jira',
     sessionId: 'session-a',
   })
 
@@ -65,7 +64,7 @@ test('the request carries which account is missing and what it is for', async ()
     serverId: 'studio',
     sessionId: 'session-a',
     provider: 'atlassian',
-    reason: 'confluence',
+    reason: 'jira',
   }])
 
   unsubscribe()
@@ -133,11 +132,11 @@ test('a repeated ask for the same service keeps one row', async () => {
   const unsubscribe = store.listen()
 
   mockedServerConnections.emit('studio', 'connection.connectNeeded', { provider: 'atlassian', reason: 'jira', sessionId: 'session-a' })
-  mockedServerConnections.emit('studio', 'connection.connectNeeded', { provider: 'atlassian', reason: 'confluence', sessionId: 'session-a' })
+  mockedServerConnections.emit('studio', 'connection.connectNeeded', { provider: 'atlassian', reason: 'issues', sessionId: 'session-a' })
 
   const requests = store.requestsFor('studio', 'session-a')
   expect(requests).toHaveLength(1)
-  expect(requests[0]).toMatchObject({ provider: 'atlassian', reason: 'confluence' })
+  expect(requests[0]).toMatchObject({ provider: 'atlassian', reason: 'issues' })
 
   unsubscribe()
 })

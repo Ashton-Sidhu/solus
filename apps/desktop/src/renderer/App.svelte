@@ -436,18 +436,6 @@
       {/await}
     {/if}
 
-    <!-- Paste-a-link import. Lazy like the other dialogs — most sessions never
-     open it, and it pulls the works store's upstream path with it. -->
-    {#if ui.importDocOpen}
-      {#await import("@solus/workspace-ui/components/work/ImportDocDialog.svelte") then importDocModule}
-        {@const ImportDocDialog = importDocModule.default}
-        <ImportDocDialog
-          open={ui.importDocOpen}
-          onClose={() => (ui.importDocOpen = false)}
-        />
-      {/await}
-    {/if}
-
     <LazyDialog
       open={serversStore.addServerOpen}
       load={() => import("@solus/workspace-ui/components/servers/AddServerModal.svelte")}

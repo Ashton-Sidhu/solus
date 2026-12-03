@@ -16,16 +16,12 @@ export interface ConnectCardCopy {
   providerLabel: string
   /** One line on why this is being asked for now: the row's detail line. */
   purpose: string
-  /** Present when one account serves more than the product the user named. */
-  note?: string
 }
 
 const PURPOSE = {
   'pull-requests': 'Needed to read and write pull requests on your behalf.',
   issues: 'Needed to read and write issues on your behalf.',
-  confluence: 'Needed to read and publish Confluence pages.',
   jira: 'Needed to read and update Jira issues.',
-  drive: 'Needed to read and write your Google Docs.',
   unspecified: 'Needed to continue.',
 } satisfies Record<ConnectionReason, string>
 
@@ -33,9 +29,7 @@ const PURPOSE = {
 const PRODUCT_NAME = {
   'pull-requests': null,
   issues: null,
-  confluence: 'Confluence',
   jira: 'Jira',
-  drive: null,
   unspecified: null,
 } satisfies Record<ConnectionReason, string | null>
 
@@ -44,17 +38,11 @@ export function connectCardCopy(
   reason: ConnectionReason,
 ): ConnectCardCopy {
   const label = CONNECTION_LABELS[provider]
-  const copy: ConnectCardCopy = {
+  return {
     name: PRODUCT_NAME[reason] ?? label,
     providerLabel: label,
     purpose: PURPOSE[reason],
   }
-  // One Atlassian grant reaches both products, so a user connecting for Jira
-  // should know Confluence came with it rather than being asked twice.
-  if (provider === 'atlassian') {
-    copy.note = 'One Atlassian connection covers both Confluence and Jira.'
-  }
-  return copy
 }
 
 /** An integration is named by the host's admin, so its copy has no table: it is the name. */

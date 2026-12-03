@@ -139,16 +139,6 @@ describe('RPC', () => {
     return instance
   }
 
-  test('an older client cannot import a document or publish a work upstream', async () => {
-    const rpc = server()
-    const work = await works.createWork('local', 'Doc', 'doc', 'first', '', undefined, 'claude-code')
-    const message = 'Direct Google Docs and Confluence sync for works has been removed.'
-    await expect(rpc.handle('publishWork', [work.id], TEST_HANDLER_CTX)).rejects.toThrow(message)
-    await expect(rpc.handle('pullWorkUpstream', [work.id], TEST_HANDLER_CTX)).rejects.toThrow(message)
-    await expect(rpc.handle('importDocFromUrl', ['https://docs.google.com/document/d/doc/edit'], TEST_HANDLER_CTX)).rejects.toThrow(message)
-    expect((await works.loadWork('local', work.id))?.content).toBe('first')
-  })
-
   test('agentSaveWork and restoreWorkRevision refuse a body the caller did not see', async () => {
     const rpc = server()
     const work = await works.createWork('local', 'Doc', 'doc', 'first', '', undefined, 'claude-code')

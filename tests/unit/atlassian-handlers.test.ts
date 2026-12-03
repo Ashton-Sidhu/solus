@@ -53,7 +53,7 @@ const storedGrant = {
   siteUrl: 'https://acme.atlassian.net',
   cloudId: 'cloud-1',
   siteName: 'Acme',
-  products: ['jira', 'confluence'],
+  products: ['jira'],
   accessToken: 'access-1',
   refreshToken: 'refresh-1',
   expiresAt: Date.now() + 3600_000,
@@ -76,7 +76,7 @@ describe('Atlassian RPC handlers', () => {
       siteUrl: 'https://acme.atlassian.net',
       cloudId: 'cloud-1',
       siteName: 'Acme',
-      products: ['jira', 'confluence'],
+      products: ['jira'],
       oauthAvailable: true,
       apiTokenAvailable: true,
       authMethod: 'oauth',
@@ -162,11 +162,11 @@ describe('Atlassian API token connection', () => {
   })
 
   test('a scoped token falls through to the gateway', async () => {
-    const calls = stubAtlassian(['https://api.atlassian.com/ex/confluence/cloud-9/wiki/', 'https://api.atlassian.com/ex/jira/cloud-9/rest/'])
+    const calls = stubAtlassian(['https://api.atlassian.com/ex/jira/cloud-9/rest/'])
     const instance = server()
 
     await expect(instance.handle('atlassianConnectApiToken', [input], TEST_HANDLER_CTX)).resolves.toEqual({ ok: true })
-    await expect(instance.handle('atlassianStatus', [], TEST_HANDLER_CTX)).resolves.toMatchObject({ products: ['jira', 'confluence'] })
+    await expect(instance.handle('atlassianStatus', [], TEST_HANDLER_CTX)).resolves.toMatchObject({ products: ['jira'] })
 
     await instance.handle('atlassianJiraProjects', [], TEST_HANDLER_CTX)
     expect(calls.at(-1)).toStartWith('https://api.atlassian.com/ex/jira/cloud-9/rest/api/3/project/search')

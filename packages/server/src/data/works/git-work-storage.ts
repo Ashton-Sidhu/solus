@@ -1,7 +1,6 @@
 import { sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { attributionSchema } from '@solus/contracts/user'
-import { workExternalLinkSchema } from '../../docs/schema'
 import { afterDatabaseCommit, type Db } from '../../db/database'
 import { workRevisions, works, workStorage, workStorageBodies } from './schema'
 import { DatabaseWorkStorage } from './database-work-storage'
@@ -10,7 +9,7 @@ import { verifyWorkBody, type WorkBodyAddress, type WorkStorageAdapter } from '.
 const hashSchema = z.string().regex(/^[a-f0-9]{64}$/)
 const revisionSchema = z.object({
   workId: z.string(), revisionId: z.number().int().positive(),
-  reason: z.enum(['baseline', 'checkpoint', 'agent', 'upstream', 'review', 'restore']),
+  reason: z.enum(['baseline', 'checkpoint', 'agent', 'review', 'restore']),
   sourceContentVersion: z.number().int().positive().nullable(),
   author: attributionSchema.nullable(), contentHash: hashSchema, capturedAt: z.string(),
 })
@@ -21,7 +20,6 @@ export const workArchiveManifestSchema = z.object({
     type: z.enum(['doc', 'slides', 'artifact']), createdAt: z.string(), updatedAt: z.string(),
     sessionId: z.string().optional(), sessionIds: z.array(z.string()).optional(),
     agentProvider: z.enum(['claude-code', 'codex', 'opencode', 'antigravity']), cwd: z.string(), pinned: z.boolean().optional(),
-    mirroredDoc: workExternalLinkSchema.optional(),
     contentVersion: z.number().int().positive(), contentHash: hashSchema, contentAuthor: attributionSchema.nullable(),
   }),
   previousRevisionId: z.number().int().positive().nullable(), revisions: z.array(revisionSchema),

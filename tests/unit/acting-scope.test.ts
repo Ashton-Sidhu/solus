@@ -20,12 +20,12 @@ interface Seen { personKey: string | null; identity: string }
 function serverRecordingScope(seen: Seen[]): SolusServer {
   const server = new SolusServer()
   // A host-wide read: every principal here may call it.
-  server.register('googleStatus', async () => {
+  server.register('atlassianStatus', async () => {
     seen.push({ personKey: currentPersonKey(), identity: currentIdentity().cacheKey })
     // The scope must survive the handler's own awaits.
     await Promise.resolve()
     seen.push({ personKey: currentPersonKey(), identity: currentIdentity().cacheKey })
-    return { connected: false, configured: false }
+    return { connected: false, oauthAvailable: false, apiTokenAvailable: false }
   })
   return server
 }
@@ -53,7 +53,7 @@ describe('the acting scope', () => {
 
   test('a dispatch runs the handler as the calling member, on their own identity', async () => {
     const seen: Seen[] = []
-    await serverRecordingScope(seen).handle('googleStatus', [], ctxFor(MEMBER))
+    await serverRecordingScope(seen).handle('atlassianStatus', [], ctxFor(MEMBER))
     expect(seen).toEqual([{ personKey: 'bob', identity: 'bob' }, { personKey: 'bob', identity: 'bob' }])
   })
 
@@ -62,8 +62,8 @@ describe('the acting scope', () => {
     // person with a key (docs/plans/access-model.md §2.1); the host's own work has none.
     const seen: Seen[] = []
     const server = serverRecordingScope(seen)
-    await server.handle('googleStatus', [], ctxFor(OWNER))
-    await server.handle('googleStatus', [], ctxFor(SYSTEM))
+    await server.handle('atlassianStatus', [], ctxFor(OWNER))
+    await server.handle('atlassianStatus', [], ctxFor(SYSTEM))
     expect(seen).toEqual([
       { personKey: 'host-owner', identity: 'host' },
       { personKey: 'host-owner', identity: 'host' },
@@ -75,7 +75,7 @@ describe('the acting scope', () => {
   test('two concurrent dispatches do not see each other', async () => {
     const seen: Seen[] = []
     const server = serverRecordingScope(seen)
-    await Promise.all([server.handle('googleStatus', [], ctxFor(MEMBER)), server.handle('googleStatus', [], ctxFor(OWNER))])
+    await Promise.all([server.handle('atlassianStatus', [], ctxFor(MEMBER)), server.handle('atlassianStatus', [], ctxFor(OWNER))])
     expect(seen.filter((entry) => entry.identity === 'bob' && entry.personKey === 'bob')).toHaveLength(2)
     expect(seen.filter((entry) => entry.identity === 'host' && entry.personKey === 'host-owner')).toHaveLength(2)
   })

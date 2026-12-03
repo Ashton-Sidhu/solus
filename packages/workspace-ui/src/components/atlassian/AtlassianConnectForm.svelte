@@ -79,7 +79,7 @@
           aria-describedby="{fieldPrefix}-site-help" autocomplete="url" spellcheck={false}
           disabled={atlassianStore.connecting(serverId)} class="text-workspace-chrome" />
         <p id="{fieldPrefix}-site-help" class="text-pretty text-xs text-muted-foreground">
-          The address in your browser when you open Jira or Confluence. You can paste any link from your site.
+          The address in your browser when you open Jira. You can paste any link from your site.
         </p>
       </div>
       <div class="flex flex-col gap-1">
@@ -168,7 +168,7 @@
   {:else}
     <p class="text-pretty text-xs text-muted-foreground">
       This build of Solus ships no Atlassian sign-in, so it cannot connect to
-      Confluence or Jira.
+      Jira.
     </p>
   {/if}
 
@@ -187,7 +187,7 @@
     >
       <p class="font-medium text-foreground">About API tokens</p>
       <p class="mt-0.5">
-        The token acts as you, with all your Confluence and Jira access. Solus
+        The token acts as you, with all your Jira access. Solus
         keeps it on this host only. You can revoke it from your Atlassian
         account at any time.
       </p>
@@ -198,8 +198,7 @@
     >
       <p class="font-medium text-foreground">What Solus will ask for</p>
       <p class="mt-0.5">
-        Read and write access to Confluence pages and Jira issues on one
-        Atlassian site, acting as you. Atlassian shows the exact list before you
+        Read and write access to Jira issues on one Atlassian site, acting as you. Atlassian shows the exact list before you
         approve, and you can revoke it from your Atlassian account at any time.
       </p>
       <p class="mt-2.5 border-t border-border/60 pt-2">

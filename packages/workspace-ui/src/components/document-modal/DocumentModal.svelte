@@ -92,7 +92,6 @@
   });
   const commentExtensions = [
     CommentHighlights,
-    ExternalCommentHighlights,
     createMentionPickerExtension(mentionPicker),
   ];
   const personReferenceView = createPersonRefExtension((userId) => personStanding(userId, mentionContext.directory()));
@@ -260,7 +259,7 @@
     {#if readOnly}<span class="whitespace-nowrap px-2 text-[length:var(--text-chrome-dense)] text-(--solus-text-tertiary)" title={readOnlyReason}>Read-only</span>{/if}
     <!-- The glyph says what the number counts, so the count needs no unit
          spelled out. -->
-    {#if workId && (comments.length > 0 || externalThreads.length > 0)}
+    {#if workId && comments.length > 0}
       <Button
         variant="ghost"
         size="sm"

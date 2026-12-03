@@ -19,7 +19,7 @@ const credential: AtlassianStoredCredential = {
   expiresAt: Date.now() + 600_000,
   cloudId: 'cloud-1',
   siteUrl: 'https://example.atlassian.net',
-  products: ['jira', 'confluence'],
+  products: ['jira'],
   scopes: [],
 }
 

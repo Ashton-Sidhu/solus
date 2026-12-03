@@ -1,10 +1,7 @@
 import { beforeEach, describe, expect, mock, test } from 'bun:test'
 import type { AtlassianOAuthCompleted, AtlassianStatus } from '@solus/contracts/atlassian'
-import type { DocDestination } from '@solus/contracts/docs'
 
 const statuses = new Map<string, AtlassianStatus>()
-const destinations = new Map<string, DocDestination[]>()
-const destinationReads: string[] = []
 let oauthListener: ((serverId: string, event: AtlassianOAuthCompleted) => void) | null = null
 
 mock.module('@solus/client-core/server-connections', () => ({
@@ -25,10 +22,6 @@ mock.module('@solus/client-core/server-connections', () => ({
         authUrl: `https://auth.atlassian.test/${serverId}`,
         expiresAt: Date.now() + 300_000,
       }),
-      docDestinations: async (provider: string) => {
-        destinationReads.push(`${serverId}:${provider}`)
-        return destinations.get(`${serverId}:${provider}`) ?? []
-      },
     }),
   },
 }))
@@ -50,12 +43,9 @@ Object.assign(globalThis, {
 })
 
 const { AtlassianStore } = await import('@solus/workspace-ui/contexts/atlassian/atlassian.store.svelte')
-const { WorksStore } = await import('@solus/workspace-ui/contexts/works/works.store.svelte')
 
 beforeEach(() => {
   statuses.clear()
-  destinations.clear()
-  destinationReads.splice(0)
   oauthListener = null
 })
 
@@ -89,24 +79,4 @@ describe('renderer provider ownership', () => {
     expect(store.awaitingBrowser('host-b')).toBe(false)
   })
 
-  test('reads current document destinations from the selected host', async () => {
-    // WHY: identical keys on two hosts are unrelated, and a folder or space can
-    // change while the workspace remains mounted.
-    destinations.set('host-a:confluence', [{
-      provider: 'confluence', scope: 'ENG', label: 'Host A Engineering',
-    }])
-    destinations.set('host-b:confluence', [{
-      provider: 'confluence', scope: 'ENG', label: 'Host B Engineering',
-    }])
-    const store = new WorksStore()
-
-    const hostA = await store.loadDocDestinations('confluence', 'host-a')
-    const hostB = await store.loadDocDestinations('confluence', 'host-b')
-    const hostAAgain = await store.loadDocDestinations('confluence', 'host-a')
-
-    expect(hostA[0]?.label).toBe('Host A Engineering')
-    expect(hostB[0]?.label).toBe('Host B Engineering')
-    expect(hostAAgain[0]?.label).toBe('Host A Engineering')
-    expect(destinationReads).toEqual(['host-a:confluence', 'host-b:confluence', 'host-a:confluence'])
-  })
 })

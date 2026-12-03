@@ -22,8 +22,6 @@ export const works = defineTable('works', {
   content: text(),
   created_at: bigint(),
   updated_at: bigint(),
-  /** The upstream doc link (`WorkExternalLink` JSON), as `plan_annotations.mirrored_doc`; null for a work with none. */
-  mirrored_doc: json(),
   organization_id: ORGANIZATION,
   /** The body's version (`Work.contentVersion`). A row from before versions starts at 1. */
   content_version: integer({ notNull: true, default: 1 }),
@@ -33,7 +31,7 @@ export const works = defineTable('works', {
   /** `WorkContentAuthor` JSON; null is a body written before authors were recorded. */
   content_author: json(),
   /** The `rev` the previous-version comparison and revert use: the body the
-   * last agent write, upstream pull, or restore displaced. */
+   * last agent write or restore displaced. */
   previous_revision_id: integer(),
   /** `WorkLocation` JSON: where a shared work is now (cloud-sharing.md §3a).
    * Null while the work is on this host; a row with a location has no body. */
@@ -42,12 +40,6 @@ export const works = defineTable('works', {
   created_by: text({ notNull: true }),
   /** The position the work's next comment thread takes (`comment_threads.position`), advanced in the inserting transaction. */
   comment_position: integer({ notNull: true, default: 0 }),
-  /** `WorkExternalComments` JSON: the linked document's threads and the
-   *  operations sent to it (plans/029 §5.2). Never read by a list or a work
-   *  row projection; `loadWorkAnnotations` reads it. */
-  external_comments: json(),
-  /** Advanced by every write of `external_comments`; a refresh that read an older state is refused. */
-  external_comments_version: integer({ notNull: true, default: 0 }),
 }, {
   indexes: [
     { name: 'works_api_page', columns: ['organization_id', 'created_at', 'id'], descending: ['created_at', 'id'] },

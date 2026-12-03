@@ -22,7 +22,6 @@ export const newWorkCommentSchema = z.object({
   comment: z.string().min(1),
   textOffset: z.number().int().min(0).optional(),
   pin: commentPinSchema.optional(),
-  externalThreadId: z.string().min(1).optional(),
 })
 export type NewWorkComment = z.infer<typeof newWorkCommentSchema>
 

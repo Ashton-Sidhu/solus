@@ -123,20 +123,6 @@ export function createSolusApiRouter(options: SolusApiRouterOptions): SolusApiRo
   })
 
   app.get(routes.listWorks.path, async c => c.json(await operations.listWorks(authority(c), query(c, routes.listWorks.query))))
-  app.post(routes.importWork.path, limitBody(16 * 1024), async c => {
-    query(c, routes.importWork.query)
-    const work = await operations.importWork(authority(c), await body(c, routes.importWork.body), idempotencyKey(c))
-    c.header('Location', '/v1/works/' + encodeURIComponent(work.id)); etag(c, work.version); return c.json(work, 201)
-  })
-  app.post(routes.publishWork.path, limitBody(16 * 1024), async c => {
-    query(c, routes.publishWork.query)
-    return c.json(await operations.publishWork(authority(c), id(c, 'workId'), await body(c, routes.publishWork.body)))
-  })
-  app.post(routes.pullWorkUpstream.path, limitBody(1024), async c => {
-    query(c, routes.pullWorkUpstream.query)
-    await body(c, routes.pullWorkUpstream.body)
-    return c.json(await operations.pullWorkUpstream(authority(c), id(c, 'workId')))
-  })
   app.post(routes.requestWorkReview.path, limitBody(16 * 1024), async c => {
     query(c, routes.requestWorkReview.query)
     return c.json(await operations.requestWorkReview(authority(c), id(c, 'workId'), await body(c, routes.requestWorkReview.body)))

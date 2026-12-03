@@ -9,11 +9,8 @@ import { applyWorkComment, loadWorkAnnotations } from '../../data/works/work-ann
 import { workCommentCommandSchema, type CommentActor } from '@solus/contracts/comment-commands'
 import { attributionOf, ownerKeyOf, type Actor } from '../../admission/actor'
 import { isHostAdmin, recordScopeOf } from '../../admission/principal'
-import { docProviderAdapter, docProviderStatuses } from '../../docs/registry'
-import { publishPlan, pullPlanUpstream, refreshPlanUpstream, unlinkPlanUpstream } from '../../plans/plan-sync'
 import type { ShareManager } from '../../sharing/share-manager'
 import { linkWorkToSessionTasks } from '../../data/works/work-tasks'
-import { WORK_DOCUMENT_SYNC_RETIRED } from '@solus/contracts/docs'
 import { createLogger } from '../../logger'
 
 const log = createLogger('main', 'folio-handlers')
@@ -111,27 +108,4 @@ export function registerFolioHandlers(server: SolusServer, deps: { shares?: Shar
     const [id, pinned] = args
     await (await Work.find(recordScopeOf(ctx.principal), id))?.setPinned(pinned)
   })
-
-  server.register('docProviderStatuses', async () => docProviderStatuses())
-
-  server.register('docDestinations', async (args) => {
-    const [provider] = args
-    return docProviderAdapter(provider).destinations()
-  })
-
-  server.register('publishPlan', async (args, ctx) => publishPlan(recordScopeOf(ctx.principal), args[0]))
-
-  server.register('pullPlanUpstream', async (args, ctx) => pullPlanUpstream(recordScopeOf(ctx.principal), args[0], args[1]))
-
-  server.register('refreshPlanUpstream', async (args, ctx) => refreshPlanUpstream(recordScopeOf(ctx.principal), args[0], args[1]))
-
-  server.register('unlinkPlanUpstream', async (args, ctx) => unlinkPlanUpstream(recordScopeOf(ctx.principal), args[0], args[1]))
-
-  // Older clients can still call these methods. Stop before any provider access.
-  for (const method of [
-    'publishWork', 'pullWorkUpstream', 'refreshWorkUpstream', 'unlinkWorkUpstream', 'importDocFromUrl',
-    'readWorkExternalComments', 'refreshWorkExternalComments', 'sendWorkExternalComment',
-  ] as const) {
-    server.register(method, () => { throw new Error(WORK_DOCUMENT_SYNC_RETIRED) })
-  }
 }

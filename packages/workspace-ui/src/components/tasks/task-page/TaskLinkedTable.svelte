@@ -1,8 +1,6 @@
 <script lang="ts">
   import ContentSkeleton from "../../ui/ContentSkeleton.svelte";
   import type { IssueLink, IssueLinkKind } from "@solus/contracts/task-types";
-  import type { DocProviderId } from "@solus/contracts/docs";
-  import DocProviderLogo from "../../work/DocProviderLogo.svelte";
   import { Pin as PinIcon } from "@lucide/svelte";
   import ArtifactView from "../../artifact/ArtifactView.svelte";
   import { ChevronRight as CaretRightIcon } from "@lucide/svelte";
@@ -25,7 +23,6 @@
      *  section drops its header, spends the width on 32px chips and 52px rows,
      *  and stops capping the list — the tab *is* the "show all". */
     stacked?: boolean;
-    upstreamProvider: (link: IssueLink) => DocProviderId | null;
     /** The HTML of a linked `artifact` work once its body is loaded; null
      *  until then. Read from the works store, never fetched here. */
     artifactHtml?: (link: IssueLink) => string | null;
@@ -51,7 +48,6 @@
     onUnlink,
     onAdd,
     stacked = false,
-    upstreamProvider,
     artifactHtml,
     onExpandArtifact,
     previewsEnabled = true,
@@ -143,7 +139,6 @@
             class="flex flex-col overflow-hidden rounded-xl bg-card shadow-[shadow:var(--elev-ring)] [&>*+*]:border-t [&>*+*]:border-[var(--hairline)]"
           >
             {#each group.rows as row (row.key)}
-              {@const provider = upstreamProvider(row.link)}
               <div
                 class="flex h-[52px] cursor-pointer items-center gap-[11px] px-[13px] active:bg-[var(--wash-1)] [-webkit-tap-highlight-color:transparent]"
                 role="button"
@@ -169,9 +164,6 @@
                   aria-hidden="true"><path d={row.icon} /></svg
                 >
                 <span class="min-w-0 flex-1 truncate font-medium">{row.label}</span>
-                {#if provider}
-                  <DocProviderLogo provider={provider} size={12} />
-                {/if}
                 {#if row.meta}
                   <span class="shrink-0 text-muted-foreground">{row.meta}</span>
                 {/if}
@@ -283,7 +275,6 @@
         </span>
       </div>
       {#each shown as row (row.key)}
-        {@const provider = upstreamProvider(row.link)}
         <div
           class="group flex h-[33px] cursor-pointer items-center gap-[11px] border-b-[.5px] border-[color-mix(in_oklch,var(--hairline)_60%,transparent)] px-1 transition-colors hover:bg-[var(--wash-1)]"
           role="button"
@@ -320,9 +311,6 @@
               </span>
             {/if}
             <span class="min-w-0 truncate">{row.label}</span>
-            {#if provider}
-              <DocProviderLogo provider={provider} size={12} />
-            {/if}
           </span>
           <span class="w-[92px] shrink-0 whitespace-nowrap text-muted-foreground opacity-70">
             {row.kindLabel}

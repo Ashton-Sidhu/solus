@@ -1,9 +1,6 @@
 /**
- * The Atlassian site connection: one account, one site, two products.
- *
- * Confluence (documents) and Jira (tasks) live on the same Atlassian site and
- * are reached with the same grant, so Solus connects the *site* once and lets
- * both feature layers read that one credential. `cloudId` — not the hostname —
+ * The Atlassian site connection: one account, one site, for Jira (tasks).
+ * `cloudId` — not the hostname —
  * is the durable site identity, because every external key that gets persisted
  * later (`<cloudId>/<spaceKey>`, `<cloudId>/<projectKey>`) is built from it and
  * a site can be renamed.
@@ -14,7 +11,7 @@
  * profile: it works on any build, and on sites whose admin blocks OAuth apps.
  */
 
-export type AtlassianProduct = 'confluence' | 'jira'
+export type AtlassianProduct = 'jira'
 
 export interface AtlassianStatus {
   connected: boolean
@@ -23,7 +20,7 @@ export interface AtlassianStatus {
   cloudId?: string
   /** The site's display name, as Atlassian reports it. */
   siteName?: string
-  /** Which products the granted scopes reach. Empty means neither. */
+  /** Which products the granted scopes reach. Empty means none. */
   products?: AtlassianProduct[]
   /** Whether this build ships an OAuth client. When false there is no way to
    *  connect, and the UI says so rather than offering a button that fails. */

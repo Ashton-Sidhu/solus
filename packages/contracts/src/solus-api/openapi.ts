@@ -34,7 +34,6 @@ export function solusApiOpenApi() {
         ...Object.fromEntries([400,401,403,404,409,412,413,429,500,503].map(status => [status, { description: 'Request failed', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } }])) },
     }
     if (operationId === 'getWork') Object.assign(definition.responses, { 304: { description: 'Unchanged. No response body.' } })
-    if ('deprecated' in operation) Object.assign(definition, { deprecated: operation.deprecated })
     if ('scope' in operation) Object.assign(definition, { 'x-required-scope': operation.scope })
     if ('body' in operation) Object.assign(definition, { requestBody: { required: true, content: { 'application/json': { schema: jsonSchema(operation.body) } } } })
     return { path, method: operation.method, definition }

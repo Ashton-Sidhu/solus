@@ -290,23 +290,6 @@ describe('thread versions', () => {
   })
 })
 
-describe('private threads and external state', () => {
-  test('a refresh of the external state keeps every private thread, and a private edit keeps the external state', async () => {
-    const created = await work()
-    await workAnnotations.applyWorkComment('local', created.id, { kind: 'add', comment: { id: 'a', selectedText: 'q', comment: 'private' } }, actor(ALICE, 1))
-    const before = (await workAnnotations.loadWorkAnnotations('local', created.id))!.comments
-    const state = { provider: 'gdrive' as const, externalKey: 'root', documentId: 'doc', threads: [], operations: [] }
-    const { version } = await workAnnotations.readExternalComments('local', created.id)
-    await workAnnotations.saveExternalComments('local', created.id, state, version)
-    expect((await workAnnotations.loadWorkAnnotations('local', created.id))!.comments).toEqual(before)
-    await expect(workAnnotations.saveExternalComments('local', created.id, { ...state, documentId: 'stale' }, version)).rejects.toThrow('changed')
-    await workAnnotations.applyWorkComment('local', created.id, { kind: 'edit', commentId: 'a', text: 'private edit' }, actor(ALICE, 2))
-    const after = (await workAnnotations.loadWorkAnnotations('local', created.id))!
-    expect(after.externalComments).toEqual(state)
-    expect(after.comments[0]!.comment).toBe('private edit')
-  })
-})
-
 describe('the subject\'s lifetime', () => {
   test('a task delete removes its threads; a work move keeps them; a work delete removes them; nothing dangles', async () => {
     // WHY (correction 6, P5): the subject is polymorphic, so the parent deletes

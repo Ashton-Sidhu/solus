@@ -10,9 +10,7 @@ import { textBetweenIdxToPos } from '../../plan/lib/comments'
  *
  * A highlight is what this client shows, not what the document holds: it
  * never enters the document's JSON, its markdown, or its undo history, and a
- * shared document never carries one reader's threads. External (Google,
- * Confluence) threads have their own plugin in `work/lib`; the two never
- * share state.
+ * shared document never carries one reader's threads.
  *
  * Each highlight is a `<mark data-plan-comment>` element, the element the rail
  * measures, hovers, and flashes.

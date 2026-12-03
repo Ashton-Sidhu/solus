@@ -1,6 +1,5 @@
 import { z } from 'zod'
 import { GITHUB_OAUTH_SCOPES } from './github-auth'
-import { GOOGLE_OAUTH_SCOPES } from './google-auth'
 import { GOOGLE_WORKSPACE_HOSTS, GOOGLE_WORKSPACE_SCOPES } from './integrations/google-workspace'
 
 /**
@@ -16,8 +15,8 @@ import { GOOGLE_WORKSPACE_HOSTS, GOOGLE_WORKSPACE_SCOPES } from './integrations/
  * - `google`: the integration's own OAuth sign-in runs with Solus's Google
  *   desktop app instead of a client the person enters.
  * - `google-workspace`: Google's hosted Workspace MCP servers accept only a
- *   client marked for AI agents, kept apart from the Google connection's app
- *   so a disconnect can revoke its grant. A person signed in to Solus signs
+ *   client marked for AI agents, kept apart from Solus's Google app so a
+ *   disconnect can revoke its grant. A person signed in to Solus signs
  *   in through their account, with the Web client only Solus Cloud holds; a
  *   person signed out signs in on the host, with the Desktop client the build
  *   ships.
@@ -51,6 +50,8 @@ const GOOGLE_INTEGRATION_SCOPES = [
   'https://www.googleapis.com/auth/gmail.modify',
   'https://www.googleapis.com/auth/spreadsheets',
   'https://www.googleapis.com/auth/drive',
+  'https://www.googleapis.com/auth/drive.file',
+  'https://www.googleapis.com/auth/drive.readonly',
   'https://www.googleapis.com/auth/documents',
   'https://www.googleapis.com/auth/presentations',
   'https://www.googleapis.com/auth/forms.body',
@@ -150,7 +151,7 @@ export const FIRST_PARTY_CLIENTS: readonly FirstPartyClient[] = [
     label: 'Solus for Google',
     authorizationEndpoint: 'https://accounts.google.com/o/oauth2/v2/auth',
     tokenEndpoint: 'https://oauth2.googleapis.com/token',
-    allowedScopes: [...new Set([...GOOGLE_OAUTH_SCOPES, ...GOOGLE_INTEGRATION_SCOPES])],
+    allowedScopes: GOOGLE_INTEGRATION_SCOPES,
     // Google-hosted Workspace MCP servers need a separate agentic OAuth client.
     mcpHosts: [],
   }),

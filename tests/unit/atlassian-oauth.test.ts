@@ -76,21 +76,11 @@ describe('Atlassian OAuth state', () => {
     expect(authUrl.searchParams.get('redirect_uri')).toBe(oauth.REGISTERED_REDIRECT_URI)
   })
 
-  test('asks for granular Confluence scopes, because the v2 API refuses classic ones', async () => {
+  test('asks for Jira only: Solus has no Confluence feature to grant', async () => {
     const scope = new URL((await startOAuthWithoutPort()).authUrl).searchParams.get('scope') ?? ''
-    // Page and space CRUD runs on /wiki/api/v2, which answers a classic scope
-    // with `401 Unauthorized; scope does not match` — indistinguishable from a
-    // dead token unless the right scope is requested up front.
-    expect(scope).toContain('read:space:confluence')
-    expect(scope).toContain('read:page:confluence')
-    expect(scope).toContain('write:page:confluence')
-    expect(scope).toContain('read:comment:confluence')
-    expect(scope).toContain('write:comment:confluence')
-    expect(scope).toContain('delete:comment:confluence')
-    expect(scope).toContain('read:user:confluence')
-    expect(scope).toContain('read:confluence-user')
-    // CQL search has no v2 endpoint, so its classic scope has to survive too.
-    expect(scope).toContain('search:confluence')
+    expect(scope).toContain('read:jira-work')
+    expect(scope).toContain('write:jira-work')
+    expect(scope).not.toContain('confluence')
   })
 
   test('a callback whose state was never issued is refused', async () => {
@@ -173,7 +163,6 @@ describe('Atlassian OAuth grant', () => {
       cloudId: 'cloud-1',
       accessToken: 'access-1',
       refreshToken: 'refresh-1',
-      // Confluence was not granted, so it must not be offered.
       products: ['jira'],
     })
   })

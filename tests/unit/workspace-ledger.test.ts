@@ -21,7 +21,6 @@ import {
   parseToken,
   projectOptions,
   sortItems,
-  upstreamProviderFor,
   workItem,
   type WorkspaceItem,
   type WorkspaceProjects,
@@ -191,23 +190,6 @@ describe('a row is marked with what actually made it', () => {
     expect(workItem({ id: 'w', type: 'slides', updatedAt: '', cwd: '/repo' } as Work, PROJECT).type).toBe(
       'doc',
     )
-  })
-
-  it('shows only linked works in the upstream-provider column', () => {
-    const linked = workItem(
-      {
-        id: 'linked',
-        type: 'doc',
-        updatedAt: '',
-        cwd: '/repo',
-        mirroredDoc: { provider: 'gdrive' },
-      } as Work,
-      PROJECT,
-    )
-    const local = workItem({ id: 'local', type: 'doc', updatedAt: '', cwd: '/repo' } as Work, PROJECT)
-
-    expect(upstreamProviderFor(linked)).toBe('gdrive')
-    expect(upstreamProviderFor(local)).toBeNull()
   })
 })
 

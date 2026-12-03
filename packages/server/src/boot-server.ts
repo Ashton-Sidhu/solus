@@ -282,7 +282,6 @@ import { listWslDistros, machineClient, WslClient } from './remote-machines/wsl'
 import { registerAuthHandlers } from './transport/handlers/auth-handlers'
 import { registerSettingsHandlers } from './transport/handlers/settings-handlers'
 import { isLanDiscoveryDisabled, startLanDiscoveryService, type LanDiscoveryService } from './transport/lan-discovery'
-import { registerGoogleHandlers } from './transport/handlers/google-handlers'
 import { installPullRequestToolHost } from './execution/agents/tools/pull-request-tools'
 import { installPullRequestGuideToolHost } from './execution/agents/tools/pull-request-guide-tools'
 import { registerProviderHandlers } from './transport/handlers/provider-handlers'
@@ -1641,7 +1640,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   // register unconditionally.
   registerTaskOutboxApplier()
   registerWorkOutboxApplier()
-  registerGoogleHandlers(server, { getServerInfo: () => ({ host, port: actualPort }) })
   registerAtlassianHandlers(server)
   registerVaultHandlers(server)
   setAtlassianOAuthCompletedListener((event) => events.broadcast('atlassian.oauthCompleted', event))

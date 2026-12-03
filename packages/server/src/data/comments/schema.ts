@@ -18,8 +18,7 @@ import { bigint, defineTable, integer, json, text } from '../../db/schema/define
  * and a plan's in `position`, allocated by advancing the parent row's
  * `comment_position` in the inserting transaction, so two writers never share
  * one position. `version` is the thread's own mutation version, the token of a
- * compare-and-set edit; it says nothing about a work's external comment state,
- * which `works.external_comments_version` guards.
+ * compare-and-set edit.
  */
 
 const ORGANIZATION = text({ notNull: true, default: 'local' })

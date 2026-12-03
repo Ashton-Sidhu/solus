@@ -44,7 +44,6 @@ const store = runes.source('works-store', 'packages/workspace-ui/src/contexts/wo
   '../hosts/hosts.svelte': stub('hosts', 'export const hosts = { hasCollaboration: () => true }'),
   '../connections/organization-selection.store.svelte': stub('organization-selection', 'export const organizationSelection = { activeOrganizationId: null }'),
   '../../lib/organization-filter': file('packages/workspace-ui/src/lib/organization-filter.ts'),
-  '../../lib/presence-watch': stub('presence-watch', 'export class PresenceWatch { timings = {} }'),
 })
 const fixture = runes.module('fixture', `
   import { flushSync } from 'svelte'

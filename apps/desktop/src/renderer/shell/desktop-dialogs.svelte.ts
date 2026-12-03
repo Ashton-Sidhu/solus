@@ -14,8 +14,6 @@ export class DesktopDialogs {
   /** Set when the app is idle: mounts the dialogs a keystroke or Home can summon
    *  (go to file, find in files, open project, folder picker) before their first open. */
   hasWarmedDialogs = $state(false);
-  /** The paste-a-link document importer, opened from the command palette. */
-  importDocOpen = $state(false);
   hasMountedShareDialog = $state(false);
   /** Offered as the prefill when a remote host has no commit identity of its own. */
   localGitIdentity = $state<{ name: string; email: string } | null>(null);

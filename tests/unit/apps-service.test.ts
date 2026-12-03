@@ -279,7 +279,7 @@ export default defineApp({
   })
 
   test('a built-in connection the app names is a role, with one request tool', async () => {
-    // WHY: an app reaches the person's GitHub, Atlassian, and Google connections without a token of its own.
+    // WHY: an app reaches the person's GitHub and Atlassian connections without a token of its own.
     const apps = await service()
     const { app } = await ship(apps, project(NOTES))
     expect(await call(apps, app.id, 'github/request', { path: '/repos/acme/web/pulls' })).toEqual([{ number: 7 }])

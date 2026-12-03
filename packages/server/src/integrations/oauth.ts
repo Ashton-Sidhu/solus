@@ -10,7 +10,6 @@ import {
 } from '@solus/contracts/integration-types'
 import { McpOAuth, OAuthClientRequiredError, OAuthGrantRefusedError, OAuthSignInError, OAUTH_CLIENT_REQUIRED_MESSAGE, type OAuthClient, type OAuthMetadata, type OAuthSignInOptions, type OAuthToken } from '@solus/contracts/integrations/oauth-protocol'
 import { ANY_ORGANIZATION } from '../admission/principal'
-import { callbackPage } from '../google/oauth'
 import { createLogger } from '../logger'
 import { currentPersonKey, requirePersonKey } from '../vault/acting-scope'
 import { EncryptionUnavailableError, mcpCredentialRef, type Vault } from '../vault/vault'
@@ -375,8 +374,8 @@ export class IntegrationOAuth {
   /** Revokes a token at the server when its metadata names a revocation endpoint. Best effort: a failure is logged. */
   async revoke(integration: Integration, token: OAuthToken): Promise<void> {
     // Google revokes every grant a person gave one app at once: revoking a token
-    // of Solus's Google app would also end their other Google integrations, the
-    // other integrations' accounts, and Solus's own Google connection.
+    // of Solus's Google app would also end their other Google integrations and
+    // the other integrations' accounts.
     if (token.clientId && token.clientId === firstPartyOAuthClient('google')?.clientId) {
       log.info('integration_token_revoke_skipped', { integrationId: integration.id, reason: 'shared_first_party_grant' })
       return
@@ -639,4 +638,43 @@ export class IntegrationOAuth {
 
 function waiting(flow: PendingFlow): IntegrationConnectStartResult {
   return { kind: 'waiting', flowId: flow.flowId, url: flow.url, input: flow.input, expiresAt: new Date(flow.expiresAt).toISOString() }
+}
+
+/** The page a browser lands on after an OAuth callback of an integration sign-in. */
+export function callbackPage(status: 200 | 400 | 500, title: string, message: string): { status: 200 | 400 | 500; html: string } {
+  return {
+    status,
+    html: `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>${escapeHtml(title)}</title>
+  <style>
+    :root { color-scheme: light dark; font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: Canvas; color: CanvasText; }
+    main { width: min(420px, calc(100vw - 48px)); border: 1px solid color-mix(in srgb, CanvasText 14%, transparent); border-radius: 18px; padding: 32px; box-shadow: 0 24px 70px color-mix(in srgb, CanvasText 12%, transparent); }
+    .mark { width: 40px; height: 40px; border-radius: 999px; display: grid; place-items: center; background: #2563eb; color: white; font-weight: 700; margin-bottom: 20px; }
+    h1 { font-size: 1.35rem; line-height: 1.2; margin: 0 0 10px; letter-spacing: 0; }
+    p { font-size: 0.95rem; line-height: 1.6; margin: 0; color: color-mix(in srgb, CanvasText 68%, transparent); }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="mark">${status < 400 ? '&#10003;' : '!'}</div>
+    <h1>${escapeHtml(title)}</h1>
+    <p>${escapeHtml(message)}</p>
+  </main>
+</body>
+</html>`,
+  }
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
 }

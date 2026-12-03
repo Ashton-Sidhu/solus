@@ -38,7 +38,6 @@ import { filePathsToAttachments } from './attachment-utils'
 import { createLogger } from '../logger'
 import { captureServerEvent } from '../analytics'
 import { isInsideRoot } from '../paths'
-import { completeGoogleOAuthCallback } from '../google/oauth'
 import { ATLASSIAN_CALLBACK_PATH, answerOAuthCallback as answerAtlassianOAuthCallback } from '../atlassian/oauth'
 import { listProjects } from '../project-config/projects-manifest'
 import { readWav } from '../transcription/wav'
@@ -250,7 +249,7 @@ export function buildHttpServer(opts: HttpServerOptions = {}): BuiltHttpServer {
   app.use('*', async (c, next) => {
     if (!viaTunnel(c)) return next()
     const { pathname } = new URL(c.req.url)
-    const offered = pathname.startsWith('/v1/') || pathname === '/health' || pathname.startsWith('/api/assets/') || pathname.startsWith('/api/uploads/') || pathname.startsWith('/api/device-hub/') || pathname === '/oauth/integration/callback' || pathname === '/oauth/google/callback' || pathname.startsWith('/hooks/') || pathname.startsWith(APP_SERVICE_PATH_PREFIX)
+    const offered = pathname.startsWith('/v1/') || pathname === '/health' || pathname.startsWith('/api/assets/') || pathname.startsWith('/api/uploads/') || pathname.startsWith('/api/device-hub/') || pathname === '/oauth/integration/callback' || pathname.startsWith('/hooks/') || pathname.startsWith(APP_SERVICE_PATH_PREFIX)
       // An outside app reaches the tools, and signs in, at the public address (plans/035 §10).
       || pathname === '/mcp' || pathname.startsWith('/.well-known/oauth-') || pathname.startsWith('/oauth/mcp/')
       // Another host continues a session from this one (docs/plans/session-storage.md §8).
@@ -372,11 +371,6 @@ export function buildHttpServer(opts: HttpServerOptions = {}): BuiltHttpServer {
     }
     const answer = await appService.answer({ path: new URL(c.req.url).pathname, authorization: c.req.header('authorization'), body: request })
     return c.json(answer.body, answer.status)
-  })
-
-  app.get('/oauth/google/callback', async (c) => {
-    const result = await completeGoogleOAuthCallback(new URL(c.req.url).searchParams)
-    return c.html(result.html, result.status)
   })
 
   if (opts.completeIntegrationOAuth) {

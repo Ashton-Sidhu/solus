@@ -15,7 +15,6 @@ import { notifyAnnotationsChanged } from './annotation-events'
 import type { PlanAnnotations, PlanComment, SessionMeta } from '@solus/contracts/types'
 import { attributionLabel, type Attribution } from '@solus/contracts/user'
 import { toolAgentAttribution } from '../execution/agents/tools/agent-attribution'
-import type { DocCommentThread } from '@solus/contracts/work-comments'
 import { toolMayRead } from '../admission/workspace-tool-authority'
 
 const log = createLogger('annotations', 'comment-tools.ts')
@@ -44,10 +43,6 @@ interface TargetThreads {
    *  note on the whole render, or a pin the user dropped. */
   isArtifact: boolean
   comments: PlanComment[]
-  /** Threads that live in a linked external document (a work only). An agent
-   *  answers one of these through a private local thread linked to it. */
-  externalThreads: DocCommentThread[]
-  externalLabel: string
   /** One command on the target's threads, by `by`: the agent's add, reply, or resolve. */
   apply: (command: WorkCommentCommand, by: Attribution) => Promise<void>
 }
@@ -61,18 +56,11 @@ async function resolveTarget(targetId: string): Promise<(TargetThreads & { conte
   const work = await loadWork(ANY_ORGANIZATION, targetId)
   if (!work) return null
   const existing = await loadWorkAnnotations(ANY_ORGANIZATION, targetId)
-  // Only the snapshot of the document the work is linked to right now: a
-  // relinked work must not answer threads of the document it used to mirror.
-  const link = work.mirroredDoc
-  const snapshot = existing?.externalComments
-  const linked = link && snapshot && snapshot.provider === link.provider && snapshot.documentId === link.externalId && snapshot.externalKey === link.externalKey
   return {
     label: `work "${work.title}"`,
     isArtifact: work.type === 'artifact',
     content: work.content,
     comments: existing?.comments ?? [],
-    externalThreads: linked ? snapshot.threads.filter((thread) => !thread.deleted) : [],
-    externalLabel: link?.provider === 'confluence' ? 'Confluence' : 'Google Docs',
     // An agent moderates nothing: it adds, replies, and resolves, which every author may.
     apply: async (command, by) => {
       await applyWorkComment(ANY_ORGANIZATION, targetId, command, { by, canModerate: false, now: Date.now() })
@@ -110,8 +98,6 @@ async function resolvePlanTarget(targetId: string): Promise<(TargetThreads & { c
     isArtifact: false,
     content,
     comments: base.comments ?? [],
-    externalThreads: [],
-    externalLabel: '',
     apply: async (command, by) => {
       const { comments: _comments, ...metadata } = base
       await applyPlanComment(ANY_ORGANIZATION, sessionId, planToolUseId, command, { by, canModerate: false, now: Date.now() }, metadata)
@@ -248,7 +234,7 @@ const READ_PLAN_DESC =
 const COMMENT_DOCUMENT_DESC =
   "Leave anchored comment threads on a plan or a work, exactly where the user leaves theirs — they appear in the document's margin, attributed to you. Anchor each one by quoting the passage verbatim as it reads on screen; a quote that is not found, or found more than once, is refused rather than left floating. Use this to review a document instead of describing your notes in chat."
 const REPLY_COMMENT_DESC =
-  'Reply in an existing comment thread on a plan or a work. Use it to answer a thread the user opened rather than opening a new one beside it. The thread id may also be a Google Docs or Confluence thread shown by read_work: the reply then stays private in Solus, on a local thread linked to it, until the user publishes it as a reply in that thread.'
+  'Reply in an existing comment thread on a plan or a work. Use it to answer a thread the user opened rather than opening a new one beside it.'
 const RESOLVE_COMMENT_DESC =
   'Resolve a comment thread on a plan or a work, once you have actually acted on it. A resolved thread stops being served back by read_work / read_plan.'
 
@@ -429,32 +415,7 @@ async function replyComment(args: CommentToolArgs, deps: CommentToolDeps): Promi
     return { ok: true, text: `Replied in thread "${thread.selectedText}" on ${target.label}.` }
   }
 
-  // A provider thread. The answer never leaves Solus from here: it goes on the
-  // local thread linked to that provider thread — the one "Ask agent
-  // privately" opens, or a fresh one — and the user publishes it from the
-  // rail, where it posts as a reply in the same thread rather than as a new
-  // comment beside it.
-  const external = target.externalThreads.find((t) => t.id === commentId)
-  if (!external) return { ok: false, text: `No thread "${commentId}" on ${target.label}.` }
-  const where = external.quote ? `on "${external.quote}"` : 'on the document'
-  const outcome = `It stays private in Solus until the user publishes it from the comments rail, which posts it as a reply in that ${target.externalLabel} thread. Nothing was sent to ${target.externalLabel}.`
-  const linked = target.comments.find((c) => c.externalThreadId === commentId)
-  if (linked) {
-    await target.apply({ kind: 'reply', commentId: linked.id, reply }, author)
-    return { ok: true, text: `Replied privately to the ${target.externalLabel} thread ${where} on ${target.label}. ${outcome}` }
-  }
-  const created: Extract<WorkCommentCommand, { kind: 'add' }>['comment'] = {
-    id: randomUUID(),
-    externalThreadId: commentId,
-    selectedText: external.quote ?? '',
-    comment: text,
-  }
-  if (external.quote && target.content !== null) {
-    const anchor = anchorQuote(target.content, external.quote)
-    if (anchor.ok) created.textOffset = anchor.textOffset
-  }
-  await target.apply({ kind: 'add', comment: created }, author)
-  return { ok: true, text: `Replied privately to the ${target.externalLabel} thread ${where} on ${target.label}. ${outcome}` }
+  return { ok: false, text: `No thread "${commentId}" on ${target.label}.` }
 }
 
 async function resolveComment(args: CommentToolArgs, deps: CommentToolDeps): Promise<CommentToolResult> {

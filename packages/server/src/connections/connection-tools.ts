@@ -11,7 +11,6 @@ import type { Integration } from '@solus/contracts/integration-types'
 import { IntegrationSignIn } from '@solus/contracts/integrations/integration-sign-in'
 import { loadCredential as loadAtlassianCredential } from '../atlassian/token-store'
 import { githubCredentials } from '../providers/github/credentials'
-import { getAccessToken as getGoogleAccessToken, isGoogleOAuthConfigured } from '../google/oauth'
 import { ANY_ORGANIZATION } from '../admission/principal'
 import { integrationGateway } from '../integrations/integration-tools'
 import { currentPersonKey } from '../vault/acting-scope'
@@ -39,8 +38,6 @@ interface ConnectionState {
   /** What the user would recognize the account by — never a credential. */
   account?: string
   source?: 'stored'
-  /** Set when the build itself cannot connect this provider. */
-  unavailableReason?: string
 }
 
 async function atlassianState(): Promise<ConnectionState> {
@@ -60,33 +57,20 @@ async function githubState(): Promise<ConnectionState> {
   return state
 }
 
-async function googleState(): Promise<ConnectionState> {
-  // A build with no OAuth client cannot connect at all, which is a different
-  // answer from "not connected yet" — raising a card here would offer the user
-  // a button that provably cannot work.
-  if (!isGoogleOAuthConfigured()) {
-    return { connected: false, unavailableReason: 'This build ships no Google OAuth client.' }
-  }
-  return { connected: !!(await getGoogleAccessToken()), source: 'stored' }
-}
-
 const PROVIDER_STATE: Record<ConnectionProvider, () => Promise<ConnectionState>> = {
   github: githubState,
   atlassian: atlassianState,
-  google: googleState,
 }
 
 /**
- * Confluence and Jira are the same Atlassian grant, so both resolve to one
- * provider and differ only in the reason the card shows. An agent asked to "set
- * up Jira" must not answer with a word the user did not use.
+ * Jira resolves to the Atlassian provider and differs only in the reason the
+ * card shows. An agent asked to "set up Jira" must not answer with a word the
+ * user did not use.
  */
 const REASON_PROVIDER: Record<ConnectionReason, ConnectionProvider | null> = {
   'pull-requests': 'github',
   issues: 'github',
-  confluence: 'atlassian',
   jira: 'atlassian',
-  drive: 'google',
   unspecified: null,
 }
 
@@ -157,7 +141,7 @@ function resolveTarget(
 export const connectionStatusAgentTool: AgentTool = {
   name: 'connection_status',
   description:
-    'Check whether Solus can reach an external account — github, atlassian (Confluence and Jira share one Atlassian connection), or google — or whether the user is signed in to an integration (pass `integration`, the slug before `__` in its tool names). Returns connection metadata only, never a credential. When the account is not connected, this asks the user to connect it and they answer in the conversation; do not ask for a token or a password yourself. Pass `reason` to say what the connection is for: pull-requests, issues, confluence, jira, drive.',
+    'Check whether Solus can reach an external account — github or atlassian (for Jira) — or whether the user is signed in to an integration (pass `integration`, the slug before `__` in its tool names). Returns connection metadata only, never a credential. When the account is not connected, this asks the user to connect it and they answer in the conversation; do not ask for a token or a password yourself. Pass `reason` to say what the connection is for: pull-requests, issues, jira.',
   // Both optional, and either one is enough to identify the account: "set up
   // Jira" names a product, not a provider. Requiring both would reject the call
   // the description invites.
@@ -165,7 +149,7 @@ export const connectionStatusAgentTool: AgentTool = {
     provider: z.string().optional()
       .describe(`One of: ${CONNECTION_PROVIDERS.join(', ')}. Optional when reason names one.`),
     reason: z.string().optional()
-      .describe('What the connection is for: pull-requests, issues, confluence, jira, drive.'),
+      .describe('What the connection is for: pull-requests, issues, jira.'),
     integration: z.string().optional()
       .describe('An integration slug, the part before `__` in its tool names. When given, provider and reason are ignored.'),
   } as const,
@@ -179,7 +163,7 @@ export const connectionStatusAgentTool: AgentTool = {
     if (!target) {
       return {
         ok: false,
-        text: `Name the account to check: ${CONNECTION_PROVIDERS.join(', ')}. Confluence and Jira are both 'atlassian'.`,
+        text: `Name the account to check: ${CONNECTION_PROVIDERS.join(', ')}. Jira is 'atlassian'.`,
       }
     }
 
@@ -190,15 +174,6 @@ export const connectionStatusAgentTool: AgentTool = {
     })
     if (state.connected) {
       return { ok: true, text: JSON.stringify({ provider: target.provider, ...state }) }
-    }
-
-    // A build that cannot connect this provider gets no card: offering a button
-    // that provably fails is worse than saying so plainly.
-    if (state.unavailableReason) {
-      return {
-        ok: true,
-        text: JSON.stringify({ provider: target.provider, connected: false, askedUser: false, note: state.unavailableReason }),
-      }
     }
 
     // The turn is waiting on a person now, so the card goes up beside the

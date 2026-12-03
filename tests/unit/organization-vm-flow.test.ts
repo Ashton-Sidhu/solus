@@ -163,12 +163,6 @@ describe('an organization run on a VM, through the real Solus API', () => {
       // Content search answers where the works live, for the works Bob may open.
       expect((await operations.searchWorks(context, { q: 'rollout' })).items.map((hit) => hit.id)).toEqual([work.id])
       expect((await operations.searchWorks(context, { q: 'nothing-like-this' })).items).toEqual([])
-      // Retired routes answer consistently on the work's home API.
-      const retired = { status: 400, code: 'CAPABILITY_UNAVAILABLE' }
-      await expect(operations.importWork(context, { url: 'https://example.atlassian.net/wiki/spaces/ENG/pages/1/Plan', originSessionId: 'solus-flow' }, randomUUID())).rejects.toMatchObject(retired)
-      await expect(operations.publishWork(context, work.id, {})).rejects.toMatchObject(retired)
-      await expect(operations.pullWorkUpstream(context, work.id)).rejects.toMatchObject(retired)
-      expect((await operations.getWork(context, work.id)).content).toBe('# Notes about the rollout plan')
       // A task is GitHub's or Jira's: the API holds only what Solus attaches to it. The link is made in Bob's organization, with no copy of the task.
       const issueKey = 'github:I_flow'
       await operations.putLink(context, { from: { kind: 'issue', id: issueKey }, to: { kind: 'work', id: work.id }, originSessionId: 'solus-flow' })

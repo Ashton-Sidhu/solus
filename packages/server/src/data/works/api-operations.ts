@@ -1,11 +1,10 @@
 import { workspaceWorkQuerySchema, workspaceWorkSearchQuerySchema, workspaceCreateWorkSchema, workspaceRequestWorkReviewSchema, workspaceUpdateWorkSchema } from '@solus/contracts/solus-api'
-import { WORK_DOCUMENT_SYNC_RETIRED } from '@solus/contracts/docs'
 import { searchWorks } from './work-search'
 import { linkWorkToSessionTasks } from './work-tasks'
 import { sql } from 'drizzle-orm'
 import { workPreview } from '@solus/contracts/work-preview'
 import type { Work as WorkRecord, WorkMeta } from '@solus/contracts/types'
-import type { WorkspaceCreateWork, WorkspaceImportWork, WorkspacePublishWork, WorkspaceRequestWorkReview, WorkspaceWorkReview, WorkspaceWorkUpstream, WorkspaceUpdateWork, WorkspaceWork, WorkspaceWorkSummary, WorkspaceWorkPage, WorkspaceWorkQuery, WorkspaceWorkSearchQuery, WorkspaceWorkSearchResult } from '@solus/contracts/solus-api'
+import type { WorkspaceCreateWork, WorkspaceRequestWorkReview, WorkspaceWorkReview, WorkspaceUpdateWork, WorkspaceWork, WorkspaceWorkSummary, WorkspaceWorkPage, WorkspaceWorkQuery, WorkspaceWorkSearchQuery, WorkspaceWorkSearchResult } from '@solus/contracts/solus-api'
 import { requestAttribution, workspaceAuthorityKey, type WorkspaceRequestContext } from '../../admission/workspace-credentials'
 import { SolusApiError } from '../../admission/workspace-error'
 import { getDatabase } from '../../db/database'
@@ -61,7 +60,7 @@ export class WorkApiOperations {
         createdAt: work.createdAt, updatedAt: work.updatedAt, title: work.title, type: work.type,
         preview: work.preview, sessionIds: work.sessionIds ?? (work.sessionId ? [work.sessionId] : []),
         projectId: projects.get(work.organizationId)?.get(work.cwd) ?? null, pinned: work.pinned ?? false,
-        editable: true, cwd: work.cwd, agentProvider: work.agentProvider, mirroredDoc: work.mirroredDoc,
+        editable: true, cwd: work.cwd, agentProvider: work.agentProvider,
         share: owned.share,
       }
     })
@@ -149,21 +148,6 @@ export class WorkApiOperations {
     const session = await getSessionRecord(apiScope(context), originSessionId)
     if (!session && !context.actingAgent) throw new SolusApiError(404, 'NOT_FOUND', 'Parent session not found.')
     return session
-  }
-
-  async import(context: WorkspaceRequestContext, _input: WorkspaceImportWork, _key: string): Promise<WorkspaceWork> {
-    requireScope(context, 'works:write')
-    throw new SolusApiError(400, 'CAPABILITY_UNAVAILABLE', WORK_DOCUMENT_SYNC_RETIRED)
-  }
-
-  async publish(context: WorkspaceRequestContext, _workId: string, _input: WorkspacePublishWork): Promise<WorkspaceWorkUpstream> {
-    requireScope(context, 'works:write')
-    throw new SolusApiError(400, 'CAPABILITY_UNAVAILABLE', WORK_DOCUMENT_SYNC_RETIRED)
-  }
-
-  async pullUpstream(context: WorkspaceRequestContext, _workId: string): Promise<WorkspaceWorkUpstream> {
-    requireScope(context, 'works:write')
-    throw new SolusApiError(400, 'CAPABILITY_UNAVAILABLE', WORK_DOCUMENT_SYNC_RETIRED)
   }
 
   /** Asks members to review the body at the version the caller read. The API

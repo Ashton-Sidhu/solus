@@ -51,7 +51,6 @@
   "packages/workspace-ui/src/components/tasks/TasksPage.svelte",
   "packages/workspace-ui/src/components/ui/DateTimePicker.svelte",
   "packages/workspace-ui/src/components/ui/textarea/textarea.svelte",
-  "packages/workspace-ui/src/components/work/WorkPublishMenu.svelte",
   "packages/workspace-ui/src/components/workspace/WorkspacePage.svelte",
   "packages/workspace-ui/src/lib/page-chrome.ts"
 ]

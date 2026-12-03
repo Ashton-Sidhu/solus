@@ -6,14 +6,12 @@ import type { ReplyHtmlLayout, WireSessionLoadMessage } from './session-history'
 import type { SecretOutcomeRecord } from './secret-request'
 import type { AddMachineAsk, HostProvidersAsk } from './add-machine'
 import type { CloudMachineAsk } from './cloud-machine-card'
-import type { WorkExternalComments } from './work-comments'
 import rawModelProfiles from './model-profiles.json'
 import type { GitIdentity, GitState } from './git-types'
 import type { IssueSnapshot } from './task-types'
 import type { PrReviewTarget, PullRequest } from './providers'
 import type { BrowserRecordingRef, BrowserSnapshotRef } from './browser-types'
 import type { DeviceRunProfile } from './device-types'
-import type { WorkExternalLink } from './docs'
 import type { Attribution, User } from './user'
 import type { Activity } from './activity'
 import type { ResourceRole, ShareSummary } from './sharing'
@@ -1465,10 +1463,6 @@ export interface CommentReadMark {
 }
 
 export interface PlanComment {
-  /** A private discussion about a Google thread; never an outbound message. */
-  externalThreadId?: string
-  /** Legacy private Google discussion reference. */
-  googleThreadId?: string
   id: string
   /** The anchor's display text: the quoted selection (docs/plans), or the pin's label (artifacts). */
   selectedText: string
@@ -1758,9 +1752,6 @@ export interface WorkMeta {
   cwd: string
   /** Pinned works sort to the top of the gallery. */
   pinned?: boolean
-  /** The upstream doc this work mirrors, when the user has published or
-   *  imported it. Absent for the great majority of works, which are local only. */
-  mirroredDoc?: WorkExternalLink
   /** The reader's resource role (docs/plans/access-model.md §2.7), set on every read a host answers for a person; absent in a host's own store. */
   role?: ResourceRole
 }
@@ -1794,10 +1785,10 @@ export interface Work extends WorkMeta {
 
 /** Why a checkpoint was captured. `baseline` is the first body a work had in
  *  history; `checkpoint` is a body captured before another write displaced it
- *  (and every revision stored before reasons existed); `agent`, `upstream`, and
- *  `restore` are the bodies those writes produced; `review` is a body a
+ *  (and every revision stored before reasons existed); `agent` and `restore`
+ *  are the bodies those writes produced; `review` is a body a
  *  reviewer pinned. */
-export type WorkRevisionReason = 'baseline' | 'checkpoint' | 'agent' | 'upstream' | 'review' | 'restore'
+export type WorkRevisionReason = 'baseline' | 'checkpoint' | 'agent' | 'review' | 'restore'
 
 /** One immutable checkpoint of a work body. `revisionId` is scoped to the
  *  work. It stores the body exactly as it was when captured, with that body's
@@ -1885,8 +1876,6 @@ export interface Plan {
   comments: PlanComment[]
   bookmarked: boolean
   bookmarkedAt?: number
-  /** The provider document this plan revision mirrors. */
-  mirroredDoc?: WorkExternalLink
 }
 
 export interface PlanReference {
@@ -1916,8 +1905,6 @@ export interface PlanAnnotations {
   comments: PlanComment[]
   bookmarked: boolean
   bookmarkedAt?: number
-  /** The provider document this plan revision mirrors. */
-  mirroredDoc?: WorkExternalLink
   /** Epoch ms on the host's clock of the newest change to the plan's metadata
    *  or threads. A client that saves the plan whole sends back the value it
    *  loaded: the host reconciles the threads against that state, so a copy
@@ -1935,8 +1922,6 @@ export interface AnnotationsChanged {
 
 /** Selection comments on a work (document), stored in a per-work sidecar. */
 export interface WorkAnnotations {
-  /** Host-owned shared discussion snapshot. Private comment saves cannot change it. */
-  externalComments?: WorkExternalComments
   version: 1
   workId: string
   comments: PlanComment[]

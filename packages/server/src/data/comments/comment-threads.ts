@@ -66,8 +66,6 @@ const threadReviewSchema = z.object({
   selectedText: z.string().optional(),
   textOffset: z.number().optional(),
   pin: pinSchema.optional(),
-  externalThreadId: z.string().optional(),
-  googleThreadId: z.string().optional(),
   resolvedAt: z.number().optional(),
   resolvedBy: attributionSchema.optional(),
   replies: z.array(replySchema).optional(),
@@ -292,8 +290,6 @@ export function reviewOf(comment: PlanComment): ThreadReview {
   const review: ThreadReview = { selectedText: comment.selectedText }
   if (comment.textOffset !== undefined) review.textOffset = comment.textOffset
   if (comment.pin !== undefined) review.pin = comment.pin
-  if (comment.externalThreadId !== undefined) review.externalThreadId = comment.externalThreadId
-  if (comment.googleThreadId !== undefined) review.googleThreadId = comment.googleThreadId
   if (comment.resolvedAt !== undefined) review.resolvedAt = comment.resolvedAt
   if (comment.resolvedBy !== undefined) review.resolvedBy = comment.resolvedBy
   if (comment.replies !== undefined) review.replies = comment.replies
@@ -308,8 +304,6 @@ export function commentOfThread(thread: ThreadRecord): PlanComment {
   const comment: PlanComment = { id: thread.threadId, selectedText: review.selectedText ?? '', comment: thread.body }
   if (review.textOffset !== undefined) comment.textOffset = review.textOffset
   if (review.pin !== undefined) comment.pin = review.pin
-  if (review.externalThreadId !== undefined) comment.externalThreadId = review.externalThreadId
-  if (review.googleThreadId !== undefined) comment.googleThreadId = review.googleThreadId
   if (thread.author.kind !== 'external') comment.author = thread.author
   comment.createdAt = thread.createdAt
   if (review.resolvedAt !== undefined) comment.resolvedAt = review.resolvedAt

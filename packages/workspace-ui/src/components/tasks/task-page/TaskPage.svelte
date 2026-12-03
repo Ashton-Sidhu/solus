@@ -32,7 +32,6 @@
   import {
     isTaskRailFolded,
     taskFieldLocks,
-    linkedWorkProvider,
   } from "./lib/task-page";
   import { taskMoveGroups } from "./lib/task-move";
   import { createTaskPageCommands, toastTaskError } from "./lib/task-page-commands";
@@ -564,8 +563,6 @@
             onOpen={commands.openLink}
             onUnlink={commands.removeLink}
             onAdd={openPicker}
-            upstreamProvider={(link) =>
-              linkedWorkProvider(link, (workId) => session.worksStore.get(workId))}
             artifactHtml={(link) => session.worksStore.savedWork(link.targetKey)?.content || null}
             onExpandArtifact={(link) =>
               void session.worksStore.ensureContent(link.targetKey, "task-artifact-preview")}

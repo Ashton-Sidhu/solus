@@ -11,7 +11,6 @@ import type {
   IssueSessionLink,
 } from '@solus/contracts/task-types'
 import type { IssueStatusCategory } from '@solus/contracts/task-sources'
-import type { DocProviderId } from '@solus/contracts/docs'
 import type { HostOperatingSystem, Work } from '@solus/contracts/types'
 import type { Activity } from '@solus/contracts/activity'
 import type { TaskProviderEvent } from '@solus/contracts/task-data'
@@ -259,14 +258,6 @@ const LINK_KIND_ORDER: IssueLinkKind[] = ['work', 'plan', 'automation']
 
 export function linkedTableLinks(links: IssueLink[]): IssueLink[] {
   return links.filter((link) => link.kind !== 'pr')
-}
-
-/** The provider mark shown beside a linked work after its metadata is loaded. */
-export function linkedWorkProvider(
-  link: IssueLink,
-  workFor: (workId: string) => Pick<Work, 'mirroredDoc'> | undefined,
-): DocProviderId | null {
-  return link.kind === 'work' ? workFor(link.targetKey)?.mirroredDoc?.provider ?? null : null
 }
 
 export interface LinkRow {

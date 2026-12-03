@@ -56,7 +56,7 @@ describe('the registry', () => {
     })
     const forms: Integration = { ...GITHUB_MCP, id: 'int-forms', url: 'solus:google-forms', auth: { kind: 'oauth', discover: 'https://accounts.google.com/.well-known/openid-configuration', registration: 'client-required', firstParty: 'google' } }
     await oauth.revoke(forms, { accessToken: 'a', tokenType: 'Bearer', refreshToken: 'r', clientId: 'solus-google' })
-    // WHY: Google ends every grant a person gave one app at once — their other Google integrations and Solus's Google connection with it.
+    // WHY: Google ends every grant a person gave one app at once — their other Google integrations with it.
     expect(calls).toEqual([])
   })
 
@@ -75,7 +75,7 @@ describe('Solus for Google Workspace', () => {
     expect(workspace.serves('https://mcp.example.com/mcp')).toBe(false)
     expect(workspace.signsInThroughAccount).toBe(true)
     const { firstPartyOAuthClient } = await import('@solus/server/integrations/first-party')
-    // WHY: kept apart from the Google connection's app, so disconnecting Gmail can revoke its grant without ending that connection.
+    // WHY: kept apart from Solus's Google app, so disconnecting Gmail can revoke its grant without ending the other Google integrations.
     expect(firstPartyOAuthClient('google-workspace')).toMatchObject({ clientId: 'solus-workspace', clientSecret: 'workspace-desktop-secret' })
     expect(firstPartyOAuthClient('google-workspace')?.clientId).not.toBe(firstPartyOAuthClient('google')?.clientId)
   })

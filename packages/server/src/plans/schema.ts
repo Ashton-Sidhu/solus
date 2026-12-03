@@ -1,4 +1,4 @@
-import { bigint, defineTable, integer, json, text } from '../db/schema/define-table'
+import { bigint, defineTable, integer, text } from '../db/schema/define-table'
 
 /**
  * The plans domain's tables, declared once for both engines
@@ -23,7 +23,6 @@ export const planAnnotations = defineTable('plan_annotations', {
   project_path: text(),
   cwd: text(),
   updated_at: bigint(),
-  mirrored_doc: json(),
   organization_id: ORGANIZATION,
   /** The position the plan's next comment thread takes (`comment_threads.position`), advanced in the inserting transaction. */
   comment_position: integer({ notNull: true, default: 0 }),

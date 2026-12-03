@@ -30,7 +30,6 @@
   import { mcpStore } from "../../contexts/mcp";
   import { IntegrationLabels } from "../settings/lib/integration-labels";
   import StepRail from "../steps/StepRail.svelte";
-  import MarkdownAlert from "../ui/MarkdownAlert.svelte";
   import { connectRequestCopy, customServerSteps } from "./lib/connect-card-copy";
   import { connectsInOneLine } from "./lib/connect-card-layout";
   import { connectRequestStatus } from "./lib/connect-request-status";
@@ -71,7 +70,7 @@
   const addSteps = $derived(
     request.kind === "custom-server" ? customServerSteps(undefined) : request.kind === "integration" && request.addedUrl ? customServerSteps(request.addedUrl) : null,
   );
-  const hasBody = $derived(!connected && (!!addSteps || ((!isOneLine || !!copy.note) && !accountConnectionsUrl)));
+  const hasBody = $derived(!connected && (!!addSteps || (!isOneLine && !accountConnectionsUrl)));
 
   // The one-line row mounts no connect form, so it reads the host itself.
   $effect(() => {
@@ -173,13 +172,6 @@
         <AtlassianConnectForm {serverId} />
       {:else if request.kind === "account" && request.provider === "github"}
         <GitHubConnectForm {serverId} />
-      {:else if request.kind === "account" && request.provider === "google"}
-        <p class="m-0 text-muted-foreground">Connect this account in Settings, then continue.</p>
-      {/if}
-      {#if copy.note}
-        {@const note = copy.note}
-        {#snippet noteText()}<p class="m-0 text-pretty">{note}</p>{/snippet}
-        <MarkdownAlert alertType="note" content={noteText} />
       {/if}
     </div>
   {/if}

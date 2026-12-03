@@ -8,8 +8,7 @@ import { atlassianApiTokenAuthorization, atlassianApiTokenBaseUrl } from '@solus
 const log = createLogger('main', 'atlassian-api')
 
 /**
- * The one way anything in Solus reaches Atlassian — Jira issues and Confluence
- * pages alike, because they are one site behind one grant.
+ * The one way anything in Solus reaches Atlassian's Jira issues.
  *
  * An OAuth grant is spent against `api.atlassian.com/ex/<product>/<cloudId>`
  * rather than the site hostname, which is why `cloudId` is the persisted site
@@ -254,22 +253,8 @@ const jiraErrorPayloadSchema = z.object({
 })
 
 /**
- * Confluence uses the same key for a different shape — an array of problems,
- * each with its own title. Reading only Jira's dialect turned Confluence's
- * `Unauthorized; scope does not match` (the exact sentence that diagnoses a
- * classic scope on a v2 endpoint) into a bare status code.
- */
-const confluenceErrorPayloadSchema = z.object({
-  errors: z.array(z.object({
-    title: z.string().optional(),
-    detail: z.string().nullish(),
-  })),
-})
-
-/**
- * The v1 REST API answers in a third dialect — a flat `statusCode`/`message`
- * pair. Attachment upload has no v2 endpoint, so this is the only voice it
- * has, and reading only the other two turned its refusals into a bare status
+ * Some endpoints answer in another dialect — a flat `statusCode`/`message`
+ * pair. Reading only Jira's dialect turned its refusals into a bare status
  * code with the reason discarded.
  */
 const classicErrorPayloadSchema = z.object({
@@ -286,15 +271,6 @@ async function describeFailure(response: Response, request: AtlassianRequest): P
   const fallback = `Atlassian refused ${request.method ?? 'GET'} ${request.path} (HTTP ${response.status}).`
   const payload = await response.json().catch(() => null)
   if (payload === null) return fallback
-
-  const confluence = confluenceErrorPayloadSchema.safeParse(payload)
-  if (confluence.success) {
-    const messages = confluence.data.errors.flatMap((error) => {
-      const text = [error.title, error.detail].filter(Boolean).join(' — ')
-      return text ? [text] : []
-    })
-    if (messages.length) return messages.join('; ')
-  }
 
   const classic = classicErrorPayloadSchema.safeParse(payload)
   if (classic.success) return classic.data.message

@@ -50,10 +50,10 @@ describe('the account status in Settings', () => {
     void store.load()
     // Until the account answers, the row says it is reading, not "Not connected".
     expect(accountConnectionText(store.providerStatus('github'))).toBe('Reading your Solus account…')
-    await cloud.answer({ kind: 'ok', connections: [github('connected', 'ada'), { ...github('needs-sign-in', null), ref: { kind: 'provider', provider: 'google' } }] })
+    await cloud.answer({ kind: 'ok', connections: [github('connected', 'ada'), { ...github('needs-sign-in', null), ref: { kind: 'provider', provider: 'atlassian' } }] })
     expect(accountConnectionText(store.providerStatus('github'))).toBe('Connected in your Solus account as ada')
-    expect(accountConnectionText(store.providerStatus('google'))).toBe('Needs sign-in on your Solus account')
-    expect(accountConnectionText(store.providerStatus('atlassian'))).toBe('Not connected')
+    expect(accountConnectionText(store.providerStatus('atlassian'))).toBe('Needs sign-in on your Solus account')
+    expect(accountConnectionText(store.providerStatus('linear'))).toBe('Not connected')
   })
 
   test('a read again keeps the last answer, and an older answer does not land over a newer one', async () => {

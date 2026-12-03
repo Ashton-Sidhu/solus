@@ -206,7 +206,6 @@ export const RESOURCE_LOCATORS = {
   workLiveClose: workFieldAt(0),
   loadWorkAnnotations: workIdAt(0),
   markWorkCommentRead: workIdAt(0),
-  readWorkExternalComments: workIdAt(0),
   shareGet: sharedResourceAt(0),
   // Works — commenting and reviewing (a commenter may; a viewer only reads)
   applyWorkComment: workIdAt(0),
@@ -221,12 +220,6 @@ export const RESOURCE_LOCATORS = {
   linkWorkSession: workIdAt(0),
   duplicateWork: workIdAt(0),
   worksExport: workFieldAt(0),
-  refreshWorkExternalComments: workIdAt(0),
-  sendWorkExternalComment: workIdAt(0),
-  publishWork: workIdAt(0),
-  pullWorkUpstream: workIdAt(0),
-  refreshWorkUpstream: workIdAt(0),
-  unlinkWorkUpstream: workIdAt(0),
   shareSet: sharedResourceAt(0),
   shareSetLink: sharedResourceAt(0),
   // Owner only. A host admin may also transfer what a departed member owned, which

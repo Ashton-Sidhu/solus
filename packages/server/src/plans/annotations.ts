@@ -7,7 +7,6 @@ import { scopeAdmits, type RecordScope } from '../admission/principal'
 import { scopeClause } from '../data/scope'
 import { organizationOfSession } from '../data/sessions/session-records'
 import { z } from 'zod'
-import { workExternalLinkSchema } from '../docs/schema'
 import { planAnnotations } from './schema'
 import { commentThreads } from '../data/comments/schema'
 import {
@@ -39,7 +38,6 @@ const annotationRowSchema = z.object({
   bookmarked_at: z.number().nullable(),
   project_path: z.string(),
   cwd: z.string(),
-  mirrored_doc: z.string().nullable(),
   updated_at: z.number(),
   organization_id: z.string(),
 })
@@ -48,7 +46,7 @@ type AnnotationRow = z.infer<typeof annotationRowSchema>
 
 const ANNOTATION_COLUMNS = sql`
   session_id, plan_tool_use_id, status, title,
-  bookmarked_at, project_path, cwd, mirrored_doc, updated_at, organization_id
+  bookmarked_at, project_path, cwd, updated_at, organization_id
 `
 
 function threadsOf(organizationId: string, sessionId: string, planToolUseId: string): ThreadSubject {
@@ -69,7 +67,6 @@ function summaryFromRow(row: AnnotationRow, commentCount: number): PlanAnnotatio
     updatedAt: row.updated_at,
   }
   if (row.bookmarked_at !== null) summary.bookmarkedAt = row.bookmarked_at
-  if (row.mirrored_doc) summary.mirroredDoc = workExternalLinkSchema.parse(JSON.parse(row.mirrored_doc))
   return summary
 }
 
@@ -103,11 +100,11 @@ async function writeMetadata(db: Db, organizationId: string, ann: PlanAnnotation
   await db.run(sql`
     INSERT INTO ${planAnnotations} (
       session_id, plan_tool_use_id, status, title,
-      bookmarked_at, project_path, cwd, mirrored_doc, updated_at, organization_id
+      bookmarked_at, project_path, cwd, updated_at, organization_id
     ) VALUES (
       ${ann.sessionId}, ${ann.planToolUseId}, ${ann.status}, ${ann.title},
       ${ann.bookmarked ? ann.bookmarkedAt ?? ann.updatedAt : null}, ${ann.projectPath}, ${ann.cwd},
-      ${ann.mirroredDoc ? JSON.stringify(ann.mirroredDoc) : null}, ${ann.updatedAt}, ${organizationId}
+      ${ann.updatedAt}, ${organizationId}
     )
     ON CONFLICT(session_id, plan_tool_use_id) DO UPDATE SET
       status = excluded.status,
@@ -115,7 +112,6 @@ async function writeMetadata(db: Db, organizationId: string, ann: PlanAnnotation
       bookmarked_at = excluded.bookmarked_at,
       project_path = excluded.project_path,
       cwd = excluded.cwd,
-      mirrored_doc = excluded.mirrored_doc,
       updated_at = excluded.updated_at,
       organization_id = excluded.organization_id
   `)
@@ -208,7 +204,6 @@ export async function toggleBookmarkAnnotations(
       updatedAt: Date.now(),
     }
     if (bookmarked) merged.bookmarkedAt = Date.now()
-    if (existing?.mirroredDoc) merged.mirroredDoc = existing.mirroredDoc
     await writeMetadata(db, organizationId, merged)
     return { ...merged, comments: await readComments(db, threadsOf(organizationId, sessionId, planToolUseId)) }
   })

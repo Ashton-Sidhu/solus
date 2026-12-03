@@ -18,7 +18,7 @@
   const description = $derived(
     isConnected
       ? `${atlassianStore.siteName(serverId)} · ${atlassianStore.productSummary(serverId)}${atlassianStore.connectedWithApiToken(serverId) ? " · API token" : ""}`
-      : "Read and write Jira issues and publish plans to Confluence.",
+      : "Read and write Jira issues.",
   );
 
   // A browser sign-in in flight holds a loopback port on the host, so closing
@@ -59,7 +59,7 @@
 <IntegrationDialog
   bind:isOpen={isDialogOpen}
   title="Connect Atlassian"
-  description="Connect your Atlassian site to use Jira tasks and publish plans to Confluence."
+  description="Connect your Atlassian site to use Jira tasks."
   logo={PROVIDER_LOGOS.atlassian}
   onClose={dialogClosed}
   testId="atlassian-connect-dialog"
