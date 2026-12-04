@@ -74,6 +74,23 @@ test('restart preserves order, attachments and uncertain receipts, and holds all
   expect(saved).not.toContain('"resolve"')
 })
 
+test('the queued editor context survives restart and is replaced with the edited revision', () => {
+  const { store } = storage()
+  const queue = new SessionRequestQueue(store)
+  const first = entry('first')
+  const composer = { text: 'edit this', contextJson: '{"version":1,"records":[]}' }
+  first.run.options.queueComposer = composer
+  queue.enqueue(first)
+  const restored = new SessionRequestQueue(store)
+  const queued = restored.get('session')![0]!
+  expect(queued.run.options.queueComposer).toEqual(composer)
+  const next = { ...composer, text: 'updated chip order' }
+  restored.edit(queued, { kind: 'edit', queueId: 'first', revision: 0, text: 'first', composer: next })
+  expect(new SessionRequestQueue(store).get('session')?.[0]?.run.options.queueComposer).toEqual(next)
+  restored.edit(queued, { kind: 'edit', queueId: 'first', revision: 1, text: 'first', composer: null })
+  expect(new SessionRequestQueue(store).get('session')?.[0]?.run.options.queueComposer).toBeUndefined()
+})
+
 test('settlement removes a receipt; a failed entry blocks following work', () => {
   const { store } = storage()
   const queue = new SessionRequestQueue(store)

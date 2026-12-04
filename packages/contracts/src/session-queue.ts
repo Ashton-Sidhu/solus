@@ -9,6 +9,14 @@ export interface QueueAttachment extends Pick<Attachment, 'id' | 'type' | 'name'
   context?: string
 }
 
+/** Editor text and the mobile composer's versioned context. The host treats
+ * the serialized context as display data; prompt and file operations use their own fields. */
+export const queuedComposerSchema = z.object({
+  text: z.string().max(1_000_000),
+  contextJson: z.string().max(16_000_128),
+})
+export type QueuedComposer = z.infer<typeof queuedComposerSchema>
+
 export interface QueueEntryDetails {
   provider?: AgentId
   modelConfig?: ModelConfig
@@ -16,6 +24,7 @@ export interface QueueEntryDetails {
   held?: boolean
   error?: string
   attachments?: QueueAttachment[]
+  composer?: QueuedComposer
 }
 
 export interface QueuedModelSelection {
@@ -24,7 +33,7 @@ export interface QueuedModelSelection {
 }
 
 export type SessionQueueMutation =
-  | { kind: 'edit'; queueId: string; revision: number; text: string; selection?: QueuedModelSelection; attachmentContext?: string; attachments?: QueueAttachment[]; images?: PromptOptions['imageAttachments']; imageRefs?: PromptOptions['imageAttachmentRefs'] }
+  | { kind: 'edit'; queueId: string; revision: number; text: string; selection?: QueuedModelSelection; attachmentContext?: string; composer?: QueuedComposer | null; attachments?: QueueAttachment[]; images?: PromptOptions['imageAttachments']; imageRefs?: PromptOptions['imageAttachmentRefs'] }
   | { kind: 'remove' | 'steer'; queueId: string; revision: number }
   | { kind: 'move'; queueId: string; revision: number; beforeQueueId: string | null }
   | { kind: 'resume' }
@@ -46,6 +55,7 @@ export const sessionQueueMutationSchema: z.ZodType<SessionQueueMutation> = z.dis
   z.object({ kind: z.literal('edit'), ...revision, text: z.string().min(1), attachmentContext: z.string().optional(),
     selection: z.object({ provider: agentIdSchema, modelConfig: modelConfigSchema }).optional(),
     attachments: z.array(queueAttachmentSchema).optional(),
+    composer: queuedComposerSchema.nullish(),
     images: z.array(z.object({ mimeType: z.string(), dataUrl: z.string() })).optional(),
     imageRefs: z.array(z.object({ mimeType: z.string(), hostPath: z.string(), name: z.string().optional() })).optional(),
   }),

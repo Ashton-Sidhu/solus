@@ -29,6 +29,23 @@ export interface QueuedRequest {
   hasEditedModel?: boolean
 }
 
+function editedPromptOptions(
+  previous: PromptOptions,
+  edit: Extract<SessionQueueMutation, { kind: 'edit' }>,
+  prompt: string,
+  isSameText: boolean,
+): PromptOptions {
+  const options = { ...previous, prompt, displayPrompt: edit.text }
+  if (edit.attachmentContext !== undefined) options.queueAttachmentContext = edit.attachmentContext
+  if (edit.attachments !== undefined) options.queueAttachments = edit.attachments
+  if (edit.composer !== undefined || !isSameText || edit.attachments !== undefined) {
+    options.queueComposer = edit.composer ?? undefined
+  }
+  if (edit.images !== undefined) options.imageAttachments = edit.images
+  if (edit.imageRefs !== undefined) options.imageAttachmentRefs = edit.imageRefs
+  return options
+}
+
 /** Owns ordered entries. The run ledger keeps their crash receipts; live
  * promises and tools stay in this process. A change is written first, and
  * memory is restored when the write fails. Restored work is held until its
@@ -108,11 +125,7 @@ export class SessionRequestQueue {
     const previousExchangeIds = entry.run.exchangeIds
     const previousText = entry.prompt
     const previousRevision = entry.revision
-    entry.run.options = { ...options, prompt, displayPrompt: mutation.text }
-    if (mutation.attachmentContext !== undefined) entry.run.options.queueAttachmentContext = mutation.attachmentContext
-    if (mutation.attachments !== undefined) entry.run.options.queueAttachments = mutation.attachments
-    if (mutation.images !== undefined) entry.run.options.imageAttachments = mutation.images
-    if (mutation.imageRefs !== undefined) entry.run.options.imageAttachmentRefs = mutation.imageRefs
+    entry.run.options = editedPromptOptions(options, mutation, prompt, isSameText)
     entry.prompt = mutation.text
     entry.revision = (entry.revision ?? 0) + 1
     if (reports?.reportExchangeIds) entry.run.reportExchangeIds = reports.reportExchangeIds

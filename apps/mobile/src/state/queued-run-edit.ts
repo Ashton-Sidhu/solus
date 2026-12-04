@@ -4,7 +4,6 @@ import type {
   MessageId,
   OrchestrationMessageContext,
   RunId,
-  UploadChatAttachment,
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { msg } from "gt-react-native";
@@ -22,7 +21,7 @@ import {
 } from "@t3tools/client-runtime/queued-run-edit";
 
 import { m } from "../i18n/messages";
-import { uploadedComposerContext } from "../lib/composerContext";
+import { referencedComposerContext, uploadedComposerContext } from "../lib/composerContext";
 import { appAtomRegistry } from "./atom-registry";
 import { abortComposerDraftOperations } from "./composerDraftOperations";
 import { queuedEditDraftKey } from "./queued-edit-draft-key";
@@ -31,6 +30,7 @@ import {
   clearComposerDraft,
   getComposerDraftSnapshot,
   mergeComposerDraftContent,
+  removeComposerDraftAttachment,
   setComposerDraftContext,
   setComposerDraftText,
 } from "./use-composer-drafts";
@@ -166,6 +166,9 @@ export function selectQueuedRunModel(
 }
 
 export function removeQueuedRunEditAttachment(threadKey: string, attachmentId: string): void {
+  const edit = getQueuedRunEdit(threadKey);
+  if (edit === null) return;
+  removeComposerDraftAttachment(queuedEditDraftKey(threadKey, edit.runId), attachmentId);
   queuedRunEdits.update(threadKey, (edit) => ({
     ...edit,
     removedExistingAttachment: true,
@@ -191,17 +194,48 @@ export function endQueuedRunEdit(
  */
 export const startQueuedRunEditSave = queuedRunEdits.startSave;
 
+const attachmentIdsInContext = (context: OrchestrationMessageContext | undefined) =>
+  new Set(
+    context?.records.flatMap((record) => ("attachmentId" in record ? [record.attachmentId] : [])),
+  );
+
+// The composer reads the kept list on every keystroke; the edit's own text never changes.
+const startedChipIds = new WeakMap<QueuedRunEdit, ReadonlySet<string>>();
+
+/**
+ * A server file that had a chip in the original text is dropped while the draft's context holds
+ * no record for it, as a draft drops its own files, and kept again once such a record is back.
+ * Images outlive their chips, as in a draft and on web.
+ */
+export function keptQueuedEditAttachments(
+  edit: QueuedRunEdit,
+  draftContext: OrchestrationMessageContext | undefined,
+): ReadonlyArray<ChatAttachment> {
+  let started = startedChipIds.get(edit);
+  if (started === undefined) {
+    started = attachmentIdsInContext(referencedComposerContext(edit.originalText, edit.context));
+    startedChipIds.set(edit, started);
+  }
+  const live = attachmentIdsInContext(draftContext);
+  const kept = edit.existingAttachments.filter(
+    (attachment) =>
+      attachment.type !== "file" || !started.has(attachment.id) || live.has(attachment.id),
+  );
+  // Keep the array identity while nothing is dropped so the strip sees no change.
+  return kept.length === edit.existingAttachments.length ? edit.existingAttachments : kept;
+}
+
 /** Attachments replace wholesale; resend kept server attachments with uploads in composer order. */
-export function resolveQueuedEditPayload(input: {
+export function resolveQueuedEditPayload<Uploaded extends { readonly id?: string }>(input: {
   readonly edit: QueuedRunEdit;
   readonly draftContext: OrchestrationMessageContext | undefined;
   readonly draftAttachments: ReadonlyArray<{ readonly id: string }>;
-  readonly uploaded: ReadonlyArray<ChatAttachment | UploadChatAttachment>;
+  readonly uploaded: ReadonlyArray<Uploaded>;
 }): {
-  readonly attachments: ReadonlyArray<ChatAttachment | UploadChatAttachment>;
+  readonly attachments: ReadonlyArray<ChatAttachment | Uploaded>;
   readonly context: OrchestrationMessageContext | undefined;
 } {
-  const attachments = [...input.edit.existingAttachments, ...input.uploaded];
+  const attachments = [...keptQueuedEditAttachments(input.edit, input.draftContext), ...input.uploaded];
   const rebound = uploadedComposerContext(
     input.draftContext,
     input.draftAttachments,

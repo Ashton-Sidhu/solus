@@ -1,19 +1,21 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import { EnvironmentId, MessageId, RunId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
-import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@t3tools/shared/composerContextReferences";
+import { ComposerContextId, EnvironmentId, MessageId, RunId, RuntimeRequestId, ThreadId, type FileContextRecord } from "@t3tools/contracts";
+import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT, formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 import type { PendingPermission } from "@solus-mobile/features/conversation/lib/pending-requests";
 import type { ConversationStore } from "@solus-mobile/features/conversation/conversation-store";
 import type { QueuedPromptSnapshot } from "@solus/contracts/types";
 import type { QueuedRunEdit } from "../state/queued-run-edit";
 import { hostApprovalCard, hostApprovalResponder, sendHostApprovalFeedback } from "./approval-requests";
 import { hostComposerDelivery } from "./composer-delivery";
+import { queuedComposer, queuedComposerContext } from "./queued-composer";
 import { beginHostQueuedRunEdit, hostQueuedEditMutation, hostQueueMessage } from "./queue-messages";
 
 const queue = vi.hoisted(() => ({
   begin: vi.fn(),
   current: null as QueuedRunEdit | null,
 }));
-vi.mock("../state/queued-run-edit", () => ({
+vi.mock("../state/queued-run-edit", async importOriginal => ({
+  ...await importOriginal<typeof import("../state/queued-run-edit")>(),
   beginQueuedRunEdit: queue.begin,
   getQueuedRunEdit: () => queue.current,
 }));
@@ -93,7 +95,7 @@ describe("host queue edits", () => {
   });
 
   it("keeps the opened revision and saves attachment-only edits using T3's prompt", () => {
-    const mutation = hostQueuedEditMutation(edit, { ...queuedPrompt, revision: 8 }, " ", [
+    const mutation = hostQueuedEditMutation(edit, { ...queuedPrompt, revision: 8 }, { text: " ", attachments: [] }, [
       { id: "new", type: "image", name: "new.png", hostPath: "/media/new.png" },
     ]);
     expect(mutation).toMatchObject({
@@ -145,4 +147,28 @@ describe("host approvals", () => {
       .resolves.toBe(false);
     expect(respond).toHaveBeenCalledOnce();
   });
+});
+
+it("round trips two same-name chips and removes only the queued file whose chip is removed", () => {
+  const a: FileContextRecord = {
+    version: 1, contextId: ComposerContextId.make("a"), kind: "file",
+    label: "notes.txt", name: "notes.txt", attachmentId: "first-file", mimeType: "text/plain", sizeBytes: 1,
+  };
+  const b: FileContextRecord = { ...a, contextId: ComposerContextId.make("b"), attachmentId: "second-file" };
+  const text = `${formatComposerContextReference(a)} ${formatComposerContextReference(b)}`;
+  const composer = queuedComposer(text, { version: 1, records: [a, b] });
+  const context = queuedComposerContext(composer);
+  const files = [a, b].map(record => ({
+    id: record.attachmentId, name: record.name, type: "file" as const, mimeType: record.mimeType,
+    sizeBytes: record.sizeBytes, hostPath: `/files/${record.attachmentId}`,
+  }));
+  const entry = { ...queuedPrompt, composer, attachments: files };
+  const opened = { ...edit, originalText: composer.text, context, existingAttachments: files, removedExistingAttachment: undefined };
+  const keptText = formatComposerContextReference(b);
+  const saved = hostQueuedEditMutation(opened, entry, {
+    text: keptText, context: { version: 1, records: [b] }, attachments: [],
+  }, []);
+  expect(saved.attachments?.map(file => file.id)).toEqual(["second-file"]);
+  expect(saved.attachmentContext).toBe("[Attached file: /files/second-file]");
+  expect(queuedComposerContext(saved.composer ?? undefined)?.records).toEqual([b]);
 });

@@ -294,6 +294,7 @@ export const RPC_INVOKE_METHODS = [
   'gitSync',
   'gitCheckoutBranch',
   'worktreeBranches',
+  'gitBranchPage',
   'worktreeRestore',
   'continueInWorktree',
   'decideWorktreeOffer',
@@ -671,6 +672,7 @@ export const RPC_INVOKE_METHODS = [
   'issuesLink',
   'issuesUnlink',
   'issuesLinkedTo',
+  'linkedSessions',
   'issuesAttachArtifact',
 
   // Host outbox (cross-host writes, ferried by clients — ADR-0007)

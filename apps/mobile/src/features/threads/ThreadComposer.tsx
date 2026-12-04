@@ -1,3 +1,4 @@
+import { keptQueuedEditAttachments, type QueuedRunEdit } from "../../state/queued-run-edit";
 import { DraftImageEditor } from "./DraftImageEditor";
 import { useDraftImageEdit, type SaveHostDraftImage } from "./useDraftImageEdit";
 import { useHostQueryScope } from "../../state/host-query-scope";
@@ -16,7 +17,6 @@ import {
   AuthOrchestrationOperateScope,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
-  type ChatAttachment,
   type EnvironmentId,
   type MessageId,
   type ModelSelection,
@@ -181,7 +181,7 @@ export interface ThreadComposerProps {
   readonly interactionLocked?: boolean;
   readonly draftKey?: string;
   readonly queuedEdit?: {
-    readonly existingAttachments: ReadonlyArray<ChatAttachment>;
+    readonly edit: QueuedRunEdit;
     readonly saving: boolean;
     readonly onRemoveExistingAttachment: (attachmentId: string) => void;
   } | null;
@@ -334,11 +334,12 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     context: draftContext,
   } = useComposerDraft(composerDraftKey);
   const queuedEdit = props.queuedEdit ?? null;
+  const keptAttachments = queuedEdit && keptQueuedEditAttachments(queuedEdit.edit, draftContext);
   const hasContent =
     (props.hostAttachmentCount ?? 0) > 0 ||
     draftMessage.trim().length > 0 ||
     draftAttachments.length > 0 ||
-    (queuedEdit?.existingAttachments.length ?? 0) > 0;
+    (keptAttachments?.length ?? 0) > 0;
   const showStopAction = !hasContent && props.canStopThread && queuedEdit === null;
   const onResumeQueue = props.onResumeQueue;
   const [resumingQueue, setResumingQueue] = useState(false);
@@ -660,7 +661,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const compactPendingImageCount = Math.min(compactAttachmentLimit, pendingNativeImageCount);
   const compactOverflow = stripAttachments.length + pendingNativeImageCount - compactAttachmentLimit;
   const hasEditingAttachments =
-    (queuedEdit !== null && queuedEdit.existingAttachments.length > 0) ||
+    (keptAttachments !== null && keptAttachments.length > 0) ||
     stripAttachments.length > 0 ||
     pendingNativeImageCount > 0;
 
@@ -707,7 +708,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const editingAttachments = (entering: typeof COMPOSER_ATTACHMENT_ENTERING) =>
     hasEditingAttachments ? (
     <>
-      {queuedEdit !== null && queuedEdit.existingAttachments.length > 0 ? (
+      {queuedEdit !== null && keptAttachments && keptAttachments.length > 0 ? (
         <Animated.View
           className="px-[14px] pb-2.5 pt-2"
           entering={entering}
@@ -715,7 +716,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         >
           <ComposerQueuedEditAttachments
             environmentId={props.environmentId}
-            attachments={queuedEdit.existingAttachments}
+            attachments={keptAttachments}
             disabled={isSubmissionLocked}
             onRemove={queuedEdit.onRemoveExistingAttachment}
           />

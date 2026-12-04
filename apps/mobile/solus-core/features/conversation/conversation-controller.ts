@@ -170,6 +170,7 @@ interface HistoryPreview {
 }
 
 interface SendPromptOptions {
+  queueComposer?: NonNullable<import('@solus/contracts/types').PromptOptions['queueComposer']>
   permissionMode?: PermissionMode
   delivery?: 'queue' | 'steer'
   clientPromptId?: string
@@ -1231,7 +1232,7 @@ export class ConversationController {
             }
           }
           this.model.setOptimisticAttachments(clientPromptId, uploadedMessageAttachments(kept))
-          await this.enqueuePrompt(clientPromptId, prompt, ready, busy, options.delivery)
+          await this.enqueuePrompt(clientPromptId, prompt, ready, busy, options.delivery, options.queueComposer)
         } catch (error) {
           if (this.pendingText?.messageId === clientPromptId) this.pendingText = null
           this.model.dropOptimisticUser(clientPromptId)
@@ -1288,6 +1289,7 @@ export class ConversationController {
     attachments: readonly UploadedAttachment[],
     busy: boolean,
     delivery: 'queue' | 'steer' | undefined,
+    queueComposer: SendPromptOptions['queueComposer'],
   ): Promise<void> {
     const hostReadsImageRefs = attachments.some((attachment) => attachment.kind === 'image')
       && hasHostCapability(await this.deps.connection.facts.when('capabilities'), 'attachUpload')
@@ -1301,6 +1303,7 @@ export class ConversationController {
       payload: { ...composed, issueId: this.taskBinding?.taskId, taskHostId: this.taskBinding?.hostId, displayPrompt: prompt, delivery: this.queue.entries.length ? 'queue' : busy ? delivery ?? 'steer' : undefined,
         queueAttachments: attachments.map((attachment) => ({ id: attachment.id, type: attachment.kind, name: attachment.name,
           hostPath: attachment.hostPath, mimeType: attachment.mimeType, size: attachment.size })),
+        queueComposer,
         queueAttachmentContext: attachments.filter((attachment) => attachment.kind === 'file').map((attachment) => `[Attached file: ${attachment.hostPath}]`).join('\n'),
       },
     })
@@ -2057,6 +2060,7 @@ export class ConversationController {
           imageAttachmentRefs: record.payload?.imageAttachmentRefs,
           queueAttachments: record.payload?.queueAttachments,
           queueAttachmentContext: record.payload?.queueAttachmentContext,
+          queueComposer: record.payload?.queueComposer,
         }).catch((error: unknown) => {
           // The bubble shows the host's words; a policy refusal also keeps its code for the one fix it offers.
           const code = error instanceof Error ? rpcErrorCode(error) : null

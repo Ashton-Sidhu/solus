@@ -3,12 +3,12 @@ import { writeFile } from 'fs/promises'
 import { resolve } from 'path'
 import type { SessionRuntime } from '../../execution/session-runtime'
 import type { IpcContext, GitCheckoutBranchResult } from '@solus/contracts/types'
-import { DIFF_STATS_BATCH_LIMIT } from '@solus/contracts/git-types'
+import { fetchBranchRefs, readBranchPage } from '../../git/branch-page'
+import { DIFF_STATS_BATCH_LIMIT, gitBranchPageInputSchema } from '@solus/contracts/git-types'
 import { cachedExistingPR, discardChanges, syncWithOrigin, listBranches, listBranchRefs, listProjectWorktrees, getWorkingBranch, getDefaultBranch, buildCommitMessagePrompt, COMMIT_MESSAGE_SYSTEM_PROMPT } from '../../git/worktree-manager'
 import { runGitAction } from '../../git/git-action-manager'
 import { checkoutBranch } from '../../git/checkout-branch'
 import { runAsync } from '../../git/exec'
-import { GitUnavailableError } from '../../git/git-availability'
 import { computeGitIdentity, computeGitState, resolveRepoRef, resolveRepoRoot } from '../../git/git-helpers'
 import { getDiff, getDiffFileContents, getDiffStats, listTurnSnapshots } from '../../git/session-snapshots'
 import { TextGenerator } from '../../execution/agents/text-generator'
@@ -428,13 +428,14 @@ export function registerWorktreeHandlers(server: SolusServer, deps: WorktreeDeps
     const cwd = ctx.session.workingDirectory
     if (!cwd || cwd === '~') return []
     assertPathInScope('worktreeBranches', handlerCtx.principal, cwd)
-    if (!options?.skipFetch) {
-      await runAsync('git', ['fetch', '--all', '--prune'], cwd).catch((err) => {
-        if (err instanceof GitUnavailableError) return
-        log.warn('branch_fetch_before_list_failed', { error: err instanceof Error ? err.message : String(err) })
-      })
-    }
+    if (!options?.skipFetch) await fetchBranchRefs(cwd)
     return listBranchRefs(cwd, { remoteOnly: options?.remoteOnly })
+  })
+
+  server.register('gitBranchPage', ([input], { principal }) => {
+    const page = gitBranchPageInputSchema.parse(input)
+    assertPathInScope('gitBranchPage', principal, page.cwd)
+    return readBranchPage(page)
   })
 
   server.register('worktreeRestore', async (args) => {

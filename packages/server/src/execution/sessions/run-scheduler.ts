@@ -460,6 +460,7 @@ export class RunScheduler {
         provider: r.run.input.provider,
         modelConfig: { modelId: r.run.input.preferredModel, reasoningEffort: r.run.input.reasoningEffort, contextWindow: r.run.input.contextWindow, fastMode: r.run.input.fastMode },
         attachments: r.run.options.queueAttachments,
+        composer: r.run.options.queueComposer,
         clientPromptId: r.run.options.clientPromptId,
         text: r.prompt,
         enqueuedAt: r.enqueuedAt,

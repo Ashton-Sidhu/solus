@@ -345,6 +345,7 @@ export const solusIssueDetail = hostQuery(
     providerPullRequests?: ReadonlyArray<IssueProviderPullRequest>;
     providerComments?: ReadonlyArray<IssueComment>;
     providerTaskId?: string;
+    linkedTaskId: string;
     timelineOnly?: true;
     /** GitHub's detail read carries the newest page of history: the screen
      *  shows it with no second read, and asks only for older pages. */
@@ -363,6 +364,7 @@ export const solusIssueDetail = hostQuery(
     return {
       ...row,
       body: detail.task.body,
+      linkedTaskId: detail.task.id,
       commentCount: detail.comments.length,
       writableFields,
       writable: canComment || writableFields.length > 0 || statusOptions?.canSetStatus === true,

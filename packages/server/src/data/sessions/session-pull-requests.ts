@@ -374,10 +374,10 @@ export async function readSessionPullRequestInterests(scope: RecordScope): Promi
  * The sessions a pull request is part of: those that link it. A dismissed link
  * is a person's removal, so that session no longer holds it.
  */
-export async function sessionsOfPullRequest(repository: string, number: number): Promise<string[]> {
+export async function sessionsOfPullRequest(repository: string, number: number, scope?: RecordScope): Promise<string[]> {
   return sessionIdRowSchema.array().parse(await getDatabase().all(sql`
     SELECT DISTINCT resource_links.source_id AS session_id FROM ${resourceLinks}
     WHERE ${SESSION_PR} AND resource_links.repository = ${repository.toLowerCase()} AND resource_links.number = ${number}
-      AND resource_links.status = 'active'
+      AND resource_links.status = 'active' AND ${scope === undefined ? sql`1 = 1` : scopeClause(scope, sql`resource_links.organization_id`)}
   `)).map((row) => row.session_id)
 }

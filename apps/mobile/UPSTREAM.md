@@ -1392,3 +1392,44 @@ Approved Solus difference (maintainer, 2026-12-02; `docs/plans/provider-terms-co
 - A permission or a standard question of another person's turn does not go to T3's approval card or pending input card. It shows in the Solus request panel (`RequestPanels` in `src/solus/RequestCards.tsx`) with "Waiting for <first name>" and **Remind <first name>** (`sessionRequestRemind`) in place of the answer controls. So the composer stays open, and the reader's text never declines that card.
 - A Solus card in the transcript (secret, Add machine, Sign in, cloud machine, continue on another host) keeps its layout, without its controls, and shows the same line and button.
 - While another person's turn runs, the composer says "Send to queue after <first name>'s turn", offers no steer, and sends with the queue mode: the host queues the message and runs it after that turn on the reader's own login. The reader's own turn keeps T3's steer wording. Whose turn runs is the author of the latest prompt (`latestTurnAuthor` in the transcript model).
+
+## Mobile host adapters and native Markdown
+
+Compared with public T3 Code `f3e5eaed8c8c7bee90bbb2bfc48721d0c050cda4`
+and prepared against Solus main `b4e42d44061f2ca5abb633d2fc561a2da7577da6`.
+The full comparison base remains `620cf4770d992d642f822a13dc2539c2605a3500`.
+
+- The registered checkout picker and draft route use the shared
+  `usePaginatedBranches` state on phone and tablet. The Solus adapter passes
+  its query, ref kind, page size, and cursor to `gitBranchPage`. The host
+  checks Git read access and filters the selected checkout before sending a
+  page. An older host still supplies the cached `worktreeBranches` snapshot.
+  Branch selection keeps the existing host checkout and confirmation.
+- A queued draft keeps the editor text and its context records with the
+  attachment IDs in the send outbox, queue snapshot, and host run ledger.
+  `beginHostQueuedRunEdit` restores that editor state. The shared
+  `keptQueuedEditAttachments` and `resolveQueuedEditPayload` remove a file
+  when its last inline chip is removed, keep other files with the same name,
+  and leave images attached when their chips are removed. The selected host
+  still checks the queue revision in `sessionQueueChange`. Older entries
+  without editor context keep the separate attachment controls.
+- The registered issue and PR detail routes call the same scoped
+  `linkedSessions` query. The issue route uses the canonical task ID from
+  the detail response, including for issue URLs. The PR route uses the
+  canonical PR URL. The host reads active links and applies session visibility
+  before sending local session metadata and the caller's archive state.
+  A session on another runner needs that runner's own route. The shared
+  `visibleLinkedThreads` filter and `useOpenThread` action reuse the
+  originating session screen when it is the nearest session on the stack
+  (#46702). The query drops replies from an earlier account or connection.
+- The native Markdown dependency uses the upstream `1.2.0-t3.20-f770272a`
+  archive from `fda9e005ca` (#44813). Unparsed inline math wraps as text in
+  the existing native renderer on iOS and Android.
+
+The frozen root and mobile installs passed. Focused tests passed 56 cases
+in each mobile platform configuration and four host suites on SQLite.
+Fixtures covered warm reads, a late response after an account change,
+revoked session access, and queued attachment edits after restart.
+The mobile, server, and client-core type checks, lint, and the server
+module boundary test reported the same diagnostics as the clean base.
+The production Expo exports use `sh.solus.mobile` on iOS and Android.
