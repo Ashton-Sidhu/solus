@@ -602,7 +602,7 @@ Keep the web client's one wide workspace layout.
 
 - **Account & sync** (decision 9; the tab's existing label, component renamed from Personal): sign-in status, one sync status for settings
   and the agent profile with both documents' conflicts, and the two clear actions. It
-  shows no host; a host's account link is on Settings → Solus Cloud (changed 2026-11-26).
+  shows no host; Settings → Solus Cloud lists organization machines.
   Works without a host. Portable preferences stay on their own tabs.
 - **Device:** device-only controls and local overrides such as an installed font.
 - **Host:** selected-host operator settings; retain host admission and connection state.

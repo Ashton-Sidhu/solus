@@ -354,8 +354,6 @@ export class AccountSession implements HostDirectoryReader {
     }
   }
 
-  /** A ticket to link a host to this account; null when signed out. */
-
   /** Cloud sign-out: revokes this device's grant; cloud state leaves; directly paired hosts stay. */
   async signOut(): Promise<void> {
     await this.oauth.signOut()

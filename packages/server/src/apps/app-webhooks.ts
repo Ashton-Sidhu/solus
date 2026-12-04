@@ -97,7 +97,7 @@ export class AppWebhooks implements AppLifecyclePart {
       return {
         name: declared.name, run: declared.run, webhookId, enabled: webhook.enabled, reach: webhook.reach, url,
         secret: SECRET_SCHEMES.includes(declared.verify.scheme) ? secretText(webhookId, declared.verify.scheme) : null,
-        problem: url ? null : 'This webhook has no URL now. Add an address the host has in Settings → Webhooks, or give the host one: link it to Solus Cloud, or set its address in Settings → Sharing & access.',
+        problem: url ? null : 'This webhook has no URL now. Add an address the host has in Settings → Webhooks, or give the host one: turn on Tailscale Funnel or set its HTTPS address in Settings → Sharing & access.',
       }
     }))
   }

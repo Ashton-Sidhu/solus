@@ -56,7 +56,7 @@ import { answerSocketRequest } from './transport/solus-api/router'
 import { AccessTokenVerifier, type TokenVerdict } from './admission/access-tokens'
 import { CloudflaredConnector, resolveCloudflaredBinary } from './transport/uplink/connector'
 import { createHostSelfTest } from './transport/uplink/self-test'
-import { readStoredTunnel, registerAndLink, UplinkLinkError, UplinkLinkManager, type WebhookDrainReason } from './transport/uplink/link'
+import { UplinkLinkError, UplinkLinkManager, type WebhookDrainReason } from './transport/uplink/link'
 import { HostRegistrar, HostRegistrationError, enrollAtBoot, readStoredCloudMachine, readStoredRegistration } from './host/host-registration'
 import { createWebhookServices } from './execution/webhooks/webhook-runtime'
 import { createWebhookService } from './execution/webhooks/webhook-service'
@@ -423,7 +423,7 @@ export interface BootedServer {
 /** Fixed port for the Solus web UI. Override with the SOLUS_PORT env var. */
 export const WEB_UI_PORT = parseInt(process.env.SOLUS_PORT ?? '') || DEFAULT_SERVER_PORT
 /**
- * Loopback port the tunnel connector forwards to (docs/plans/personal-uplink.md, H3).
+ * Loopback port the cloud machine connector forwards to.
  * A second listener on the same routes, tagged so nothing arriving through it is ever
  * a trusted requester. Override with SOLUS_TUNNEL_PORT.
  */
@@ -2660,7 +2660,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     managedHostActivity.start()
   }
   if (!apiMode && registrar.current()?.organizationId) {
-    await prepareCloudRoute(readStoredTunnel()?.proxiedPort)
+    await prepareCloudRoute(uplinkManager.currentTunnel()?.proxiedPort)
     const resumeLink = () =>
       registrar.resumeUntilAnswered(async (remote, isRetrying) => {
         // A policy that turns the tunnel off does not stop a link at the host's own address, which has no tunnel.

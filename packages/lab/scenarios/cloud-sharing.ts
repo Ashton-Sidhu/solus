@@ -31,7 +31,7 @@ async function prove(ctx: ScenarioContext, engine: SolusApiEngine, databaseUrl?:
     // A Local work exists only on a person's own machine: alice's server, which she
     // shared with the organization. It stays personal, and she is its owner.
     sourceHost = await bootLabHost({ flavor: 'personal', issuer: ctx.issuer, hostId: `labpublish${engine}`, sharedWith: ORGANIZATION_ID })
-    const source = new LabClient({ persona: personaForHost('alice', 'personal'), issuer: ctx.issuer, hostId: sourceHost.hostId, hostKind: 'personal', hostUrl: sourceHost.tunnelUrl })
+    const source = new LabClient({ persona: personaForHost('alice', 'personal'), issuer: ctx.issuer, hostId: sourceHost.hostId, hostKind: 'personal', hostUrl: sourceHost.localUrl })
     clients.push(source)
     ctx.check(`${engine}: publication source admitted`, (await source.connect()).ok)
     const standing = await source.rpc('hostOrganizations')
@@ -82,7 +82,7 @@ async function prove(ctx: ScenarioContext, engine: SolusApiEngine, databaseUrl?:
       ctx.check(`${engine}: old link refused`, !(await stale.connect()).ok)
       guest.close()
     }
-    const hostGuest = new LabClient({ persona: personaForHost('maya', 'personal'), issuer: ctx.issuer, hostId: ctx.host.hostId, hostKind: ctx.hostKind, hostUrl: ctx.host.tunnelUrl, shareSecret: 'a'.repeat(43) })
+    const hostGuest = new LabClient({ persona: personaForHost('maya', 'personal'), issuer: ctx.issuer, hostId: ctx.host.hostId, hostKind: ctx.hostKind, hostUrl: ctx.hostKind === 'personal' ? ctx.host.localUrl : ctx.host.tunnelUrl, shareSecret: 'a'.repeat(43) })
     clients.push(hostGuest)
     ctx.check(`${engine}: a host refuses a guest whose secret it does not know`, !(await hostGuest.connect()).ok)
   } finally {

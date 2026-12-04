@@ -29,7 +29,7 @@ export interface ComputeHost {
 export interface ComputeChoices<T extends ComputeHost> {
   /** The active organization's cloud host; every member sees it. */
   cloudHost: T | null
-  /** Machines this account linked. Visible to others only when shared. */
+  /** Personal machines this client knows. Visible to others only when shared. */
   ownMachines: T[]
   /** Machines another member shared with the organization. */
   sharedMachines: T[]
@@ -106,7 +106,7 @@ export function usableHostGroups<T extends ComputeHost>(choices: ComputeChoices<
 export function hostChoiceDetail(host: ComputeHost & { os?: HostOperatingSystem }, group: HostGroup<ComputeHost>['id']): string {
   if (group === 'organization') return host.readiness === 'ready' ? 'Your organization’s cloud host' : 'Your organization’s cloud host · it starts when you continue'
   const system = host.os ? `${operatingSystemName(host.os)} · ` : ''
-  if (group === 'own') return `${system}linked to your account`
+  if (group === 'own') return `${system}your computer`
   return host.uplink?.ownerName ? `${system}shared by ${host.uplink.ownerName}` : `${system}shared with your organization`
 }
 
@@ -136,7 +136,7 @@ export function reachability(server: ComputeHost): string {
 /**
  * Where the work of cloud step 1 is after the person moved on (docs/plans/
  * one-page-onboarding.md decision 1): a cloud host that is made or started,
- * or a computer that links. A host that failed is `failed`, never a spinner
+ * or a computer that connects. A host that failed is `failed`, never a spinner
  * with no end: the step must say that nothing runs.
  */
 export function machineStepProgress(input: {

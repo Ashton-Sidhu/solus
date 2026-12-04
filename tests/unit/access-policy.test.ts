@@ -86,8 +86,8 @@ describe('authorize, the one decision', () => {
   })
 
   test('a managed host refuses how it is reached, whoever asks', async () => {
-    expect(await authorize(OWNER, 'host.local.reach', null, { name: 'uplinkLink', managed: true })).toMatchObject({ code: 'MANAGED_HOST' })
-    expect(await authorize(OWNER, 'host.local.reach', null, { name: 'uplinkLink', managed: false })).toBeNull()
+    expect(await authorize(OWNER, 'host.local.reach', null, { name: 'uplinkRegister', managed: true })).toMatchObject({ code: 'MANAGED_HOST' })
+    expect(await authorize(OWNER, 'host.local.reach', null, { name: 'uplinkRegister', managed: false })).toBeNull()
   })
 })
 
@@ -442,8 +442,8 @@ describe('host administration', () => {
   })
 
   test('local-only methods refuse even the organization owner of a managed host', async () => {
-    await expect(assertRpcAccess('uplinkLink', ORG_OWNER_MANAGED, [{}])).rejects.toThrow(/local connection/)
-    await expect(assertRpcAccess('uplinkLink', OWNER, [{}])).resolves.toBeUndefined()
+    await expect(assertRpcAccess('uplinkRegister', ORG_OWNER_MANAGED, [{}])).rejects.toThrow(/local connection/)
+    await expect(assertRpcAccess('uplinkRegister', OWNER, [{}])).resolves.toBeUndefined()
   })
 
   test("a provider connection is the host's on a host, and each person's own on the workspace service", async () => {

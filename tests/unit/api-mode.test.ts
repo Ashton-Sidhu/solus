@@ -118,7 +118,7 @@ describe('booting in API mode', () => {
     expect(await trustedRequesters.isTrustedRequesterAddress('127.0.0.1')).toBe(false)
     expect(lanDiscovery.isLanDiscoveryDisabled({ SOLUS_API: '1' })).toBe(true)
     const owner: Principal = { kind: 'owner', via: 'local', expiresAt: null, deviceId: null, deviceLabel: 'Mac' }
-    await expect(accessPolicy.assertRpcAccess('uplinkLink', owner, [{}])).rejects.toMatchObject({ code: 'MANAGED_HOST' })
+    await expect(accessPolicy.assertRpcAccess('uplinkRegister', owner, [{}])).rejects.toMatchObject({ code: 'MANAGED_HOST' })
     await expect(accessPolicy.assertRpcAccess('connectionsGeneratePairToken', owner, [])).rejects.toMatchObject({ code: 'MANAGED_HOST' })
   })
 })

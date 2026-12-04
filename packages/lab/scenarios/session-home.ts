@@ -79,7 +79,7 @@ async function personalHome(ctx: ScenarioContext): Promise<void> {
   // she shared with nobody.
   const machine = await bootLabHost({ flavor: 'personal', issuer: ctx.issuer })
   const owner = PERSONAS.alice
-  const alice = new LabClient({ persona: personaForHost('alice', 'personal'), hostUrl: machine.tunnelUrl, issuer: ctx.issuer, hostId: machine.hostId, hostKind: 'personal', hostOwnerUserId: owner.kind === 'org-member' ? owner.userId : undefined })
+  const alice = new LabClient({ persona: personaForHost('alice', 'personal'), hostUrl: machine.localUrl, issuer: ctx.issuer, hostId: machine.hostId, hostKind: 'personal', hostOwnerUserId: owner.kind === 'org-member' ? owner.userId : undefined })
   try {
     await provePersonalHome(ctx, alice)
   } finally {

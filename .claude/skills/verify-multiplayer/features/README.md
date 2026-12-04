@@ -33,7 +33,6 @@ Status is the result of the last full run (2026-10-13). A failing scenario is th
 |---|---|---|---|
 | [Sign-in and identity](./sign-in.md) | `cloud-signin` | cloud | PASS |
 | [Host registration](./registration.md) | `registration` | cloud | PASS |
-| [Link and unlink](./link.md) | `link` | cloud | PASS |
 | [Account reads](./account-reads.md) | `account-reads` | cloud | PASS |
 | [Cloud machines](./cloud-machines.md) | `cloud-machine`, `managed-bootstrap` | cloud; Lab issuer | PASS; PASS |
 | [Sign-out and delegations](./sign-out.md) | `sign-out`, `delegation-kept-alive` | cloud | PASS |

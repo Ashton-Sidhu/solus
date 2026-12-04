@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { desktopDownloadUrl } from '@solus/contracts/remote-machines'
 import { desktopInstallTimeline } from '@solus/workspace-ui/components/onboarding/lib/add-computer'
-import { defaultInstallShell, serverInstallCommand } from '@solus/workspace-ui/components/onboarding/lib/host-link-command'
+import { defaultInstallShell, serverInstallCommand } from '@solus/workspace-ui/components/onboarding/lib/server-install-command'
 
 // Add a computer and the desktop link page (docs/plans/one-page-onboarding.md decisions 11 and 12, §3.4).
 

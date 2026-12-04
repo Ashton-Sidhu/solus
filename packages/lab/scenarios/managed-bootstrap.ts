@@ -3,7 +3,7 @@ import { basename, join } from 'node:path'
 import { z } from 'zod'
 import { LabClient } from '../src/client'
 import { ORGANIZATION_ID, personaForHost } from '../src/personas'
-import { expectOk, expectRefused, scenario } from '../src/scenario'
+import { expectOk, scenario } from '../src/scenario'
 
 /**
  * A machine with managed compute joins as every machine does
@@ -48,7 +48,7 @@ export default scenario('managed machine: enrolled at boot with its link code, l
   const pair = await fetch(`${ctx.host.localUrl}/pair/open`, { method: 'POST' })
   ctx.check('pairing does not exist on a cloud machine', pair.status === 404, String(pair.status))
 
-  ctx.step('the link is system-owned: an organization owner sees it but cannot unlink it')
+  ctx.step('the organization owner reads the cloud machine status')
   const alice = await ctx.as('alice')
   const info = await alice.rpc('connectionsGetServerInfo')
   ctx.check('the host reports itself as a cloud machine', info.hostKind === 'cloud', JSON.stringify(info))
@@ -56,9 +56,7 @@ export default scenario('managed machine: enrolled at boot with its link code, l
   ctx.check('the standing says a cloud machine of the organization, with no owner', standing?.kind === 'cloud' && standing.owner === null && standing.organizations.some((entry) => entry.organizationId === ORGANIZATION_ID), JSON.stringify(standing && { kind: standing.kind, owner: standing.owner, organizations: standing.organizations.map((entry) => entry.organizationId) }))
   const status = await expectOk(ctx, 'the organization owner reads the link status', alice.rpc('uplinkStatus'))
   ctx.check('the status says registered and linked', status?.registration.registered === true && status.link.linked === true, JSON.stringify(status))
-  await expectRefused(ctx, 'unlink is refused on a cloud machine', alice.rpc('uplinkUnlink'), 'MANAGED_HOST')
   const bob = await ctx.as('bob')
-  await expectRefused(ctx, 'a member cannot unlink it either', bob.rpc('uplinkUnlink'), 'MANAGED_HOST')
 
   ctx.step('each member gets a workspace of their own beneath the host root (§3)')
   const bobPaths = await bob.rpc('start')

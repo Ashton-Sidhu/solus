@@ -6,7 +6,7 @@ import type { ConnectionsServerInfo } from '@solus/contracts/host-api'
 import { LOCAL_ORGANIZATION_ID, cloudOrganizationId, machineKind } from '../host/machine-kind'
 
 /**
- * Who a request comes from (docs/plans/personal-uplink.md P1; docs/plans/multiplayer-sharing.md §3.3).
+ * Who a request comes from (docs/plans/multiplayer-sharing.md §3.3).
  * Every RPC call carries one; a call with none is refused. Six kinds:
  *
  * - `owner` — the personal host's owner, by one of two ways in (`via`):

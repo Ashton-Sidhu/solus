@@ -11,9 +11,7 @@ There are two ways to get one:
 - **You run it.** An operator starts a Solus server in the organization's own
   environment and joins it with a link code. This page is about that case.
 
-Both join in the same way: the server enrolls with a link code. The code
-decides what the machine is. An organization code makes a cloud machine. A
-personal code makes a personal host.
+Both use an organization enrollment code. To connect a personal computer, use direct pairing.
 
 The design and its rules are in `plans/034-one-cloud-machine-kind.md`.
 
@@ -35,8 +33,7 @@ The design and its rules are in `plans/034-one-cloud-machine-kind.md`.
   proxy such as Caddy or nginx). It must forward each request, WebSocket
   upgrades included, to the Solus server's proxied listener at
   `127.0.0.1:34118`. Set `SOLUS_TUNNEL_PORT` to change the port.
-- **Without an address**, the machine gets a Cloudflare tunnel, as a personal
-  host does. Setup installs `cloudflared`. The machine needs no open port.
+- **Without an address**, the machine gets a Cloudflare tunnel. Setup installs `cloudflared`. The machine needs no open port.
 
 The address is necessary when your Solus Cloud has no tunnels. This is the
 usual case when your organization hosts its own Solus Cloud with no Cloudflare
@@ -89,8 +86,7 @@ registered already ignores the code.
 - Each session on it is the organization's work, and its records are saved in
   the organization's Solus API.
 - It keeps this kind always. After an organization owner removes it, its data
-  directory is still a cloud machine's: it takes no personal code and no code
-  of another organization.
+  directory accepts enrollment codes only for that organization.
 - You cannot change its address from the command line. To change the address,
   remove the machine and join it again with a new data directory.
 
@@ -191,7 +187,7 @@ The rules:
 | This Solus cloud has no tunnels | Give the HTTPS address of the machine with `--address`. The code is still good. |
 | The address of this machine is not valid | Give an `https://` address with no path, for example `https://machine.example.com`. |
 | This server is registered already | Use a new data directory. |
-| This data directory belongs to a cloud machine | A personal code needs a new data directory. |
+| This data directory belongs to a cloud machine | Use an enrollment code from the organization that owns the machine. |
 | This server holds sessions already | Use a new data directory and a user account with no agent history. |
 | That organization does not allow cloud machines | An organization owner must allow cloud hosts in the organization's host rules. |
 | The account that made the code is no longer a member | Get a new code from a member. |

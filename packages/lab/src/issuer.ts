@@ -11,7 +11,6 @@ import {
   hostClientId,
   DEFAULT_HOST_RULES,
   ORGANIZATION_TICKET_PREFIX,
-  PERSONAL_TICKET_PREFIX,
   enrollHostRequestSchema,
   formatLinkCode,
   linkHostRequestSchema,
@@ -85,8 +84,8 @@ interface IssuedLink {
 /** What `issueBootLinkCode` takes: the host the ticket registers, and what the control plane knows of it. */
 export interface BootLinkCodeInput {
   hostId: string
-  /** The ticket is an organization's: the host becomes a cloud machine of it. Absent, it is alice's personal host. */
-  organizationId?: string
+  /** The organization this cloud machine works for. */
+  organizationId: string
   /** The address the control plane has for the machine, as from its compute provider. */
   address?: string
   /** The control plane operates the machine's compute. Cloud machines only. */
@@ -272,16 +271,13 @@ export class LabIssuer {
   /**
    * The link code the control plane gives a machine that enrolls at boot
    * (`SOLUS_LINK_CODE`, plans/034-one-cloud-machine-kind.md §3): `<ticket>@<issuer host>`.
-   * The ticket says the kind by its prefix: with an organization it is `org_…`, and the
-   * host becomes a cloud machine of it; with none it is `set_…`, and the host is alice's
-   * personal host. `address` is the address the control plane has for the machine, as
+   * The ticket enrolls an organization machine. Its address may come
    * from its compute provider: the machine's link is then that address, with no tunnel.
    * `hasManagedCompute` makes the registration say that the control plane operates the
    * compute.
    */
   issueBootLinkCode(input: BootLinkCodeInput): string {
-    if (input.hasManagedCompute && !input.organizationId) throw new Error('Only a cloud machine has managed compute')
-    const ticket = `${input.organizationId ? ORGANIZATION_TICKET_PREFIX : PERSONAL_TICKET_PREFIX}lab_${randomBytes(18).toString('base64url')}`
+    const ticket = `${ORGANIZATION_TICKET_PREFIX}lab_${randomBytes(18).toString('base64url')}`
     this.bootTickets.set(ticket, { ...input, enrolled: null })
     return formatLinkCode(ticket, this.issuer)
   }
@@ -293,12 +289,12 @@ export class LabIssuer {
    * secret store. With an organization, the ticket was an organization's: the
    * registration names it, so the host is a cloud machine that its operator runs (no
    * `hasManagedCompute`), reached at its own address. With none, it is alice's personal
-   * host, reached through a tunnel.
+   * host, with no public route.
    */
   issueEnrolledLink(hostId: string, proxiedPort: number, publicJwk: HostPublicJwk, organizationId?: string): EnrollHostResponse {
     const tunnel = { hostname: `h-${hostId}.lab.invalid`, proxiedPort }
     const address = organizationId ? `https://${tunnel.hostname}` : undefined
-    const registration = this.issueRegistration(hostId, 1, { publicJwk, organizationId, address, link: { desired: 'linked', tunnel } }, false)
+    const registration = this.issueRegistration(hostId, 1, { publicJwk, organizationId, address, link: organizationId ? { desired: 'linked', tunnel } : { desired: 'unlinked', tunnel: null } }, false)
     return { registration, oauthClient: { clientId: hostClientId(hostId) } }
   }
 
@@ -421,15 +417,13 @@ export class LabIssuer {
     if (linkMatch) {
       const issued = this.links.get(linkMatch[1]!)
       if (issued && this.controlCaller(linkMatch[1]!, request.headers.authorization)) {
+        if (!issued.organizationId && request.method !== 'GET') return sendJson(response, 404, { error: 'host_not_found' })
         if (request.method === 'POST') {
           await this.handleLink(issued, request, response)
           return
         }
         if (request.method === 'DELETE') {
-          // Unlink turns the link off, and a personal host's address is forgotten; the
-          // registration stays (ADR 0001 §2.2 rule 9).
           issued.link = { ...issued.link, desired: 'unlinked', tunnel: null }
-          if (!issued.organizationId) delete issued.address
           response.statusCode = 204
           response.end()
           return
@@ -497,16 +491,11 @@ export class LabIssuer {
   /**
    * `POST /v1/hosts/:id/link` with the host's control token: turn the link on. A host
    * with an address is reached there, so the answer has no connector token. Any other
-   * host gets a tunnel and its connector token. A personal host sets or changes its
-   * address with the call.
+   * cloud machine gets a tunnel and its connector token.
    */
   private async handleLink(issued: IssuedLink, request: IncomingMessage, response: ServerResponse): Promise<void> {
     const parsed = linkHostRequestSchema.safeParse(JSON.parse((await readBody(request)) || 'null'))
     if (!parsed.success) return sendJson(response, 400, { error: 'invalid_request' })
-    if (parsed.data.address && !issued.organizationId) {
-      if (!isMachineAddress(parsed.data.address)) return sendJson(response, 400, { error: 'machine_address_invalid' })
-      issued.address = parsed.data.address
-    }
     const { hostId } = issued.link
     const tunnel = { hostname: issued.address ? new URL(issued.address).host : `h-${hostId}.lab.invalid`, proxiedPort: parsed.data.proxiedPort }
     issued.link = { ...issued.link, desired: 'linked', tunnel }

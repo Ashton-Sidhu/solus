@@ -126,7 +126,7 @@ export type RpcHandler<M extends RpcMethod> = (
 export interface HandlerCtx {
   /** Identifies the client that issued the call (e.g. "ws:abcd"). */
   clientId: string
-  /** Who is calling. Built at admission; required — see `docs/plans/personal-uplink.md` P1. */
+  /** Who is calling. Built at admission; required for access checks. */
   principal: Principal
   /** The user the call is for, resolved from the principal by `SolusServer.handle()` (plans/012 §4). */
   actor: Actor

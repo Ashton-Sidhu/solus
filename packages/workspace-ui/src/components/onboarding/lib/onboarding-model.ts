@@ -92,7 +92,7 @@ export function isAlreadyDone(step: OnboardingStep, facts: AlreadyDoneFacts): bo
     case 'code':
       return facts.hasCloudProject
     // WHY: step 1 of the cloud flow shows the hosts the account can use, so the person
-    // sees and chooses them (decision 5); the account step and the link always ask.
+    // sees and chooses them (decision 5); the account step always asks.
     case 'machine':
     case 'account':
     case 'phone':
@@ -117,8 +117,7 @@ export function playsIntro(flow: OnboardingFlow, facts: { isReopened: boolean; p
 
 /**
  * What Skip does on a step: on step 1 it keeps everything on this machine
- * (decision 3), or goes on without an account (decision 13). On the link page it
- * is Cancel: nothing links (decision 12).
+ * (decision 3), or goes on without an account (decision 13).
  */
 export function skipEffect(step: OnboardingStep): 'choose-local' | 'next' {
   if (step === 'setup' || step === 'account') return 'choose-local'
@@ -210,7 +209,7 @@ export interface Footer {
   hint: string
   primaryLabel: string
   primaryEnabled: boolean
-  /** The quiet action beside the primary: Skip, Cancel on the link page, or on the cloud ready state, Invite your team; null shows none. */
+  /** The quiet action beside the primary: Skip, Cancel during pairing, or on the cloud ready state, Invite your team; null shows none. */
   secondary: 'skip' | 'cancel' | 'invite' | null
 }
 

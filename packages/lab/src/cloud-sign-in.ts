@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { OAuthSession, type BrowserAuthorizer, type StoredGrant, type TokenStore } from '@solus/client-core/oauth-session'
 import { SOLUS_CLIENT_IDS } from '@solus/contracts/auth/clients'
 import { enrollmentTicketResponseSchema, type EnrollmentTicketRequest, type HostRegistrationRequest, type UplinkStatus } from '@solus/contracts/uplink'
+import type { CloudHost, CloudScenarioContext } from './cloud-mode'
 import { LabClient } from './client'
 import { accountCall, cookieOf, type CloudPersona, type LocalCloudStack } from './local-cloud'
 
@@ -99,19 +100,9 @@ export function localOwnerClient(host: HostAddress, persona: CloudPersona): LabC
   })
 }
 
-/**
- * What a signed-in owner client does for a host it manages (ADR 0001 rules 8 and 9): an
- * enrollment ticket with its own account token, handed to the host over the trusted
- * local connection (`uplinkRegister`). The host links its new registration. Answers the
- * host's status.
- *
- * With `cloudMachine`, the ticket is an organization link code that the operator of a
- * new server gives it (plans/034-one-cloud-machine-kind.md §3): the registration names
- * the organization, so the server is a cloud machine from then on. It has no owner, and
- * it trusts the local connection no more. With `address`, the machine is reached at
- * that HTTPS address; with none, it gets a tunnel, as a personal host does.
- */
-export async function registerHost(stack: LocalCloudStack, host: HostAddress, owner: SignedIn, cloudMachine?: { organizationId: string; address?: string }): Promise<UplinkStatus> {
+/** Register the desktop identity, or enroll an organization machine through the local RPC. */
+export async function registerHost(ctx: CloudScenarioContext, host: CloudHost, owner: SignedIn, cloudMachine?: { organizationId: string; address?: string }): Promise<UplinkStatus> {
+  const { stack } = ctx
   const accountToken = await owner.oauth.accessToken({ kind: 'account' })
   if (!accountToken) throw new Error(`${owner.persona.name} got no account token`)
   const ticketRequest: EnrollmentTicketRequest = cloudMachine ? { organizationId: cloudMachine.organizationId } : {}
@@ -122,13 +113,14 @@ export async function registerHost(stack: LocalCloudStack, host: HostAddress, ow
   })
   if (!response.ok) throw new Error(`The enrollment ticket answered ${response.status}: ${await response.text()}`)
   const ticket = enrollmentTicketResponseSchema.parse(await response.json())
+  const request: HostRegistrationRequest = { ticket: ticket.ticket, directoryUrl: stack.origin }
+  if (cloudMachine?.address) request.address = cloudMachine.address
+  if (!cloudMachine) await ctx.restartHost(host, request)
   const local = localOwnerClient(host, owner.persona)
   const dialed = await local.connect()
   if (!dialed.ok) throw new Error(`The local owner could not connect: ${JSON.stringify(dialed)}`)
   try {
-    const request: HostRegistrationRequest = { ticket: ticket.ticket, directoryUrl: stack.origin }
-    if (cloudMachine?.address) request.address = cloudMachine.address
-    return await local.rpc('uplinkRegister', request)
+    return cloudMachine ? await local.rpc('uplinkRegister', request) : await local.rpc('uplinkStatus')
   } finally {
     local.close()
   }
@@ -148,7 +140,7 @@ export function hostClient(host: HostAddress, signedIn: SignedIn, hostId: string
     persona: options.asOwner
       ? { id: persona.name.toLowerCase(), kind: 'host-owner', userId: persona.userId, displayName: persona.name }
       : { id: persona.name.toLowerCase(), kind: 'org-member', userId: persona.userId, displayName: persona.name, organizationId: options.organizationId ?? persona.organizationId, organizationRole: options.organizationRole ?? persona.organizationRole, teamIds: [] },
-    hostUrl: host.tunnelUrl,
+    hostUrl: host.localUrl,
     hostId,
     hostKind: 'personal',
     // An owner who names an organization works in it: the host makes that delegation too.

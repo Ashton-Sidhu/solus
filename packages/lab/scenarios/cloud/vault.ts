@@ -62,7 +62,7 @@ function noProject(): IpcContext {
 
 /** alice registers the host to her account and dials it as its remote owner; the host holds her personal delegation. */
 async function signInOn(ctx: CloudScenarioContext, alice: SignedIn, host: CloudHost): Promise<{ hostId: string; owner: LabClient }> {
-  const status = await registerHost(ctx.stack, host, alice)
+  const status = await registerHost(ctx, host, alice)
   if (!status.registration.registered) throw new Error('The host did not register')
   const hostId = status.registration.registration.hostId
   ctx.defer(`alice removes host ${hostId} from her account`, async () => {

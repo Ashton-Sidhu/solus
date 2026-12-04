@@ -2,7 +2,7 @@
   /** The machines this host reaches through a forward it holds, over SSH or
    *  into one of its WSL distros (docs/plans/host-routes.md D7, D9;
    *  docs/plans/windows.md §13.6), as rows of the host's pairing card: the
-   *  state of each forward, and Remove and Link with account, and the password
+   *  state of each forward, its Remove action, and the password
    *  of a forward that waits for one. State lives in `forwardedHostsStore`; the
    *  host page watches it, because the card shows only once the forwards are read. */
   import { Plus as PlusIcon } from "@lucide/svelte";

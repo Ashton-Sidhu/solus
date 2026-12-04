@@ -328,7 +328,7 @@ describe('step 1 lists the hosts the account can use now (one-page-onboarding de
   })
 
   test('the second line names the system and whose host it is', () => {
-    expect(hostChoiceDetail({ ...adaLaptop, os: 'macos' }, 'own')).toBe('macOS · linked to your account')
+    expect(hostChoiceDetail({ ...adaLaptop, os: 'macos' }, 'own')).toBe('macOS · your computer')
     expect(hostChoiceDetail({ ...bobServer, os: 'linux' }, 'shared')).toBe('Linux · shared by Bob')
     expect(hostChoiceDetail(cloudHost, 'organization')).toBe('Your organization’s cloud host · it starts when you continue')
   })

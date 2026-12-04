@@ -119,7 +119,7 @@ async function connectedVm(ctx: ScenarioContext, clients: LabClient[]): Promise<
   const vm = await bootLabHost({ flavor: 'personal', issuer: ctx.issuer })
   const owner = PERSONAS.alice
   const device = () => {
-    const client = new LabClient({ persona: personaForHost('alice', 'personal'), hostUrl: vm.tunnelUrl, issuer: ctx.issuer, hostId: vm.hostId, hostKind: 'personal', hostOwnerUserId: owner.kind === 'org-member' ? owner.userId : undefined })
+    const client = new LabClient({ persona: personaForHost('alice', 'personal'), hostUrl: vm.localUrl, issuer: ctx.issuer, hostId: vm.hostId, hostKind: 'personal', hostOwnerUserId: owner.kind === 'org-member' ? owner.userId : undefined })
     clients.push(client)
     return client
   }

@@ -29,15 +29,9 @@ import type { ConnectorObservation } from './connector'
 const log = createLogger('main', 'uplink-link')
 
 /**
- * The host's link (docs/adr/0001-standard-authentication.md §2.2 rule 9): it exposes a
- * registered host to the internet, and does nothing else. There are two ways
- * (plans/034-one-cloud-machine-kind.md §3), for a personal host and a cloud machine
- * alike. A host with its own HTTPS address is reached there: its link has no tunnel and
- * no connector. Any other host is reached through cloudflared: linking provisions the
- * tunnel and starts the connector; unlinking stops the connector and removes the tunnel. Nothing depends on the link: the host's identity, key,
- * delegations, account reads, organizations, and directory entry belong to its
- * registration (`host/host-registration.ts`), and the link calls the control plane
- * with the registration's control token.
+ * An organization cloud machine publishes its own HTTPS address or gets a
+ * Cloudflare tunnel. Its registration owns its identity, key and delegations
+ * (`host/host-registration.ts`).
  *
  * Durable state is the non-secret link record with the *desired* state in
  * `SOLUS_DATA_DIR/host-link.json`, and one secret: the tunnel's connector token.
@@ -113,7 +107,9 @@ export class UplinkLinkManager {
   private hasBeenOnline = false
 
   constructor(private readonly deps: UplinkLinkDeps) {
-    this.persisted = readPersistedLink()
+    const registration = deps.registration()
+    const stored = registration?.organizationId ? readPersistedLink() : null
+    this.persisted = stored && stored.hostId === registration?.hostId ? stored : null
   }
 
   /** The tunnel of the current link; null while the host is not linked. */
@@ -254,14 +250,14 @@ export class UplinkLinkManager {
     if (!registration?.organizationId) return
     if (!this.persisted) {
       // A cloud machine has no person to turn its link on, so one that is not linked asks again.
-      if (registration?.organizationId) await this.link()
+      await this.link()
       return
     }
     if (this.persisted.desired === 'unlinked') {
       await this.completeUnlink()
       return
     }
-    if (!registration || registration.hostId !== this.persisted.hostId) {
+    if (registration.hostId !== this.persisted.hostId) {
       // The registration this tunnel was for is gone: nothing can serve it.
       this.forgetLink('uplink_link_dropped_with_registration')
       return
@@ -437,12 +433,6 @@ function linkRejectionMessage(status: number, code: string | undefined, message:
     case 'machine_address_invalid': return 'The address of this machine is not valid. Give an `https://` address with no path, for example `--address https://machine.example.com`.'
     default: return `Solus cloud refused the link (${status}).`
   }
-}
-
-/** The tunnel stored on disk, read before the manager exists: the port the tunnel listener binds. */
-export function readStoredTunnel(): HostTunnel | null {
-  const persisted = readPersistedLink()
-  return persisted?.desired === 'linked' ? persisted.tunnel : null
 }
 
 function linkFile(): string {

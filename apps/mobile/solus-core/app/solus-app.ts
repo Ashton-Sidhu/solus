@@ -228,7 +228,6 @@ export class SolusApp {
   readonly hostSettings: HostSettings
   /** Signed out: the Sync settings switch of each host, and the copy and spread of the server settings. */
   readonly settingsSync: SettingsSync
-  /** Each host's link to the person's Solus Cloud account. */
   /** The SSH forwards each connected host holds (docs/plans/host-routes.md D7). */
   readonly forwardedHosts: ForwardedHosts
   /** How each host is reached and who reaches it. */

@@ -4,8 +4,8 @@ import { z } from 'zod'
  * The ways another machine or service reaches a host (plans/035 §0.8,
  * docs/webhooks.md). Outside apps use the internet and tailnet ones for `/mcp`;
  * a webhook takes requests at the ones its owner chooses.
- *  - `solus`: Solus Cloud, for a host linked to a Solus account. For `/mcp` it is
- *    the tunnel; for a webhook it is the forwarder, which also holds requests
+ *  - `solus`: Solus Cloud, for an organization cloud machine. For `/mcp` it is
+ *    the machine's public route; for a webhook it is the forwarder, which also holds requests
  *    while the host is offline.
  *  - `tailscale-funnel`: Tailscale Funnel, open to the internet.
  *  - `custom`: the https address of the person's own ingress (host setting `publicAddress`).

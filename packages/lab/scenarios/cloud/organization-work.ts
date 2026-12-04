@@ -71,7 +71,7 @@ export default cloudModeScenario('organization work: a cloud machine runs an org
   const host = await ctx.bootHost()
   // The Lab runs no proxy in front of the machine: its clients dial the proxied listener itself.
   const address = `https://lab-machine-${randomBytes(4).toString('hex')}.lab.invalid`
-  const status = await registerHost(ctx.stack, host, alice, { organizationId: lab, address })
+  const status = await registerHost(ctx, host, alice, { organizationId: lab, address })
   const registration = status.registration.registered ? status.registration.registration : null
   ctx.check('the registration names her organization, and the cloud does not operate the compute', registration?.organizationId === lab && registration.hasManagedCompute !== true, JSON.stringify(registration && { organizationId: registration.organizationId, hasManagedCompute: registration.hasManagedCompute }))
   ctx.check('the registration names the Solus API the cloud runs', registration?.apiUrl === ctx.stack.solusApi.url, `${registration?.apiUrl} vs ${ctx.stack.solusApi.url}`)

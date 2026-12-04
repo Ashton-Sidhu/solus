@@ -38,13 +38,12 @@ const log = createLogger('main', 'host-registration')
 
 /**
  * The host's identity at the account plane (docs/adr/0001-standard-authentication.md
- * §2.2 rule 8). A host registers with its owner's account the first time a signed-in
- * owner client gives it a ticket: the desktop on sign-in, any signed-in owner client
- * for a standalone host. The registration is the record in
+ * §2.2 rule 8). A host registers with its owner's account when the desktop signs in. A fresh standalone server can enroll
+ * with an organization ticket. The registration is the record in
  * `SOLUS_DATA_DIR/host-registration.json` and the host's key in the secret store
  * (`host-credential.ts`). Identity, delegations, account reads, organizations, and the
  * directory need it, and nothing else; the link (`transport/uplink/link.ts`) only
- * exposes a registered host to the internet (rule 9).
+ * exposes an organization cloud machine to the internet (rule 9).
  */
 
 const REGISTRATION_FILE = 'host-registration.json'

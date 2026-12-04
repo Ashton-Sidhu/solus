@@ -8,7 +8,7 @@ import { dataDir } from '../../platform/paths'
 const log = createLogger('main', 'uplink-connector')
 
 /**
- * Runs `cloudflared tunnel run` for a linked host (docs/plans/personal-uplink.md, H3).
+ * Runs `cloudflared tunnel run` for an organization cloud machine.
  * The run token travels only in the child's environment — never argv, never a log
  * line — and the process is restarted with bounded backoff for as long as the link
  * is desired. It is also restarted when its `/ready` check keeps reporting no edge

@@ -142,13 +142,6 @@ class WebhooksStore {
     return this.deliveries.get(webhookKey(serverId, webhookId))
   }
 
-  /** The webhooks of one host that take Solus Cloud: the senders that need a new URL after an unlink (plan §2.2). */
-  cloudUrlCount(serverId: string): number {
-    let count = 0
-    for (const row of this.entries.values()) if (row.serverId === serverId && row.webhook.reach !== 'none' && row.webhook.addresses.includes('solus')) count++
-    return count
-  }
-
   /** A view shows the host's webhook settings: read them now, and with every load. */
   showSettings(serverId: string): void {
     if (this.settingsShown.has(serverId)) return

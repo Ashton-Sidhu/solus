@@ -178,7 +178,7 @@ function notFound(id: string): AgentToolResult {
 
 function describeUrl(webhook: WebhookWithUrl): string {
   const urls = webhook.urls.filter((url) => url.url !== null && webhook.addresses.includes(url.source))
-  if (!urls.length) return 'It has no URL now: the host has none of its addresses. Ask the user to link this host to Solus Cloud, to turn on Tailscale Funnel, or to set the host\'s address in Settings → Sharing & access.'
+  if (!urls.length) return 'It has no URL now: the host has none of its addresses. Ask the user to turn on Tailscale Funnel or set the host\'s address in Settings → Sharing & access.'
   return `URLs:\n${urls.map((url) => `- ${url.source} (${url.reach}): ${url.url}`).join('\n')}`
 }
 

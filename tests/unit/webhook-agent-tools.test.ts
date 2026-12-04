@@ -103,7 +103,7 @@ describe('webhook agent tools', () => {
 
     const created = await tools.manageWebhooksAgentTool.execute({ action: 'create', name: 'GitHub', verification: { ...hmac, secretRef }, actions }, context('session-a', []))
     expect(created.ok).toBe(true)
-    expect(created.text).toContain('Ask the user to link this host to Solus Cloud')
+    expect(created.text).toContain('Ask the user to turn on Tailscale Funnel or set')
     const id = /id: ([^)]+)\)/.exec(created.text)![1]
     expect(Buffer.from(secrets.readWebhookSecrets(id)!.secret!, 'base64').toString()).toBe('typed-secret')
     // The ref worked once.

@@ -31,7 +31,7 @@ On a `values` page, a section that belongs to one server shows **Choose one serv
 |---|---|---|
 | Preview tunnel | `hostSettingsStore.previewTunnelEnabled` | Only the servers that have the setting (older hosts do not). Needs `host.admin` on every server. |
 | Archived automation and unfiled recording retention | `automationRetentionStore`, `recordingRetentionStore` | A number from 1 to 3650 days. |
-| Hold webhooks while offline | `webhooksStore.hostSettings` | Only the servers linked to Solus Cloud. |
+| Hold webhooks while offline | `webhooksStore.hostSettings` | Organization cloud machines with a cloud route. |
 | Share anonymous analytics from the server | `hostSettingsStore.analyticsEnabled` | The device's own analytics choice stays one switch, for this device. |
 
 ## Decisions

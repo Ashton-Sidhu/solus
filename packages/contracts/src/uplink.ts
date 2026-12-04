@@ -1,6 +1,6 @@
 /**
  * Host enrollment and directory contract for a Solus host, its clients, and the
- * Solus control plane (docs/plans/personal-uplink.md). The schemas are the contract:
+ * Solus control plane. The schemas are the contract:
  * every side decodes with them and derives its types from them, so the wire cannot
  * drift from the code. The control plane keeps a verbatim copy of this file
  * (`bun run contracts:sync` there); this file must therefore import nothing but zod.
@@ -359,8 +359,8 @@ export const hostRegistrationSchema = z.object({
 export type HostRegistration = z.infer<typeof hostRegistrationSchema>
 
 /**
- * How the internet reaches a linked host (ADR 0001 §2.2 rule 9): a personal host through
- * cloudflared, a cloud machine at its own address. Infrastructure only: nothing proves
+ * How the internet reaches an organization cloud machine, through cloudflared or at
+ * its own address. Infrastructure only: nothing proves
  * an identity with it.
  */
 export const hostTunnelSchema = z.object({
@@ -1052,7 +1052,7 @@ export type HostLinkResponse = z.infer<typeof hostLinkResponseSchema>
  * `POST /v1/hosts/:id/link` with the host's control token: turn the link on (ADR 0001
  * §2.2 rule 9). A host with an address is reached there; any other host gets a tunnel
  * and its connector token. Nothing else changes. `DELETE` on the same path turns the
- * link off, removes the tunnel, and forgets the address of a personal host.
+ * link off for an organization machine with self-managed compute.
  */
 export const linkHostRequestSchema = z.object({
   proxiedPort: z.number().int().min(1).max(65535),
@@ -1240,9 +1240,8 @@ export const uplinkErrorBodySchema = z.object({
 // ── Host RPC (local-owner only) ──────────────────────────────────────────────
 
 /**
- * The owner's client hands the host a ticket and tells it where the directory is
- * (`uplinkRegister`). A host that is registered already ignores a personal ticket and
- * refuses an organization ticket.
+ * Desktop sign-in gives its own host an account identity ticket. The local enrollment
+ * RPC (`uplinkRegister`) accepts an organization ticket for a fresh cloud machine.
  */
 export interface HostRegistrationRequest {
   ticket: string

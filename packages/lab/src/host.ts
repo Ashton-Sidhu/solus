@@ -5,16 +5,16 @@ import { existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, wri
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { z } from 'zod'
-import { LINK_CODE_ENV, hostPublicJwkSchema, type MachineKind } from '@solus/contracts/uplink'
+import { LINK_CODE_ENV, hostPublicJwkSchema, type HostRegistrationRequest, type MachineKind } from '@solus/contracts/uplink'
 import { ORGANIZATION_ID } from './personas'
 import { LAB_BUILD_ENTRY } from './build'
 import type { LabIssuer } from './issuer'
 
 /**
  * An isolated headless Solus host for the Lab (plan §8.1, §8.8). It boots the built
- * standalone server on a temporary data directory, linked to the Lab issuer by a
- * hand-written link record or by a link code in its environment, so its proxied
- * listener admits only grants and its verifier trusts only the Lab's key. It never
+ * standalone server on a temporary data directory, registered with the Lab issuer by
+ * a fixture or an organization enrollment code. Only a cloud machine starts a
+ * proxied listener. It never
  * sees `~/.solus`.
  */
 
@@ -52,7 +52,7 @@ export interface LabHostOptions {
    */
   operatedFor?: string
   /**
-   * Boot the host as alice's own server that she registered, linked, and shared with
+   * Boot the host as alice's own server that she registered and shared with
    * this organization. It stays a personal host: it holds its key, so it can act for
    * her and for the members who reach it, and her own work stays Local unless she
    * assigns it. Personal flavor only; the issuer must be the Lab's own.
@@ -66,10 +66,11 @@ export interface LabHostOptions {
   dataDir?: string
   /**
    * Boot with no registration and no link record, as a new install does (cloud mode).
-   * A signed-in owner then registers it with an enrollment ticket (`uplinkRegister`),
-   * or the server enrolls at boot with a link code that `environment` carries.
+   * An organization may enroll it over RPC or give it a code at boot.
    */
   unregistered?: boolean
+  /** Seed the desktop account identity in this isolated host before the server starts. */
+  accountRegistration?: HostRegistrationRequest
   /** Start the server in its own process group and do not wait for it at exit: `bun lab up` leaves it running. */
   longLived?: boolean
   /** The proxied listener's port; a restarted host with no link record keeps the one it had. */
@@ -170,8 +171,7 @@ async function waitFor(check: () => Promise<boolean>, timeoutMs: number, what: s
  * it can trade a person's token for a delegation. An operator's organization link code
  * with the machine's address gives a registration that names the organization: a cloud
  * machine, whose link is its own address and whose data directory remembers its
- * organization. alice's own code gives a registration that names none: a personal host
- * with a tunnel, which she then shared.
+ * organization. A desktop account registration names no organization and has no cloud route.
  */
 function writeEnrolledRecords(host: { dataDir: string; hostId: string; proxiedPort: number; issuer: LabHostOptions['issuer']; operatedFor?: string; sharedWith?: string }): void {
   const { dataDir, hostId, proxiedPort, issuer } = host
@@ -182,16 +182,14 @@ function writeEnrolledRecords(host: { dataDir: string; hostId: string; proxiedPo
   const enrolled = issuer.issueEnrolledLink(hostId, proxiedPort, publicJwk, host.operatedFor)
   if (host.sharedWith) issuer.shareHostWithOrganization(hostId, host.sharedWith)
   writeFileSync(join(dataDir, 'host-registration.json'), JSON.stringify({ version: 1, registration: enrolled.registration }, null, 2), { mode: 0o600 })
-  const tunnel = { hostname: `h-${hostId}.lab.invalid`, proxiedPort }
-  // The cloud machine is reached at its own address (`direct`): no tunnel, and no connector token.
-  const reach = host.operatedFor ? 'direct' : 'tunnel'
-  writeFileSync(join(dataDir, 'host-link.json'), JSON.stringify({ version: 2, hostId, desired: 'linked', tunnel, reach }, null, 2), { mode: 0o600 })
-  if (host.operatedFor) writeFileSync(join(dataDir, 'cloud-machine.json'), JSON.stringify({ version: 1, organizationId: host.operatedFor }, null, 2), { mode: 0o600 })
+  if (host.operatedFor) {
+    const tunnel = { hostname: `h-${hostId}.lab.invalid`, proxiedPort }
+    writeFileSync(join(dataDir, 'host-link.json'), JSON.stringify({ version: 2, hostId, desired: 'linked', tunnel, reach: 'direct' }), { mode: 0o600 })
+    writeFileSync(join(dataDir, 'cloud-machine.json'), JSON.stringify({ version: 1, organizationId: host.operatedFor }), { mode: 0o600 })
+  }
   // The standalone server keeps secrets in files under the data directory.
   const secrets = join(dataDir, 'secrets')
   mkdirSync(secrets, { recursive: true, mode: 0o700 })
-  // The Lab runs no tunnel: a personal host's connector gets a token it can never use.
-  if (host.sharedWith) writeFileSync(join(secrets, 'uplink-tokens.json'), JSON.stringify({ connectorToken: 'lab-connector-token' }), { mode: 0o600 })
   writeFileSync(join(secrets, 'host-credential.json'), JSON.stringify({ version: 1, clientId: enrolled.oauthClient.clientId, generation: enrolled.registration.generation, privateJwk }), { mode: 0o600 })
 }
 
@@ -205,7 +203,7 @@ export async function bootLabHost(options: LabHostOptions): Promise<LabHost> {
   if (restarting && !existsSync(join(dataDir, 'server.lock')) && !existsSync(join(dataDir, 'solus.db'))) {
     throw new Error(`The Lab refuses to restart on a data directory no host used: ${dataDir}`)
   }
-  const proxiedPort = options.tunnelPort ?? (restarting ? restartProxiedPort(dataDir) : await freePort())
+  const proxiedPort = options.tunnelPort ?? (restarting && existsSync(join(dataDir, 'host-link.json')) ? restartProxiedPort(dataDir) : await freePort())
   const hostId = options.hostId ?? HOST_ID
   const issuer = options.issuer
   if (options.operatedFor && options.flavor !== 'cloud') throw new Error('A machine that an operator runs for an organization is a cloud machine')
@@ -256,12 +254,9 @@ export async function bootLabHost(options: LabHostOptions): Promise<LabHost> {
     writeEnrolledRecords({ dataDir, hostId, proxiedPort, issuer, operatedFor: options.operatedFor, sharedWith: options.sharedWith })
     writeConnectorShim(dataDir)
   } else {
-    // The registration and link records the real cloud would have answered a personal
-    // host. No key and no connector token: the host keeps verifying grants, makes no
-    // delegation, and reports its tunnel credential missing.
+    // The personal host knows its issuer and has no cloud route.
     if (!issuer) throw new Error('A registered Lab host needs an issuer')
     if (options.flavor !== 'personal') throw new Error('A hand-written record names no organization, so it cannot make a cloud machine')
-    writeFileSync(linkFile, JSON.stringify({ version: 2, hostId, desired: 'linked', tunnel: { hostname: `h-${hostId}.lab.invalid`, proxiedPort } }, null, 2), { mode: 0o600 })
     writeFileSync(registrationFile, JSON.stringify({
       version: 1,
       registration: {
@@ -274,6 +269,16 @@ export async function bootLabHost(options: LabHostOptions): Promise<LabHost> {
     }, null, 2), { mode: 0o600 })
   }
   mkdirSync(join(dataDir, 'home'), { recursive: true })
+  if (options.accountRegistration) {
+    // Desktop registers in its host process. The Lab prepares that same identity
+    // before boot in a process scoped to this data directory.
+    const input = JSON.stringify(options.accountRegistration)
+    await new Promise<void>((done, reject) => {
+      const child = execFile('bun', [join(import.meta.dirname, 'register-desktop-identity.ts')], { cwd: dataDir, env }, (err) => err ? reject(err) : done())
+      child.stdin?.on('error', reject)
+      child.stdin?.end(input)
+    })
+  }
   const logDir = join(dataDir, 'lab')
   mkdirSync(logDir, { recursive: true })
   const logPath = join(logDir, 'host.log')
@@ -301,9 +306,11 @@ export async function bootLabHost(options: LabHostOptions): Promise<LabHost> {
   await waitFor(async () => {
     try { return (await fetch(`${localUrl}/health`)).ok } catch { return false }
   }, 30_000, 'the host to answer /health')
-  await waitFor(async () => {
-    try { return (await fetch(`${tunnelUrl}/health`)).ok } catch { return false }
-  }, 30_000, 'the proxied listener to answer /health')
+  if (options.flavor === 'cloud') {
+    await waitFor(async () => {
+      try { return (await fetch(`${tunnelUrl}/health`)).ok } catch { return false }
+    }, 30_000, 'the cloud machine listener to answer /health')
+  }
   if (enrolledAtBoot) {
     // A cloud machine links itself after its boot check: the link record is its own proof that it did.
     await waitFor(async () => existsSync(linkFile), 30_000, 'the host to link itself')

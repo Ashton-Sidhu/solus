@@ -107,7 +107,7 @@ export function registerWebhookHandlers(server: SolusServer, deps: WebhookHandle
   server.register('hostWebhookSettingsUpdate', async ([rawPatch]) => {
     const patch = hostWebhookSettingsPatchSchema.parse(rawPatch)
     if (patch.holdWhileOffline !== undefined) {
-      if (!link.linked()) throw new Error('Link this host to Solus Cloud to hold webhooks while it is offline.')
+      if (!link.linked()) throw new Error('Holding webhooks requires an organization cloud machine with an active cloud route.')
       await link.setHoldWhileOffline(patch.holdWhileOffline)
     }
     return hostSettings()

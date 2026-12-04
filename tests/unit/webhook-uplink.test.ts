@@ -50,7 +50,7 @@ function plane(options: { drain?: () => Response } = {}) {
 
 function manager(fetchImpl: typeof fetch, online: string[] = []) {
   return new UplinkLinkManager({
-    registration: () => registration,
+    registration: () => ({ ...registration, organizationId: 'org-1' }),
     controlToken: async () => 'control-1',
     proxiedPort: () => 34118,
     connector: { start: () => {}, stop: async () => {} },

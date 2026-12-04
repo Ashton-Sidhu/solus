@@ -85,7 +85,6 @@ function fakeControlPlane(options: { enroll?: () => Response | null; link?: () =
     if (url.endsWith('/link') && method === 'DELETE') {
       if (options.unlink) return options.unlink()
       state.linked = false
-      // A personal host that is unlinked has no address in Solus cloud: its next link is a tunnel.
       if (!state.organizationId) delete state.address
       return new Response(null, { status: 204 })
     }
@@ -411,7 +410,8 @@ describe('the link: a tunnel, and nothing else (rule 9)', () => {
       version: 2, hostId: HOST_ID, desired: 'linked', tunnel: plane.tunnel,
     }))
     const rebooted = hostOf(plane)
-    rebooted.link.registrationChanged(rebooted.registrar.current())
+    expect(rebooted.link.currentTunnel()).toBeNull()
+    expect(rebooted.link.holdWebhooks()).toBeNull()
     await rebooted.boot()
     expect(rebooted.link.status()).toEqual({ linked: false })
     expect(rebooted.connector.events).not.toContain('start')
@@ -731,7 +731,7 @@ describe('a machine with a link code in its environment enrolls at boot (plans/0
   })
 })
 
-describe('the calls a client makes (`uplinkRegister`, `uplinkLink`)', () => {
+describe('organization enrollment over RPC', () => {
   useDataDir('solus-uplink-register-call-test-')
   type Handler = (args: unknown[]) => Promise<unknown>
 

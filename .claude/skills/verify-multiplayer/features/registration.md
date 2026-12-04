@@ -12,9 +12,7 @@ A host gets its identity at the Solus cloud when a signed-in owner client presen
 ## How to get to it (user POV)
 
 - Desktop: sign in; the desktop registers its own host by itself.
-- Desktop, web, mobile: a host's Access screen shows "Registered to your account" (and a Register button when it is not).
 - Website: Devices → Remove host.
-- CLI: `solus connect` registers, then links.
 
 ## Driving it with the Lab
 

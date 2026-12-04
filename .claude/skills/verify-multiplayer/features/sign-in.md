@@ -13,7 +13,6 @@ A person signs in to a Solus client through the system browser with the authoriz
 - Desktop: Settings → Account → Sign in (opens the system browser; loopback callback).
 - Mobile: Settings → Account → Sign in (system auth sheet; `solus://auth/callback`).
 - Web on the account origin: Sign in (redirect to `/auth/callback`).
-- CLI: `solus connect` (device grant).
 
 ## Driving it with the Lab
 

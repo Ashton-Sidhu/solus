@@ -18,7 +18,7 @@ import { outsideAppAddress, type OutsideAppAddressKind } from './outside-apps'
 export type OutsideAppGate =
   /** `testSource`: the address the gate waits to test; null while a read or a test runs. */
   | { kind: 'checking'; testSource: AppAddressSource | null }
-  /** The host has no address the app reaches: link it to Solus, use Tailscale, or use the person's own address. */
+  /** The host has no address the app reaches: use Tailscale or the person's own address. */
   | { kind: 'no-address'; reach: AppAddressReach }
   /**
    * The host (`where: 'host'`) or the chosen address does not answer. `canGoOn`:

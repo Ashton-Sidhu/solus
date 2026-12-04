@@ -8,7 +8,7 @@
   import { TimelineStep } from "../ui/timeline";
   import { operatingSystemName, thisDevice } from "../servers/lib/pairing-bridge";
   import { desktopInstallTimeline, type AddComputerKind } from "./lib/add-computer";
-  import { defaultInstallShell, serverInstallCommand, type InstallShell } from "./lib/host-link-command";
+  import { defaultInstallShell, serverInstallCommand, type InstallShell } from "./lib/server-install-command";
   import { handleRadioGroupKeydown } from "./lib/radio-keys";
 
   interface Props {

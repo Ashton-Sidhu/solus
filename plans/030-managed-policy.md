@@ -248,7 +248,7 @@ Note: Auto model routing (`modelRouting`) sends prompts to an external classifie
 | `analyticsEnabled` | Product analytics from the host (`analytics.ts:31`) **and** from the desktop app on this machine (`lib/analytics.ts`, started at `desktop-runtime.svelte.ts:94`) | Host config, and the desktop main process (§5.4) |
 | `remoteAccess` | `false`: the host listens only on loopback. LAN discovery is off, pairing codes and pair links are refused, and devices paired before the policy are signed out. | §6.7 |
 | `trustLocalNetwork` | `false`: requesters on the local network must pair | `trusted-requesters.ts:30` |
-| `cloudTunnel` | `false`: no Solus Cloud tunnel. `uplinkLink` is refused, and a stored link does not resume. | §6.7 |
+| `cloudTunnel` | `false`: no Solus Cloud tunnel. A cloud machine cannot start or resume its tunnel. | §6.7 |
 | `updates` | `{ mode: 'auto' \| 'off', feedUrl? }` for the desktop app and the host | §6.8 |
 
 `reviewWarmingByProject` is a store for each project, so it is not manageable.
@@ -519,7 +519,7 @@ overrides (`:47`).
 
 **`host.cloudTunnel: false`:**
 
-- `uplinkLink` is refused (`uplink-handlers.ts`).
+- A cloud machine cannot start its tunnel.
 - A stored link does not resume (`link.ts:233`).
 - An active link is closed when the policy arrives.
 - Registration with Solus Cloud (`uplinkRegister`) still works, because the host

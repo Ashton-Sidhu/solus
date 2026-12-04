@@ -20,7 +20,7 @@ export interface ScenarioContext {
   /** A connected client for the persona; the first call dials. */
   as(personaId: string): Promise<LabClient>
   /** A fresh, not yet connected client, for admission scenarios. */
-  client(personaId: string, options?: { shareSecret?: string; grantTtlSeconds?: number; route?: 'tunnel' | 'local' }): LabClient
+  client(personaId: string, options?: { shareSecret?: string; grantTtlSeconds?: number; route?: 'remote' | 'local' }): LabClient
   /** A working directory sessions and works can use. */
   cwd: string
   step(name: string): void
@@ -100,11 +100,11 @@ export async function runScenario(definition: ScenarioDefinition, deps: { host: 
   const ownerUserId = PERSONAS.alice.kind === 'org-member' ? PERSONAS.alice.userId : undefined
   const makeClient: ScenarioContext['client'] = (personaId, options = {}) => {
     const persona = personaForHost(personaId, deps.hostKind)
-    const route = options.route ?? 'tunnel'
+    const route = options.route ?? 'remote'
     if (route === 'local' && deps.hostKind !== 'personal') throw new Error('Only a personal host has a local-owner route')
     return new LabClient({
       persona,
-      hostUrl: route === 'local' ? deps.host.localUrl : deps.host.tunnelUrl,
+      hostUrl: deps.hostKind === 'personal' || route === 'local' ? deps.host.localUrl : deps.host.tunnelUrl,
       issuer: deps.issuer,
       hostId: deps.host.hostId,
       hostKind: deps.hostKind,
@@ -113,7 +113,7 @@ export async function runScenario(definition: ScenarioDefinition, deps: { host: 
       // The Lab's personal host is shared with the organization: the owner's client names
       // it, as a real client names the window's organization, so the ticket door makes
       // her delegation for it (ADR 0001 stage 4). The host stays personal.
-      organizationId: persona.kind === 'host-owner' && route === 'tunnel' ? ORGANIZATION_ID : undefined,
+      organizationId: persona.kind === 'host-owner' && route === 'remote' ? ORGANIZATION_ID : undefined,
       credentialFree: route === 'local',
       localOwnerToken: () => deps.host.localOwnerToken(),
       grantTtlSeconds: options.grantTtlSeconds,

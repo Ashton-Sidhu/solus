@@ -55,14 +55,6 @@ export function readCloudMachineRecord(dataDir: string): CloudMachineRecord | nu
   return { registration: { ...registration, organizationId }, tunnel: isCurrentLink ? link.tunnel : null, reach: link?.reach ?? 'tunnel' }
 }
 
-/**
- * The reach of the link in `dataDir`. A personal server answers its live status
- * (`uplinkStatus`), which does not say which way its link goes; the link record does.
- */
-export function readLinkReach(dataDir: string): LinkReach {
-  return readRecord(join(dataDir, 'host-link.json'), linkRecordSchema)?.reach ?? 'tunnel'
-}
-
 /** How a linked host is reached, for a status line: its own address, or the host name of its tunnel. */
 export function describeReach(tunnel: HostTunnel, reach: LinkReach, hasManagedCompute = false): string {
   if (reach === 'tunnel') return `Tunnel: ${tunnel.hostname}`

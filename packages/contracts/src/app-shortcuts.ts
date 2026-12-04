@@ -156,13 +156,9 @@ export function appWindowRequestOf(search: string): AppWindowRequest | null {
   return request
 }
 
-/** Whether the link code is still being checked on Solus Cloud, ready to link, or no longer usable. */
-export type LinkCodeStatus = 'checking' | 'ready' | 'expired' | 'used' | 'unknown'
-
 /** What an app window asks of the workspace window when this computer does not know the app's host (§5). */
 export type AppWindowWorkspaceRequest =
   /** The Add host dialog, at the address of the shortcut link when it had one. */
   | { kind: 'add-host'; address: string | null }
   /** The account settings, to sign in or to change the account. */
   | { kind: 'account' }
-  /** The link page, from the main process: never from an app window. */
