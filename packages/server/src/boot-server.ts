@@ -2009,7 +2009,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   })
   opts.sessionRuntime.on('watchers-changed', (sessionId: string) => publishSessionPresence(sessionId))
 
-  // Personal Uplink: the tunnel listener, the link to the control plane, and the
+  // Cloud machine routes, host account registration, and the
   // verifier for its grants. All three exist on every host; only a linked host uses them.
   // The workspace service has none of them (cloud-service-model.md §15): its one
   // verifier trusts the cloud issuer for `SOLUS_API_AUDIENCE`, and it never links.

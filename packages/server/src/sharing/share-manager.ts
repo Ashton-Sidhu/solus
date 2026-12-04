@@ -288,7 +288,7 @@ export interface ShareManagerDeps {
   assignOrganization?: (resource: ShareResource, organizationId: string) => Promise<string | null>
   /**
    * Whether a member can reach this host at all (docs/plans/host-sharing.md §4.3):
-   * a host linked to Solus cloud, or the Solus API itself. A share with a person,
+   * a host registered with Solus Cloud, or the Solus API itself. A share with a person,
    * a team, or the organization on a host nobody can reach is refused, so the
    * record never moves into an organization that cannot open it. Without it,
    * members are assumed to reach the host.
@@ -298,7 +298,7 @@ export interface ShareManagerDeps {
 }
 
 /** What the host says when a named share is asked of it while nobody but its owner can reach it. */
-export const MEMBERS_CANNOT_REACH = 'Link this computer to Solus cloud so members can reach it, then share with them. Anyone with the link can still open it here.'
+export const MEMBERS_CANNOT_REACH = 'Sign in to Solus Cloud in the desktop app on this computer to share with organization members.'
 
 export function hashLinkSecret(secret: string): string {
   return createHash('sha256').update(secret).digest('hex')

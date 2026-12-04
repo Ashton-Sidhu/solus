@@ -68,7 +68,7 @@ export function inviteFieldNote(field: InviteField): string | null {
       return null
     case 'signed-out': return 'Sign in to share with people, a team, or your organization.'
     case 'no-organization': return 'Join an organization on Solus Cloud to share with people by name.'
-    case 'unreachable': return `Link this computer so people in ${field.organizationName} can reach it.`
+    case 'unreachable': return `Sign in to Solus Cloud in the desktop app on this computer to share with people in ${field.organizationName}.`
     case 'failed': return `Couldn't load the people in ${field.organizationName}.`
     case 'alone': return `Nobody else is in ${field.organizationName} yet.`
   }

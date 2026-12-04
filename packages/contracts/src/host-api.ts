@@ -189,10 +189,8 @@ export interface PairedDevice {
 }
 
 /**
- * Where an outside app reaches this host's `/mcp` (plans/035 §0.8). A person
- * does not have to link the host to a Solus account: Tailscale, or their own
- * ingress (a reverse proxy, a tunnel of their own), serves it too.
- *  - `solus`: the tunnel of a host linked to a Solus account.
+ * Where an outside app reaches this host's `/mcp` (plans/035 §0.8).
+ *  - `solus`: the public origin of an organization cloud machine.
  *  - `tailscale-funnel`: Tailscale Funnel, open to the internet.
  *  - `tailscale-serve`: Tailscale Serve, only for devices on the person's tailnet.
  *  - `custom`: the https address of the person's own ingress (host setting `publicAddress`).
@@ -1799,7 +1797,7 @@ export interface NativeSolusAPI {
    *  held or runs, and while the environment chooses the address. */
   setCloudAddress(address: string | null): Promise<CloudAddressChange>
   onCloudAddressChange(callback: (address: CloudAddressState) => void): () => void
-  /** Personal Uplink, on behalf of the signed-in account. Null when signed out or
+  /** Host directory for the signed-in account. Null when signed out or
    *  the website did not answer; the account token itself never crosses. */
   uplinkListDirectory(): Promise<UplinkDirectory | null>
   /** An access token for one host or the Solus API, never for the account plane.

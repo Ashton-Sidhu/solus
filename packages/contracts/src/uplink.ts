@@ -1,5 +1,5 @@
 /**
- * Personal Uplink — the public contract between a Solus host, its clients, and the
+ * Host enrollment and directory contract for a Solus host, its clients, and the
  * Solus control plane (docs/plans/personal-uplink.md). The schemas are the contract:
  * every side decodes with them and derives its types from them, so the wire cannot
  * drift from the code. The control plane keeps a verbatim copy of this file
@@ -412,8 +412,7 @@ export type ManagedHostLifecycle = z.infer<typeof managedHostLifecycleSchema>
  * One machine in `GET /v1/hosts`: the tunnel route only; the client learns the other
  * routes from the host itself and from its own network (docs/plans/host-routes.md D1).
  * The workspace service is never a row here (`directoryWorkspaceSchema`). `routes` is
- * empty until the host is linked, and every route listed resolves: a client given a
- * name before its DNS record exists keeps "no such name" after it does.
+ * empty for a personal host. A cloud machine lists its route once it is ready.
  */
 export const directoryHostSchema = z.object({
   hostId: z.string().min(1),

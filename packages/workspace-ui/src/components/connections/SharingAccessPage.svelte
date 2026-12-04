@@ -3,7 +3,7 @@
    *  page's host picker, the outside apps that use Solus as the person
    *  (plans/035 §10), where those apps reach the host, the devices that use it,
    *  and then how the host is reached. The host page has no copy of it. Its
-   *  Solus Cloud link is on Settings → Solus Cloud. */
+   *  Cloud machines are in Settings → Solus Cloud. */
   import { untrack } from "svelte";
   import { connectionsStore } from "../../contexts";
   import { hosts } from "../../contexts/hosts/hosts.svelte";

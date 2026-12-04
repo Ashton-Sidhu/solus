@@ -132,7 +132,7 @@ export function registerAccountIpc(broadcast: (channel: string, payload: Account
     if (change.ok) broadcast(ACCOUNT_CHANNELS.cloudAddressChanged, change.address)
     return change
   })
-  // Personal Uplink on the account's behalf; the renderer gets answers, never the token.
+  // Cloud host operations on the account's behalf; the renderer gets answers, never the token.
   ipcMain.handle(ACCOUNT_CHANNELS.uplinkDirectory, () => listDirectory(session))
   ipcMain.handle(ACCOUNT_CHANNELS.accountAccessToken, (_event, rawResource, rawOptions) => {
     const resource = connectionTokenResourceSchema.safeParse(rawResource)

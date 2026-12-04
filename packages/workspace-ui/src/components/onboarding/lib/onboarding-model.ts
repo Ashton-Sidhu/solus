@@ -145,7 +145,7 @@ export interface TimelineInput {
   steps: readonly OnboardingStep[]
   open: OnboardingStep | null
   done: ReadonlySet<OnboardingStep>
-  /** Steps whose work goes on in the background (a cloud host starting, a machine linking). */
+  /** Steps whose work goes on in the background (a cloud machine starting). */
   working: ReadonlySet<OnboardingStep>
   /** Steps whose background work failed (a cloud host that did not start). */
   failed: ReadonlySet<OnboardingStep>

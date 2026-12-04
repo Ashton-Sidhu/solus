@@ -22,7 +22,7 @@ import { createManagedHostBody, createManagedHostOutcome } from './cloud-account
 import type { KnownHostUplink } from './known-host'
 
 /**
- * Personal Uplink from the client's side (docs/plans/personal-uplink.md, C1/C2).
+ * Cloud host and organization operations from a signed-in client.
  *
  * Two things a client does on behalf of the signed-in account: read the host
  * directory and get access tokens for one host or the Solus API. Where the account

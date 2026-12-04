@@ -444,7 +444,7 @@
         {/if}
       </ul>
       {#if link?.kind === "unreachable"}
-        <p class="text-pretty text-[0.875em] text-muted-foreground" data-testid="share-unreachable">Nobody can reach this computer for a link. Link this computer under Connections, or use Tailscale. A link never goes over a plain network address, where anyone on the network could read it.</p>
+        <p class="text-pretty text-[0.875em] text-muted-foreground" data-testid="share-unreachable">Set up Tailscale or an HTTPS address for this computer to share a link.</p>
       {:else if link?.kind === "unavailable"}
         <p class="text-pretty text-[0.875em] text-muted-foreground">This old link cannot be copied. Choose another access, then the link again, to get a new one.</p>
       {/if}

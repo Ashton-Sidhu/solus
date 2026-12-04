@@ -93,7 +93,7 @@ export {
   NEARBY_HOST_TTL_MS,
 } from './connections/discovery'
 export { hostAffinityGlyph, readinessDotClass } from './connections/host-affinity'
-/** Personal Uplink: a host's link to the owner's Solus cloud account, and how hosts are reached. */
+/** Host registration and cloud machine route status. */
 export { uplinkStore } from './connections/uplink.store.svelte'
 export { logShareDialog, sharesStore } from './sharing/shares.store.svelte'
 export { suggestionsStore } from './sharing/suggestions.store.svelte'

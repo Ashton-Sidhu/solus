@@ -69,7 +69,7 @@ describe('inviteField', () => {
   test('a host members cannot reach refuses named rows, so the field is not offered', () => {
     const field = inviteField({ ...ready, membersReachable: false })
     expect(field).toEqual({ kind: 'unreachable', organizationName: 'Acme' })
-    expect(inviteFieldNote(field)).toContain('Link this computer')
+    expect(inviteFieldNote(field)).toContain('Sign in to Solus Cloud in the desktop app')
   })
 
   test('while the people load, the field shows disabled, not a note', () => {

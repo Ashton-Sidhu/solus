@@ -63,7 +63,7 @@ export function sharingAccessCommands(shell: { showSettings(tab: SettingsTab, vi
     label: 'Solus Cloud',
     group: 'General',
     icon: Cloud,
-    keywords: ['solus cloud', 'cloud', 'register', 'tunnel', 'internet', 'reachable', 'connection test', 'organizations'],
+    keywords: ['solus cloud', 'cloud', 'cloud machines', 'organizations', 'policy'],
     run: () => shell.showSettings('cloud', 'palette'),
   }]
 }

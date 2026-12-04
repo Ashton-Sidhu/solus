@@ -126,8 +126,7 @@ export function forwardedRowStatus(host: Pick<ForwardedHost, 'state' | 'error'>)
 }
 
 /**
- * The forwards that began to wait for a password since `waiting` was read. A linked
- * host has its tunnel meanwhile, so it does not interrupt the person (D9).
+ * The forwards that began to wait for a password since `waiting` was read.
  */
 export function forwardsNewlyWaiting(forwarded: readonly ForwardedHost[], waiting: ReadonlySet<string>): ForwardedHost[] {
   return forwarded.filter((host) => host.state === 'needs-auth' && !waiting.has(host.installationId))
@@ -135,7 +134,7 @@ export function forwardsNewlyWaiting(forwarded: readonly ForwardedHost[], waitin
 
 /**
  * Who can dial a forwarded host from here (D7): only a client on the machine that
- * holds the forward, unless the host is linked and reached through the account.
+ * holds the forward.
  * Null when this client can reach it.
  */
 export function forwardedReachNote(viewerHoldsForward: boolean, holderName: string): string | null {

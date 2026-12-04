@@ -63,11 +63,11 @@ On the host, `solus mcp` prints the MCP addresses, each with its source, and the
 
 ## Give the host an address
 
-A host does not have to be linked to a Solus account for outside apps. The host serves `/mcp` and its own sign-in at every address that reaches it. There are three ways to give it an address: a Solus account, Tailscale (Serve, and Funnel on top of it), and your own address.
+The host serves `/mcp` and its sign-in at each address that reaches it. Use Tailscale or set your own address for a personal host. Organization cloud machines get an address during enrollment.
 
 | Way | Who can reach it | Who sets it up |
 |---|---|---|
-| Link the host to a Solus account | The internet | The owner, on the host's own computer |
+| Organization cloud machine address | The internet | Solus Cloud or the machine operator |
 | Tailscale Funnel | The internet | A local owner, on desktop or web (not on a phone) |
 | Tailscale Serve | Only the devices on your tailnet | A local owner, on desktop or web (not on a phone) |
 | Your own https address | The internet, or what your proxy allows | A host administrator (`host.admin`), on desktop, web, or phone |

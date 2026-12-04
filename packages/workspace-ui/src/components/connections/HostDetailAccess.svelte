@@ -2,7 +2,7 @@
   /** How this host is reached, below the outside apps, addresses, and devices
    *  of Sharing & access: its network and the machines it reaches over SSH or
    *  that reach it. `connectionsStore` is read for this host by the page. Its
-   *  Solus Cloud link and organizations are on Settings → Solus Cloud
+   *  Cloud machines and organizations are in Settings → Solus Cloud
    *  (`SolusCloudPage`). Only a
    *  local owner (the desktop on the machine or a paired device) may change how
    *  the host is reached; anyone else sees the state and where to change it. */

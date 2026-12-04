@@ -119,7 +119,7 @@ class OnboardingStore {
     return this.flow === 'cloud' && this.open === null
   }
 
-  /** Where cloud step 1's background work is: the cloud host starting, a computer linking. */
+  /** Where cloud step 1's background work is: the cloud machine starting. */
   private get machineProgress(): 'working' | 'failed' | 'settled' {
     if (this.flow !== 'cloud') return 'settled'
     return machineStepProgress({

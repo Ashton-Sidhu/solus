@@ -102,10 +102,10 @@ describe('cloud machine', () => {
     expect(isLanDiscoveryDisabled({})).toBe(false)
   })
 
-  test('the registration, link, and pairing RPCs are refused with MANAGED_HOST, even for a local owner', async () => {
+  test('the enrollment and pairing RPCs are refused with MANAGED_HOST, even for a local owner', async () => {
     const owner = { kind: 'owner' as const, via: 'local' as const, expiresAt: null, deviceId: null, deviceLabel: 'Mac' }
     // `uplinkRegister` too: a cloud machine is registered once, and no later code changes whose machine it is.
-    for (const method of ['uplinkRegister', 'uplinkLink', 'uplinkUnlink', 'connectionsGeneratePairToken', 'connectionsSetTrustLocalNetwork', 'connectionsSetRemoteAccess'] as const) {
+    for (const method of ['uplinkRegister', 'connectionsGeneratePairToken', 'connectionsSetTrustLocalNetwork', 'connectionsSetRemoteAccess'] as const) {
       let refusal: unknown
       try { await assertRpcAccess(method, owner, [{}]) } catch (err) { refusal = err }
       expect(refusal).toBeInstanceOf(RpcAccessError)
@@ -116,7 +116,7 @@ describe('cloud machine', () => {
     }
     // The status stays readable; a personal host keeps the ordinary policy.
     await expect(assertRpcAccess('uplinkStatus', owner, [])).resolves.toBeUndefined()
-    await expect(assertRpcAccess('uplinkLink', owner, [{}], undefined, false)).resolves.toBeUndefined()
+    await expect(assertRpcAccess('uplinkRegister', owner, [{}], undefined, false)).resolves.toBeUndefined()
   })
 
   test('the ordinary listener demands a credential and has no pairing door', async () => {

@@ -86,7 +86,7 @@ export interface ScopeOption {
 }
 
 /** What the dialog says on a team or organization row of a host members cannot reach (host-sharing.md §4.3). */
-export const MEMBERS_CANNOT_REACH_ROW = 'Link this computer so members can reach it'
+export const MEMBERS_CANNOT_REACH_ROW = 'Sign in to Solus Cloud in the desktop app on this computer'
 
 const can = (role: ShareRole) => (role === 'editor' ? 'edit' : role === 'commenter' ? 'comment' : role === 'custom' ? 'do what you choose' : 'view')
 

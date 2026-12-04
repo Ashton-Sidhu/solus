@@ -86,8 +86,8 @@ describe('scope', () => {
     const rows = scopeOptions(base, directory, null, 'you', { membersReachable: false })
     expect(rows.map((option) => [option.key, option.unavailable ?? null])).toEqual([
       ['private', null],
-      ['team:team-a', 'Link this computer so members can reach it'],
-      ['organization:org1', 'Link this computer so members can reach it'],
+      ['team:team-a', 'Sign in to Solus Cloud in the desktop app on this computer'],
+      ['organization:org1', 'Sign in to Solus Cloud in the desktop app on this computer'],
       ['link', null],
     ])
     expect(scopeOptions(base, directory, null, 'you').every((option) => !option.unavailable)).toBe(true)

@@ -286,7 +286,7 @@ export const RPC_PLANES = {
   hostIntroductionForget: 'execution',
   hostIntroductionAllow: 'execution',
 
-  // Personal Uplink
+  // Host enrollment and status
   uplinkRegister: 'collaboration',
   uplinkStatus: 'collaboration',
   hostSelfTest: 'collaboration',

@@ -1,6 +1,5 @@
 <script lang="ts">
-  /** Settings → Solus Cloud: the unified place for Solus Cloud hosts, the selected
-   *  host's cloud link, your organization, and policies. Sub-tabs switch cleanly
+  /** Settings → Solus Cloud lists cloud machines, organizations, and policies. Sub-tabs switch cleanly
    *  between Cloud, Organization, and Policy while keeping deep links working. */
   import { onMount } from "svelte";
   import { Plus, X } from "@lucide/svelte";

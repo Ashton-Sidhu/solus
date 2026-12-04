@@ -303,7 +303,7 @@ export const webhooksSearchWords = ["webhook", "hook", "github", "sender", "deli
 export const sharingSearchWords = ["sharing", "access", "mcp", "outside apps", "other apps", "connect an app", "authorized clients", "connected apps", "approve", "sign-in", "pairing", "pair code", "paired devices", "devices", "revoke", "network", "remote access", "tailscale"];
 
 /** Search words, read by the settings page to find Solus Cloud from any other. */
-export const solusCloudSearchWords = ["solus cloud", "cloud", "cloud host", "cloud hosts", "create cloud host", "new cloud host", "register", "registration", "tunnel", "internet", "reachable", "connection test", "team access"];
+export const solusCloudSearchWords = ["solus cloud", "cloud", "cloud host", "cloud hosts", "create cloud host", "new cloud host", "cloud machine", "team access"];
 
 /** Search words, read by the settings page to find Usage from any other. */
 export const usageSearchWords = ["usage", "quota", "limits", "rate limit", "remaining", "left", "pace", "reset", "claude", "codex", "antigravity", "subscription", "harness"];

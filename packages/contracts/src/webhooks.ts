@@ -383,7 +383,7 @@ export type WebhookDryRunRequest = z.input<typeof webhookDryRunRequestSchema>
 export interface HostWebhookSettings {
   /** The forwarder holds requests while this host is offline. Null when the host is not linked. */
   holdWhileOffline: boolean | null
-  /** The host is linked to Solus Cloud and the forwarder serves it. */
+  /** The Solus Cloud forwarder serves the organization cloud machine. */
   linked: boolean
 }
 

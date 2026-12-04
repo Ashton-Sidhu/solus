@@ -389,7 +389,7 @@ export const RPC_INVOKE_METHODS = [
   'hostIntroductionAccept',
   'hostIntroductionForget',
   'hostIntroductionAllow',
-  // Personal Uplink: the host's registration to the owner's Solus account, and its tunnel (local-only)
+  // Cloud machine enrollment and host status
   'uplinkRegister',
   'uplinkStatus',
   // The host tests its own connection (docs/plans/host-readiness.md)

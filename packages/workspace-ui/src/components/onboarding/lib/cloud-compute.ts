@@ -14,7 +14,7 @@ import type { StepRailState } from '../../steps/lib/step-rail'
 
 /**
  * Where a cloud account's agents can run (docs/plans/cloud-onboarding.md §3.1):
- * the organization's cloud host, the machines this account linked, and machines
+ * the organization's cloud host, the account’s reachable personal hosts, and machines
  * other members shared with the organization. The workspace service is none of
  * these; callers pass `serversStore.servers`, which never lists it.
  */
