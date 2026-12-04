@@ -22,6 +22,7 @@ import type { SessionRuntime } from '../../execution/session-runtime'
 import { compactSession } from '../../execution/sessions/session-compaction'
 import type { SessionOrchestrator } from '../../execution/orchestration/session-orchestrator'
 import { activityLeases } from '../../execution/activity-leases'
+import { queuedComposerSchema } from '@solus/contracts/session-queue'
 import { AGENT_IDS, PERMISSION_MODES, reasoningEffortSchema, type AgentId, type AgentMetadata, type HeadlessPromptRequest, type HeadlessPromptResult, type IpcContext, type PromptDispatchResult, type PromptOptions } from '@solus/contracts/types'
 import type { ExchangeUpdate } from '@solus/contracts/session-exchange'
 import type { SessionExchanges } from '../../execution/orchestration/session-exchanges'
@@ -716,6 +717,7 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
   async function startPromptTurn(ctx: IpcContext, options: PromptOptions, handlerCtx: HandlerCtx): Promise<PromptDispatchResult> {
     const sessionId = ctx.session.sessionId
     if (!sessionId) throw new Error('No sessionId provided — prompt rejected')
+    if (options.queueComposer !== undefined) options.queueComposer = queuedComposerSchema.parse(options.queueComposer)
     // New instructions win over a continuation the person accepted before (docs/plans/continue-on-another-host.md decision 6).
     sessionRuntime.continuations?.admitPrompt(sessionId)
     const forkPointId = await prepareResponseFork(ctx, handlerCtx)

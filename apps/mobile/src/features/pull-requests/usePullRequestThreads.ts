@@ -6,12 +6,9 @@ import { useGT } from "gt-react-native";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import * as Dialog from "../../components/ui/Dialog";
 import {
-  StackActions,
-  useNavigation,
   useNavigationState,
   useRoute,
 } from "@react-navigation/native";
-import { threadPullRequestLinkMode } from "@t3tools/client-runtime/thread-pull-request-compatibility";
 import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
@@ -22,13 +19,15 @@ import {
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { changeRequestTermKind } from "../../lib/changeRequestTerm";
-import { normalizeThreadPullRequestKey } from "@t3tools/client-runtime/thread-pull-requests";
 import { useRef, useState } from "react";
 import { pullRequestComposerContext } from "../../lib/composerContext";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { uuidv4 } from "../../lib/uuid";
 import { useEnvironmentServerConfig } from "../../state/entities";
-import { composerPullRequests } from "../../state/pull-requests";
+import { hostQueryScope } from "../../state/host-query-scope";
+import { mobileHost } from "../../state/mobile-host";
+import { relatedSessions } from "../../solus/linked-sessions";
+import { useOpenThread } from "../threads/thread-inspector-navigation";
 import { useEnvironmentQuery } from "../../state/query";
 import { environmentThreadShells } from "../../state/threads";
 import { useEnvironmentScope } from "../../state/session";
@@ -58,29 +57,22 @@ export function usePullRequestThreads(
 ) {
   const target = pullRequestTarget(params);
   const config = useEnvironmentServerConfig(target.environmentId);
-  const supported = threadPullRequestLinkMode(config?.environment.capabilities) === "multiple";
-  const parsed = pr ? sourceControlClients.parseChangeRequestUrl(pr.url)?.link : undefined;
-  const reference = {
-    ...target,
-    input: { ...target.input, ...(parsed ? normalizeThreadPullRequestKey(parsed) : {}) },
-  };
-  const key = JSON.stringify(reference);
+  const supported = useAtomValue(mobileHost(target.environmentId))?.canReadLinkedSessions;
   const route = useRoute();
   // The iOS synthetic workspace parent's focus differs from the visible detail's focus.
   const focused = useNavigationState((state) => state.routes[state.index]?.key === route.key);
   const relations = useEnvironmentQuery(
-    pr && supported && focused ? composerPullRequests.linkedThreads(reference) : null,
+    pr && supported && focused
+      ? relatedSessions(target.environmentId, { kind: "pull-request", url: pr.url })
+      : null,
   );
-  const [lastRelations, setLastRelations] = useState({ key, data: relations.data });
-  if (relations.data && (lastRelations.key !== key || relations.data !== lastRelations.data))
-    setLastRelations({ key, data: relations.data });
   const hiddenKeys = useAtomValue(environmentThreadShells.hiddenThreadKeysAtom);
   const hidingAnywhere = useAtomValue(environmentThreadShells.anyEnvironmentHidingAtom);
   const loadedThreadRefs = useAtomValue(
     environmentThreadShells.environmentThreadRefsAtom(target.environmentId),
   );
   const threads = visibleLinkedThreads(
-    (relations.data ?? (lastRelations.key === key ? lastRelations.data : null))?.threads ?? [],
+    relations.data?.threads ?? [],
     target.environmentId,
     loadedThreadRefs,
     hiddenKeys,
@@ -90,15 +82,12 @@ export function usePullRequestThreads(
   const canOperate = useEnvironmentScope(target.environmentId, AuthOrchestrationOperateScope);
   const canAsk = !connected || canOperate;
   const canCheckout = useEnvironmentScope(target.environmentId, AuthSourceControlWriteScope);
-  const navigation = useNavigation();
+  const openThreadRoute = useOpenThread();
   const gt = useGT();
   const pending = useRef(false);
   const previousPrompts = useRef(new Map<string, string>());
   const openThread = (thread: LinkedThread) => {
     openThreadRoute({ environmentId: params.environmentId, threadId: thread.id });
-  };
-  const openThreadRoute = (destination: ReactNavigation.RootParamList["Thread"]) => {
-    navigation.dispatch(StackActions.push("Thread", destination));
   };
   const [busy, setBusy] = useState(false);
   const ask = async (thread?: LinkedThread, task: PullRequestAgentTask = "ask") => {
@@ -106,6 +95,7 @@ export function usePullRequestThreads(
     const terminology = sourceControlClients.get(pr.provider).changeRequest;
     pending.current = true;
     setBusy(true);
+    const scope = hostQueryScope(target.environmentId);
     const result = await settlePromise(async () => {
       if (connected && !thread && !canCheckout)
         throw new Error(
@@ -117,6 +107,7 @@ export function usePullRequestThreads(
           ),
         );
       await waitForComposerDraftsLoaded();
+      if (scope !== hostQueryScope(target.environmentId)) return;
       const draftKey = thread
         ? scopedThreadKey(target.environmentId, ThreadId.make(thread.id))
         : createNewTaskDraft({

@@ -203,6 +203,7 @@ export const RPC_PLANES = {
   gitSync: 'execution',
   gitCheckoutBranch: 'execution',
   worktreeBranches: 'execution',
+  gitBranchPage: 'execution',
   worktreeRestore: 'execution',
   continueInWorktree: 'execution',
   decideWorktreeOffer: 'execution',
@@ -575,6 +576,7 @@ export const RPC_PLANES = {
   issuesLink: 'collaboration',
   issuesUnlink: 'collaboration',
   issuesLinkedTo: 'collaboration',
+  linkedSessions: 'collaboration',
   issuesAttachArtifact: 'execution',
 
   // Host outbox

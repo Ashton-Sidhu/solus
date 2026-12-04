@@ -39,7 +39,9 @@ import { NativeLayoutObserver } from "../../native/NativeLayoutObserver";
 import { useNativeWorkspaceColumnsSupported } from "../../native/NativeWorkspaceColumns";
 import { useDeviceType, useNativeColumnLayoutMetrics } from "../../native/native-layout-metrics";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
-import { useEnvironmentServerConfig } from "../../state/entities";
+import { mobileHost } from "../../state/mobile-host";
+import { relatedSessions } from "../../solus/linked-sessions";
+import { useOpenThread } from "../threads/thread-inspector-navigation";
 import { issueEnvironment, refreshIssueLists } from "../../state/issues";
 import { solusIssueActivity, type IssueProviderPullRequest, type ProviderIssueEvent } from "../../solus/source-control";
 import { hostQueryScope, useHostQueryScope } from "../../state/host-query-scope";
@@ -310,19 +312,13 @@ function LinkedPullRequests(props: {
 }
 
 /** The threads this issue is linked to, most recently active first; hidden while there are none. */
-function LinkedThreads(props: { readonly params: IssueParams; readonly host: string }) {
+function LinkedThreads(props: { readonly params: IssueParams; readonly taskId: string }) {
   const gt = useGT();
-  const navigation = useNavigation();
-  const { environmentId, input } = issueTarget(props.params);
-  const listsThreads =
-    useEnvironmentServerConfig(environmentId)?.environment.capabilities.issueLinkedThreads === true;
+  const openThread = useOpenThread();
+  const { environmentId } = issueTarget(props.params);
+  const supported = useAtomValue(mobileHost(environmentId))?.canReadLinkedSessions;
   const relations = useEnvironmentQuery(
-    listsThreads
-      ? issueEnvironment.linkedThreads({
-          environmentId,
-          input: { tracker: input.tracker, host: props.host, scope: input.scope, key: input.key },
-        })
-      : null,
+    supported ? relatedSessions(environmentId, { kind: "issue", taskId: props.taskId }) : null,
   );
   const hiddenKeys = useAtomValue(environmentThreadShells.hiddenThreadKeysAtom);
   const hidingAnywhere = useAtomValue(environmentThreadShells.anyEnvironmentHidingAtom);
@@ -349,14 +345,7 @@ function LinkedThreads(props: { readonly params: IssueParams; readonly host: str
             key={thread.id}
             accessibilityRole="button"
             accessibilityLabel={gt("Open thread {title}", { title })}
-            onPress={() =>
-              navigation.dispatch(
-                StackActions.push("Thread", {
-                  environmentId: props.params.environmentId,
-                  threadId: thread.id,
-                }),
-              )
-            }
+            onPress={() => openThread({ environmentId, threadId: thread.id })}
             className="flex-row items-center gap-2 rounded-2xl bg-grouped-card p-3 active:opacity-70"
           >
             <SymbolView name="bubble.left" size={15} tintColorClassName="accent-icon-muted" />
@@ -808,7 +797,7 @@ function IssueRoute({ params }: { readonly params: IssueParams }) {
                         openOnTracker={!!(activityPage?.providerPullRequests ?? detail.providerPullRequests)}
                       />
                     ) : null}
-                    {!params.issueUrl ? <LinkedThreads params={params} host={detail.host} /> : null}
+                    <LinkedThreads params={params} taskId={detail.linkedTaskId} />
                     <View className="gap-3">
                       <PullRequestSectionHeading>
                         {activityComments.length > 0

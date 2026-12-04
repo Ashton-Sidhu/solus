@@ -1366,6 +1366,7 @@ export interface SolusAPI {
   issuesUnlink(taskId: string, kind: IssueLinkKind, targetKey: string, targetScope?: string): Promise<IssueAttachments>
   /** The reverse read: which tasks on this host link each target. A card
    *  batches the targets it shows; the answer lists one row per edge. */
+  linkedSessions(target: import('./linked-sessions').LinkedSessionTarget): Promise<import('./linked-sessions').LinkedSession[]>
   issuesLinkedTo(targets: IssueLinkTarget[]): Promise<IssueLinkedIssue[]>
   /** Render a linked `artifact` work to a still and post it, with the HTML
    *  where the provider takes files, as a comment on the task. */
@@ -1476,6 +1477,7 @@ export interface SolusAPI {
    *  remote branch, so a local branch of that name must track it. */
   gitCheckoutBranch(ctx: IpcContext, branch: string, options?: { create?: boolean; remoteOnly?: boolean }): Promise<GitCheckoutBranchResult>
   /** `skipFetch` lists the refs on disk now instead of after a fetch. */
+  gitBranchPage(input: import('./git-types').GitBranchPageInput): Promise<import('./git-types').GitBranchPage>
   worktreeBranches(ctx: IpcContext, options?: { remoteOnly?: boolean; skipFetch?: boolean }): Promise<BranchRef[]>
   worktreeRestore(ctx: IpcContext, worktreePath: string): Promise<GitCheckout | null>
   continueInWorktree(ctx: IpcContext, namePrompt?: string): Promise<GitCheckoutBranchResult>

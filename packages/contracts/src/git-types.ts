@@ -201,6 +201,25 @@ export interface BranchRef {
   worktreePath?: string
 }
 
+export const gitBranchPageInputSchema = z.object({
+  cwd: z.string().min(1),
+  query: z.string().max(256).optional(),
+  cursor: z.number().int().nonnegative().optional(),
+  limit: z.number().int().min(1).max(200).optional(),
+  refKind: z.enum(['all', 'local', 'remote']).optional(),
+  includeMatchingRemoteRefs: z.boolean().optional(),
+  refresh: z.boolean().optional(),
+})
+export type GitBranchPageInput = z.infer<typeof gitBranchPageInputSchema>
+
+export interface GitBranchPage {
+  refs: BranchRef[]
+  isRepo: boolean
+  hasPrimaryRemote: boolean
+  totalCount: number
+  nextCursor: number | null
+}
+
 const branchRefsSchema = z.array(
   z.object({ name: z.string(), activeAt: z.number(), remoteOnly: z.boolean(), isDefault: z.boolean(), current: z.boolean(), worktreePath: z.string().optional() }),
 )

@@ -1,3 +1,5 @@
+import { linkedSessionTargetSchema } from '@solus/contracts/linked-sessions'
+import { readLinkedSessions } from '../../data/sessions/linked-sessions'
 import { taskReadOptionsSchema } from '@solus/contracts/task-read'
 import { inspectTask, reactToTask, taskTemplates, resolveTaskUrl } from '../../data/tasks/task-inspection'
 import { z } from 'zod'
@@ -314,6 +316,9 @@ function registerAttachmentHandlers(server: SolusServer, attachmentsOnly: boolea
     await unlinkTask(scope, taskId, kind, targetKey, targetScope ?? '', attributionOf(ctx.actor))
     return taskAttachments(scope, taskId)
   })
+
+  server.register('linkedSessions', ([input], { actor }) =>
+    readLinkedSessions(actor, linkedSessionTargetSchema.parse(input)))
 
   server.register('issuesLinkedTo', (args, ctx) => {
     const [targets] = args

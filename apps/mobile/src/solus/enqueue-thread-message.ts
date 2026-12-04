@@ -1,5 +1,6 @@
 import type { ConversationController } from "@solus-mobile/features/conversation/conversation-controller";
 import type { QueuedThreadMessage } from "../state/thread-outbox-model";
+import { queuedComposer } from "./queued-composer";
 import { sessionPromptText } from "./review-prompt";
 
 type HostComposerMessage = Pick<
@@ -19,6 +20,7 @@ export function enqueueHostThreadMessage(
   try {
     submission = controller.submit(prompt, {
       clientPromptId: messageId,
+      ...(context && { queueComposer: queuedComposer(message.text, context) }),
       pendingMessage: !context && !prompt.trimStart().startsWith("/")
         ? { messageId, commandId, createdAt }
         : undefined,

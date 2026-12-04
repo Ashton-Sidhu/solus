@@ -1,5 +1,5 @@
 import type { ProviderStartup } from './provider-startup'
-import type { QueueEntryDetails, QueueAttachment } from './session-queue'
+import type { QueueEntryDetails, QueueAttachment, QueuedComposer } from './session-queue'
 import type { SessionSearchReason, SessionSearchTarget } from './session-search'
 import { hostPathKey } from './host-path'
 import type { ReplyHtmlLayout, WireSessionLoadMessage } from './session-history'
@@ -96,6 +96,8 @@ export interface HostCapabilities {
   /** The host answers `sessionShellOpen` and sends `sessionShell.changed` (docs/plans/mobile-session-shell.md). */
   sessionShell?: boolean
   stopSessionTurn?: boolean
+  gitBranchPage?: boolean
+  linkedSessions?: boolean
   sessionWorkspace?: boolean
   /** Session commands this host can admit through its prompt and provider APIs. */
   sessionComposer?: { sideChatCommands: boolean }
@@ -2375,6 +2377,7 @@ export interface PromptDispatchResult {
 export interface PromptOptions {
   queueAttachments?: QueueAttachment[]
   queueAttachmentContext?: string
+  queueComposer?: QueuedComposer
   prompt: string
   /** Head known to the client when it sent this turn. */
   knownHead?: string | null

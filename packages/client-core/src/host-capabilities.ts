@@ -36,6 +36,8 @@ const hostCapabilitiesSchema = z.object({
   sessionDirectoryOpen: tolerantBoolean,
   sessionShell: tolerantBoolean,
   stopSessionTurn: tolerantBoolean,
+  gitBranchPage: tolerantBoolean,
+  linkedSessions: tolerantBoolean,
   sessionWorkspace: tolerantBoolean,
   attachUpload: tolerantBoolean,
   attachStreamUpload: tolerantBoolean,

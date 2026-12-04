@@ -14,6 +14,10 @@ const calls = vi.hoisted(() => ({
     primaryRemoteName: "origin",
     branch: "topic",
   })),
+  gitBranchPage: vi.fn(async () => ({
+    refs: [{ name: "feature", current: false, isDefault: false, remoteOnly: true }],
+    isRepo: true, hasPrimaryRemote: true, totalCount: 5, nextCursor: 3,
+  })),
   gitRefreshState: vi.fn<() => Promise<null>>(),
   worktreeBranches: vi.fn(async () => [
     { name: "work", isDefault: false, remoteOnly: false, worktreePath: "/other" },
@@ -24,8 +28,8 @@ const calls = vi.hoisted(() => ({
 vi.mock("../state/mobile-host", async () => {
   const { Atom } = await import("effect/reactivity");
   return {
-    mobileHost: Atom.family((id: string) => Atom.make(id === "modern"
-      ? { canProjectCheckout: true, events: { subscribe: () => () => {} } }
+    mobileHost: Atom.family((id: string) => Atom.make(id === "modern" || id === "paged"
+      ? { canPageGitBranches: id === "paged", canProjectCheckout: true, events: { subscribe: () => () => {} } }
       : null)),
   };
 });
@@ -121,4 +125,16 @@ it("keeps non-ASCII whitespace when searching the selected checkout's refs", asy
   } finally {
     registry.dispose();
   }
+});
+
+it("uses the host page without requesting the full branch list on a capable host", async () => {
+  const registry = AtomRegistry.make();
+  const input = { cwd: "/repo", query: "feature", cursor: 2, limit: 1, refKind: "remote" as const };
+  calls.worktreeBranches.mockClear();
+  const query = listCheckoutRefs({ environmentId: EnvironmentId.make("paged"), input });
+  expect(await executeAtomQuery(registry, query)).toMatchObject({
+    value: { refs: [{ name: "feature", isRemote: true }], totalCount: 5, nextCursor: 3 },
+  });
+  expect(calls.gitBranchPage).toHaveBeenCalledExactlyOnceWith(input);
+  expect(calls.worktreeBranches).not.toHaveBeenCalled();
 });

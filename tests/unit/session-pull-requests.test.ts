@@ -4,6 +4,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from './helpers/bun-sqlite'
 import { resetTestDatabase } from './helpers/test-db'
+import { actorFor, ownerKeyOf } from '@solus/server/admission/actor'
+import type { Principal } from '@solus/server/admission/principal'
+import { ShareManager } from '@solus/server/sharing/share-manager'
 import { attachedTask } from './helpers/task-handle'
 
 /**
@@ -225,4 +228,40 @@ describe("an agent's link from an attached machine", () => {
     await operations.putLink(context, { from: { kind: 'issue', id: task.id }, to: { kind: 'pr', url: 'https://github.com/acme/solus/pull/8' }, originSessionId: 'visitor' })
     expect((await taskPrNumbers(task.id)).sort()).toEqual([[7, 'worker'], [8, null]])
   })
+})
+
+test('related issue and PR rows follow the caller, organization and local runner', async () => {
+  const { upsertSessionRecord } = await import('@solus/server/data/sessions/session-records')
+  const { writeSessionLink } = await import('@solus/server/data/tasks/task-sessions')
+  const { readLinkedSessions } = await import('@solus/server/data/sessions/linked-sessions')
+  const member = (userId: string, organizationId = 'related-org'): Principal => ({
+    kind: 'org-member', userId, organizationId, organizationRole: 'member', teamIds: [],
+    hostKind: 'personal', displayName: userId, deviceId: userId, expiresAt: Date.now() + 60_000, deviceLabel: 'Phone',
+  })
+  const alice = member('alice')
+  const bob = member('bob')
+  const otherOrg = member('alice', 'other-org')
+  const taskId = 'github:github.com/acme/solus#7'
+  for (const [id, owner, runnerHostId] of [
+    ['mine', alice, null], ['private', bob, null], ['other-host', alice, 'remote'], ['other-org', otherOrg, null],
+  ] as const) {
+    if (owner.kind !== 'org-member') throw new Error('Expected an organization member')
+    const personKey = ownerKeyOf(actorFor(owner))!
+    await upsertSessionRecord(owner.organizationId, {
+      sessionId: id, provider: 'codex', projectPath: '/app', lastActivityAt: Date.now(),
+      customTitle: id, runnerHostId, startedBy: { kind: 'person', personKey },
+    }, { organizationId: owner.organizationId, ownerKey: personKey })
+    await writeSessionLink(database.getDatabase(), owner.organizationId, taskId, id, 'working', {}, 1)
+    await sessionPrs.linkSessionPullRequest(id, { url: URL_7, source: 'manual', by: PERSON })
+  }
+  const shares = new ShareManager({ db: database.getDatabase() })
+  for (const target of [{ kind: 'issue', taskId }, { kind: 'pull-request', url: URL_7 }] as const) {
+    expect((await readLinkedSessions(actorFor(alice), target)).map(row => row.sessionId)).toEqual(['mine'])
+    expect((await readLinkedSessions(actorFor(bob), target)).map(row => row.sessionId)).toEqual(['private'])
+    expect((await readLinkedSessions(actorFor(otherOrg), target)).map(row => row.sessionId)).toEqual(['other-org'])
+    await shares.setEntries({ resource: { kind: 'session', id: 'private' }, entries: [{ subject: { kind: 'user', id: 'alice' }, role: 'viewer' }] }, bob)
+    expect((await readLinkedSessions(actorFor(alice), target)).map(row => row.sessionId).sort()).toEqual(['mine', 'private'])
+    await shares.setEntries({ resource: { kind: 'session', id: 'private' }, entries: [] }, bob)
+    expect((await readLinkedSessions(actorFor(alice), target)).map(row => row.sessionId)).toEqual(['mine'])
+  }
 })

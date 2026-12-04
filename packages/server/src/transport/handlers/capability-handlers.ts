@@ -28,6 +28,8 @@ export function registerCapabilityHandlers(
       sessionWorkspace: ctx.principal.kind !== 'guest' && server.hasHandler('sessionWorkspace'),
       sessionComposer: { sideChatCommands: false },
       stopSessionTurn: server.hasHandler('stopSessionTurn'),
+      gitBranchPage: server.hasHandler('gitBranchPage'),
+      linkedSessions: ctx.principal.kind !== 'guest' && server.hasHandler('linkedSessions'),
       attachUpload: server.hasHandler('attachUpload'),
       attachStreamUpload: server.hasHandler('attachUploadToken'),
       assetUrls: server.hasHandler('assetCreateUrl'),

@@ -50,6 +50,21 @@ export function useOpenThreadInspector() {
   };
 }
 
+/** Reuse the originating session when a detail route opens its linked session. */
+export function useOpenThread() {
+  const navigation = useNavigation();
+  return (thread: ReactNavigation.RootParamList["Thread"]) =>
+    navigation.dispatch(
+      thread.environmentId && thread.threadId && !thread.draft &&
+      isNearestThreadRoute(navigation.getState(), {
+        environmentId: thread.environmentId,
+        threadId: thread.threadId,
+      })
+        ? StackActions.popTo("Thread", thread, { merge: true })
+        : StackActions.push("Thread", thread),
+    );
+}
+
 /** Closes the screens above `thread`, or opens it when the nearest thread route is another one. */
 export function useReturnToThread() {
   const navigation = useNavigation();

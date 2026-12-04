@@ -5,8 +5,10 @@ import type { ConversationStore } from "@solus-mobile/features/conversation/conv
 import { restoreAttachmentOnlyBootstrapPrompt } from "@t3tools/shared/composerContextReferences";
 import { Atom } from "effect/reactivity";
 import { scopedThreadKey } from "../lib/scopedEntities";
-import { beginQueuedRunEdit, getQueuedRunEdit, type QueuedRunEdit } from "../state/queued-run-edit";
+import { beginQueuedRunEdit, getQueuedRunEdit, keptQueuedEditAttachments, resolveQueuedEditPayload, type QueuedRunEdit } from "../state/queued-run-edit";
 import type { ComposerDraft } from "../state/use-composer-drafts";
+import { referencedComposerContext } from "../lib/composerContext";
+import { queuedComposer, queuedComposerContext } from "./queued-composer";
 import { sessionPromptText } from "./review-prompt";
 import { queueChatAttachment } from "./upload-images";
 
@@ -103,12 +105,14 @@ export function beginHostQueuedRunEdit(
   const threadKey = scopedThreadKey(environmentId, threadId);
   if (getQueuedRunEdit(threadKey)?.runId === queueId) return false;
   const message = hostQueueMessage(environmentId, threadId, entry, resolvePath);
+  const context = queuedComposerContext(entry.composer);
   beginQueuedRunEdit(
     threadKey,
     {
       runId: RunId.make(queueId),
       messageId: message.messageId,
-      originalText: message.text,
+      originalText: context ? (entry.composer?.text ?? message.text) : message.text,
+      context,
       hostRevision: message.hostQueue.revision,
       existingAttachments: message.hostQueue.attachments,
       hostInitialModel: entry.provider && entry.modelConfig
@@ -135,21 +139,27 @@ export function beginHostQueuedRunEdit(
 export function hostQueuedEditMutation(
   edit: QueuedRunEdit,
   entry: QueuedPromptSnapshot,
-  prompt: string,
+  draft: Pick<ComposerDraft, "text" | "context" | "attachments">,
   uploads: readonly QueueAttachment[],
 ): Extract<SessionQueueMutation, { kind: "edit" }> {
+  const draftContext = referencedComposerContext(draft.text, draft.context);
+  const kept = keptQueuedEditAttachments(edit, draftContext);
+  const { context } = resolveQueuedEditPayload({
+    edit, draftContext, draftAttachments: draft.attachments, uploaded: uploads,
+  });
   const mutation = {
     kind: "edit" as const,
     selection: edit.hostModelSelection,
+    ...((context || entry.composer) && { composer: context ? queuedComposer(draft.text, context) : null }),
     queueId: edit.runId,
     revision: edit.hostRevision ?? 0,
     text: restoreAttachmentOnlyBootstrapPrompt(
-      prompt,
-      edit.existingAttachments.length + uploads.length > 0,
+      sessionPromptText(draft.text, context),
+      kept.length + uploads.length > 0,
     ),
   };
-  if (!edit.removedExistingAttachment && uploads.length === 0) return mutation;
-  const keptIds = new Set(edit.existingAttachments.map((attachment) => attachment.id));
+  if (!edit.removedExistingAttachment && kept === edit.existingAttachments && uploads.length === 0) return mutation;
+  const keptIds = new Set(kept.map((attachment) => attachment.id));
   const attachments = [
     ...hostQueueAttachments(entry).filter((attachment) => keptIds.has(attachment.id)),
     ...uploads,
@@ -183,6 +193,6 @@ export function saveHostQueuedRunEdit(
   const entry = store.metaSnapshotOf().queue.entries.find((item) => item.queueId === edit.runId);
   if (!entry) throw new Error("This message already left the queue.");
   return store.controller.changeQueue(
-    hostQueuedEditMutation(edit, entry, sessionPromptText(draft.text, draft.context), uploads),
+    hostQueuedEditMutation(edit, entry, draft, uploads),
   );
 }

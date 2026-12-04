@@ -6,6 +6,7 @@ import { isModelPickerAgentVisible } from "@solus/client-core/model-picker-agent
 import { projectThreadContentPresentation, threadSyncStatusLabel, type ThreadContentPresentation } from "../features/threads/threadContentPresentation";
 import { useAwayHostCard } from "./use-away-host-card";
 import { useDelayedStatus } from "../lib/useDelayedStatus";
+import { keptQueuedEditAttachments } from "../state/queued-run-edit";
 import { beginHostQueuedRunEdit, hostQueueMessage, saveHostQueuedRunEdit } from "./queue-messages";
 import {
   hostApprovalCard,
@@ -332,10 +333,11 @@ export function useThreadScreenData({
   };
   const existingMediaCount = () => {
     const current = store.metaSnapshotOf();
+    const draft = getComposerDraftSnapshot(composerKey);
     return (edit
-      ? edit.existingAttachments.length + editUploads.length
+      ? keptQueuedEditAttachments(edit, draft.context).length + editUploads.length
       : current.attachments.length + current.uploading + current.failedAttachments.length) +
-      getComposerDraftSnapshot(composerKey).attachments.length;
+      draft.attachments.length;
   };
   const openQuestion = meta.questions.find(q => !q.expired && !hasOwnCard(q));
   // Another person's question shows in a Solus panel: the reader cannot answer it, and the composer stays open to queue a message.
@@ -594,25 +596,40 @@ export function useThreadScreenData({
         if (
           !controller.mayDrive ||
           pickingEdit ||
-          (!draft.text.trim() && !draft.context?.records.length && !edit.existingAttachments.length && !editUploads.length)
+          (!draft.text.trim() && !draft.context?.records.length && !draft.attachments.length &&
+           !keptQueuedEditAttachments(edit, draft.context).length && !editUploads.length)
         )
           return null;
         const finish = beginQueuedEditSave();
         if (!finish) return null;
         const scope = hostQueryScope(hostId);
-        return saveHostQueuedRunEdit(store, edit, draft, editUploads.map(({ previewUri, ...file }) => file)).then(
-          () => {
+        const pendingUploads = draft.attachments.length
+          ? controller.uploadPickedFiles(draft.attachments.map(attachment => ({
+            draftAttachmentId: attachment.id,
+            uri: attachment.fileUri ?? (attachment.type === "image" ? attachment.previewUri : attachment.fileUri),
+            name: attachment.name,
+            mimeType: attachment.mimeType,
+            size: attachment.sizeBytes,
+          })))
+          : Promise.resolve([]);
+        return pendingUploads.then((draftUploads) => {
+          if (scope !== hostQueryScope(hostId) || !sameDraft()) {
+            finish(false);
+            return null;
+          }
+          return saveHostQueuedRunEdit(store, edit, draft, [
+            ...draftUploads, ...editUploads.map(({ previewUri, ...file }) => file),
+          ]).then(() => {
             const current = scope === hostQueryScope(hostId);
             if (!finish(current) || !current) return null;
             if (sameDraft()) setComposerDraftText(composerKey, "");
             return edit.messageId;
-          },
-          (error: unknown) => {
-            if (finish(false) && scope === hostQueryScope(hostId))
-              Alert.alert("Could not edit queued message", String(error));
-            return null;
-          },
-        );
+          });
+        }).catch((error: unknown) => {
+          if (finish(false) && scope === hostQueryScope(hostId))
+            Alert.alert("Could not edit queued message", String(error));
+          return null;
+        });
       }
       if (
         (!draft.text.trim() && !draft.context?.records.length && !draft.attachments.length && !controller.attachments.length && !controller.uploading) ||

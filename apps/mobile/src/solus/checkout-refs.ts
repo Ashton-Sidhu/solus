@@ -14,6 +14,20 @@ import { solus } from "./runtime";
 
 type RefRead = Pick<VcsListRefsInput, "cwd" | "refresh" | "includeMatchingRemoteRefs">;
 
+const hostPage = hostQuery(async (id, input: VcsListRefsInput): Promise<VcsListRefsResult> => {
+  const connection = solus.connections.connection(id);
+  if (!connection || !solus.connections.may(id, "host.git.read"))
+    throw new Error("This connection cannot read Git branches.");
+  const page = await connection.api.gitBranchPage(input);
+  return {
+    ...page,
+    refs: page.refs.map((ref) => ({
+      name: ref.name, current: ref.current, isDefault: ref.isDefault,
+      isRemote: ref.remoteOnly, worktreePath: ref.worktreePath ?? null,
+    })),
+  };
+});
+
 const checkoutRefs = hostQuery(async (id, input: RefRead) => {
   const connection = solus.connections.connection(id);
   if (!connection || !solus.connections.may(id, "host.git.read"))
@@ -65,7 +79,7 @@ const checkout = Atom.family((key: string) => {
   );
 });
 
-const pages = Atom.family((key: string) => {
+const legacyPages = Atom.family((key: string) => {
   const [id, input]: [EnvironmentId, VcsListRefsInput] = JSON.parse(key);
   const source = checkout(
     JSON.stringify([
@@ -98,6 +112,20 @@ const pages = Atom.family((key: string) => {
       };
     }),
   );
+});
+
+const pages = Atom.family((key: string) => {
+  const [environmentId, input]: [EnvironmentId, VcsListRefsInput] = JSON.parse(key);
+  const page = hostPage({ environmentId, input });
+  const legacy = legacyPages(key);
+  return Atom.readable((get) => {
+    const host = get(mobileHost(environmentId));
+    if (!host?.canPageGitBranches) return get(legacy);
+    get.addFinalizer(host.events.subscribe("git.checkoutChanged", ({ state }) => {
+      if (state.cwd === input.cwd) get.refresh(page);
+    }));
+    return get(page);
+  }, (refresh) => refresh(solus.connections.connection(environmentId)?.facts?.value("capabilities")?.gitBranchPage ? page : legacy));
 });
 
 export function listCheckoutRefs(target: {
