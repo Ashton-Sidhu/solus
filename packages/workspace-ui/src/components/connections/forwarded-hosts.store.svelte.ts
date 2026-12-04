@@ -2,7 +2,6 @@ import { SvelteMap } from 'svelte/reactivity'
 import { serverConnections } from '@solus/client-core/server-connections'
 import { hostCatalog } from '@solus/client-core/host-catalog'
 import { unencryptedPasswordMessage } from '@solus/client-core/ssh-password'
-import { uplinkAccountSource } from '@solus/client-core/uplink-account'
 import type { ForwardedHost } from '@solus/contracts/remote-machines'
 import { hosts, serversStore } from '../../contexts'
 import { forwardsNewlyWaiting } from '../servers/lib/add-over-ssh'
@@ -79,17 +78,6 @@ class ForwardedHostsStore {
       await serverConnections.apiFor(serverId).hostsRemoveForwarded({ installationId, stopRemote })
       // The host sends the new list as well; reading it here shows the change when the event is late.
       await this.load(serverId)
-    })
-  }
-
-  /** Links the forwarded host to the account with a fresh ticket. The forward stays as a route (D9). */
-  async link(serverId: string, installationId: string): Promise<boolean> {
-    return this.run(installationId, async () => {
-      const link = await uplinkAccountSource()?.issueEnrollmentTicket()
-      if (!link) throw new Error('Solus Cloud did not give a link ticket. Sign in and try again.')
-      await serverConnections.apiFor(serverId).hostsLinkForwarded({ installationId, link })
-      await this.load(serverId)
-      void serversStore.refreshDirectory()
     })
   }
 

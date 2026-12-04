@@ -9,7 +9,7 @@ import type { ConnectorFacts } from './connector'
  * The host tests its own connection (docs/plans/host-readiness.md). It sees what no
  * client can see: the connector, the proxied listener, port 7844, and how its public
  * address answers from here. It cannot test another device's network, so `device` is
- * always `unknown`. Nothing here runs unless a person asks: `solus connect status`
+ * always `unknown`. Nothing here runs unless a caller requests the test
  * or the Access tab.
  */
 
@@ -74,7 +74,7 @@ function problem(stage: HostSelfTestProblem['stage'], cause: HostSelfTestCause, 
   return { stage, cause, reason, fix, hint }
 }
 
-const RESTART_FIX = 'Restart Solus. If it stays, run `solus connect` again.'
+const RESTART_FIX = 'Restart the host, then check its status.'
 
 /** What this machine alone can say is wrong, before any answer from outside. */
 function localProblem({ connector, listener, linkError }: SelfTestFacts): HostSelfTestProblem | null {
@@ -82,7 +82,7 @@ function localProblem({ connector, listener, linkError }: SelfTestFacts): HostSe
     return problem('host', 'port-conflict', `Port ${listener.expectedPort} is in use on this machine, so the tunnel cannot reach Solus.`, 'Free the port and restart Solus, or turn the link off and on again.')
   }
   if (connector && !connector.isInstalled) {
-    return problem('tunnel', 'cloudflared-missing', 'cloudflared is not installed on this machine.', 'Run `solus connect`. It installs cloudflared.')
+    return problem('tunnel', 'cloudflared-missing', 'cloudflared is not installed on this machine.', 'Install cloudflared on this cloud machine, then restart the host.')
   }
   if (connector && !connector.isRunning) {
     return problem('tunnel', 'connector-stopped', linkError ?? 'The tunnel client (cloudflared) is not running.', 'Restart Solus. If it stays down, read the server log with `solus logs`.')
@@ -195,7 +195,7 @@ export function classifySelfTest(facts: SelfTestFacts, checkedAt: number): HostS
   const cloud = cloudProblem(facts)
   const isLinked = facts.hostname !== null
   const linkRejected: HostSelfTestProblem | null = !isLinked && facts.linkError
-    ? { stage: 'tunnel', cause: 'link-rejected', reason: facts.linkError, fix: 'Run `solus connect` to link this server again.', hint: null }
+    ? { stage: 'tunnel', cause: 'link-rejected', reason: facts.linkError, fix: 'Check the cloud machine in the Solus console.', hint: null }
     : null
   const pathProblem = isLinked ? tunnelProblem(facts) : linkRejected
   const stages: ConnectionStageReport[] = [

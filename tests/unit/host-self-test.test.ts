@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import type { UplinkStatus } from '@solus/contracts/uplink'
 import { classifySelfTest, createHostSelfTest, probeAddress, type SelfTestFacts } from '../../packages/server/src/transport/uplink/self-test'
 
-// `solus connect status` and the Access tab name real causes. A blocked port 7844 looks
+// Host diagnostics name real causes. A blocked port 7844 looks
 // like a healthy machine, so the test must tell it apart, and must not blame it when
 // the tunnel works (docs/host-connection-troubleshooting.md).
 

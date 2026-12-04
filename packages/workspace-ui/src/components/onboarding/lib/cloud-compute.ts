@@ -143,11 +143,10 @@ export function machineStepProgress(input: {
   host: ComputeHost | null
   isBusy: boolean
   hasError: boolean
-  isLinking: boolean
 }): 'working' | 'failed' | 'settled' {
   if (input.host?.readiness === 'ready') return 'settled'
   if (input.hasError || input.host?.uplink?.managedState === 'failed') return 'failed'
-  if (input.isBusy || input.isLinking || input.host) return 'working'
+  if (input.isBusy || input.host) return 'working'
   return 'settled'
 }
 
@@ -258,30 +257,18 @@ export function createHostFailureMessage(code: string | null, message: string | 
 export interface MachineOrganization {
   mayCreateManagedHost: boolean
   /** The organization's host rules (organization-scope §3.1); an older Solus Cloud sends none, which allows both. */
-  hostRules?: Pick<HostRules, 'allowsCloudHosts' | 'allowsPersonalHosts'>
+  hostRules?: Pick<HostRules, 'allowsCloudHosts'>
 }
 
-/** The choices of "Where your agents run" an organization offers. */
-export interface MachineTargets {
-  cloud: boolean
-  own: boolean
-}
-
-/**
- * Which choices of "Where your agents run" the organization offers: its cloud
- * host (one there, or one this member may create and Solus Cloud can make),
- * and a computer of the person's own. The organization's owners may turn
- * either off; an older Solus Cloud says nothing, which allows both.
- */
-export function machineTargets<T extends ComputeHost>(
+/** Whether the organization offers a cloud machine to run agents. */
+export function offersCloudMachine<T extends ComputeHost>(
   choices: ComputeChoices<T>,
   organization: MachineOrganization | null,
   catalog: ManagedHostCatalog | undefined,
-): MachineTargets {
+): boolean {
   const allowsCloud = organization?.hostRules?.allowsCloudHosts !== false
-  const allowsOwn = organization?.hostRules?.allowsPersonalHosts !== false
   const canMake = !!organization?.mayCreateManagedHost && (catalog?.sizes.length ?? 0) > 0
-  return { cloud: allowsCloud && (!!choices.cloudHost || canMake), own: allowsOwn }
+  return allowsCloud && (!!choices.cloudHost || canMake)
 }
 
 /** What a size means, for the picker: "8 CPU · 32 GB", or its own words when the machine grows on its own. */

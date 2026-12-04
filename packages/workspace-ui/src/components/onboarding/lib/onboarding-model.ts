@@ -16,10 +16,8 @@ import type { AgentHistoryProject } from '@solus/contracts/agent-history'
  * - `host`: a browser that a host serves. Step 1 offers the account, which
  *   lives at Solus Cloud; step 2 is the page's host (decision 13).
  * - `cloud`: the web client signed in at a Solus Cloud origin (decision 5).
- * - `link`: the desktop app that a `solus://link` opened (decision 12): it asks
- *   before it links, then sets up the agents and projects of this computer.
  */
-export type OnboardingFlow = 'desktop' | 'host' | 'cloud' | 'link'
+export type OnboardingFlow = 'desktop' | 'host' | 'cloud'
 
 /** Where the desktop setup lives: the person's Solus Cloud account, or this machine only. */
 export type SetupChoice = 'account' | 'local'
@@ -31,8 +29,6 @@ export type OnboardingStep =
   | 'account'
   /** Web client of a host, step 2: the page's host, paired here when it asks for a code. */
   | 'host'
-  /** Desktop link page, step 1: link this computer to the account of the code. */
-  | 'link'
   /** Claude Code and Codex: the logins on the host (in the cloud flow, the chosen machine). */
   | 'agents'
   /** Folders from the agents' history. */
@@ -44,12 +40,11 @@ export type OnboardingStep =
   /** Cloud step 2: GitHub and the repository to clone, while the machine starts. */
   | 'code'
 
-export function stepsFor(flow: OnboardingFlow, options: { alreadyOnboarded?: boolean } = {}): OnboardingStep[] {
+export function stepsFor(flow: OnboardingFlow): OnboardingStep[] {
   // WHY: an agent signs in on the machine itself (provider-terms-compliance.md §3.5), so
   // Agents waits for the machine; the code step comes first and runs while it starts.
   if (flow === 'cloud') return ['machine', 'code', 'agents']
   if (flow === 'host') return ['account', 'host', 'agents', 'projects']
-  if (flow === 'link') return options.alreadyOnboarded ? ['link'] : ['link', 'agents', 'projects']
   // WHY: onboarding never links a machine (decision 4), so both setup choices end on the phone.
   return ['setup', 'agents', 'projects', 'phone']
 }
@@ -100,7 +95,6 @@ export function isAlreadyDone(step: OnboardingStep, facts: AlreadyDoneFacts): bo
     // sees and chooses them (decision 5); the account step and the link always ask.
     case 'machine':
     case 'account':
-    case 'link':
     case 'phone':
       return false
   }
@@ -126,9 +120,9 @@ export function playsIntro(flow: OnboardingFlow, facts: { isReopened: boolean; p
  * (decision 3), or goes on without an account (decision 13). On the link page it
  * is Cancel: nothing links (decision 12).
  */
-export function skipEffect(step: OnboardingStep): 'choose-local' | 'cancel' | 'next' {
+export function skipEffect(step: OnboardingStep): 'choose-local' | 'next' {
   if (step === 'setup' || step === 'account') return 'choose-local'
-  return step === 'link' ? 'cancel' : 'next'
+  return 'next'
 }
 
 /**
@@ -196,8 +190,6 @@ export interface FooterFacts {
   landingProject: string | null
   /** Cloud step 1 and the host step show "Add a computer" (decision 11). */
   isAddingComputer: boolean
-  /** Cloud step 1: name of the computer that finished linking while Add a computer is open. */
-  linkedHostLabel?: string | null
   /** Cloud step 1 lists hosts the account can use now. */
   hasUsableHosts: boolean
   /** The host chosen in that list, by its name. */
@@ -207,8 +199,6 @@ export interface FooterFacts {
   hasCloudHost: boolean
   /** The host step: the page's host, and where its pairing (or a nearby host's pairing) is. */
   pageHost: { name: string; isConnected: boolean; pairing: PairingView | null; pairingName?: string | null; lookupError?: boolean }
-  /** The link page: checking the code, waiting for the person, linking, failed, expired, or already used. */
-  linkPhase: 'checking' | 'confirm' | 'linking' | 'failed' | 'expired' | 'used'
   githubConnected: boolean
   /** The repository chosen in the code step, by its short name. */
   repositoryName: string | null
@@ -237,11 +227,6 @@ function setupFooter(facts: FooterFacts, ready: boolean): Footer {
 }
 
 function machineFooter(facts: FooterFacts, ready: boolean): Footer {
-  if (facts.isAddingComputer) {
-    return facts.linkedHostLabel
-      ? { hint: 'Linked and ready.', primaryLabel: `Use ${facts.linkedHostLabel}`, primaryEnabled: ready, secondary: 'skip' }
-      : { hint: 'You can continue while it installs.', primaryLabel: 'Continue', primaryEnabled: ready, secondary: 'skip' }
-  }
   if (facts.hasUsableHosts) {
     return facts.chosenHostLabel
       ? { hint: 'You can add more hosts later.', primaryLabel: `Use ${facts.chosenHostLabel}`, primaryEnabled: ready, secondary: 'skip' }
@@ -281,22 +266,12 @@ function hostFooter(facts: FooterFacts, ready: boolean): Footer {
   return { hint: `Connecting to ${name}…`, primaryLabel: 'Pair', primaryEnabled: false, secondary: 'skip' }
 }
 
-function linkFooter(facts: FooterFacts, ready: boolean): Footer {
-  if (facts.linkPhase === 'checking') return { hint: 'Checking the link code…', primaryLabel: 'Link this computer', primaryEnabled: false, secondary: 'cancel' }
-  if (facts.linkPhase === 'linking') return { hint: 'Linking this computer…', primaryLabel: 'Link this computer', primaryEnabled: false, secondary: null }
-  if (facts.linkPhase === 'expired') return { hint: 'Get a new code on Solus Cloud.', primaryLabel: 'Link this computer', primaryEnabled: false, secondary: 'cancel' }
-  if (facts.linkPhase === 'used') return { hint: 'This link code was already used.', primaryLabel: 'Link this computer', primaryEnabled: false, secondary: 'cancel' }
-  if (facts.linkPhase === 'failed') return { hint: 'Nothing was linked.', primaryLabel: 'Try again', primaryEnabled: ready, secondary: 'cancel' }
-  return { hint: 'Solus links only when you click Link.', primaryLabel: 'Link this computer', primaryEnabled: ready, secondary: 'cancel' }
-}
-
 function codeFooter(facts: FooterFacts, ready: boolean): Footer {
   const hint = 'Or start with an empty project.'
   if (!facts.githubConnected) return { hint, primaryLabel: 'Connect GitHub', primaryEnabled: ready, secondary: 'skip' }
   return { hint, primaryLabel: 'Clone and start', primaryEnabled: ready && !!facts.repositoryName, secondary: 'skip' }
 }
 
-/** The footer of the open step; null is the cloud flow's ready state. */
 export function footerFor(step: OnboardingStep | null, facts: FooterFacts): Footer {
   const ready = !facts.isBusy
   switch (step) {
@@ -308,8 +283,6 @@ export function footerFor(step: OnboardingStep | null, facts: FooterFacts): Foot
       return accountFooter(facts, ready)
     case 'host':
       return hostFooter(facts, ready)
-    case 'link':
-      return linkFooter(facts, ready)
     case 'agents':
       return {
         hint: facts.pendingAgent ? `${facts.pendingAgent} can finish later.` : 'One agent is enough.',

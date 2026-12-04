@@ -83,7 +83,7 @@ describe('solus mcp on the running server', () => {
       await runMcpCommand(['--data-dir', folder], (line) => output.push(line))
     } finally { await host.stop() }
     const text = output.join('\n')
-    expect(text).toContain('From anywhere:    none. Link the host with `solus connect`, turn on Tailscale Funnel, or set your own https address')
+    expect(text).toContain('From anywhere:    none. Turn on Tailscale Funnel or set your own HTTPS address')
     expect(text).toContain('claude mcp add --transport http solus http://localhost:3000/mcp')
   })
 

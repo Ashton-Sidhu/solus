@@ -9,7 +9,7 @@ import {
   type ReleaseAsset,
 } from '../../apps/cli/src/lib/cloudflared'
 
-// `solus connect` must not trust an unverified network download. These tests pin
+// Cloud machine setup must not trust an unverified network download. These tests pin
 // the checksum and staging rules that make installation safe to retry.
 
 describe('the CLI cloudflared installer', () => {

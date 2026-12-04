@@ -65,13 +65,13 @@ function stepTexts(calls: Call[]): string[] {
     : `${call.script ?? ''}\n${call.args.join(' ')}`)
 }
 
-async function add(machine: Machine, options: { link?: boolean; place?: RemoteInstallPlace; label?: string; authSecret?: string } = {}) {
+async function add(machine: Machine, options: { place?: RemoteInstallPlace; label?: string; authSecret?: string } = {}) {
   const { ssh, calls } = fakeSsh(machine)
   const steps: string[] = []
   const messages: string[] = []
   const percents: string[] = []
   const outcome = await new SshProvisioner(ssh, options.place).add(
-    { target: TARGET, authSecret: options.authSecret, deviceLabel: 'Ada’s Mac', link: options.link ? { ticket: 'ticket-1', directoryUrl: 'https://app.solus.sh' } : undefined, label: options.label },
+    { target: TARGET, authSecret: options.authSecret, deviceLabel: 'Ada’s Mac', label: options.label },
     (step, message, percent) => {
       if (percent !== undefined) {
         percents.push(`${step} ${percent}: ${message}`)
@@ -106,11 +106,11 @@ describe('adding a machine over SSH', () => {
         'solus-progress download 50',
         'solus-progress download 100',
         'solus-progress unpack',
-        'Linking with ticket-1@app.solus.sh',
+        'Starting background service',
         'solus-progress setup',
       ],
-    }, { link: true })
-    expect(steps).toEqual(['connect', 'check', 'install'])
+    })
+    expect(steps).toEqual(['connect', 'check', 'install', 'identity'])
     expect(percents).toEqual([
       'install 5: Installing Solus on box',
       'install 45: Installing Solus on box',
@@ -122,7 +122,7 @@ describe('adding a machine over SSH', () => {
   })
 
   test('a Windows install asks the installer for its progress too', async () => {
-    const { texts } = await add({ windows: true, installed: false, running: false }, { link: true })
+    const { texts } = await add({ windows: true, installed: false, running: false })
     expect(texts.some((text) => text.includes('install.ps1') && text.includes("$env:SOLUS_INSTALL_PROGRESS = '1'"))).toBe(true)
   })
 
@@ -148,18 +148,6 @@ describe('adding a machine over SSH', () => {
     expect(outcome.status === 'ready' && outcome.host.startedBySolus).toBe(true)
   })
 
-  test('a link gives the code to the installer, and makes no session: the account reaches the host', async () => {
-    const { outcome, texts } = await add({ installed: false, running: false }, { link: true })
-    expect(texts.some((text) => text.includes('install.sh') && text.includes('--link') && text.includes('ticket-1@app.solus.sh'))).toBe(true)
-    expect(texts.some((text) => text.includes('auth session create'))).toBe(false)
-    expect(outcome.status === 'ready' && outcome.host.session).toBeUndefined()
-  })
-
-  test('a link on a server that already runs links it with the CLI', async () => {
-    const { texts } = await add({ installed: true, running: true }, { link: true })
-    expect(texts.some((text) => text.includes('connect --no-open') && text.includes('--code ticket-1@app.solus.sh'))).toBe(true)
-  })
-
   test("a label names the machine in each step, for a WSL distro that reports the computer's name", async () => {
     const { outcome, messages } = await add({ installed: false, running: false }, { label: 'Ubuntu (WSL)' })
     expect(messages.slice(1)).toEqual(['Solus is not installed on Ubuntu (WSL)', 'Installing Solus on Ubuntu (WSL)', 'Reading the identity of Ubuntu (WSL)'])
@@ -167,8 +155,8 @@ describe('adding a machine over SSH', () => {
   })
 
   test('a Windows machine is reached through PowerShell and installed with install.ps1', async () => {
-    const { outcome, texts } = await add({ windows: true, installed: false, running: false }, { link: true })
-    expect(texts.some((text) => text.includes('install.ps1') && text.includes("-Link 'ticket-1@app.solus.sh'"))).toBe(true)
+    const { outcome, texts } = await add({ windows: true, installed: false, running: false })
+    expect(texts.some((text) => text.includes('install.ps1') && text.includes('-Setup'))).toBe(true)
     expect(outcome.status === 'ready' && outcome.host.os).toBe('windows')
   })
 

@@ -11,7 +11,6 @@
   import { SvelteSet } from "svelte/reactivity";
   import { serversStore } from "../../contexts";
   import * as Select from "../ui/select";
-  import AddComputer from "./AddComputer.svelte";
   import HostChoiceRow from "./HostChoiceRow.svelte";
   import { cloudOnboardingStore as cloud } from "./cloud-onboarding.store.svelte";
   import {
@@ -58,9 +57,6 @@
   });
 </script>
 
-{#if store.isAddingComputer}
-  <AddComputer mode="link" backLabel="Your hosts" onback={() => store.closeAddComputer()} />
-{:else}
   {#if allGroups.length > 0}
     {#if hostCount > SHOWN_HOSTS_PER_GROUP}
       <label class="mt-1 mb-1 flex h-8.5 items-center gap-2 rounded-md border border-border px-2.5 focus-within:border-(--solus-text-secondary)">
@@ -106,7 +102,7 @@
         <p class="m-0 py-3 text-[13px] leading-4.5 text-(--solus-text-tertiary)">No host has “{query}” in its name.</p>
       {/each}
     </div>
-  {:else if store.machineTargets.cloud}
+  {:else if store.offersCloudMachine}
     <div class="flex items-start gap-3.5 py-3">
       <div class="flex min-w-0 flex-1 flex-col gap-0.75">
         <span class="text-[14px] leading-5 font-medium text-(--solus-text-primary)">{cloud.choices.cloudHost?.label ?? store.cloudHostDefaultName}</span>
@@ -137,19 +133,8 @@
       {/if}
     </div>
   {:else}
-    <p class="m-0 py-2 text-[13px] leading-4.5 text-(--solus-text-tertiary)">Your organization has no cloud host you can use. Add a computer of your own.</p>
-  {/if}
-  {#if store.machineTargets.own}
-    <p class="m-0 pt-2 pb-1 text-[13px] leading-4.5 text-(--solus-text-tertiary)">
-      Want your agents on another computer?
-      <button
-        type="button"
-        class="rounded-sm font-medium text-(--solus-text-primary) underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-ring"
-        onclick={() => store.openAddComputer()}
-      >Install Solus on it →</button>
-    </p>
+    <p class="m-0 py-2 text-[13px] leading-4.5 text-(--solus-text-tertiary)">Your organization has no cloud host you can use.</p>
   {/if}
   {#if cloud.hostError}
     <p class="m-0 pt-1 text-[13px] leading-4.5 text-(--solus-status-error)" role="alert">{cloud.hostError}</p>
   {/if}
-{/if}

@@ -351,7 +351,6 @@ export const RPC_INVOKE_METHODS = [
   'hostsListSshConfigHosts',
   'hostsAddWsl',
   'hostsRemoveForwarded',
-  'hostsLinkForwarded',
   // The hosts the owner connected to themselves, while signed out (plans/031 D7)
   'hostsPair',
   'hostsListPaired',
@@ -392,8 +391,6 @@ export const RPC_INVOKE_METHODS = [
   'hostIntroductionAllow',
   // Personal Uplink: the host's registration to the owner's Solus account, and its tunnel (local-only)
   'uplinkRegister',
-  'uplinkLink',
-  'uplinkUnlink',
   'uplinkStatus',
   // The host tests its own connection (docs/plans/host-readiness.md)
   'hostSelfTest',

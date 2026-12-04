@@ -1,7 +1,6 @@
 import { sshAddStatusCard } from "@solus/client-core/ssh-progress";
 import type { SshAddProgress } from "@solus/contracts/remote-machines";
 import type { StatusCardState } from "@solus/contracts/types";
-import { useListened } from "@solus-mobile/app/app-context";
 import {
   fixKeyAndRunSshAdd,
   isMissingIdentityFile,
@@ -43,10 +42,6 @@ export function useSshRunners(): SshRunner[] {
 
 /** The hosts a finished add changed: the account's directory, or the runner's forwards. */
 function afterAdded(outcome: SshAddOutcome, runnerHostId: string, syncSettings: boolean | null) {
-  if (outcome.kind === "linked") {
-    void solus.account.refreshDirectory();
-    if (syncSettings !== null) solus.settingsSync.hostAdded(outcome.installationId, syncSettings);
-  }
   if (outcome.kind === "forwarded") {
     void solus.forwardedHosts.load(runnerHostId);
     if (syncSettings !== null) solus.settingsSync.hostAdded(outcome.host.installationId, syncSettings);
@@ -57,9 +52,8 @@ function afterAdded(outcome: SshAddOutcome, runnerHostId: string, syncSettings: 
 function useSshAddFields() {
   const [sshTarget, setSshTarget] = useState("");
   const [identityFile, setIdentityFile] = useState("");
-  const [shouldLink, setShouldLink] = useState(true);
   const [authSecret, setAuthSecret] = useState("");
-  return { sshTarget, setSshTarget, identityFile, setIdentityFile, shouldLink, setShouldLink, authSecret, setAuthSecret };
+  return { sshTarget, setSshTarget, identityFile, setIdentityFile, authSecret, setAuthSecret };
 }
 
 /** What the host answered last: a request for a password, a key to fix, or an error. */
@@ -81,8 +75,6 @@ export function useAddOverSsh(syncSettings: boolean | null) {
   const runners = useSshRunners();
   const [chosenRunnerId, setChosenRunnerId] = useState<string | null>(null);
   const runner = runners.find((host) => host.hostId === chosenRunnerId) ?? runners[0] ?? null;
-  // Signed in, the account issues the ticket that links the new machine (as `uplinkStore.canLink` on desktop).
-  const canLink = useListened(solus.account.changes, () => solus.account.isSignedIn);
   const fields = useSshAddFields();
   const answers = useSshAddAnswers();
   const [phase, setPhase] = useState<AddOverSshPhase>("form");
@@ -102,7 +94,6 @@ export function useAddOverSsh(syncSettings: boolean | null) {
     runnerHostId: runner?.hostId ?? null,
     sshTarget: fields.sshTarget,
     identityFile: fields.identityFile,
-    shouldLink: fields.shouldLink && canLink,
     // The secret goes only into the add that follows the host's request for it.
     authSecret: answers.askAuth !== null ? fields.authSecret : "",
   };
@@ -150,7 +141,6 @@ export function useAddOverSsh(syncSettings: boolean | null) {
     const options = {
       requestId: solus.platform.uuid(),
       deviceLabel: runner.label,
-      issueTicket: () => solus.account.issueEnrollmentTicket(),
       onProgress: (progress: SshAddProgress) => {
         if (mounted.current) setSteps((current) => [...current, progress]);
       },
@@ -179,7 +169,6 @@ export function useAddOverSsh(syncSettings: boolean | null) {
     runners,
     runner,
     chooseRunner: setChosenRunnerId,
-    canLink,
     ...fields,
     ...answers,
     phase,

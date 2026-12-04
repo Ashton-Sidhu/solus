@@ -1,21 +1,11 @@
 <script lang="ts">
-  /** The three ways to give a host an address apps reach (plans/035 §0.8):
-   *  Tailscale (Serve for the tailnet, Funnel for the internet), Solus Cloud,
-   *  and the person's own address. The no-address banner, an open row whose
-   *  app has no address, and "Set up" under "Where apps reach this host" all
-   *  show these. Tailscale and Solus Cloud change only from a local owner's
-   *  client; anyone else reads where to do it. */
-  import { untrack } from "svelte";
   import { Check as CheckIcon, LoaderCircle as SpinnerIcon } from "@lucide/svelte";
   import type { AppAddressSource } from "@solus/contracts/host-api";
-  import { accountStore, connectionsStore, uplinkStore } from "../../../contexts";
+  import { connectionsStore } from "../../../contexts";
   import { hosts } from "../../../contexts/hosts/hosts.svelte";
   import { Button } from "../../ui/button";
   import { hostSettingsStore } from "../../../contexts/app/host-settings.store.svelte";
-  import { hostLock } from "../../settings/policy/managed-setting.svelte";
-  import ManagedSettingNote from "../../settings/policy/ManagedSettingNote.svelte";
   import { appAddressTestText, tailscaleCard, tailscaleWay, type AppAddressReach } from "../lib/app-addresses";
-  import { registerWay, solusAddressState, solusCard, turnOnWay } from "../lib/outside-apps-gate";
   import { outsideApps } from "./outside-apps.svelte";
   import OutsideAppsOwnAddress from "./OutsideAppsOwnAddress.svelte";
 
@@ -30,7 +20,6 @@
   let { serverId, hostName, reach, currentSource = null }: Props = $props();
 
   const isTailscaleCurrent = $derived(currentSource === "tailscale-funnel" || currentSource === "tailscale-serve");
-  const isSolusCurrent = $derived(currentSource === "solus");
   const isOwnCurrent = $derived(currentSource === "custom");
 
   let isAddingAddress = $state(false);
@@ -45,23 +34,6 @@
   const isTailscaleBusy = $derived(connectionsStore.appTailscaleBusyServerId === serverId);
   const tailscaleFeature = $derived(reach === "internet" ? "Funnel" : "Serve");
 
-  const uplink = $derived(uplinkStore.statusFor(serverId));
-  const isTurningOn = $derived(outsideApps.turningOnServerId === serverId);
-  const solusState = $derived(uplink ? solusAddressState(uplink, isTurningOn) : null);
-  const cloudLock = $derived(hostLock(serverId, "cloudTunnel"));
-  const solus = $derived(solusCard(
-    solusState,
-    registerWay({ control: uplinkStore.controlFor(serverId), accountAvailable: uplinkStore.accountAvailable, canLink: uplinkStore.canLink }),
-    turnOnWay({
-      hostKind: host.serverInfo.state === "ready" ? host.serverInfo.value.hostKind : undefined,
-      control: uplinkStore.controlFor(serverId),
-      mayReachLocally,
-      locked: !!cloudLock,
-    }),
-    hostName,
-  ));
-  const isSolusBusy = $derived(uplinkStore.busyServerId === serverId || isTurningOn);
-
   const mayChangeSettings = $derived(host.me.may("host.admin"));
   const ownAddress = $derived(connectionsStore.appEndpointFor(serverId)?.addresses.find((address) => address.source === "custom") ?? null);
   const ownTest = $derived(connectionsStore.appAddressTestsFor(serverId).custom);
@@ -73,25 +45,6 @@
     if (await outsideApps.saveAndTestPublicAddress(serverId, "")) isConfirmingRemove = false;
   }
 
-  // The Solus Cloud card reads the link; the page has read the addresses and Tailscale already.
-  $effect(() => {
-    const targetServerId = serverId;
-    untrack(() => { if (!uplinkStore.statusFor(targetServerId)) void outsideApps.readUplink(targetServerId); });
-  });
-
-  // A person who signs in here comes back to a host that the owner's client now registers by itself.
-  const solusKind = $derived(solusState?.kind);
-  $effect(() => {
-    if (solusKind !== "not-registered" || !uplinkStore.canLink) return;
-    untrack(() => void outsideApps.check(serverId));
-  });
-
-  function runSolus() {
-    if (solus.action === "sign-in") void accountStore.signIn();
-    else if (solus.action === "link") void outsideApps.link(serverId);
-    else if (solus.action === "turn-on") void outsideApps.turnOn(serverId);
-    else void outsideApps.check(serverId);
-  }
 </script>
 
 <!-- The ways as a list (docs/outside-apps.md): one row each, what the way is, and its one action, which is
@@ -119,7 +72,6 @@
 {/snippet}
 
 {#snippet tailscaleSummary()}{@render line(isTailscaleCurrent ? "A public address from Tailscale. No account needed." : tailscale.summary)}{/snippet}
-{#snippet solusSummary()}{@render line(isSolusCurrent ? "A private tunnel through your Solus account." : solus.summary ?? "A private tunnel through your Solus account.")}{/snippet}
 {#snippet ownSummary()}
   {#if isConfirmingRemove && ownAddress}
     {@render line(`Remove ${ownAddress.url}? Cloud apps that use it stop reaching ${hostName}.`)}
@@ -145,26 +97,6 @@
   {/if}
 {/snippet}
 
-{#snippet solusAction()}
-  {#if isSolusCurrent && !isSolusBusy}
-    <!-- In use: the address card already checks the address. -->
-  {:else if solus.action === "policy" && cloudLock}
-    <ManagedSettingNote note={cloudLock} />
-  {:else if solus.action === "sign-in" && accountStore.state.kind === "signing-in"}
-    <Button variant="outline" size="sm" class="pointer-coarse:min-h-11" onclick={() => accountStore.cancelSignIn()}>Cancel sign-in</Button>
-  {:else if solus.action && solus.action !== "policy"}
-    <Button
-      variant="outline"
-      size="sm"
-      class="pointer-coarse:min-h-11"
-      disabled={isSolusBusy || (solus.action === "sign-in" && accountStore.state.kind === "unavailable")}
-      onclick={runSolus}
-    >
-      {#if isTurningOn}<SpinnerIcon class="motion-safe:animate-spin" />Turning on…{:else if solus.action === "sign-in"}Sign in and link{:else if solus.action === "link"}Link{:else if solus.action === "turn-on"}Turn on{:else}Check again{/if}
-    </Button>
-  {/if}
-{/snippet}
-
 {#snippet ownAction()}
   {#if !mayChangeSettings}
     <!-- Only someone who may change the host's settings adds or removes its address. -->
@@ -187,7 +119,6 @@
 
 <div class="flex flex-col gap-1">
   {@render way(reach === "internet" ? "Tailscale Funnel" : "Tailscale", isTailscaleCurrent, tailscaleSummary, tailscaleAction)}
-  {@render way("Solus Cloud", isSolusCurrent, solusSummary, solusAction)}
   {@render way("Your own address", isOwnCurrent, ownSummary, ownAction, ownForm)}
   {#if tailscaleError}
     <p role="alert" class="px-3 pb-1 text-chrome-dense text-(--solus-status-error) select-text">{tailscaleError}</p>

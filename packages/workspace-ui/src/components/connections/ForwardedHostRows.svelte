@@ -6,7 +6,7 @@
    *  of a forward that waits for one. State lives in `forwardedHostsStore`; the
    *  host page watches it, because the card shows only once the forwards are read. */
   import { Plus as PlusIcon } from "@lucide/svelte";
-  import { hosts, serversStore, uplinkStore } from "../../contexts";
+  import { hosts, serversStore } from "../../contexts";
   import { Button } from "../ui/button";
   import { Switch } from "../ui/switch";
   import SettingsRow from "../settings/SettingsRow.svelte";
@@ -59,7 +59,7 @@
 
   {#each forwarded as host (host.installationId)}
     {@const status = forwardedRowStatus(host)}
-    {@const reachNote = forwardedReachNote(host, viewerHoldsForward, holderName)}
+    {@const reachNote = forwardedReachNote(viewerHoldsForward, holderName)}
     {@const isBusy = store.busyInstallationId === host.installationId}
     {@const actionError = store.errorByInstallation.get(host.installationId)}
     <div class="flex flex-col gap-2 px-4 py-3">
@@ -80,17 +80,6 @@
           </p>
         </div>
         <!-- A link runs over SSH too: a forward that waits for its password cannot link yet. -->
-        {#if uplinkStore.canLink && !host.isLinked && host.state !== "needs-auth"}
-          <Button
-            variant="outline"
-            size="sm"
-            class="shrink-0 pointer-coarse:min-h-11"
-            disabled={!!store.busyInstallationId}
-            onclick={() => void store.link(serverId, host.installationId)}
-          >
-            {isBusy && confirmingRemoveId !== host.installationId ? "Linking…" : "Link to my account"}
-          </Button>
-        {/if}
         {#if confirmingRemoveId !== host.installationId}
           <Button
             variant="destructive"

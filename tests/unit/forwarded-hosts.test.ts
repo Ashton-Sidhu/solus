@@ -139,12 +139,6 @@ describe('a forwarded host', () => {
     expect(restarted.hosts.record('install-box')!.target.identityFile).toBe('~/.ssh/aws.pem')
   })
 
-  test('once linked too, it stays as a route and says so (D9)', async () => {
-    const { hosts } = harness()
-    await hosts.add(BOX)
-    hosts.markLinked('install-box')
-    expect(hosts.list()[0]!.isLinked).toBe(true)
-  })
 
   test('removing it closes the forward and forgets its session', async () => {
     const { hosts, opened } = harness()

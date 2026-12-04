@@ -261,7 +261,6 @@ export const RPC_PLANES = {
   hostListRead: 'collaboration',
   hostListPut: 'collaboration',
   hostListRemove: 'collaboration',
-  hostsLinkForwarded: 'collaboration',
   connectionsListDevices: 'collaboration',
   connectionsAppEndpoint: 'collaboration',
   connectionsCreateAppPairingCode: 'collaboration',
@@ -289,8 +288,6 @@ export const RPC_PLANES = {
 
   // Personal Uplink
   uplinkRegister: 'collaboration',
-  uplinkLink: 'collaboration',
-  uplinkUnlink: 'collaboration',
   uplinkStatus: 'collaboration',
   hostSelfTest: 'collaboration',
 

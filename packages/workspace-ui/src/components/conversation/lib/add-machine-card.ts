@@ -161,7 +161,6 @@ export function sshCardOutcome(result: SshAddResult): SshCardOutcome {
   switch (result.status) {
     case 'forwarded':
       return { kind: 'added', installationId: result.host.installationId, label: result.host.label }
-    case 'linked':
     case 'session':
       return { kind: 'added', installationId: result.installationId, label: result.label }
     case 'needs-auth':

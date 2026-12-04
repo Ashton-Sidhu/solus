@@ -2,7 +2,6 @@ import { afterEach, describe, expect, test } from 'bun:test'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { browserOpenCommand } from '../../apps/cli/src/lib/connect'
 import { providerLoginCommand } from '../../apps/cli/src/lib/provider-login'
 import { renameRetrying } from '../../apps/cli/src/lib/rename-retry'
 import { windowsSystemTool } from '../../apps/cli/src/lib/runtime'
@@ -26,21 +25,6 @@ describe('server release on Windows', () => {
     expect(extractCommand('a.zip', 'out', 'win32')).toEqual([windowsSystemTool('tar.exe'), ['-xf', 'a.zip', '-C', 'out']])
     expect(windowsSystemTool('tar.exe', 'C:\\Windows')).toBe('C:\\Windows\\System32\\tar.exe')
     expect(extractCommand('a.tar.gz', 'out', 'linux')).toEqual(['tar', ['-xzf', 'a.tar.gz', '-C', 'out']])
-  })
-})
-
-describe('opening the sign-in page', () => {
-  test('Windows passes the URL to rundll32 as one argument, not through cmd start', () => {
-    // WHY: cmd reads `&` in a query string as a new command.
-    const url = 'https://app.solus.sh/device?user_code=ABCD&x=1'
-    expect(browserOpenCommand(url, 'win32')).toEqual([windowsSystemTool('rundll32.exe'), ['url.dll,FileProtocolHandler', url]])
-    expect(browserOpenCommand(url, 'darwin')).toEqual(['open', [url]])
-    expect(browserOpenCommand(url, 'linux')).toEqual(['xdg-open', [url]])
-  })
-
-  test('a URL that is not http(s) is never opened', () => {
-    // WHY: the Windows handler opens any path or program it is given.
-    expect(browserOpenCommand('file:///C:/Windows/System32/calc.exe', 'win32')).toBeNull()
   })
 })
 

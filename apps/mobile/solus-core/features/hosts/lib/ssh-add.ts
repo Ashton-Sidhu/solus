@@ -1,5 +1,5 @@
 import type { HostEventMap, HostEventName } from '@solus/contracts/host-events'
-import type { ForwardedHost, SshAddLink, SshAddProgress, SshAddResult, SshTargetCandidate, SshAddRequest } from '@solus/contracts/remote-machines'
+import type { ForwardedHost, SshAddProgress, SshAddResult, SshTargetCandidate, SshAddRequest } from '@solus/contracts/remote-machines'
 import type { HostApi } from '@solus/client-core/host-api'
 import { unencryptedPasswordMessage } from '@solus/client-core/ssh-password'
 import { isEncryptedRouteUrl, type HostRoute } from '@solus/contracts/host-routes'
@@ -47,7 +47,6 @@ export interface SshAddForm {
   /** A private key on the runner host (`ssh -i`), or empty for its SSH keys and config. */
   readonly identityFile: string
   /** Link the new machine to the person's Solus account. Possible only while signed in. */
-  readonly shouldLink: boolean
   /** A password or key passphrase. A forward keeps it in the runner host's memory. */
   readonly authSecret: string
 }
@@ -67,12 +66,11 @@ export function sshAddFormIssue(form: SshAddForm): string | null {
 }
 
 /** The request one add sends. */
-export function sshAddRequest(form: SshAddForm, requestId: string, deviceLabel: string, link: SshAddLink | null, fixIdentityFilePermissions = false): SshAddRequest {
+export function sshAddRequest(form: SshAddForm, requestId: string, deviceLabel: string, fixIdentityFilePermissions = false): SshAddRequest {
   const request: SshAddRequest = { sshTarget: form.sshTarget.trim(), requestId, deviceLabel }
   const identityFile = form.identityFile.trim()
   if (identityFile) request.identityFile = identityFile
   if (identityFile && fixIdentityFilePermissions) request.fixIdentityFilePermissions = true
-  if (link) request.link = link
   if (form.authSecret) request.authSecret = form.authSecret
   return request
 }
@@ -88,23 +86,16 @@ export async function runSshAdd(
   options: {
     readonly requestId: string
     readonly deviceLabel: string
-    readonly issueTicket: () => Promise<SshAddLink | null>
     readonly onProgress: (progress: SshAddProgress) => void
     /** The person chose Fix permissions: the host fixes the key first, in the same request. */
     readonly fixIdentityFilePermissions?: boolean
   },
 ): Promise<SshAddResult> {
-  let link: SshAddLink | null = null
-  if (form.shouldLink) {
-    const ticket = await options.issueTicket()
-    if (!ticket) throw new Error('Sign in to Solus Cloud to link this machine to your account.')
-    link = { ticket: ticket.ticket, directoryUrl: ticket.directoryUrl }
-  }
   const stop = connection.events.subscribe('host.sshProgress', (progress) => {
     if (progress.requestId === options.requestId) options.onProgress(progress)
   })
   try {
-    return await connection.api.hostsAddOverSsh(sshAddRequest(form, options.requestId, options.deviceLabel, link, options.fixIdentityFilePermissions))
+    return await connection.api.hostsAddOverSsh(sshAddRequest(form, options.requestId, options.deviceLabel, options.fixIdentityFilePermissions))
   } finally {
     stop()
   }
@@ -134,7 +125,6 @@ export type SshAddOutcome =
   /** Other users can read the key, so SSH refuses it. Nothing was sent; Fix permissions can follow. */
   | { kind: 'fix-key'; identityFile: string; message: string }
   | { kind: 'ask-target'; candidates: SshTargetCandidate[]; defaultTarget: string; message: string }
-  | { kind: 'linked'; installationId: string; label: string; note: string }
   /** Only the runner host reaches it. The phone offers a link. */
   | { kind: 'forwarded'; host: ForwardedHost; note: string }
   /** The runner reached a server it found on its network. The phone did not ask for this. */
@@ -148,13 +138,6 @@ export function sshAddOutcome(result: SshAddResult, runnerLabel: string): SshAdd
       return { kind: 'fix-key', identityFile: result.identityFile, message: result.message }
     case 'needs-target':
       return { kind: 'ask-target', candidates: result.candidates, defaultTarget: result.defaultTarget, message: result.message }
-    case 'linked':
-      return {
-        kind: 'linked',
-        installationId: result.installationId,
-        label: result.label,
-        note: linkedNote(result.label),
-      }
     case 'forwarded':
       return { kind: 'forwarded', host: result.host, note: forwardedReachNote(result.host.label, runnerLabel) }
     case 'session':
@@ -162,10 +145,6 @@ export function sshAddOutcome(result: SshAddResult, runnerLabel: string): SshAdd
   }
 }
 
-export function linkedNote(label: string): string {
-  return `${label} is linked to your Solus account. It shows in your hosts, and this phone reaches it through your account.`
-}
-
 export function forwardedReachNote(label: string, runnerLabel: string): string {
-  return `${label} is reachable only from ${runnerLabel}. Link it to your account to reach it from this phone.`
+  return `${label} is reachable only from ${runnerLabel}.`
 }

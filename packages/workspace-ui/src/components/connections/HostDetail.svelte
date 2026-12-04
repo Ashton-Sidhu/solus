@@ -6,7 +6,7 @@
    *  every part of it changed, in whatever order the user wants. */
   import { ArrowLeft, Plus } from "@lucide/svelte";
   import { isSessionBusyStatus } from "@solus/contracts/types";
-  import { getWorkspaceContext, managedHostsStore, serversStore, uplinkStore, type ServerItem } from "../../contexts";
+  import { getWorkspaceContext, managedHostsStore, serversStore, type ServerItem } from "../../contexts";
   import { runHost } from "../../contexts/workspace/run-location";
   import HostOperatingSystemIcon from "../servers/HostOperatingSystemIcon.svelte";
   import { Button } from "../ui/button";
@@ -75,7 +75,6 @@
       const session = hostSetupStore.sessionFor(serverId);
       session.retain();
       void session.refreshReadiness();
-      void uplinkStore.refresh(serverId);
       return () => session.release();
     });
   });

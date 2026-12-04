@@ -1,10 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 import type { AppAddress } from '@solus/contracts/host-api'
-import type { UplinkStatus } from '@solus/contracts/uplink'
 import { appAddressesOf, cloudAppAddress, publicAddressInput } from '../../apps/mobile/solus-core/features/settings/app-addresses'
 import { HostAccess, type AppAddressTestState, type HostAccessState } from '../../apps/mobile/solus-core/features/settings/host-access'
-import type { HostCloudLinkState } from '../../apps/mobile/solus-core/features/settings/host-cloud-link'
-import { addressToTest, isTunnelOnline, outsideAppGate, outsideAppGateMessage } from '../../apps/mobile/solus-core/features/settings/outside-app-gate'
+import { addressToTest, outsideAppGate, outsideAppGateMessage } from '../../apps/mobile/solus-core/features/settings/outside-app-gate'
 import { createHostWorld, FakeApi, flushPromises, healthFetch } from './helpers/native-mobile-fakes'
 import { identityKeyFor } from './helpers/signing-host'
 
@@ -19,8 +17,6 @@ const SOLUS: AppAddress = { source: 'solus', url: 'https://h-box.tunnel.example/
 const FUNNEL: AppAddress = { source: 'tailscale-funnel', url: 'https://box.tail1.ts.net/mcp', reach: 'internet' }
 const SERVE: AppAddress = { source: 'tailscale-serve', url: 'https://box.tail1.ts.net/mcp', reach: 'tailnet' }
 const CUSTOM: AppAddress = { source: 'custom', url: 'https://solus.example.com/mcp', reach: 'internet' }
-const REGISTERED: UplinkStatus['registration'] = { registered: true, owner: null, registration: { hostId: 'box', kind: 'personal' } as never }
-const ONLINE: UplinkStatus['link'] = { linked: true, tunnel: { hostname: 'h-box.tunnel.example', proxiedPort: 4810 }, state: { observed: 'online' } }
 
 function accessWith(addresses: AppAddress[], appEndpointError: string | null = null): HostAccessState {
   return {
@@ -33,13 +29,11 @@ function accessWith(addresses: AppAddress[], appEndpointError: string | null = n
   }
 }
 
-const linkWith = (status: UplinkStatus | null): HostCloudLinkState => ({ kind: 'loaded', control: 'none', status, busy: false })
 const passed = (address: AppAddress): AppAddressTestState => ({ kind: 'done', url: address.url, reachable: true, reason: null })
 
-function gateOf(input: { access?: HostAccessState; cloudLink?: HostCloudLinkState; addressTest?: AppAddressTestState | null }) {
+function gateOf(input: { access?: HostAccessState; addressTest?: AppAddressTestState | null }) {
   return outsideAppGate({
     access: input.access ?? accessWith([SOLUS]),
-    cloudLink: input.cloudLink ?? { kind: 'idle' },
     addressTest: input.addressTest === undefined ? passed(SOLUS) : input.addressTest,
   })
 }
@@ -73,8 +67,7 @@ describe('the gate before connecting an outside app from the phone', () => {
   })
 
   test('a host that is not linked to a Solus account still opens the steps with Funnel or its own address', () => {
-    const notRegistered = linkWith({ registration: { registered: false }, link: { linked: false } })
-    expect(gateOf({ access: accessWith([FUNNEL]), cloudLink: notRegistered, addressTest: passed(FUNNEL) }).kind).toBe('open')
+    expect(gateOf({ access: accessWith([FUNNEL]), addressTest: passed(FUNNEL) }).kind).toBe('open')
   })
 
   test('while the host is read, the screen says it is checking', () => {
@@ -99,35 +92,23 @@ describe('the gate before connecting an outside app from the phone', () => {
       .toEqual({ kind: 'unreachable', address: SOLUS, reason: 'Unknown method.' })
   })
 
-  test('with no address the internet reaches, the gate names how far the Solus link got', () => {
-    expect(gateOf({ access: accessWith([]) })).toEqual({ kind: 'no-address', solus: null, hasTailnetAddress: false })
-    expect(gateOf({ access: accessWith([SERVE]), cloudLink: linkWith({ registration: { registered: false }, link: { linked: false } }) }))
-      .toEqual({ kind: 'no-address', solus: { kind: 'not-registered' }, hasTailnetAddress: true })
-    expect(gateOf({ access: accessWith([]), cloudLink: linkWith({ registration: REGISTERED, link: { linked: false, error: 'The link expired.' } }) }))
-      .toEqual({ kind: 'no-address', solus: { kind: 'tunnel-off', reason: 'The link expired.' }, hasTailnetAddress: false })
-  })
-
   test('a host that cannot be read, or refuses its addresses, says why', () => {
     expect(gateOf({ access: { kind: 'error', message: 'This host cannot be reached now.' } }))
       .toEqual({ kind: 'offline', reason: 'This host cannot be reached now.' })
     expect(gateOf({ access: accessWith([], 'only the host administrator') })).toEqual({ kind: 'offline', reason: 'only the host administrator' })
   })
 
-  test('a tunnel that came online makes the phone read the addresses again', () => {
-    expect(isTunnelOnline(linkWith({ registration: REGISTERED, link: ONLINE }))).toBe(true)
-    expect(isTunnelOnline(linkWith({ registration: REGISTERED, link: { linked: false } }))).toBe(false)
-  })
 })
 
 describe('what the phone says when the gate is not open', () => {
-  const noAddress = { kind: 'no-address', solus: null, hasTailnetAddress: true } as const
+  const noAddress = { kind: 'no-address', hasTailnetAddress: true } as const
   const owner = { appName: 'Claude', mayChangeHostSettings: true }
 
-  test('it names the app, says the host is only on the person\'s devices, and gives the three ways, Funnel first', () => {
+  test('it names the app, says the host is only on the person\'s devices, and gives the address options, Funnel first', () => {
     const message = outsideAppGateMessage(noAddress, 'Studio Mac', owner)
     expect(message.title).toBe('Claude needs an internet address')
     expect(message.lines).toEqual(['Studio Mac can only be reached on your devices now. Pick one way to open it to Claude.'])
-    expect(message.ways.map((way) => way.label)).toEqual(['Tailscale Funnel', 'Solus Cloud', 'Your own address'])
+    expect(message.ways.map((way) => way.label)).toEqual(['Tailscale Funnel', 'Your own address'])
     expect(message.ways[0]!.detail).toBe('Tailscale Serve is on for your devices. Turn on Funnel in Solus on Studio Mac, then check again here.')
     expect(message.canCheckAgain).toBe(true)
   })
@@ -142,15 +123,7 @@ describe('what the phone says when the gate is not open', () => {
     expect(outsideAppGateMessage(noAddress, 'Studio Mac', owner).showsAddressField).toBe(true)
     const member = outsideAppGateMessage(noAddress, 'Studio Mac', { ...owner, mayChangeHostSettings: false })
     expect(member.showsAddressField).toBe(false)
-    expect(member.ways[2]!.detail).toBe('The owner of Studio Mac sets it in the host settings')
-  })
-
-  test('the Solus Cloud way says how far the link got', () => {
-    const detail = (solus: Parameters<typeof outsideAppGateMessage>[0] & { kind: 'no-address' }) =>
-      outsideAppGateMessage(solus, 'Studio Mac', owner).ways[1]!.detail
-    expect(detail({ ...noAddress, solus: { kind: 'not-registered' } })).toBe('Link Studio Mac to your account there')
-    expect(detail({ ...noAddress, solus: { kind: 'tunnel-off', reason: 'The link expired.' } })).toBe('On Studio Mac, turn on Reachable from the internet. The link expired.')
-    expect(detail({ ...noAddress, solus: { kind: 'tunnel-offline', reason: null } })).toBe('Studio Mac is linked, but its tunnel is offline')
+    expect(member.ways[1]!.detail).toBe('The owner of Studio Mac sets it in the host settings')
   })
 
   test('an own address that does not answer can be fixed from the phone; another source cannot', () => {

@@ -28,7 +28,6 @@ function detectSource(): UplinkAccountSource | null {
     listDirectory: () => native.uplinkListDirectory(),
     accessToken: (resource, options) => native.accountAccessToken(resource, options),
     isSignedOut: () => isSignedOutState(state),
-    issueEnrollmentTicket: () => native.uplinkIssueEnrollmentTicket(),
     loadOrganizationDirectory: (organizationId) => native.uplinkOrganizationDirectory(organizationId),
     startManagedHost: (hostId) => native.uplinkStartManagedHost(hostId),
     stopManagedHost: (hostId) => native.uplinkStopManagedHost(hostId),

@@ -10,7 +10,7 @@ import {
   hostChoiceDetail,
   hostStateOf,
   machineStepProgress,
-  machineTargets,
+  offersCloudMachine,
   newCloudHostRequest,
   reachability,
   sizeSummary,
@@ -122,7 +122,7 @@ describe('Continue on a cloud host', () => {
 })
 
 describe('step 1 after the person moved on', () => {
-  const idle = { host: null, isBusy: false, hasError: false, isLinking: false }
+  const idle = { host: null, isBusy: false, hasError: false }
   const failedHost: ComputeHost = { ...cloudHost, uplink: { ...cloudHost.uplink!, managedState: 'failed' } }
 
   test('a cloud host that failed, or a start that ended in an error, is failed and does not spin', () => {
@@ -136,7 +136,6 @@ describe('step 1 after the person moved on', () => {
   test('a host still coming up, a create, or a computer that links is working', () => {
     expect(machineStepProgress({ ...idle, host: cloudHost })).toBe('working')
     expect(machineStepProgress({ ...idle, isBusy: true })).toBe('working')
-    expect(machineStepProgress({ ...idle, isLinking: true })).toBe('working')
   })
 
   test('a ready host is settled, even after an older error; a skipped step is settled', () => {
@@ -228,13 +227,13 @@ describe('cloud onboarding: the choices of "Where your agents run"', () => {
   const mayCreate = { mayCreateManagedHost: true }
   const mayNot = { mayCreateManagedHost: false }
 
-  test('an invitee is offered the organization’s cloud host, and can still use a computer of their own', () => {
+  test('an invitee is offered the organization’s cloud host, when there is one', () => {
     const choices = computeChoices([adaLaptop, { ...cloudHost, label: 'Acme' }, bobServer], ACCOUNT)
-    expect(machineTargets(choices, mayNot, catalog)).toEqual({ cloud: true, own: true })
+    expect(offersCloudMachine(choices, mayNot, catalog)).toBe(true)
   })
 
   test('a new organization may create its cloud host of the default size with a two-noun name', () => {
-    expect(machineTargets(computeChoices([], ACCOUNT), mayCreate, catalog)).toEqual({ cloud: true, own: true })
+    expect(offersCloudMachine(computeChoices([], ACCOUNT), mayCreate, catalog)).toBe(true)
     // WHY: onboarding assigns a readable two-noun name instead of a generic label.
     const generated = generateMachineName({ random: () => 0 })
     expect(generated.split(' ')).toHaveLength(2)
@@ -243,11 +242,11 @@ describe('cloud onboarding: the choices of "Where your agents run"', () => {
     expect(sizeSummary({ id: 'l', label: 'Large', detail: '', cpus: 8, memoryGb: 32 })).toBe('8 CPU · 32 GB')
   })
 
-  test('with no cloud host to use or make, only a computer of their own is offered', () => {
+  test('with no cloud host to use or make, onboarding offers no cloud host', () => {
     const choices = computeChoices([], ACCOUNT)
     // WHY: an older Solus Cloud sends no catalog, and one that cannot make hosts sends no sizes.
     for (const [organization, offered] of [[mayNot, catalog], [mayCreate, undefined], [mayCreate, { sizes: [], defaultSize: null, supportsPackages: false, supportsSetupScript: false }]] as const) {
-      expect(machineTargets(choices, organization, offered)).toEqual({ cloud: false, own: true })
+      expect(offersCloudMachine(choices, organization, offered)).toBe(false)
     }
   })
 
@@ -255,11 +254,11 @@ describe('cloud onboarding: the choices of "Where your agents run"', () => {
     const choices = computeChoices([adaLaptop, { ...cloudHost, label: 'Acme' }, bobServer], ACCOUNT)
     // WHY: an invitee must not be offered a computer the organization will refuse to share.
     const cloudOnly = { ...mayNot, hostRules: { allowsCloudHosts: true, allowsPersonalHosts: false } }
-    expect(machineTargets(choices, cloudOnly, catalog)).toEqual({ cloud: true, own: false })
+    expect(offersCloudMachine(choices, cloudOnly, catalog)).toBe(true)
     const ownOnly = { ...mayNot, hostRules: { allowsCloudHosts: false, allowsPersonalHosts: true } }
-    expect(machineTargets(choices, ownOnly, catalog)).toEqual({ cloud: false, own: true })
+    expect(offersCloudMachine(choices, ownOnly, catalog)).toBe(false)
     // Cloud only, and no cloud host yet that this member may make: nothing to choose.
-    expect(machineTargets(computeChoices([], ACCOUNT), cloudOnly, catalog)).toEqual({ cloud: false, own: false })
+    expect(offersCloudMachine(computeChoices([], ACCOUNT), cloudOnly, catalog)).toBe(false)
   })
 })
 

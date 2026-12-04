@@ -88,14 +88,14 @@ describe('Settings → Solus Cloud', () => {
     expect(parseRef(serializeRef(route))).toEqual(route)
   })
 
-  test('the Solus Cloud page unifies cloud hosts, host link, organization, and policy', () => {
+  test('the Solus Cloud page unifies cloud hosts, organization, and policy', () => {
     // WHY: signing in, cloud hosts, organization, and policy belong in one Solus Cloud page; Sharing & access is how a host is reached on your network.
     const read = (file: string) => readFileSync(join(import.meta.dir, '../../packages/workspace-ui/src/components/connections', file), 'utf8')
     expect(read('HostDetailAccess.svelte')).not.toContain('UplinkSection')
     expect(read('HostDetailAccess.svelte')).not.toContain('OrganizationsSection')
     const cloudPage = read('SolusCloudPage.svelte')
     expect(cloudPage).toContain('<AddCloudMachine')
-    expect(cloudPage).toContain('<UplinkSection')
+    expect(cloudPage).not.toContain('<UplinkSection')
     expect(cloudPage).not.toContain('<OrganizationsSection')
     expect(cloudPage).toContain('SettingsTabOrganization')
     expect(cloudPage).toContain('PolicyPage')

@@ -43,7 +43,6 @@ interface ForwardRecord {
   identityKey: string
   sessionToken: string
   startedBySolus: boolean
-  isLinked: boolean
 }
 
 /** What a new forward needs: the host an add made, and this host's session there. */
@@ -116,7 +115,6 @@ export class ForwardedHosts {
       identityKey: host.identityKey,
       sessionToken: host.sessionToken,
       startedBySolus: host.startedBySolus,
-      isLinked: false,
     }
     if (host.target.identityFile) record.identityFile = host.target.identityFile
     if (host.os) record.os = host.os
@@ -159,16 +157,6 @@ export class ForwardedHosts {
       await this.open(record)
     }
     return this.describe(this.find(installationId) ?? record)
-  }
-
-  /** The host is linked too: its forward stays as a route, and a failure is no longer an error (D9). */
-  markLinked(installationId: string): void {
-    const stored = this.load()
-    const record = stored.find((candidate) => candidate.installationId === installationId)
-    if (!record || record.isLinked) return
-    record.isLinked = true
-    this.save(record)
-    this.notify()
   }
 
   /** Closes the forward and forgets the host. */
@@ -271,7 +259,6 @@ export class ForwardedHosts {
       identityKey: record.identityKey,
       state: live?.state ?? 'reconnecting',
       startedBySolus: record.startedBySolus,
-      isLinked: record.isLinked,
     }
     if (record.os) host.os = record.os
     if (live?.error && live.state !== 'open') host.error = live.error

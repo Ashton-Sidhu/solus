@@ -1,12 +1,10 @@
 import {
   accountResponseSchema,
   directoryResponseSchema,
-  enrollmentTicketResponseSchema,
   managedHostStartResponseSchema,
   type AccountResponse,
   type ManagedHostLifecycle,
   type UplinkDirectory,
-  type UplinkEnrollmentTicket,
 } from '@solus/contracts/uplink'
 import type { z } from 'zod'
 import type { AccountSettingsResponse } from '@solus/contracts/settings'
@@ -77,12 +75,6 @@ export class CloudAccountClient {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ label }),
     })
-  }
-
-  /** A one-use ticket a host redeems with `uplinkLink` to link itself to this account. */
-  async enrollmentTicket(accessToken: string): Promise<UplinkEnrollmentTicket> {
-    const response = await this.call(accessToken, '/v1/enrollment-tickets', { method: 'POST' })
-    return { ...(await parseResponse(enrollmentTicketResponseSchema, response, 'link ticket')), directoryUrl: this.origin }
   }
 
   /**

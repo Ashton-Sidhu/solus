@@ -106,7 +106,6 @@
     afterSshAdd: async (result) => {
       // A forward held by this computer is one this client can dial too.
       if (result.status === "forwarded" && sessionHostId === hosts.device?.id) await serversStore.savePairedServer(serverFromSshAdd(result, null));
-      else if (result.status === "linked") void serversStore.refreshDirectory();
     },
     deviceLabel: defaultDeviceLabel,
     noticeAdded: (label, hostId) => {

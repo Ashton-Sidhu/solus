@@ -113,7 +113,7 @@ function readCloud(evidence: Evidence, answer: AddressAnswer | null): void {
 }
 
 function hostChecks(host: string): string {
-  return `On ${host}, run \`solus connect status\`. It names the cause on the host.`
+  return `Check ${host} in the Solus console for its connection status.`
 }
 
 function readHostAnswered(evidence: Evidence, host: string): void {
@@ -290,7 +290,7 @@ function readReadiness(evidence: Evidence, diagnostics: HostDiagnostics, usesTun
     evidence.findings.push({
       stage: null,
       headline: hostReadinessCopy(state, host).headline,
-      steps: [usesTunnel ? `On ${host}, run \`solus connect status\`.` : `On ${host}, run \`solus connect\`, or pair this device on the same network.`],
+      steps: [usesTunnel ? `Check ${host} in the Solus console.` : `Pair this device with ${host} on the same network.`],
     })
     return false
   }

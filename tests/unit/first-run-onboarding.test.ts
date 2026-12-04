@@ -45,7 +45,6 @@ const FACTS: FooterFacts = {
   repositoryName: null,
   isBusy: false,
   pageHost: { name: 'ashton-server', isConnected: false, pairing: null },
-  linkPhase: 'confirm',
 }
 
 describe('the steps of each flow', () => {
@@ -61,11 +60,6 @@ describe('the steps of each flow', () => {
     expect(stepsFor('host')).toEqual(['account', 'host', 'agents', 'projects'])
   })
 
-  test('the desktop app that a link code opened asks to link first, and skips Agents and Projects when already onboarded (decision 12)', () => {
-    expect(stepsFor('link')).toEqual(['link', 'agents', 'projects'])
-    expect(stepsFor('link', { alreadyOnboarded: true })).toEqual(['link'])
-  })
-
   test('the web flow is where agents run, the code, then the agents (decision 5)', () => {
     // WHY: an agent signs in on the machine itself (provider-terms-compliance.md §3.5), so
     // Agents waits for the machine; the code step runs while the machine starts.
@@ -77,7 +71,6 @@ describe('the steps of each flow', () => {
     for (const step of ['agents', 'projects', 'phone', 'host', 'machine', 'code'] as const) expect(skipEffect(step)).toBe('next')
     // Skip on the account step goes on without an account; on the link page it is Cancel, and nothing links.
     expect(skipEffect('account')).toBe('choose-local')
-    expect(skipEffect('link')).toBe('cancel')
   })
 
   test('the next open step is the first one not done, so an edited step returns to where the person was', () => {
@@ -182,13 +175,6 @@ describe('the footer', () => {
     expect(footerFor('machine', { ...FACTS, hasUsableHosts: true }).primaryEnabled).toBe(false)
   })
 
-  test('with no host and no cloud host offered, the step cannot continue; Add a computer can, and names the computer once linked (decision 11)', () => {
-    expect(footerFor('machine', { ...FACTS, cloudOffered: false }).primaryEnabled).toBe(false)
-    // WHY: a computer installs at its own pace, so the person goes on while it links.
-    expect(footerFor('machine', { ...FACTS, cloudOffered: false, isAddingComputer: true })).toMatchObject({ primaryLabel: 'Continue', primaryEnabled: true })
-    expect(footerFor('machine', { ...FACTS, cloudOffered: false, isAddingComputer: true, linkedHostLabel: 'Studio Mac' })).toMatchObject({ primaryLabel: 'Use Studio Mac', hint: 'Linked and ready.', primaryEnabled: true })
-  })
-
   test('signing in from a host’s page goes to Solus Cloud, where the account’s hosts are (decision 13)', () => {
     expect(footerFor('account', FACTS).primaryLabel).toBe('Continue to app.solus.sh')
     expect(footerFor('account', { ...FACTS, choice: 'local' }).primaryLabel).toBe('Continue')
@@ -208,14 +194,6 @@ describe('the footer', () => {
     // WHY: pairing a nearby computer while the page's host is already connected still submits through the footer.
     expect(footerFor('host', pageHost('fallback', { isConnected: true, pairingName: 'studio-mac' })))
       .toMatchObject({ primaryLabel: 'Pair', primaryEnabled: true, secondary: 'cancel', hint: 'The code is on studio-mac.' })
-  })
-
-  test('the link page links only on the person’s click, disables expired or used codes, and Cancel links nothing (decision 12)', () => {
-    expect(footerFor('link', FACTS)).toMatchObject({ primaryLabel: 'Link this computer', primaryEnabled: true, secondary: 'cancel' })
-    expect(footerFor('link', { ...FACTS, linkPhase: 'checking' })).toMatchObject({ primaryEnabled: false, secondary: 'cancel' })
-    expect(footerFor('link', { ...FACTS, linkPhase: 'linking' })).toMatchObject({ primaryEnabled: false, secondary: null })
-    expect(footerFor('link', { ...FACTS, linkPhase: 'expired' })).toMatchObject({ primaryEnabled: false, secondary: 'cancel' })
-    expect(footerFor('link', { ...FACTS, linkPhase: 'used' })).toMatchObject({ primaryEnabled: false, secondary: 'cancel' })
   })
 
   test('the code step needs GitHub, then a repository, before it can clone', () => {
@@ -331,7 +309,6 @@ describe('a step with nothing left to do folds as done (decision 10)', () => {
     const host = { ...NOTHING, flow: 'host' as const, hasPageHost: true }
     expect(isAlreadyDone('host', host)).toBe(true)
     expect(isAlreadyDone('account', host)).toBe(false)
-    expect(isAlreadyDone('link', { ...NOTHING, flow: 'link' })).toBe(false)
   })
 
   test('the phone step never folds', () => {

@@ -71,7 +71,7 @@ export function describeReach(tunnel: HostTunnel, reach: LinkReach, hasManagedCo
 }
 
 /**
- * The `--address` of `solus setup` and `solus connect`: the origin at which the
+ * The `--address` of `solus setup`: the origin at which the
  * internet reaches this machine, in place of a tunnel. HTTPS only, except loopback for
  * development. A path, a query, or credentials are refused: the address names the
  * machine and nothing else.

@@ -136,16 +136,13 @@ export class UplinkLinkManager {
   }
 
   /**
-   * Turns the link on. Solus cloud answers the host's own address when it has one, and
-   * else provisions a tunnel, whose connector starts. `address` sets or changes the
-   * address of a host that is linked already or not. Nothing else changes.
+   * Opens the route for an organization cloud machine.
    */
-  async link(address?: string): Promise<HostLinkStatus> {
+  async link(): Promise<HostLinkStatus> {
     const registration = this.deps.registration()
-    if (!registration) throw new UplinkLinkError('not-registered', 'Sign in to your Solus account on this host first, so it is registered.')
-    // A new address replaces the link that stands, once Solus cloud took it: a refused address leaves that link as it was.
+    if (!registration?.organizationId) throw new UplinkLinkError('not-registered', 'Only an organization cloud machine can open a Solus Cloud route.')
     const replaced = this.persisted?.desired === 'linked'
-    if (replaced && !address) return this.status()
+    if (replaced) return this.status()
     if (this.persisted && !replaced) {
       // An unlink the control plane has not confirmed yet: finish it first.
       await this.completeUnlink()
@@ -155,7 +152,6 @@ export class UplinkLinkManager {
       throw new UplinkLinkError('link-rejected', 'The tunnel listener is not running on this host; restart Solus and try again.')
     }
     const body: LinkHostRequest = { proxiedPort: this.deps.proxiedPort() }
-    if (address) body.address = address
     const response = await this.request(`${registration.directoryUrl}/v1/hosts/${registration.hostId}/link`, {
       method: 'POST',
       headers: { authorization: `Bearer ${await this.controlToken()}`, 'content-type': 'application/json', accept: 'application/json' },
@@ -166,8 +162,6 @@ export class UplinkLinkManager {
       throw new UplinkLinkError('link-rejected', linkRejectionMessage(response.status, detail.data?.error, detail.data?.message))
     }
     const linked = linkHostResponseSchema.parse(await response.json())
-    // The connector of the link that the new one replaces has nothing to serve now.
-    if (replaced) await this.deps.connector.stop()
     this.storeLink(registration.hostId, linked.tunnel, linked.connectorToken, linked.forwarderSecret)
     return this.status()
   }
@@ -257,6 +251,7 @@ export class UplinkLinkManager {
 
   private async resumeLink(remote: HostLinkResponse | null): Promise<void> {
     const registration = this.deps.registration()
+    if (!registration?.organizationId) return
     if (!this.persisted) {
       // A cloud machine has no person to turn its link on, so one that is not linked asks again.
       if (registration?.organizationId) await this.link()
@@ -313,7 +308,7 @@ export class UplinkLinkManager {
 
   /** The registration changed: a tunnel of another registration, or of none, is dropped here. */
   registrationChanged(registration: HostRegistration | null): void {
-    if (!this.persisted || this.persisted.hostId === registration?.hostId) return
+    if (!this.persisted || (registration?.organizationId && this.persisted.hostId === registration.hostId)) return
     void this.deps.connector.stop()
     this.forgetLink('uplink_link_dropped_with_registration')
   }
@@ -419,19 +414,12 @@ export class UplinkLinkManager {
   }
 }
 
-/**
- * Registers the host and links it when this is its first registration (ADR 0001 §2.2
- * rule 9): a person who links a device to Solus cloud reaches it from every device they
- * sign in on, with no second step. The link is at the address the request gave, or a
- * tunnel when it gave none. A host registered already keeps the link its owner
- * chose, so an unlink stays an unlink. A link that fails leaves the registration, and
- * the link's status says why.
- */
-export async function registerAndLink(registrar: Pick<HostRegistrar, 'current' | 'register'>, link: UplinkLinkManager, request: HostRegistrationRequest): Promise<void> {
-  const wasRegistered = registrar.current() !== null
+/** Registers an organization cloud machine and starts its route. */
+export async function registerAndLink(registrar: Pick<HostRegistrar, 'current' | 'register'>, link: UplinkLinkManager, request: HostRegistrationRequest, prepareRoute?: () => Promise<void>): Promise<void> {
   await registrar.register(request)
-  if (wasRegistered || !registrar.current() || request.link === false) return
+  if (!registrar.current()?.organizationId) return
   try {
+    await prepareRoute?.()
     await link.link()
   } catch (err) {
     const error = err instanceof Error ? err.message : String(err)

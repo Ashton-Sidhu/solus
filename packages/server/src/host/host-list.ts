@@ -17,7 +17,7 @@ const log = createLogger('main', 'host-list')
 const forwardSchema = z.object({
   sshTarget: z.string().min(1), identityFile: z.string().optional(),
   remotePort: z.number().int().positive(), localPort: z.number().int().positive().optional(),
-  startedBySolus: z.boolean(), isLinked: z.boolean(),
+  startedBySolus: z.boolean(),
 })
 const introductionSchema = z.object({
   url: z.string().min(1), introducedAt: z.number(), refreshedAt: z.number(), grantedDeviceId: z.string().min(1),

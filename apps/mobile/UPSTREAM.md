@@ -1542,3 +1542,5 @@ revoked session access, and queued attachment edits after restart.
 The mobile, server, and client-core type checks, lint, and the server
 module boundary test reported the same diagnostics as the clean base.
 The production Expo exports use `sh.solus.mobile` on iOS and Android.
+
+Personal hosts use direct pairing or a network address. Add over SSH keeps the forward on the host that ran SSH. Outside-app setup uses the addresses that the host reports.

@@ -16,7 +16,7 @@
 <div bind:this={group} role="radiogroup" aria-label="Sign in to Solus Cloud" tabindex="-1" onkeydown={(event) => void handleRadioGroupKeydown(event, CHOICES, store.choice, (next) => store.chooseSetup(next), group)}>
   <ChoiceRow
     title="Sign in to Solus Cloud"
-    detail="Opens app.solus.sh with the hosts of your account. To use {store.pageHostName} there too, link it in Settings → Hosts."
+    detail="Opens app.solus.sh with the cloud machines in your account."
     isChosen={store.choice === "account"}
     onchoose={() => store.chooseSetup("account")}
   />

@@ -26,7 +26,6 @@ import { forwardedHostsStore } from "@solus/workspace-ui/components/connections/
 
 import { subscribeAllHosts } from "@solus/client-core/host-events";
 import { localApi } from "@solus/client-core/local-api";
-import { linkComputerStore } from "@solus/workspace-ui/components/onboarding/link-computer.store.svelte";
 import { isSolusApiId } from "@solus/contracts/uplink";
 import { notificationsStore } from "@solus/workspace-ui/contexts/notifications/notifications.store.svelte";
 import { notificationHubStore } from "@solus/workspace-ui/contexts/notifications/notification-hub.store.svelte";
@@ -246,15 +245,8 @@ export function installDesktopRuntime(core: DesktopAppCore) {
 
   // An app window whose host this computer does not know (docs/app-shortcuts.md §5).
   onMount(() => {
-    // A `solus://link` that opened the app before this window could take it (one-page-onboarding decision 12).
-    void localApi.takeLinkComputerRequest?.().then((request) => {
-      if (request) linkComputerStore.open(request.request, request.account, request.status);
-    });
     return localApi.onWorkspaceRequest?.((request) => {
-      if (request.kind === "link-computer") {
-        linkComputerStore.open(request.request, request.account, request.status);
-        void localApi.takeLinkComputerRequest?.();
-      } else if (request.kind === "add-host") serversStore.openAddServer(request.address ?? "", "address");
+      if (request.kind === "add-host") serversStore.openAddServer(request.address ?? "", "address");
       else session.openRoute({ name: "settings", params: { tab: "account" } });
     });
   });

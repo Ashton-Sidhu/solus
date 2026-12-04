@@ -44,12 +44,6 @@
       <Button variant="ghost" onclick={() => onclose()}>Cancel</Button>
       <Button bind:ref={retryButton} onclick={() => store.retry()}>Try again</Button>
     {:else}
-      {#if store.canLink}
-        <Button variant="outline" disabled={store.isLinking} onclick={() => void store.link()}>
-          <LinkIcon size={14} />
-          {store.isLinking ? "Linking…" : "Link to my account"}
-        </Button>
-      {/if}
       <Button bind:ref={doneButton} onclick={() => onclose()}>Done</Button>
     {/if}
   </div>

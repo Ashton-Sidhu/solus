@@ -20,7 +20,6 @@ const forwarded: ForwardedHost = {
   identityKey: 'key',
   state: 'open',
   startedBySolus: true,
-  isLinked: false,
 }
 
 function harness() {
@@ -42,7 +41,6 @@ function harness() {
       unlock: async (installationId: string, authSecret: string) => { unlocked.push([installationId, authSecret]); return forwarded },
       record: () => ({ target: { destination: 'ada@box' }, authSecret: SECRET, os: 'linux', startedBySolus: true, label: 'box' }),
       remove: () => true,
-      markLinked: () => {},
     },
     ssh: { resolvesToThisMachine: async () => false },
     wslProvisioner: {},
@@ -62,12 +60,6 @@ describe('a password over RPC', () => {
     expect(added[0]!.authSecret).toBe(SECRET)
   })
 
-  test('a linked add uses the password once and holds no forward', async () => {
-    const { server, added } = harness()
-    await server.handle('hostsAddOverSsh', [{ sshTarget: 'ada@box', authSecret: SECRET, link: { ticket: 't', directoryUrl: 'https://app.solus.sh' }, requestId: 'r2' }], owner)
-    expect(added).toHaveLength(0)
-  })
-
   test('unlock gives the forward its password', async () => {
     const { server, unlocked } = harness()
     await server.handle('hostsUnlockForwarded', [{ installationId: 'install-box', authSecret: SECRET }], owner)
@@ -78,14 +70,6 @@ describe('a password over RPC', () => {
     const { server } = harness()
     const noDevice = { ...owner, deviceId: undefined } as HandlerCtx
     await expect(server.handle('hostsUnlockForwarded', [{ installationId: 'install-box', authSecret: SECRET }], noDevice)).rejects.toThrow('authenticated device')
-  })
-
-  test('linking and stopping Solus there sign in with the password the forward holds', async () => {
-    const { server, provisions, uninstalls } = harness()
-    await server.handle('hostsLinkForwarded', [{ installationId: 'install-box', link: { ticket: 't', directoryUrl: 'https://app.solus.sh' } }], owner)
-    expect(provisions[0]!.authSecret).toBe(SECRET)
-    await server.handle('hostsRemoveForwarded', [{ installationId: 'install-box', stopRemote: true }], owner)
-    expect(uninstalls).toEqual([SECRET])
   })
 
   test('never reaches the log', async () => {

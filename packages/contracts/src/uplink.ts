@@ -512,32 +512,6 @@ export const enrollmentTicketResponseSchema = z.object({
 export type EnrollmentTicketResponse = z.infer<typeof enrollmentTicketResponseSchema>
 
 /**
- * The desktop app opened a link code (`solus://link`), before the person confirms the
- * link there. No account: the ticket is the proof. It never spends the ticket, so the
- * page that issued the code can say "Solus is open on <machine>" (one-page-onboarding §3.4).
- */
-export const enrollmentTicketOpenedRequestSchema = z.object({
-  ticket: z.string().min(1),
-  machineName: z.string().trim().min(1).max(120),
-})
-export type EnrollmentTicketOpenedRequest = z.infer<typeof enrollmentTicketOpenedRequestSchema>
-
-export const enrollmentTicketStateRequestSchema = z.object({ ticket: z.string().min(1) })
-export type EnrollmentTicketStateRequest = z.infer<typeof enrollmentTicketStateRequestSchema>
-
-/**
- * Where a link code is: `waiting` until a desktop app opens it, `opened` after, `used`
- * once a host registered with it, `expired` after its ten minutes. `account` names the
- * person who issued it, so the app that opened it says whose account it links to.
- */
-export const enrollmentTicketStateResponseSchema = z.object({
-  state: z.enum(['waiting', 'opened', 'used', 'expired']),
-  machineName: z.string().optional(),
-  account: z.object({ email: z.string(), organizationName: z.string().optional() }).optional(),
-})
-export type EnrollmentTicketStateResponse = z.infer<typeof enrollmentTicketStateResponseSchema>
-
-/**
  * The prefix of a ticket that registers a cloud machine of one organization. A personal
  * ticket starts with `set_`. The host reads the kind from the code, so it can refuse
  * an organization code on a server that holds work before it spends the one-use ticket.
@@ -1083,9 +1057,7 @@ export type HostLinkResponse = z.infer<typeof hostLinkResponseSchema>
  */
 export const linkHostRequestSchema = z.object({
   proxiedPort: z.number().int().min(1).max(65535),
-  /** Sets or changes the address of a personal host; absent keeps what the host has. */
-  address: z.string().min(1).optional(),
-})
+}).strict()
 export type LinkHostRequest = z.infer<typeof linkHostRequestSchema>
 
 export const linkHostResponseSchema = z.object({
@@ -1279,9 +1251,6 @@ export interface HostRegistrationRequest {
   directoryUrl: string
   /** The machine's own HTTPS address (`enrollHostRequestSchema`); absent, the host gets a tunnel. */
   address?: string
-  /** `false` registers without turning the link on: the desktop's own host stays off the
-   *  internet until its owner turns Link on (docs/plans/one-page-onboarding.md decision 4). */
-  link?: boolean
 }
 
 /** Whether the host is registered to an account (rule 8), and whose. */

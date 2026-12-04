@@ -11,7 +11,6 @@ import type { HostConnection } from '../hosts/host-connections'
  * its organizations, and how outside apps reach its tools (plans/035 §10). Only the host's local owner (the desktop on the machine
  * or a paired device, this phone included) changes how it is reached; the host
  * refuses anyone else, so the screen offers those controls to a local owner only.
- * The Solus Cloud link is `HostCloudLink`.
  */
 
 export type HostEndpoint = Awaited<ReturnType<HostApi['connectionsListEndpoints']>>[number]

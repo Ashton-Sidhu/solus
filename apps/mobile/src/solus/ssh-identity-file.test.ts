@@ -154,7 +154,6 @@ const form = (patch: Partial<SshAddForm> = {}): SshAddForm => ({
   runnerHostId: "laptop",
   sshTarget: "ubuntu@3.91.20.4",
   identityFile: "~/.ssh/aws.pem",
-  shouldLink: false,
   authSecret: "",
   ...patch,
 });
@@ -162,7 +161,6 @@ const form = (patch: Partial<SshAddForm> = {}): SshAddForm => ({
 const options = (requestId: string) => ({
   requestId,
   deviceLabel: "Laptop",
-  issueTicket: async () => null,
   onProgress: () => {},
 });
 

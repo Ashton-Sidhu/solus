@@ -35,7 +35,6 @@ import { NativeNotificationHub } from '../features/notifications/notification-hu
 import { DiffFilterPreference } from '../features/review/diff-filter-preference'
 import { AppearancePreference, type AppearanceMode } from '../features/settings/appearance'
 import { HostSettings } from '../features/settings/host-settings'
-import { HostCloudLink } from '../features/settings/host-cloud-link'
 import { ForwardedHosts } from '../features/hosts/forwarded-hosts'
 import { HostReach } from '../features/hosts/host-reach'
 import { canReadPairings } from '@solus/client-core/paired-hosts'
@@ -230,7 +229,6 @@ export class SolusApp {
   /** Signed out: the Sync settings switch of each host, and the copy and spread of the server settings. */
   readonly settingsSync: SettingsSync
   /** Each host's link to the person's Solus Cloud account. */
-  readonly hostCloudLink: HostCloudLink
   /** The SSH forwards each connected host holds (docs/plans/host-routes.md D7). */
   readonly forwardedHosts: ForwardedHosts
   /** How each host is reached and who reaches it. */
@@ -423,8 +421,7 @@ export class SolusApp {
       onHostsChange: (listener) => this.registry.changes.subscribe(listener),
       connectionFor: (hostId) => this.connections.connection(hostId),
     })
-    this.hostCloudLink = new HostCloudLink((hostId) => this.connections.connection(hostId), () => this.account.issueEnrollmentTicket(), () => this.account.isSignedIn)
-    this.forwardedHosts = new ForwardedHosts((hostId) => this.connections.connection(hostId), () => this.account.issueEnrollmentTicket(), () => void this.account.refreshDirectory())
+    this.forwardedHosts = new ForwardedHosts((hostId) => this.connections.connection(hostId))
     this.codebases = new Codebases({
       opening: hostId => this.openingDirectory(hostId, 'codebases')?.then(page => page?.codebases ?? null, () => null),
       scope: () => this.sessionCache.scope(),
@@ -979,7 +976,6 @@ export class SolusApp {
     this.threadList.forgetHost(hostId)
     this.hostSettings.forgetHost(hostId)
     this.settingsSync.forgetHost(hostId)
-    this.hostCloudLink.forgetHost(hostId)
     this.forwardedHosts.forgetHost(hostId)
     this.codebases.forgetHost(hostId)
     this.hostAccess.forgetHost(hostId)

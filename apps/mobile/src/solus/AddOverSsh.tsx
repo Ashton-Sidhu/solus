@@ -125,17 +125,6 @@ function SshAddFields(props: { readonly flow: AddOverSshFlow; readonly disabled:
         error={flow.identityError}
         disabled={props.disabled}
       />
-      {flow.canLink ? (
-        <View collapsable={false} className="overflow-hidden rounded-[26px] border-continuous bg-grouped-card">
-          <ListToggleRow
-            label="Link to my Solus account"
-            description={`Your devices reach it through your account. Off: only ${runnerLabel} reaches it.`}
-            disabled={props.disabled}
-            value={flow.shouldLink}
-            onValueChange={flow.setShouldLink}
-          />
-        </View>
-      ) : null}
     </>
   );
 }

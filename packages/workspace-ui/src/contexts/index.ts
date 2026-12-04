@@ -99,7 +99,6 @@ export { logShareDialog, sharesStore } from './sharing/shares.store.svelte'
 export { suggestionsStore } from './sharing/suggestions.store.svelte'
 export { activeSessionShareTarget } from './sharing/share-target'
 export type { ShareDialogTarget } from './sharing/shares.store.svelte'
-export { linkDescription, registrationDescription } from './connections/host-routes'
 
 /** The Solus account this client shell is signed in to (desktop only today). */
 export { accountStore } from './account/account.store.svelte'

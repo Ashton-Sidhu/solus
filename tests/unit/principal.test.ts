@@ -60,7 +60,7 @@ describe('the local-only guard', () => {
 
   function serverWith(): InstanceType<typeof SolusServer> {
     const server = new SolusServer()
-    server.register('uplinkUnlink', () => ({ linked: false }))
+    server.register('uplinkRegister', () => ({ linked: false }))
     server.register('uplinkStatus', () => ({ linked: false }))
     server.register('listAttention', () => [])
     return server
@@ -75,15 +75,15 @@ describe('the local-only guard', () => {
 
   test('a remote owner cannot change how the host is reached; a local owner can', async () => {
     const server = serverWith()
-    await expect(server.handle('uplinkUnlink', [], remoteOwner)).rejects.toBeInstanceOf(RpcAccessError)
-    await expect(server.handle('uplinkUnlink', [], localOwner)).resolves.toEqual({ linked: false })
+    await expect(server.handle('uplinkRegister', [{ ticket: 'org_test', directoryUrl: 'https://app.example.test' }], remoteOwner)).rejects.toBeInstanceOf(RpcAccessError)
+    await expect(server.handle('uplinkRegister', [{ ticket: 'org_test', directoryUrl: 'https://app.example.test' }], localOwner)).resolves.toEqual({ linked: false })
     // Reading the link is not changing it: any owner may see whether the host is linked.
     await expect(server.handle('uplinkStatus', [], remoteOwner)).resolves.toEqual({ linked: false })
   })
 
   test('the refusal is typed so transports can name it', async () => {
     const server = serverWith()
-    const error = await server.handle('uplinkUnlink', [], remoteOwner).catch((err: unknown) => err)
+    const error = await server.handle('uplinkRegister', [{ ticket: 'org_test', directoryUrl: 'https://app.example.test' }], remoteOwner).catch((err: unknown) => err)
     expect(error).toBeInstanceOf(RpcAccessError)
     if (error instanceof RpcAccessError) expect(error.code).toBe('FORBIDDEN')
   })
@@ -97,7 +97,7 @@ describe('the local-only guard', () => {
   test('the set names exactly the surface that changes reachability or drives the window', () => {
     const expected: Array<Parameters<InstanceType<typeof SolusServer>['hasHandler']>[0]> = [
       'connectionsSetRemoteAccess', 'connectionsSetTrustLocalNetwork', 'connectionsGeneratePairToken',
-      'hostsAddOverSsh', 'hostsListForwarded', 'hostsUnlockForwarded', 'hostsRemoveForwarded', 'hostsLinkForwarded', 'uplinkLink', 'uplinkUnlink',
+      'hostsAddOverSsh', 'hostsListForwarded', 'hostsUnlockForwarded', 'hostsRemoveForwarded', 'uplinkRegister',
       'isVisible', 'getAppGlobalShortcuts', 'setAppGlobalShortcuts', 'restartApp',
     ]
     for (const method of expected) expect(permissionOf(method as never)?.startsWith('host.local')).toBe(true)

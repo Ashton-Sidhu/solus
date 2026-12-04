@@ -76,10 +76,7 @@ const PERMISSION_OF_METHOD = {
   hostListRead: 'host.admin',
   hostListPut: 'host.admin',
   hostListRemove: 'host.admin',
-  hostsLinkForwarded: 'host.local.reach',
   uplinkRegister: 'host.local.reach',
-  uplinkLink: 'host.local.reach',
-  uplinkUnlink: 'host.local.reach',
   // Administers the machine: credentials, updates, host config.
   connectionsListDevices: 'host.admin',
   // A person connects an outside app that acts as them (plans/035 §0.3): the owner, or a member of an organization.

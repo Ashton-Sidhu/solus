@@ -5,7 +5,6 @@ import * as Clipboard from "expo-clipboard";
 import { useListened } from "@solus-mobile/app/app-context";
 import {
   addressToTest,
-  isTunnelOnline,
   outsideAppGate,
   outsideAppGateMessage,
   type OutsideAppGate,
@@ -66,20 +65,16 @@ export function OutsideAppConnectSheet(props: {
   const [notice, setNotice] = useState<Notice | null>(null);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const hostAccess = useListened(solus.hostAccess.changes, () => solus.hostAccess.stateOf(hostId));
-  const cloudLink = useListened(solus.hostCloudLink.changes, () =>
-    solus.hostCloudLink.stateOf(hostId),
-  );
   const addressTest = useListened(solus.hostAccess.changes, () =>
     solus.hostAccess.addressTestOf(hostId),
   );
   const mayChangeHostSettings = useListened(solus.connections.changes, () =>
     solus.connections.may(hostId, "host.admin"),
   );
-  const gate = outsideAppGate({ access: hostAccess, cloudLink, addressTest });
+  const gate = outsideAppGate({ access: hostAccess, addressTest });
   // A new read of the host drops the last test of its address, so the address is tested again.
   const checkAgain = () => {
     void solus.hostAccess.load(hostId);
-    void solus.hostCloudLink.load(hostId);
   };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the host's app addresses once the sheet opens
   useEffect(checkAgain, [hostId]);
@@ -87,11 +82,6 @@ export function OutsideAppConnectSheet(props: {
   useEffect(() => {
     if (mayChangeHostSettings) void solus.hostSettings.load(hostId);
   }, [hostId, mayChangeHostSettings]);
-  const isOnline = isTunnelOnline(cloudLink);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a tunnel that came online gives the host a Solus address to read
-  useEffect(() => {
-    if (isOnline) void solus.hostAccess.load(hostId);
-  }, [hostId, isOnline]);
   const pending = addressToTest(gate, hostAccess);
   const testUrl = pending !== null && addressTest?.url !== pending.url ? pending.url : null;
   const testSource = pending?.source ?? null;

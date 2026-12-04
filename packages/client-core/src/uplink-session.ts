@@ -1,7 +1,6 @@
 import {
   accountResponseSchema,
   directoryResponseSchema,
-  enrollmentTicketResponseSchema,
   managedHostRestartResponseSchema,
   managedHostSpecChangeResponseSchema,
   managedHostStartResponseSchema,
@@ -13,7 +12,6 @@ import {
   type ManagedHostSpecRequest,
   type OrganizationDirectory,
   type UplinkDirectory,
-  type UplinkEnrollmentTicket,
 } from '@solus/contracts/uplink'
 import type { ConnectionTokenResource } from '@solus/contracts/auth/clients'
 import type { AccountState, CreateManagedHostOutcome } from '@solus/contracts/account-types'
@@ -45,7 +43,6 @@ export interface UplinkAccountSource {
   accessTokenRefusal?(resource: ConnectionTokenResource): ResourceRefusal | null
   /** True when the account holds no sign-in: it ended (expired, revoked) or was never made. */
   isSignedOut(): boolean
-  issueEnrollmentTicket(): Promise<UplinkEnrollmentTicket | null>
   /** People and teams of one organization, for the share dialog; null when not a member. */
   loadOrganizationDirectory(organizationId: string): Promise<OrganizationDirectory | null>
   /** Ask an organization's managed host to run (docs/plans/project-model.md §6);
@@ -102,12 +99,6 @@ export function webUplinkAccountSource(
     accessToken: (resource, options) => session.accessToken(resource, options),
     accessTokenRefusal: (resource) => session.refusal?.(resource) ?? null,
     isSignedOut: () => isSignedOutState(session.state()),
-    async issueEnrollmentTicket() {
-      const response = await call('/v1/enrollment-tickets', { method: 'POST' })
-      if (!response?.ok) return null
-      const parsed = enrollmentTicketResponseSchema.safeParse(await response.json().catch(() => null))
-      return parsed.success ? { ...parsed.data, directoryUrl: origin } : null
-    },
     async loadOrganizationDirectory(organizationId) {
       const response = await call(`/v1/orgs/${encodeURIComponent(organizationId)}/directory`)
       if (!response?.ok) return null

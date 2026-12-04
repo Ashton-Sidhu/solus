@@ -51,7 +51,7 @@
   {/if}
   <HostPairingPanel {target} />
 {:else if store.isAddingComputer}
-  <AddComputer mode="pair" backLabel="Your host" onback={() => store.closeAddComputer()} />
+  <AddComputer backLabel="Your host" onback={() => store.closeAddComputer()} />
 {:else if store.isPageHostConnected}
   <p class="m-0 flex items-center gap-2 py-1 text-[13px] leading-4.5 text-(--solus-text-secondary)">
     <CheckIcon size={14} strokeWidth={2.6} class="text-(--solus-status-live)" aria-hidden="true" />

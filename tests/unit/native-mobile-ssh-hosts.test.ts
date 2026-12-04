@@ -9,8 +9,6 @@ import { runSshAdd, sshAddFormIssue, sshAddOutcome, sshPasswordIssue, sshRunnerC
 // from the host that holds the forward (D7), and a linked host's failed forward is
 // not an error while the tunnel works (D9).
 
-const TICKET = { ticket: 'tk-1', directoryUrl: 'https://app.solus.sh', expiresAt: 0 }
-
 function forwarded(overrides: Partial<ForwardedHost> = {}): ForwardedHost {
   return {
     installationId: 'inst-box',
@@ -20,7 +18,6 @@ function forwarded(overrides: Partial<ForwardedHost> = {}): ForwardedHost {
     identityKey: 'key-box',
     state: 'open',
     startedBySolus: true,
-    isLinked: false,
     ...overrides,
   }
 }
@@ -42,7 +39,7 @@ class FakeEvents {
   }
 }
 
-const FORM: SshAddForm = { runnerHostId: 'inst-mac', sshTarget: ' me@box ', identityFile: '', shouldLink: true, authSecret: 'pw' }
+const FORM: SshAddForm = { runnerHostId: 'inst-mac', sshTarget: ' me@box ', identityFile: '', authSecret: 'pw' }
 
 describe('the host that runs SSH for the phone', () => {
   const hosts = [
@@ -84,44 +81,29 @@ describe('one add over SSH', () => {
     return { connection, events, requests }
   }
 
-  test('a link sends a ticket from the account and the password; progress of other adds is not shown', async () => {
+  test('an SSH add sends the password; progress of other adds is not shown', async () => {
     const { connection, events, requests } = runner((request, events) => {
       events.emit('host.sshProgress', { requestId: 'other', step: 'connect', message: 'not ours' })
       events.emit('host.sshProgress', { requestId: request.requestId, step: 'install', message: 'Installing' })
-      return { status: 'linked', installationId: 'inst-box', label: 'box' }
+      return { status: 'forwarded', host: forwarded(), sessionToken: 'st' }
     })
     const seen: SshAddProgress[] = []
-    const result = await runSshAdd(connection, FORM, { requestId: 'r1', deviceLabel: 'Phone', issueTicket: async () => TICKET, onProgress: (event) => seen.push(event) })
-    expect(result.status).toBe('linked')
-    expect(requests[0]).toEqual({ sshTarget: 'me@box', requestId: 'r1', deviceLabel: 'Phone', link: { ticket: 'tk-1', directoryUrl: 'https://app.solus.sh' }, authSecret: 'pw' })
+    const result = await runSshAdd(connection, FORM, { requestId: 'r1', deviceLabel: 'Phone', onProgress: (event) => seen.push(event) })
+    expect(result.status).toBe('forwarded')
+    expect(requests[0]).toEqual({ sshTarget: 'me@box', requestId: 'r1', deviceLabel: 'Phone', authSecret: 'pw' })
     expect(seen.map((event) => event.message)).toEqual(['Installing'])
     expect(events.count('host.sshProgress')).toBe(0)
   })
 
-  test('without a link no ticket is asked, and the password still goes: a forward signs in with it', async () => {
-    let asked = false
-    const { connection, requests } = runner(() => ({ status: 'forwarded', host: forwarded(), sessionToken: 'st' }))
-    await runSshAdd(connection, { ...FORM, shouldLink: false }, { requestId: 'r2', deviceLabel: 'Phone', issueTicket: async () => { asked = true; return TICKET }, onProgress: () => {} })
-    expect(asked).toBe(false)
-    expect(requests[0]!.link).toBeUndefined()
-    expect(requests[0]!.authSecret).toBe('pw')
-  })
-
   test('an identity file goes to the host without a link, so a forward can use an AWS key', async () => {
     const { connection, requests } = runner(() => ({ status: 'forwarded', host: forwarded(), sessionToken: 'st' }))
-    await runSshAdd(connection, { ...FORM, shouldLink: false, identityFile: ' ~/.ssh/aws.pem ' }, { requestId: 'r5', deviceLabel: 'Phone', issueTicket: async () => TICKET, onProgress: () => {} })
+    await runSshAdd(connection, { ...FORM, identityFile: ' ~/.ssh/aws.pem ' }, { requestId: 'r5', deviceLabel: 'Phone', onProgress: () => {} })
     expect(requests[0]!.identityFile).toBe('~/.ssh/aws.pem')
-  })
-
-  test('a link while signed out fails before the host is asked', async () => {
-    const { connection, requests } = runner(() => ({ status: 'linked', installationId: 'x', label: 'x' }))
-    await expect(runSshAdd(connection, FORM, { requestId: 'r3', deviceLabel: 'Phone', issueTicket: async () => null, onProgress: () => {} })).rejects.toThrow('Sign in')
-    expect(requests).toHaveLength(0)
   })
 
   test('the subscription ends when the host refuses', async () => {
     const { connection, events } = runner(() => { throw new Error('That SSH target is this computer.') })
-    await expect(runSshAdd(connection, FORM, { requestId: 'r4', deviceLabel: 'Phone', issueTicket: async () => TICKET, onProgress: () => {} })).rejects.toThrow('this computer')
+    await expect(runSshAdd(connection, FORM, { requestId: 'r4', deviceLabel: 'Phone', onProgress: () => {} })).rejects.toThrow('this computer')
     expect(events.count('host.sshProgress')).toBe(0)
   })
 })
@@ -131,11 +113,6 @@ describe('what the phone shows for each answer', () => {
     const outcome = sshAddOutcome({ status: 'forwarded', host: forwarded(), sessionToken: 'st' }, 'Mac')
     expect(outcome.kind).toBe('forwarded')
     expect(outcome.kind === 'forwarded' && outcome.note).toContain('reachable only from Mac')
-  })
-
-  test('a linked machine is in the account', () => {
-    const outcome = sshAddOutcome({ status: 'linked', installationId: 'inst-box', label: 'box' }, 'Mac')
-    expect(outcome).toMatchObject({ kind: 'linked', installationId: 'inst-box' })
   })
 
   test('a refused key asks for a password, with or without a link', () => {
@@ -151,7 +128,7 @@ describe('what the phone shows for each answer', () => {
 
 describe('a forwarded host row', () => {
   test('open, reconnecting, and failed with its error', () => {
-    expect(forwardedHostRow(forwarded(), 'Mac')).toMatchObject({ status: 'Connected over SSH', tone: 'default', canLink: true })
+    expect(forwardedHostRow(forwarded(), 'Mac')).toMatchObject({ status: 'Connected over SSH', tone: 'default' })
     expect(forwardedHostRow(forwarded({ state: 'reconnecting' }), 'Mac').status).toBe('Reconnecting')
     const failed = forwardedHostRow(forwarded({ state: 'failed', error: 'Connection refused.' }), 'Mac')
     expect(failed).toMatchObject({ status: 'Failed', tone: 'danger' })
@@ -159,17 +136,9 @@ describe('a forwarded host row', () => {
     expect(failed.note).toContain('Reachable only from Mac')
   })
 
-  test('D9: a linked host’s failed forward is muted, not an error, and offers no link', () => {
-    const row = forwardedHostRow(forwarded({ state: 'failed', error: 'timeout', isLinked: true }), 'Mac')
-    expect(row).toEqual({ status: 'SSH route paused', note: 'SSH route paused — using your account’s tunnel.', tone: 'muted', canLink: false, needsPassword: false })
-  })
-
-  test('remove offers to stop Solus only where Solus started it and the host is not linked', () => {
+  test('remove offers to stop Solus only where Solus started it', () => {
     expect(forwardedRemoveChoice(forwarded(), 'Mac').offersStop).toBe(true)
     expect(forwardedRemoveChoice(forwarded({ startedBySolus: false }), 'Mac').offersStop).toBe(false)
-    const linked = forwardedRemoveChoice(forwarded({ isLinked: true }), 'Mac')
-    expect(linked.offersStop).toBe(false)
-    expect(linked.message).toContain('stays linked')
   })
 })
 
@@ -177,17 +146,15 @@ describe('the forwarded hosts of one connected host', () => {
   function world(initial: ForwardedHost[]) {
     const events = new FakeEvents()
     const calls: string[] = []
-    let directoryReads = 0
     const connection: ForwardedHostsConnection = {
       events,
       api: {
         hostsListForwarded: async () => initial,
         hostsRemoveForwarded: async ({ installationId, stopRemote }) => { calls.push(`remove ${installationId} ${stopRemote}`); return { removed: true } },
-        hostsLinkForwarded: async ({ installationId, link }) => { calls.push(`link ${installationId} ${link.ticket}`); return { linked: true } },
       },
     }
-    const store = new ForwardedHosts((hostId) => hostId === 'inst-mac' ? connection : null, async () => TICKET, () => { directoryReads += 1 })
-    return { store, events, calls, directoryReads: () => directoryReads }
+    const store = new ForwardedHosts((hostId) => hostId === 'inst-mac' ? connection : null)
+    return { store, events, calls }
   }
 
   test('loads the list and follows the host’s changes', async () => {
@@ -202,15 +169,6 @@ describe('the forwarded hosts of one connected host', () => {
     const { store } = world([])
     await store.load('gone')
     expect(store.stateOf('gone')).toEqual({ kind: 'error', message: 'This host cannot be reached now.' })
-  })
-
-  test('a link uses the account’s ticket, marks the host linked, and reads the directory again', async () => {
-    const { store, calls, directoryReads } = world([forwarded()])
-    await store.load('inst-mac')
-    await store.link('inst-mac', 'inst-box')
-    expect(calls).toEqual(['link inst-box tk-1'])
-    expect(store.stateOf('inst-mac')).toMatchObject({ hosts: [{ isLinked: true }], busyIds: [] })
-    expect(directoryReads()).toBe(1)
   })
 
   test('remove drops the row and passes the stop choice', async () => {
@@ -231,9 +189,9 @@ describe('the forwarded hosts of one connected host', () => {
 })
 
 describe('a forward that waits for its password on the phone', () => {
-  test('asks for it, and holds the link back, because a link runs over SSH too', () => {
+  test('asks for the password', () => {
     const row = forwardedHostRow(forwarded({ state: 'needs-auth' }), 'Mac')
-    expect(row).toMatchObject({ status: 'Password needed', needsPassword: true, canLink: false, tone: 'default' })
+    expect(row).toMatchObject({ status: 'Password needed', needsPassword: true, tone: 'default' })
   })
 
   test('a refused password says so', () => {
@@ -248,7 +206,6 @@ describe('a forward that waits for its password on the phone', () => {
       api: {
         hostsListForwarded: async () => [before],
         hostsRemoveForwarded: async () => ({ removed: true }),
-        hostsLinkForwarded: async () => ({ linked: true as const }),
         hostsUnlockForwarded: async (args: { installationId: string; authSecret: string }) => {
           asked.push(args)
           return { ...before, state: 'open' as const }
@@ -256,7 +213,7 @@ describe('a forward that waits for its password on the phone', () => {
       },
       events: { subscribe: () => () => {} },
     } as unknown as ForwardedHostsConnection
-    const forwards = new ForwardedHosts(() => connection, async () => null, () => {})
+    const forwards = new ForwardedHosts(() => connection)
     await forwards.load('mac')
     await forwards.unlock('mac', before.installationId, 'hunter2')
     expect(asked).toEqual([{ installationId: before.installationId, authSecret: 'hunter2' }])

@@ -32,12 +32,6 @@ export interface SshTargetCandidate {
   hostName?: string
 }
 
-/** The account a new host links to: an enrollment ticket and the account plane that issued it. */
-export interface SshAddLink {
-  ticket: string
-  directoryUrl: string
-}
-
 export interface SshAddRequest {
   /** An SSH alias or `user@host`, resolved with this host's SSH configuration. Absent with `discovered`: this host suggests one. */
   sshTarget?: string
@@ -52,15 +46,13 @@ export interface SshAddRequest {
   discovered?: DiscoveredServer
   /** A password or key passphrase, read through askpass. A forward keeps it in the host's memory until the host restarts. */
   authSecret?: string
-  /** Present: the new host links to the account. Absent: this host holds a forward to it. */
-  link?: SshAddLink
   /** Names this device's session on the new host. */
   deviceLabel?: string
   /** Matches the progress events of this request. */
   requestId: string
 }
 
-export type SshAddStep = 'connect' | 'check' | 'install' | 'start' | 'identity' | 'link' | 'forward'
+export type SshAddStep = 'connect' | 'check' | 'install' | 'start' | 'identity' | 'forward'
 
 /** One step of an add, on the `hostsSshProgress` topic. */
 export interface SshAddProgress {
@@ -86,8 +78,6 @@ export type SshAddResult =
    * there with this session, and no forward is needed.
    */
   | { status: 'session'; installationId: string; label: string; os?: HostOperatingSystem; sessionToken: string; identityKey: string }
-  /** The host links to the account; the client finds it in the directory. */
-  | { status: 'linked'; installationId: string; label: string; os?: HostOperatingSystem }
   /** This host holds a forward to the new host; the session token is this client's credential there. */
   | { status: 'forwarded'; host: ForwardedHost; sessionToken: string }
 
@@ -111,8 +101,6 @@ export interface ForwardedHost {
   error?: string
   /** Solus installed the service there, so removing the host stops it. */
   startedBySolus: boolean
-  /** The host is also linked to the account: a failed forward is then not an error while the tunnel works (D9). */
-  isLinked: boolean
 }
 
 /** A WSL distro on a Windows host (docs/plans/windows.md §13.6). */

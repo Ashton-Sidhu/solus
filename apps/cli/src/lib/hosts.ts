@@ -73,8 +73,7 @@ export interface SshAddReport {
 export function sshAddText(result: SshAddResult): SshAddReport {
   switch (result.status) {
     case 'forwarded': return { text: `Added ${result.host.label} (${result.host.installationId}) through an SSH forward.`, isAdded: true }
-    case 'session':
-    case 'linked': return { text: `Added ${result.label} (${result.installationId}).`, isAdded: true }
+    case 'session': return { text: `Added ${result.label} (${result.installationId}).`, isAdded: true }
     case 'key-permissions': return { text: `${result.message}\nRun the command again with --fix-key-permissions to let only you read it.`, isAdded: false }
     case 'needs-auth': return { text: `${result.message}\nUse a key with --identity-file, or add the machine in the app to give a password.`, isAdded: false }
     case 'needs-target': return { text: `${result.message}\nTry: ${result.candidates.map((candidate) => candidate.target).join(', ') || result.defaultTarget}`, isAdded: false }

@@ -107,15 +107,13 @@ uses systemd and checks lingering so the server can run after logout and at
 boot. If permission is needed, it prints the command to enable lingering. On
 macOS it uses a LaunchAgent: keep the Mac logged in and awake for remote access.
 
-To link the host to Solus Cloud instead, copy the command from cloud onboarding
-("Where do your agents run?" → link a computer). It passes `--link CODE`, which
-starts the service and links the host with that one-time code. The same command
-works when Solus is already installed. Add `$HOME/.local/bin` to your `PATH` to
-run `solus` afterwards.
+To set up a cloud machine for your organization, use the enrollment code from
+Organization settings. See [Cloud machines](docs/cloud-machines.md). Add
+`$HOME/.local/bin` to your `PATH` to run `solus` after installation.
 
 | Command | Purpose |
 |---|---|
-| `solus setup` | Install/start the background service, check health, then connect it: in a terminal, choose direct pairing, a personal account link, or a cloud host of an organization, and optionally sign in a provider; without a terminal, print pairing details. `--link CODE` links with a code from Solus and asks nothing: a personal code makes a personal host, an organization code makes a cloud host. `--address URL` is optional for both: the internet reaches the host at that HTTPS address; without it the host gets a Cloudflare tunnel |
+| `solus setup` | Start the background service and print direct pairing details. In a terminal, you can sign in to a provider. Use `--link CODE` to enroll a fresh server as a cloud machine for an organization. Use `--address URL` to give that machine an HTTPS address. With no address, the cloud machine uses a Cloudflare tunnel. |
 | `solus start` | Run in the foreground (`--host`, `--port`, `--data-dir`) |
 | `solus status` | Show installed/running versions, service state, and provider versions |
 | `solus service start`, `stop`, `restart` | Control the background service |
@@ -123,7 +121,6 @@ run `solus` afterwards.
 | `solus service uninstall` | Remove background startup; keep user data |
 | `solus logs` | Follow the server log (`--lines N`) |
 | `solus pair` | Create another temporary client pairing link |
-| `solus connect`, `connect status`, `connect unlink` | The linking steps of `solus setup` for a running server (`--code CODE` uses a link code; `--address URL` is the HTTPS address of the machine, and on a registered personal host it replaces the tunnel); show kind, organization, control plane, Solus API, the address or the tunnel, delivery, and a test of the connection ([troubleshooting](docs/host-connection-troubleshooting.md)); unlink a personal host, after which `solus connect` with no address makes a tunnel again. A cloud host is removed by an organization owner in the console |
 | `solus update` | Check and update the running host through its shared update service |
 
 Versions live under `~/.local/share/solus/versions`; `current` selects the active

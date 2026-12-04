@@ -10,7 +10,7 @@ import { managedHostNeedsStart, type KnownHost } from '@solus/client-core/known-
 import type { HostDirectoryReader } from '@solus/client-core/host-catalog'
 import { hostListSourceFor } from '@solus/client-core/host-list-source'
 import { organizationIdFor } from '@solus/client-core/uplink-session'
-import type { AccountOrganization, DirectoryWorkspace, UplinkDirectory, UplinkEnrollmentTicket } from '@solus/contracts/uplink'
+import type { AccountOrganization, DirectoryWorkspace, UplinkDirectory } from '@solus/contracts/uplink'
 import { cloudUnreachableText, parseCloudAddress, type CloudAddressChange, type CloudAddressState } from '@solus/contracts/cloud-address'
 import { Listeners } from '../../lib/listeners'
 import type { KeyValueStore, SecretStore } from '../../platform/ports'
@@ -355,17 +355,6 @@ export class AccountSession implements HostDirectoryReader {
   }
 
   /** A ticket to link a host to this account; null when signed out. */
-  async issueEnrollmentTicket(): Promise<UplinkEnrollmentTicket | null> {
-    if (!this.identity) return null
-    const token = await this.oauth.accessToken({ kind: 'account' })
-    if (!token) return null
-    try {
-      return await this.client.enrollmentTicket(token)
-    } catch (error) {
-      if (error instanceof AccountUnauthorizedError) this.recheckGrant()
-      throw error
-    }
-  }
 
   /** Cloud sign-out: revokes this device's grant; cloud state leaves; directly paired hosts stay. */
   async signOut(): Promise<void> {

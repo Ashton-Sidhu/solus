@@ -1,5 +1,8 @@
 # One-page onboarding
 
+Solus Cloud personal device linking was removed. The personal link flow and code polling in this plan are historical. Use direct pairing for a personal host and an organization enrollment code for a cloud machine.
+
+
 Status: built (not yet released). Design: Paper file "Solus — App Manage pages", page "Onboarding · one page" (rows: Desktop · This Mac, Desktop · Cloud, Web · app.solus.sh, Intro).
 
 ## 1. Problem

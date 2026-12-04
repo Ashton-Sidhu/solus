@@ -7,7 +7,6 @@
   import { serverConnections } from "@solus/client-core/server-connections";
   import { Button } from "../ui/button";
   import { Input } from "../ui/input";
-  import { Switch } from "../ui/switch";
   import StatusCard from "../conversation/StatusCard.svelte";
   import DirectoryPicker from "../pickers/DirectoryPicker.svelte";
   import { addOverSshStore as store } from "./add-over-ssh.store.svelte";
@@ -83,8 +82,6 @@
         <span class="mt-1 block text-pretty text-chrome-dense text-(--solus-text-tertiary)">
           {#if store.passwordIssue}
             {store.passwordIssue}
-          {:else if store.linkToAccount}
-            Used once and never stored.
           {:else}
             Kept in memory on {store.sshHostName} until it restarts. Never stored on disk.
           {/if}
@@ -116,25 +113,6 @@
       </span>
     </div>
 
-    <!-- A quiet option, not a decision: one line, its effect said once beside it. -->
-    <label class="flex min-w-0 items-center gap-2 text-chrome-dense text-(--solus-text-tertiary)">
-      <Switch
-        size="sm"
-        checked={store.linkToAccount}
-        onCheckedChange={(next) => store.setLinkToAccount(next)}
-        disabled={!store.canLink}
-      />
-      <span class="shrink-0 text-(--solus-text-secondary)">Link to my Solus account</span>
-      <span class="min-w-0 truncate">
-        {#if !store.canLink}
-          · Sign in to Solus Cloud to link it
-        {:else if store.linkToAccount}
-          · every device you sign in on can use it
-        {:else}
-          · only {store.sshHostName} can use it, through SSH
-        {/if}
-      </span>
-    </label>
   {/if}
 
   {#if store.keyPermissions}

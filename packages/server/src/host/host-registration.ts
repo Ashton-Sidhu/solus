@@ -373,7 +373,7 @@ async function enroll(request: HostRegistrationRequest, machine: MachineFacts, p
     os: machine.os,
     publicJwk: publicJwkOf(privateJwk),
   }
-  if (request.address) body.address = request.address
+  if (request.address && isOrganizationTicket(request.ticket)) body.address = request.address
   const response = await fetchImpl(`${normalizeOrigin(request.directoryUrl)}/v1/hosts/enroll`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'application/json' },
@@ -415,7 +415,7 @@ function storeEnrollment(enrollment: Enrollment): void {
 /** A data directory of a cloud machine takes no personal ticket: its data is its organization's. Checked before the one-use ticket is sent. */
 function assertTicketFitsDataDirectory(ticket: string): void {
   if (readStoredCloudMachine() && !isOrganizationTicket(ticket)) {
-    throw new HostRegistrationError('register-rejected', 'This data directory belongs to a cloud machine. A personal link needs a new data directory.')
+    throw new HostRegistrationError('register-rejected', 'This data directory belongs to a cloud machine. Use a new data directory.')
   }
 }
 
@@ -438,10 +438,11 @@ export async function enrollAtBoot(input: { code: BootLinkCode; machine: Machine
   if (!input.code.code.includes('@')) throw new HostRegistrationError('register-rejected', 'The link code in the environment does not name its Solus cloud.')
   // The fallback origin is never used: the code names its own.
   const request: HostRegistrationRequest = parseLinkCode(input.code.code, 'https://invalid.invalid')
+  if (!isOrganizationTicket(request.ticket)) throw new HostRegistrationError('register-rejected', 'An organization enrollment code is required at boot.')
   if (input.code.address) request.address = input.code.address
   assertTicketFitsDataDirectory(request.ticket)
   // The same rule as for a person's organization code: a cloud machine starts with new data.
-  if (isOrganizationTicket(request.ticket) && !readStoredCloudMachine() && await input.holdsWork?.()) {
+  if (!readStoredCloudMachine() && await input.holdsWork?.()) {
     throw new HostRegistrationError('register-rejected', 'This server holds sessions already. A cloud machine starts with new data: use a new data directory.')
   }
   const wait = input.wait ?? ((delayMs: number) => new Promise<void>((resolve) => { setTimeout(resolve, delayMs) }))

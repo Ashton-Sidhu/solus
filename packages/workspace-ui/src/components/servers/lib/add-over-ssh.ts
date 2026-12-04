@@ -1,4 +1,4 @@
-import type { ForwardedHost, SshAddLink, SshAddRequest, SshAddResult } from '@solus/contracts/remote-machines'
+import type { ForwardedHost, SshAddRequest, SshAddResult } from '@solus/contracts/remote-machines'
 import type { PairingPhase } from './pairing-bridge'
 
 /**
@@ -12,7 +12,6 @@ export interface SshAddForm {
   /** A private key on the SSH host (`ssh -i`), or empty for SSH's own keys and config. */
   identityFile: string
   /** The person chose to link the new host to their Solus account. */
-  linkToAccount: boolean
   /** The person chose Fix permissions: the host first lets only its owner read the key. */
   fixIdentityFilePermissions?: boolean
   password: string
@@ -21,7 +20,7 @@ export interface SshAddForm {
 }
 
 /** The request for one add. The password goes with a link and with a forward, which keeps it in the host's memory. */
-export function sshAddRequest(form: SshAddForm, link: SshAddLink | null): SshAddRequest {
+export function sshAddRequest(form: SshAddForm): SshAddRequest {
   const request: SshAddRequest = {
     sshTarget: form.sshTarget.trim(),
     deviceLabel: form.deviceLabel,
@@ -30,7 +29,6 @@ export function sshAddRequest(form: SshAddForm, link: SshAddLink | null): SshAdd
   const identityFile = form.identityFile.trim()
   if (identityFile) request.identityFile = identityFile
   if (identityFile && form.fixIdentityFilePermissions) request.fixIdentityFilePermissions = true
-  if (form.linkToAccount && link) request.link = link
   if (form.password) request.authSecret = form.password
   return request
 }
@@ -66,7 +64,6 @@ export type SshAddOutcome =
   /** The forward is on another machine, which lists the host; this client cannot dial it. */
   | { kind: 'forwarded-elsewhere'; message: string }
   /** The host is in the account directory now. */
-  | { kind: 'linked'; message: string }
   /** SSH refused the key or the secret: the person can give a password. */
   | { kind: 'ask-password'; message: string }
   /** Other users can read the key, so SSH refuses it; nothing was sent. The person can fix its permissions. */
@@ -80,8 +77,6 @@ export function sshAddOutcome(result: SshAddResult, context: SshAddContext): Ssh
       return context.sshHostIsThisMachine
         ? { kind: 'save-forwarded', message: `${result.host.label} is added. This computer reaches it over SSH.` }
         : { kind: 'forwarded-elsewhere', message: `${result.host.label} is added. It is reachable only from ${context.sshHostName}, which lists it.` }
-    case 'linked':
-      return { kind: 'linked', message: `${result.label} is linked to your Solus account.` }
     case 'needs-auth':
       return { kind: 'ask-password', message: `${result.message} Enter the password for ${result.sshTarget}.` }
     case 'key-permissions':
@@ -116,21 +111,17 @@ export interface ForwardedRowStatus {
  * The state of one forward, as one line. A linked host whose forward failed still
  * has its account's tunnel, so that is not an error (D9).
  */
-export function forwardedRowStatus(host: Pick<ForwardedHost, 'state' | 'error' | 'isLinked'>): ForwardedRowStatus {
+export function forwardedRowStatus(host: Pick<ForwardedHost, 'state' | 'error'>): ForwardedRowStatus {
   switch (host.state) {
     case 'needs-auth':
       if (host.error) return { text: host.error, tone: 'error' }
-      return host.isLinked
-        ? { text: 'SSH route paused — enter the password to use it', tone: 'muted' }
-        : { text: 'Password needed to reconnect', tone: 'pending' }
+      return { text: 'Password needed to reconnect', tone: 'pending' }
     case 'open':
       return { text: 'Open', tone: 'ok' }
     case 'reconnecting':
       return { text: 'Reconnecting…', tone: 'pending' }
     case 'failed':
-      return host.isLinked
-        ? { text: 'SSH route paused — using your account\'s tunnel', tone: 'muted' }
-        : { text: host.error || 'The SSH route failed', tone: 'error' }
+      return { text: host.error || 'The SSH route failed', tone: 'error' }
   }
 }
 
@@ -139,7 +130,7 @@ export function forwardedRowStatus(host: Pick<ForwardedHost, 'state' | 'error' |
  * host has its tunnel meanwhile, so it does not interrupt the person (D9).
  */
 export function forwardsNewlyWaiting(forwarded: readonly ForwardedHost[], waiting: ReadonlySet<string>): ForwardedHost[] {
-  return forwarded.filter((host) => host.state === 'needs-auth' && !host.isLinked && !waiting.has(host.installationId))
+  return forwarded.filter((host) => host.state === 'needs-auth' && !waiting.has(host.installationId))
 }
 
 /**
@@ -147,7 +138,7 @@ export function forwardsNewlyWaiting(forwarded: readonly ForwardedHost[], waitin
  * holds the forward, unless the host is linked and reached through the account.
  * Null when this client can reach it.
  */
-export function forwardedReachNote(host: Pick<ForwardedHost, 'isLinked'>, viewerHoldsForward: boolean, holderName: string): string | null {
-  if (viewerHoldsForward || host.isLinked) return null
+export function forwardedReachNote(viewerHoldsForward: boolean, holderName: string): string | null {
+  if (viewerHoldsForward) return null
   return `Reachable only from ${holderName}`
 }

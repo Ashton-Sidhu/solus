@@ -110,11 +110,6 @@ const hostCopy: CopyOf = (status, facts) => {
   return { title: 'Your host', detail: `${facts.pageHostName}, the server of this page`, editLabel: 'Edit' }
 }
 
-const linkCopy: CopyOf = (status) => {
-  if (status === 'done') return { title: 'Linked', detail: 'This computer is in your account’s hosts', editLabel: 'Edit' }
-  return { title: 'Link this computer', detail: 'A page of Solus Cloud opened Solus to link it to your account', editLabel: 'Edit' }
-}
-
 const codeCopy: CopyOf = (status, facts) => {
   if (status === 'done' && facts.folded.has('code') && !facts.repository) return { title: 'Your code', detail: 'Your projects are in Solus Cloud already', editLabel: 'Edit' }
   if (status === 'done') {
@@ -132,7 +127,6 @@ const COPY = {
   machine: machineCopy,
   account: accountCopy,
   host: hostCopy,
-  link: linkCopy,
   code: codeCopy,
 } satisfies Record<OnboardingStep, CopyOf>
 

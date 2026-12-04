@@ -8,13 +8,12 @@ import type { WorkspaceContext } from '../../contexts/workspace/workspace.contex
 import { SETUP_PROVIDERS } from '../servers/lib/host-onboarding'
 import { hostSetupStore, type HostSetupSession } from '../servers/host-setup.store.svelte'
 import { hostOnboardingStore } from '../servers/host-onboarding.store.svelte'
-import { linkComputerStore } from './link-computer.store.svelte'
 import { pageHostStore } from './page-host.store.svelte'
 import { agentHistoryStore } from './agent-history.store.svelte'
 import { cloudOnboardingStore as cloud } from './cloud-onboarding.store.svelte'
 import { DEFAULT_MANAGED_HOST_IDLE_TIMEOUT_MINUTES } from '@solus/contracts/uplink'
 import { generateMachineName } from '@solus/contracts/machine-name'
-import { cloudHostStartSteps, defaultSize, machineStepProgress, machineTargets, newCloudHostRequest, reachability, usableHostGroups, type HostStartStep, type MachineTargets } from './lib/cloud-compute'
+import { cloudHostStartSteps, defaultSize, machineStepProgress, offersCloudMachine, newCloudHostRequest, reachability, usableHostGroups, type HostStartStep } from './lib/cloud-compute'
 import {
   defaultCheckedProjects,
   footerFor,
@@ -36,8 +35,8 @@ import { repositoryName } from './lib/repository-preparation'
 import { agentsHostWait } from './lib/agent-rows'
 import type { StepCopyFacts } from './lib/step-copy'
 
-/** What the page does once the flow ends: stay, finish onboarding, or dismiss without completing. */
-export type OnboardingEnd = 'stay' | 'finish' | 'dismiss'
+/** What the page does once the flow ends: stay or finish onboarding. */
+export type OnboardingEnd = 'stay' | 'finish'
 
 /**
  * The one place first-run onboarding keeps its own state: the flow, the open
@@ -50,7 +49,7 @@ export type OnboardingEnd = 'stay' | 'finish' | 'dismiss'
  */
 class OnboardingStore {
   flow = $state<OnboardingFlow>('host')
-  /** Whether this client already finished first-run onboarding before this page opened (e.g. `solus://link`). */
+  /** Whether first-run onboarding was already complete when this page opened. */
   alreadyOnboarded = $state(false)
   /** The account is preselected (decision 3). */
   choice = $state<SetupChoice>('account')
@@ -107,7 +106,7 @@ class OnboardingStore {
   }
 
   get steps(): OnboardingStep[] {
-    return stepsFor(this.flow, { alreadyOnboarded: this.alreadyOnboarded })
+    return stepsFor(this.flow)
   }
 
   /** The desktop browser sign-in this page started is open. */
@@ -126,8 +125,7 @@ class OnboardingStore {
     return machineStepProgress({
       host: cloud.chosenHost,
       isBusy: !!cloud.hostBusy,
-      hasError: !!cloud.hostError || !!cloud.linkError,
-      isLinking: !!cloud.linkCode,
+      hasError: !!cloud.hostError,
     })
   }
 
@@ -179,7 +177,7 @@ class OnboardingStore {
 
   private get machineNoun(): string {
     if (this.flow === 'cloud') return 'host'
-    const isDesktop = this.flow === 'desktop' || this.flow === 'link'
+    const isDesktop = this.flow === 'desktop'
     return isDesktop && localApi.getPlatform() === 'darwin' ? 'Mac' : 'computer'
   }
 
@@ -222,12 +220,10 @@ class OnboardingStore {
     return agentsHostWait(cloud.chosenHost, this.machineProgress === 'failed')
   }
 
-  /** The folded line of cloud step 1, which keeps moving while a host starts or a computer links. */
+  /** The folded line of cloud step 1, which keeps moving while a host starts. */
   private get machineSummary(): string {
-    const error = cloud.hostError ?? cloud.linkError
+    const error = cloud.hostError
     if (error) return error
-    // A computer that links: the folded line says where it is, and Edit shows its steps again.
-    if (cloud.linkCode) return cloud.linkOpenedOn ? `Solus is open on ${cloud.linkOpenedOn} · link it there` : 'Waiting for the computer to link'
     if (cloud.hostBusy === 'creating') return 'Starting in the background · about a minute'
     const host = cloud.chosenHost
     // Skipped, or the create was refused before it started: nothing runs.
@@ -266,10 +262,9 @@ class OnboardingStore {
       checkedProjects: this.checkedProjects.size,
       landingProject: landing ? folderName(landing) : null,
       isAddingComputer: this.isAddingComputer,
-      linkedHostLabel: this.isAddingComputer && cloud.linkCodeState === 'used' ? (cloud.chosenHost?.label ?? cloud.linkOpenedOn) : null,
       hasUsableHosts: this.hasUsableHosts,
       chosenHostLabel: cloud.chosenHost?.label ?? null,
-      cloudOffered: this.machineTargets.cloud,
+      cloudOffered: this.offersCloudMachine,
       hasCloudHost: !!cloud.choices.cloudHost,
       pageHost: {
         name: this.pageHostName,
@@ -278,7 +273,6 @@ class OnboardingStore {
         pairingName: embeddedTarget?.name ?? null,
         lookupError: !!pageHostStore.error,
       },
-      linkPhase: linkComputerStore.phase,
       githubConnected: !!cloud.account?.github,
       repositoryName: cloud.firstChosenRepositoryKey ? repositoryName(cloud.firstChosenRepositoryKey) : null,
       isBusy: this.isBusy || !!cloud.repositoryPreparation,
@@ -288,7 +282,7 @@ class OnboardingStore {
   // ── Starting ──────────────────────────────────────────────────────────────
 
   start(options: { alreadyOnboarded?: boolean } = {}): void {
-    this.flow = linkComputerStore.request ? 'link' : cloudAccount() ? 'cloud' : accountStore.isAvailable ? 'desktop' : 'host'
+    this.flow = cloudAccount() ? 'cloud' : accountStore.isAvailable ? 'desktop' : 'host'
     this.alreadyOnboarded = options.alreadyOnboarded === true
     this.choice = 'account'
     this.isAddingComputer = false
@@ -420,8 +414,6 @@ class OnboardingStore {
         return this.complete('account')
       case 'host':
         return this.continueWithHost()
-      case 'link':
-        return (await linkComputerStore.link()) ? this.complete('link') : 'stay'
       case 'code':
         return this.continueWithCode(workspace)
       default:
@@ -481,11 +473,6 @@ class OnboardingStore {
       this.useThisMacOnly()
       return 'stay'
     }
-    // Cancel on the link page: nothing links, and first-run onboarding is not marked done (decision 12).
-    if (effect === 'cancel') {
-      linkComputerStore.close()
-      return 'dismiss'
-    }
     if (step === 'host') {
       // Cancelling a nearby-host pair returns to Add a computer instead of leaving the step.
       if (this.isPageHostConnected && hostOnboardingStore.isEmbedded && hostOnboardingStore.pairingTarget) {
@@ -503,7 +490,6 @@ class OnboardingStore {
     if (step === 'projects') this.checkedProjects.clear()
     // Without a choice, the machine the person lands on is the default one.
     if (step === 'machine') {
-      if (this.isAddingComputer) this.closeAddComputer()
       cloud.chooseDefaultHost()
     }
     return this.complete(step)
@@ -562,16 +548,9 @@ class OnboardingStore {
 
   /**
    * Step 1 goes on at once (decision 1): a chosen host that is not ready is started or
-   * dialed, a new cloud host starts, and a computer being added keeps linking while the
-   * folded line says where it is (decision 11).
+   * dialed, or a new cloud host starts.
    */
   private async continueWithMachine(): Promise<OnboardingEnd> {
-    if (this.isAddingComputer) {
-      this.isAddingComputer = false
-      const host = cloud.chosenHost
-      if (host && host.readiness !== 'ready') void cloud.reachHost(host.id)
-      return this.complete('machine')
-    }
     if (this.hasUsableHosts) {
       const host = cloud.chosenHost
       if (!host) return 'stay'
@@ -583,7 +562,7 @@ class OnboardingStore {
       if (cloud.choices.cloudHost.readiness !== 'ready') void cloud.reachHost(cloud.choices.cloudHost.id)
       return this.complete('machine')
     }
-    if (!this.machineTargets.cloud) return 'stay'
+    if (!this.offersCloudMachine) return 'stay'
     void this.createCloudHost()
     return this.complete('machine')
   }
@@ -595,13 +574,11 @@ class OnboardingStore {
 
   closeAddComputer(): void {
     this.isAddingComputer = false
-    if (this.flow === 'cloud' && cloud.linkCodeState !== 'used') cloud.cancelLinkCode()
     if (hostOnboardingStore.isEmbedded) hostOnboardingStore.close()
   }
 
-  /** What cloud step 1 may offer: the organization's cloud host, and adding a computer of one's own. */
-  get machineTargets(): MachineTargets {
-    return machineTargets(cloud.choices, cloud.organization, cloud.managedHostCatalog)
+  get offersCloudMachine(): boolean {
+    return offersCloudMachine(cloud.choices, cloud.organization, cloud.managedHostCatalog)
   }
 
   private async createCloudHost(): Promise<void> {

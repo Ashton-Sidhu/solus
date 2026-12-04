@@ -159,18 +159,6 @@ export function appWindowRequestOf(search: string): AppWindowRequest | null {
 /** Whether the link code is still being checked on Solus Cloud, ready to link, or no longer usable. */
 export type LinkCodeStatus = 'checking' | 'ready' | 'expired' | 'used' | 'unknown'
 
-/**
- * A `solus://link` opened the desktop app (one-page-onboarding decision 12): the
- * workspace shows its link page, which asks before it links. `account` is whose account
- * the code links to, as Solus Cloud named it; null while checking or when Solus Cloud did not answer.
- */
-export interface LinkComputerRequest {
-  kind: 'link-computer'
-  request: import('./uplink').HostRegistrationRequest
-  account: { email: string; organizationName?: string } | null
-  status: LinkCodeStatus
-}
-
 /** What an app window asks of the workspace window when this computer does not know the app's host (§5). */
 export type AppWindowWorkspaceRequest =
   /** The Add host dialog, at the address of the shortcut link when it had one. */
@@ -178,4 +166,3 @@ export type AppWindowWorkspaceRequest =
   /** The account settings, to sign in or to change the account. */
   | { kind: 'account' }
   /** The link page, from the main process: never from an app window. */
-  | LinkComputerRequest

@@ -23,7 +23,7 @@ interface AppPairingCode { code: string; access: AppAccess; expiresAt: number }
 const USAGE = 'Usage: solus mcp [--data-dir PATH]\n       solus mcp code [--access read|write|full] [--data-dir PATH]'
 const ACCESS_LABELS: Record<AppAccess, string> = { read: 'Read', write: 'Read and write', full: 'Full' }
 const SOURCE_LABELS = { solus: 'Solus account', 'tailscale-funnel': 'Tailscale Funnel', custom: 'your own address', 'tailscale-serve': 'Tailscale Serve, your tailnet only' } as const satisfies Record<AppAddressSource, string>
-const NO_PUBLIC_ADDRESS = 'none. Link the host with `solus connect`, turn on Tailscale Funnel, or set your own https address (docs/outside-apps.md).'
+const NO_PUBLIC_ADDRESS = 'none. Turn on Tailscale Funnel or set your own HTTPS address (docs/outside-apps.md).'
 const CLOUD_CODE = 'A cloud host has no owner, so this command makes no pairing code here. A member of its organization makes one in their Solus client: Use Solus in other apps, then Make pairing code.'
 
 export function parseMcpCommand(args: string[]): McpCommand {

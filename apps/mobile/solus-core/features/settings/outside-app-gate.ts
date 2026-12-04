@@ -1,7 +1,6 @@
 import type { AppAddress } from '@solus/contracts/host-api'
 import { appAddressesOf, appAddressSourceLabel, cloudAppAddress } from './app-addresses'
 import type { AppAddressTestState, HostAccessState } from './host-access'
-import type { HostCloudLinkState } from './host-cloud-link'
 
 /**
  * What stands between a person and the steps that connect an outside app from
@@ -19,22 +18,15 @@ export type OutsideAppGate =
   /** `address`: the host tests the address that the app would use. */
   | { kind: 'checking'; step: 'host' | 'address' }
   /** No address that the internet reaches. `solus` is how far the Solus link got, when the host said. */
-  | { kind: 'no-address'; solus: SolusLinkStep | null; hasTailnetAddress: boolean }
+  | { kind: 'no-address'; hasTailnetAddress: boolean }
   /** The address does not answer from outside. */
   | { kind: 'unreachable'; address: AppAddress; reason: string }
   /** The host cannot be read. */
   | { kind: 'offline'; reason: string }
   | { kind: 'open'; address: AppAddress }
 
-/** How far the host is from a Solus tunnel address. `reason`: why Solus Cloud stopped a link, or why the tunnel is down. */
-export type SolusLinkStep =
-  | { kind: 'not-registered' }
-  | { kind: 'tunnel-off'; reason: string | null }
-  | { kind: 'tunnel-offline'; reason: string | null }
-
 export function outsideAppGate(input: {
   access: HostAccessState
-  cloudLink: HostCloudLinkState
   addressTest: AppAddressTestState | null
 }): OutsideAppGate {
   const { access } = input
@@ -46,7 +38,6 @@ export function outsideAppGate(input: {
   if (address === null) {
     return {
       kind: 'no-address',
-      solus: solusLinkStep(input.cloudLink),
       hasTailnetAddress: addresses.some((entry) => entry.reach === 'tailnet'),
     }
   }
@@ -58,26 +49,10 @@ export function outsideAppGate(input: {
   return { kind: 'open', address }
 }
 
-/** The Solus link is one of three ways; the gate never waits for it. */
-function solusLinkStep(cloudLink: HostCloudLinkState): SolusLinkStep | null {
-  if (cloudLink.kind !== 'loaded' || cloudLink.status === null) return null
-  const { registration, link } = cloudLink.status
-  if (!registration.registered) return { kind: 'not-registered' }
-  if (!link.linked) return { kind: 'tunnel-off', reason: link.error ?? null }
-  if (link.state.observed !== 'online') return { kind: 'tunnel-offline', reason: link.state.error ?? null }
-  return null
-}
-
 /** The test the gate waits for: the address the app would use, when it has no test yet. */
 export function addressToTest(gate: OutsideAppGate, access: HostAccessState): AppAddress | null {
   if (gate.kind !== 'checking' || gate.step !== 'address' || access.kind !== 'loaded' || !access.appEndpoint) return null
   return cloudAppAddress(appAddressesOf(access.appEndpoint))
-}
-
-/** The tunnel answers now: the app addresses read before it came online are out of date. */
-export function isTunnelOnline(cloudLink: HostCloudLinkState): boolean {
-  if (cloudLink.kind !== 'loaded' || !cloudLink.status?.link.linked) return false
-  return cloudLink.status.link.state.observed === 'online'
 }
 
 /** One way to give the host an address. */
@@ -133,7 +108,6 @@ export function outsideAppGateMessage(
               ? `Tailscale Serve is on for your devices. Turn on Funnel in Solus on ${hostName}, then check again here.`
               : `Turn on Funnel in Solus on ${hostName}, then check again here.`,
           },
-          { label: 'Solus Cloud', detail: solusWayDetail(gate.solus, hostName) },
           {
             label: 'Your own address',
             detail: options.mayChangeHostSettings
@@ -161,17 +135,5 @@ export function outsideAppGateMessage(
     }
     case 'offline':
       return { title: `${hostName} cannot be read`, lines: [gate.reason], ...none, canCheckAgain: true }
-  }
-}
-
-function solusWayDetail(step: SolusLinkStep | null, hostName: string): string {
-  switch (step?.kind) {
-    case undefined:
-    case 'not-registered':
-      return `Link ${hostName} to your account there`
-    case 'tunnel-off':
-      return [`On ${hostName}, turn on Reachable from the internet`, step.reason].filter(Boolean).join('. ')
-    case 'tunnel-offline':
-      return [`${hostName} is linked, but its tunnel is offline`, step.reason].filter(Boolean).join('. ')
   }
 }

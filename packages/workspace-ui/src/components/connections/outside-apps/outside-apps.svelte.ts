@@ -2,14 +2,12 @@ import { serverConnections } from '@solus/client-core/server-connections'
 import { connectionsStore } from '../../../contexts/connections/connections.store.svelte'
 import { hostSettingsStore } from '../../../contexts/app/host-settings.store.svelte'
 import { serversStore } from '../../../contexts/connections/servers.store.svelte'
-import { uplinkStore } from '../../../contexts/connections/uplink.store.svelte'
 import { hosts } from '../../../contexts/hosts/hosts.svelte'
 import { toasts } from '../../../lib/toasts'
 import { claudeMcpAddCommand, copiedMcpAddress } from '../lib/outside-apps'
 import { serverIdForAppSignIn, UNKNOWN_HOST_TEXT, type AppSignInLinkTarget } from '../lib/app-sign-in'
 import type { AppAddressReach } from '../lib/app-addresses'
 import { approveSignInRequest } from '../lib/access-tab-requests.svelte'
-import { TURN_ON_POLL_MS, TURN_ON_TIME_LIMIT_MS } from '../lib/outside-apps-gate'
 import type { CopiedValueKind } from '../lib/outside-apps-share'
 
 /**
@@ -21,19 +19,16 @@ import type { CopiedValueKind } from '../lib/outside-apps-share'
  * the copy-by-hand dialog once (`OutsideAppsCopyFallbackHost`).
  */
 class OutsideApps {
-  /** The host whose Solus Cloud address "Turn on" waits for; null when nothing waits. */
-  turningOnServerId = $state<string | null>(null)
   /** The address the person uses although the host could not test it from itself (hairpin). */
   acceptedUrl = $state<string | null>(null)
   /** A value to copy by hand: the clipboard did not take it. */
   copyFallback = $state<{ kind: CopiedValueKind; value: string } | null>(null)
-  #pollTimer: ReturnType<typeof setInterval> | null = null
 
   /** Reads the addresses and the link again, and forgets the last tests, so the chosen address is tested again. "Check again" does this. */
   async check(serverId: string): Promise<void> {
     connectionsStore.forgetAppAddressTests(serverId)
     this.acceptedUrl = null
-    await Promise.all([connectionsStore.loadAppEndpoint(serverId), this.readUplink(serverId)])
+    await connectionsStore.loadAppEndpoint(serverId)
   }
 
   /** "Go on anyway": the host could not test this address from itself, and the person uses it. */
@@ -87,38 +82,6 @@ class OutsideApps {
     return true
   }
 
-  /** "Link": the owner's client registers the host, as the Solus Cloud section does, then turns its address on. */
-  async link(serverId: string): Promise<void> {
-    if (!uplinkStore.statusFor(serverId)?.registration.registered) {
-      await uplinkStore.register(serverId)
-      await this.check(serverId)
-      if (!uplinkStore.statusFor(serverId)?.registration.registered) return
-    }
-    await this.turnOn(serverId)
-  }
-
-  /** Turns the Solus Cloud address on, then reads the addresses until it appears, for at most `TURN_ON_TIME_LIMIT_MS`. */
-  async turnOn(serverId: string): Promise<void> {
-    if (this.turningOnServerId !== null) return
-    this.turningOnServerId = serverId
-    await uplinkStore.link(serverId)
-    if (uplinkStore.statusFor(serverId)?.link.linked !== true) {
-      // The link failed; the uplink store said why in a toast.
-      this.#stopWaiting()
-      return
-    }
-    const stopAt = Date.now() + TURN_ON_TIME_LIMIT_MS
-    this.#pollTimer = setInterval(() => {
-      if (Date.now() >= stopAt) {
-        this.#stopWaiting()
-        return
-      }
-      void connectionsStore.loadAppEndpoint(serverId).then(() => {
-        if (connectionsStore.appEndpointFor(serverId)?.addresses.some((address) => address.source === 'solus')) this.#stopWaiting()
-      })
-    }, TURN_ON_POLL_MS)
-  }
-
   /**
    * Copies a value. Where the clipboard does not work (no clipboard API, or the
    * browser refuses), the value shows in a dialog to copy by hand. True when the
@@ -149,7 +112,7 @@ class OutsideApps {
     const address = copiedMcpAddress(endpoint, isHostComputer(serverId))
     if (!address) {
       toasts.error(`${hostLabel(serverId)} has no address that this computer reaches`, {
-        description: 'Give it one with Solus Cloud, Tailscale, or your own address.',
+        description: 'Give it one with Tailscale or your own address.',
         action: { label: 'Set up', onAction: () => showPage(serverId) },
       })
       return
@@ -172,17 +135,6 @@ class OutsideApps {
     showPage(serverId)
   }
 
-  /** Reads where the host's Solus Cloud link stands. `refresh` reads it only for an owner; any other person who uses the host reads it with `readStatus`. */
-  async readUplink(serverId: string): Promise<void> {
-    await uplinkStore.refresh(serverId)
-    if (uplinkStore.controlFor(serverId) === 'none' || !uplinkStore.statusFor(serverId)) await uplinkStore.readStatus(serverId)
-  }
-
-  #stopWaiting(): void {
-    if (this.#pollTimer) clearInterval(this.#pollTimer)
-    this.#pollTimer = null
-    this.turningOnServerId = null
-  }
 }
 
 export const outsideApps = new OutsideApps()

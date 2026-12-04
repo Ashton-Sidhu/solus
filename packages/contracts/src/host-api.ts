@@ -97,12 +97,12 @@ import type {
   WebhookWithUrl,
 } from './webhooks'
 import type { WebhookAdminList, WebhookAdminOutcome, WebhookAdminRef } from './webhook-admin'
-import type { AccountResponse, HostKind, ManagedHostLifecycle, ManagedHostSpecChangeRequest, ManagedHostSpecRequest, OrganizationDirectory, UplinkDirectory, UplinkEnrollmentTicket, HostRegistrationRequest, UplinkStatus } from './uplink'
+import type { AccountResponse, HostKind, ManagedHostLifecycle, ManagedHostSpecChangeRequest, ManagedHostSpecRequest, OrganizationDirectory, UplinkDirectory, HostRegistrationRequest, UplinkStatus } from './uplink'
 import type { HostRoute } from './host-routes'
 import type { HostSelfTest } from './host-connection'
 import type { HostListing, HostListWriteMode } from './host-list'
 import type { AccountDocumentName, AccountDocumentRequest, AccountDocumentResult } from './account-documents'
-import type { ForwardedHost, SshAddLink, SshAddRequest, SshAddResult, SshTargetCandidate, WslAddRequest, WslDistroList } from './remote-machines'
+import type { ForwardedHost, SshAddRequest, SshAddResult, SshTargetCandidate, WslAddRequest, WslDistroList } from './remote-machines'
 import type { WorkLiveAwarenessRequest, WorkLiveCloseRequest, WorkLiveOpenRequest, WorkLiveOpenResult, WorkLivePushRequest, WorkLivePushResult } from './work-live'
 import type { WorkReview, WorkReviewDecide, WorkReviewInboxItem, WorkReviewRequest, WorkReviewStateEntry } from './work-review'
 import type { ShareLink, ShareList, ShareResource, ShareRole, ShareSetLinkRequest, ShareSetRequest } from './sharing'
@@ -568,7 +568,6 @@ export interface SolusAPI {
   /** Closes the forward and forgets the host. With `stopRemote`, also removes the service Solus installed there. */
   hostsRemoveForwarded(args: { installationId: string; stopRemote: boolean }): Promise<{ removed: boolean }>
   /** Links a forwarded host to the account over the same SSH target; its forward stays as a route (D9). */
-  hostsLinkForwarded(args: { installationId: string; link: SshAddLink }): Promise<{ linked: true }>
   /** The hosts the owner connected to themselves, as this host keeps them while they are signed out (plans/031 D7). Owner only. */
   /** Explicit owner pairing, used by chat tools and the CLI. */
   hostsPair(request: HostPairRequest): Promise<HostListing>
@@ -631,19 +630,8 @@ export interface SolusAPI {
   /** Forgets an introduced host here and refuses it until it is allowed again. */
   hostIntroductionForget(args: { installationId: string }): Promise<{ forgotten: boolean }>
   hostIntroductionAllow(args: { installationId: string }): Promise<{ allowed: boolean }>
-  /**
-   * Register this host to the owner's Solus account with a ticket the owner's client got
-   * (docs/adr/0001-standard-authentication.md §2.2 rule 8). A ticket that names an
-   * organization registers this machine as a cloud machine of it. Local owner only.
-   */
+  /** Enrolls a standalone server as an organization cloud machine. Local owner only. */
   uplinkRegister(args: HostRegistrationRequest): Promise<UplinkStatus>
-  /**
-   * Turn the link on (rule 9): the internet reaches the host at `address` when one is
-   * given or kept, and through cloudflared when not. Nothing else changes.
-   */
-  uplinkLink(address?: string): Promise<UplinkStatus>
-  /** Turn the tunnel off. The registration, its delegations, and its organizations stay. */
-  uplinkUnlink(): Promise<UplinkStatus>
   uplinkStatus(): Promise<UplinkStatus>
   /** The host tests its own connection: Solus Cloud, its tunnel, port 7844, and its server (docs/plans/host-readiness.md). */
   hostSelfTest(): Promise<HostSelfTest>
@@ -1817,7 +1805,6 @@ export interface NativeSolusAPI {
   /** An access token for one host or the Solus API, never for the account plane.
    *  `refused` names a kept token the host refused: it is not given out again. */
   accountAccessToken(resource: ConnectionTokenResource, options?: { refused?: string }): Promise<string | null>
-  uplinkIssueEnrollmentTicket(): Promise<UplinkEnrollmentTicket | null>
   /** People and teams of one organization, for the share dialog. */
   uplinkOrganizationDirectory(organizationId: string): Promise<OrganizationDirectory | null>
   /** Start the organization's managed host; the lifecycle it is in afterwards. */
@@ -1893,8 +1880,6 @@ export interface NativeSolusAPI {
   requestWorkspace(request: import('./app-shortcuts').AppWindowWorkspaceRequest): void
   /** In the workspace window: what an app window asked of it. */
   onWorkspaceRequest(callback: (request: import('./app-shortcuts').AppWindowWorkspaceRequest) => void): () => void
-  /** In the workspace window: the link page a `solus://link` asked for before the window could take it; null when none waits. */
-  takeLinkComputerRequest(): Promise<import('./app-shortcuts').LinkComputerRequest | null>
   /** From an app window: whether the active version of its app has a menu-bar page, and its size (docs/plans/app-desktop-capabilities.md §9). */
   setAppMenuBarPage(page: import('./apps').AppMenuBarPage | null): void
   /** From an app window: the app's own icon as a PNG, for its menu-bar item. */

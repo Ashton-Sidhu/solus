@@ -3,10 +3,9 @@ import { serverConnections } from '@solus/client-core/server-connections'
 import { serverFromSshAdd } from '@solus/client-core/known-host'
 import { unencryptedPasswordMessage } from '@solus/client-core/ssh-password'
 import { sshAddStatusCard } from '@solus/client-core/ssh-progress'
-import { uplinkAccountSource } from '@solus/client-core/uplink-account'
 import type { SshAddProgress, SshAddResult } from '@solus/contracts/remote-machines'
 import type { StatusCardState } from '@solus/contracts/types'
-import { hosts, serversStore, uplinkStore } from '../../contexts'
+import { hosts, serversStore } from '../../contexts'
 import { isMissingIdentityFile, sshAddOutcome, sshAddRequest } from './lib/add-over-ssh'
 import { messageFor } from './lib/setup-rpc'
 
@@ -22,7 +21,6 @@ export type AddOverSshPhase = 'form' | 'running' | 'done'
 class AddOverSshStore {
   sshTarget = $state('')
   identityFile = $state('')
-  linkToAccount = $state(false)
   password = $state('')
   phase = $state<AddOverSshPhase>('form')
   /** The steps of the add in flight, as the host reports them. */
@@ -52,11 +50,6 @@ class AddOverSshStore {
   get sshHostName(): string {
     const hostId = this.sshHostId
     return (hostId && serversStore.hostFor(hostId)?.label) || 'the connected host'
-  }
-
-  /** An account can issue the link ticket. */
-  get canLink(): boolean {
-    return uplinkStore.canLink
   }
 
   /** Why a password cannot go to the host that runs SSH; empty when it can. */
@@ -104,7 +97,6 @@ class AddOverSshStore {
     this.sshTarget = ''
     this.identityFile = ''
     this.password = ''
-    this.linkToAccount = this.canLink
     this.phase = 'form'
     this.progress = []
     this.error = ''
@@ -112,10 +104,6 @@ class AddOverSshStore {
     this.isPasswordRequested = false
     this.identityFileError = ''
     this.keyPermissions = null
-  }
-
-  setLinkToAccount(next: boolean): void {
-    this.linkToAccount = next && this.canLink
   }
 
   /** `fixIdentityFilePermissions`: the person chose Fix permissions for the key of this add. */
@@ -129,7 +117,6 @@ class AddOverSshStore {
     }
     const attempt = ++this.attempt
     const requestId = crypto.randomUUID()
-    const linkToAccount = this.linkToAccount
     const password = this.password
     this.password = ''
     this.phase = 'running'
@@ -142,14 +129,8 @@ class AddOverSshStore {
       if (event.requestId === requestId && attempt === this.attempt) this.progress.push(event)
     })
     try {
-      let link = null
-      if (linkToAccount) {
-        link = (await uplinkAccountSource()?.issueEnrollmentTicket()) ?? null
-        if (!link) throw new Error('Solus Cloud did not give a link ticket. Sign in and try again.')
-      }
       const request = sshAddRequest(
-        { sshTarget: this.sshTarget, identityFile: this.identityFile, linkToAccount, fixIdentityFilePermissions, password, deviceLabel: defaultDeviceLabel(), requestId },
-        link,
+        { sshTarget: this.sshTarget, identityFile: this.identityFile, fixIdentityFilePermissions, password, deviceLabel: defaultDeviceLabel(), requestId },
       )
       const result = await serverConnections.apiFor(hostId).hostsAddOverSsh(request)
       if (attempt !== this.attempt) return
@@ -173,9 +154,6 @@ class AddOverSshStore {
         // Narrowed by the outcome: only a forwarded answer is saved here.
         if (result.status === 'forwarded') await serversStore.savePairedServer(serverFromSshAdd(result, null))
         break
-      case 'linked':
-        void serversStore.refreshDirectory()
-        break
       case 'ask-password':
         this.isPasswordRequested = true
         break
@@ -185,7 +163,7 @@ class AddOverSshStore {
         this.phase = 'form'
         return
     }
-    if (outcome.kind === 'save-forwarded' || outcome.kind === 'forwarded-elsewhere' || outcome.kind === 'linked') {
+    if (outcome.kind === 'save-forwarded' || outcome.kind === 'forwarded-elsewhere') {
       this.resultMessage = outcome.message
       this.phase = 'done'
       return

@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import type { HostEventMap } from '@solus/contracts/host-events'
-import { wslHostLabel, type SshAddLink, type SshAddProgress, type SshAddResult, type SshAddStep, type WslDistroList } from '@solus/contracts/remote-machines'
+import { wslHostLabel, type SshAddProgress, type SshAddResult, type SshAddStep, type WslDistroList } from '@solus/contracts/remote-machines'
 import { createLogger } from '../../logger'
 import type { SshClient } from '../../platform/ssh'
 import type { ForwardedHosts } from '../../remote-machines/forwarded-hosts'
@@ -26,7 +26,6 @@ export interface RemoteMachinesDeps {
   broadcast<K extends 'host.sshProgress'>(topic: K, payload: HostEventMap[K]): void
 }
 
-const linkSchema = z.object({ ticket: z.string().min(1), directoryUrl: z.url() })
 const discoveredSchema = z.object({
   host: z.string().min(1),
   port: z.number().int().positive(),
@@ -46,7 +45,6 @@ const addSchema = z.object({
   fixIdentityFilePermissions: z.boolean().optional(),
   discovered: discoveredSchema.optional(),
   authSecret: z.string().max(1024).optional(),
-  link: linkSchema.optional(),
   deviceLabel: z.string().max(64).optional(),
   requestId: z.string().min(1).max(128),
 })
@@ -81,14 +79,13 @@ export function registerRemoteMachinesHandlers(server: SolusServer, deps: Remote
       if (key.status === 'too-open') return { status: 'key-permissions', identityFile: request.identityFile, message: key.message }
       target.identityFile = request.identityFile
     }
-    if (!request.link && await deps.ssh.resolvesToThisMachine(target)) throw new Error('That SSH target is this computer.')
+    if (await deps.ssh.resolvesToThisMachine(target)) throw new Error('That SSH target is this computer.')
     const outcome = await deps.provisioner.add(
-      { target, authSecret: request.authSecret, link: request.link, deviceLabel: request.deviceLabel ?? 'Solus' },
+      { target, authSecret: request.authSecret, deviceLabel: request.deviceLabel ?? 'Solus' },
       progressOf(request.requestId),
     )
     if (outcome.status === 'needs-auth') return { status: 'needs-auth', sshTarget: formatSshTarget(target), message: outcome.message }
     const { host } = outcome
-    if (request.link) return { status: 'linked', installationId: host.installationId, label: host.label, os: host.os }
     if (!host.session) throw new Error(`Solus could not make a session on ${host.label}.`)
     // A server found on the network is dialed there directly; only a machine SSH alone reaches needs a forward.
     if (request.discovered) return { status: 'session', installationId: host.installationId, label: host.label, os: host.os, ...host.session }
@@ -160,15 +157,5 @@ export function registerRemoteMachinesHandlers(server: SolusServer, deps: Remote
       })
     }
     return { removed: deps.forwardedHosts.remove(installationId) }
-  })
-
-  server.register('hostsLinkForwarded', async ([input]) => {
-    const { installationId, link } = z.object({ installationId: z.string().min(1), link: linkSchema }).parse(input)
-    const record = deps.forwardedHosts.record(installationId)
-    if (!record) throw new Error('This host does not forward to that machine.')
-    const outcome = await deps.provisioner.add({ target: record.target, authSecret: record.authSecret, link: link satisfies SshAddLink, deviceLabel: 'Solus' }, () => {})
-    if (outcome.status === 'needs-auth') throw new Error(outcome.message)
-    deps.forwardedHosts.markLinked(installationId)
-    return { linked: true as const }
   })
 }

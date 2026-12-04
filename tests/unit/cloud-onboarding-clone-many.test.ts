@@ -49,7 +49,6 @@ test('clone and start clones every chosen repository and opens the chat in the f
       './lib/get-started': deps,
       '../../contexts/workspace/repository-checkout': deps,
       '@solus/contracts/chat': SvelteRunes.file('packages/contracts/src/chat.ts'),
-      '@solus/client-core/link-code-state': SvelteRunes.file('packages/client-core/src/link-code-state.ts'),
       'svelte/reactivity': SvelteRunes.file('node_modules/svelte/src/reactivity/index-client.js'),
     })
     const { cloudOnboardingStore: cloud } = await import(path) as typeof import('@solus/workspace-ui/components/onboarding/cloud-onboarding.store.svelte')

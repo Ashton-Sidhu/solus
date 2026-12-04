@@ -1,8 +1,7 @@
 import { z } from 'zod'
 import { hostIdentityKeySchema } from '@solus/contracts/host-identity'
-import { INSTALL_SCRIPT_URLS, type SshAddLink, type SshAddStep } from '@solus/contracts/remote-machines'
+import { INSTALL_SCRIPT_URLS, type SshAddStep } from '@solus/contracts/remote-machines'
 import type { HostOperatingSystem } from '@solus/contracts/types'
-import { formatLinkCode } from '@solus/contracts/uplink'
 import type { DeviceCommandResult } from '../devices/device-process'
 import { createLogger } from '../logger'
 import { isMissingPosixShell, isSshAuthFailure, powerShellCommand, powerShellLiteral, quoteRemoteArg, supportsSshControlMaster, type SshRunOptions, type SshTarget } from '../platform/ssh'
@@ -14,8 +13,8 @@ const log = createLogger('main', 'ssh-provisioner')
 /**
  * Adds a machine that this host reaches with SSH (docs/plans/host-routes.md D6).
  * It checks the machine, installs Solus there with the published installer when it
- * is not there, starts it as a service with `solus setup`, and then either links it
- * to the account (`--link CODE`) or makes a session for this host's forward. A server
+ * is not there, starts it as a service with `solus setup`, and makes a session for
+ * this host's forward. A server
  * that already runs there is used as it is, and Solus does not take it over.
  *
  * The installer and `solus setup` own the install and the service on every system:
@@ -54,7 +53,6 @@ export function installPlaceFromEnv(value: string | undefined): RemoteInstallPla
 export interface ProvisionRequest {
   target: SshTarget
   authSecret?: string
-  link?: SshAddLink
   deviceLabel: string
   /** What the person calls the machine; its own host name when omitted. A WSL distro reports the computer's name. */
   label?: string
@@ -70,7 +68,7 @@ export interface ProvisionedHost {
   remotePort: number
   /** Solus installed or started the service, so removing the host stops it. */
   startedBySolus: boolean
-  /** Present when the add made a session for this host's forward (no account). */
+  /** The client session for the host's forward. */
   session?: { sessionToken: string; identityKey: string }
 }
 
@@ -111,12 +109,11 @@ export class SshProvisioner {
       progress('connect', `Connecting to ${name}`)
       let machine = await this.check(request)
       progress('check', machine.cli ? `Solus is installed on ${machine.name}` : `Solus is not installed on ${machine.name}`)
-      const code = request.link ? formatLinkCode(request.link.ticket, request.link.directoryUrl) : null
       let startedBySolus = false
       if (!machine.cli) {
         const message = `Installing Solus on ${machine.name}`
         progress('install', message)
-        // Only the installer's progress lines leave this host; its other output, which can hold the link code, does not.
+        // Only the installer's progress lines leave this host.
         let lastPercent = -1
         const onOutput = (line: string) => {
           const percent = installPercent(line)
@@ -124,15 +121,12 @@ export class SshProvisioner {
           lastPercent = percent
           progress('install', message, percent)
         }
-        await this.runStep(request, machine, 'install', code ? ['--link', code] : ['--setup'], INSTALL_TIMEOUT_MS, onOutput)
+        await this.runStep(request, machine, 'install', ['--setup'], INSTALL_TIMEOUT_MS, onOutput)
         startedBySolus = true
       } else if (machine.port === null) {
         progress('start', `Starting Solus on ${machine.name}`)
-        await this.runStep(request, machine, 'setup', code ? ['--link', code] : [], STEP_TIMEOUT_MS)
+        await this.runStep(request, machine, 'setup', [], STEP_TIMEOUT_MS)
         startedBySolus = true
-      } else if (code) {
-        progress('link', `Linking ${machine.name} to your account`)
-        await this.runStep(request, machine, 'connect', ['--code', code], STEP_TIMEOUT_MS)
       }
       if (startedBySolus) machine = await this.check(request)
       if (!machine.cli || machine.port === null) throw new Error(`Solus did not start on ${machine.name}. Run \`solus status\` there.`)
@@ -144,13 +138,11 @@ export class SshProvisioner {
         remotePort: machine.port,
         startedBySolus,
       }
-      if (!request.link) {
-        progress('identity', `Reading the identity of ${machine.name}`)
-        const { installationId, ...session } = await this.createSession(request, machine)
-        host.session = session
-        host.installationId = installationId
-      }
-      log.info('ssh_host_provisioned', { os: host.os, startedBySolus, linked: !!request.link })
+      progress('identity', `Reading the identity of ${machine.name}`)
+      const { installationId, ...session } = await this.createSession(request, machine)
+      host.session = session
+      host.installationId = installationId
+      log.info('ssh_host_provisioned', { os: host.os, startedBySolus })
       return { status: 'ready', host }
     } catch (error) {
       if (error instanceof AuthNeeded) return { status: 'needs-auth', message: error.message }
@@ -223,13 +215,12 @@ export class SshProvisioner {
   }
 }
 
-type RemoteStep = 'check' | 'install' | 'setup' | 'connect' | 'session' | 'service-uninstall'
+type RemoteStep = 'check' | 'install' | 'setup' | 'session' | 'service-uninstall'
 
 const STEP_VERBS = {
   check: 'read the machine',
   install: 'install Solus',
   setup: 'start Solus',
-  connect: 'link Solus to your account',
   session: 'make a session',
   'service-uninstall': 'remove the Solus service',
 } satisfies Record<RemoteStep, string>
@@ -347,7 +338,6 @@ function unixScript(step: RemoteStep, place: RemoteInstallPlace): string {
       'else echo "Install curl or wget on this machine." >&2; exit 1; fi',
     ].join('\n')
     case 'setup': return 'set -eu\ncli="$1"; shift\nexec "$cli" setup "$@"'
-    case 'connect': return 'set -eu\ncli="$1"; shift\nexec "$cli" connect --no-open "$@"'
     case 'session': return 'set -eu\nexec "$1" auth session create --json --device-label "$2"'
     case 'service-uninstall': return 'set -eu\nexec "$1" service uninstall'
   }
@@ -381,11 +371,10 @@ function windowsScript(step: RemoteStep, place: RemoteInstallPlace, args: string
         '"installation=$installation"',
       ].join('\n')
       case 'install': {
-        const flags = rest[0] === '--link' ? `-Link ${powerShellLiteral(rest[1] ?? '')}` : '-Setup'
+        const flags = '-Setup'
         return `$ProgressPreference = 'SilentlyContinue'\n$env:SOLUS_INSTALL_PROGRESS = '1'\n& ([scriptblock]::Create((Invoke-RestMethod ${powerShellLiteral(INSTALL_SCRIPT_URLS.windows)}))) ${flags}\nexit $LASTEXITCODE`
       }
       case 'setup': return call('setup')
-      case 'connect': return call('connect --no-open')
       case 'session': return call('auth session create --json --device-label')
       case 'service-uninstall': return call('service uninstall')
     }

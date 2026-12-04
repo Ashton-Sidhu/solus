@@ -11,8 +11,6 @@ import {
   sshBridgePhase,
 } from '@solus/workspace-ui/components/servers/lib/add-over-ssh'
 
-const LINK = { ticket: 'ticket-1', directoryUrl: 'https://app.solus.sh' }
-
 function forwardedHost(overrides: Partial<ForwardedHost> = {}): ForwardedHost {
   return {
     installationId: 'install-box',
@@ -22,7 +20,6 @@ function forwardedHost(overrides: Partial<ForwardedHost> = {}): ForwardedHost {
     identityKey: 'key-box',
     state: 'open',
     startedBySolus: true,
-    isLinked: false,
     ...overrides,
   }
 }
@@ -30,30 +27,24 @@ function forwardedHost(overrides: Partial<ForwardedHost> = {}): ForwardedHost {
 const form = { sshTarget: '  me@box  ', identityFile: '', deviceLabel: 'Mac', requestId: 'req-1' }
 
 describe('the SSH add request', () => {
-  test('a password goes to the host with or without a link, because a forward can sign in with it', () => {
-    const withoutLink = sshAddRequest({ ...form, linkToAccount: false, password: 'hunter2' }, null)
+  test('a password goes to the host, because a forward can sign in with it', () => {
+    const withoutLink = sshAddRequest({ ...form, password: 'hunter2' })
     expect(withoutLink).toEqual({ sshTarget: 'me@box', deviceLabel: 'Mac', requestId: 'req-1', authSecret: 'hunter2' })
 
-    const withLink = sshAddRequest({ ...form, linkToAccount: true, password: 'hunter2' }, LINK)
-    expect(withLink).toEqual({ sshTarget: 'me@box', deviceLabel: 'Mac', requestId: 'req-1', link: LINK, authSecret: 'hunter2' })
   })
 
-  test('an identity file goes with or without a link, because a forward signs in with that key too', () => {
-    expect(sshAddRequest({ ...form, identityFile: ' ~/.ssh/aws.pem ', linkToAccount: false, password: '' }, null).identityFile).toBe('~/.ssh/aws.pem')
-    expect(sshAddRequest({ ...form, identityFile: '~/.ssh/aws.pem', linkToAccount: true, password: '' }, LINK).identityFile).toBe('~/.ssh/aws.pem')
-    expect(sshAddRequest({ ...form, identityFile: '  ', linkToAccount: false, password: '' }, null)).not.toHaveProperty('identityFile')
+  test('an identity file goes, because a forward signs in with that key too', () => {
+    expect(sshAddRequest({ ...form, identityFile: ' ~/.ssh/aws.pem ', password: '' }).identityFile).toBe('~/.ssh/aws.pem')
+    expect(sshAddRequest({ ...form, identityFile: '  ', password: '' })).not.toHaveProperty('identityFile')
   })
 
   // WHY: Fix permissions is the same add with one flag; the host changes a key only when the person asked, and only a key that the add names.
   test('Fix permissions goes only with a key that the add names', () => {
-    expect(sshAddRequest({ ...form, identityFile: '~/.ssh/aws.pem', linkToAccount: false, fixIdentityFilePermissions: true, password: '' }, null).fixIdentityFilePermissions).toBe(true)
-    expect(sshAddRequest({ ...form, identityFile: '~/.ssh/aws.pem', linkToAccount: false, password: '' }, null)).not.toHaveProperty('fixIdentityFilePermissions')
-    expect(sshAddRequest({ ...form, identityFile: '', linkToAccount: false, fixIdentityFilePermissions: true, password: '' }, null)).not.toHaveProperty('fixIdentityFilePermissions')
+    expect(sshAddRequest({ ...form, identityFile: '~/.ssh/aws.pem', fixIdentityFilePermissions: true, password: '' }).fixIdentityFilePermissions).toBe(true)
+    expect(sshAddRequest({ ...form, identityFile: '~/.ssh/aws.pem', password: '' })).not.toHaveProperty('fixIdentityFilePermissions')
+    expect(sshAddRequest({ ...form, identityFile: '', fixIdentityFilePermissions: true, password: '' })).not.toHaveProperty('fixIdentityFilePermissions')
   })
 
-  test('a link choice without a ticket sends no link, so the host never links with nothing', () => {
-    expect(sshAddRequest({ ...form, linkToAccount: true, password: 'x' }, null).link).toBeUndefined()
-  })
 })
 
 describe('the outcome of an SSH add', () => {
@@ -71,7 +62,7 @@ describe('the outcome of an SSH add', () => {
     expect(outcome.message).toContain('reachable only from Linux server')
   })
 
-  test('a refused key asks for a password, with or without a link', () => {
+  test('a refused key asks for a password,', () => {
     const refused: SshAddResult = { status: 'needs-auth', sshTarget: 'me@box', message: 'Permission denied.' }
     const outcome = sshAddOutcome(refused, desktop)
     expect(outcome.kind).toBe('ask-password')
@@ -85,7 +76,6 @@ describe('the outcome of an SSH add', () => {
 
   test('a discovered server with a readable key says so plainly, because its flow offers no fix', () => {
     expect(discoveredAddFailure({ status: 'key-permissions', identityFile: '~/k.pem', message: 'Other users can read ~/k.pem.' }, 'nas')).toBe('Other users can read ~/k.pem.')
-    expect(discoveredAddFailure({ status: 'linked', installationId: 'i', label: 'nas' }, 'nas')).toContain('Pair it with a code instead')
   })
 
   test('only a missing key file belongs to the identity file field', () => {
@@ -94,19 +84,9 @@ describe('the outcome of an SSH add', () => {
     expect(isMissingIdentityFile('Permission denied (publickey).')).toBe(false)
   })
 
-  test('a linked host is done through the account directory', () => {
-    expect(sshAddOutcome({ status: 'linked', installationId: 'i', label: 'box' }, web).kind).toBe('linked')
-  })
 })
 
 describe('a forwarded row', () => {
-  test('a failed forward of a linked host is muted, not an error: the tunnel still reaches it (D9)', () => {
-    expect(forwardedRowStatus(forwardedHost({ state: 'failed', error: 'Connection refused', isLinked: true }))).toEqual({
-      text: 'SSH route paused — using your account\'s tunnel',
-      tone: 'muted',
-    })
-  })
-
   test('a failed forward of a host with no link is an error that shows the SSH error', () => {
     expect(forwardedRowStatus(forwardedHost({ state: 'failed', error: 'Connection refused' }))).toEqual({ text: 'Connection refused', tone: 'error' })
   })
@@ -117,9 +97,8 @@ describe('a forwarded row', () => {
   })
 
   test('only a client away from the holding machine is told where the host is reachable from (D7)', () => {
-    expect(forwardedReachNote(forwardedHost(), true, 'Studio Mac')).toBeNull()
-    expect(forwardedReachNote(forwardedHost(), false, 'Studio Mac')).toBe('Reachable only from Studio Mac')
-    expect(forwardedReachNote(forwardedHost({ isLinked: true }), false, 'Studio Mac')).toBeNull()
+    expect(forwardedReachNote(true, 'Studio Mac')).toBeNull()
+    expect(forwardedReachNote(false, 'Studio Mac')).toBe('Reachable only from Studio Mac')
   })
 })
 
@@ -135,18 +114,13 @@ describe('the pairing bridge on the SSH tab', () => {
 
 describe('a forward that waits for its password', () => {
   test('asks without an error until SSH refuses a password', () => {
-    expect(forwardedRowStatus({ state: 'needs-auth', isLinked: false })).toEqual({ text: 'Password needed to reconnect', tone: 'pending' })
-    expect(forwardedRowStatus({ state: 'needs-auth', isLinked: false, error: 'box refused that password or passphrase.' })).toEqual({ text: 'box refused that password or passphrase.', tone: 'error' })
+    expect(forwardedRowStatus({ state: 'needs-auth' })).toEqual({ text: 'Password needed to reconnect', tone: 'pending' })
+    expect(forwardedRowStatus({ state: 'needs-auth', error: 'box refused that password or passphrase.' })).toEqual({ text: 'box refused that password or passphrase.', tone: 'error' })
   })
 
-  test('a linked host still has its tunnel, so it is not an alarm (D9)', () => {
-    expect(forwardedRowStatus({ state: 'needs-auth', isLinked: true }).tone).toBe('muted')
-  })
-
-  test('interrupts the person once, and never for a linked host', () => {
+  test('interrupts the person once', () => {
     const waiting = forwardedHost({ installationId: 'a', state: 'needs-auth' })
-    const linked = forwardedHost({ installationId: 'b', state: 'needs-auth', isLinked: true })
-    expect(forwardsNewlyWaiting([waiting, linked], new Set()).map((host) => host.installationId)).toEqual(['a'])
+    expect(forwardsNewlyWaiting([waiting], new Set()).map((host) => host.installationId)).toEqual(['a'])
     expect(forwardsNewlyWaiting([waiting], new Set(['a']))).toEqual([])
   })
 })

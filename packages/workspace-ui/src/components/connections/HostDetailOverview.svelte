@@ -4,7 +4,7 @@
    *  machine, its readiness, and the one way to remove it that fits its kind.
    *  Each readiness row is a way into the tab that can change it. */
   import { Check as CheckIcon, Copy as CopyIcon, FolderGit2 as WorktreeIcon, GitBranch as GitBranchIcon } from "@lucide/svelte";
-  import { getSessionSidebarStore, getWorkspaceContext, managedHostsStore, serversStore, uplinkStore, type ServerItem } from "../../contexts";
+  import { getSessionSidebarStore, getWorkspaceContext, managedHostsStore, serversStore, type ServerItem } from "../../contexts";
   import { hosts } from "../../contexts/hosts/hosts.svelte";
   import { liveActivityClock } from "../../lib/shared-clock";
   import PresenceStack from "../presence/PresenceStack.svelte";
@@ -62,7 +62,6 @@
   }
 
   const github = $derived(setup.readiness?.github);
-  const uplink = $derived(uplinkStore.statusFor(host.id));
   const reachability = $derived(
     [
       serversStore.readinessLabelFor(host.id),
@@ -240,22 +239,6 @@
 {/if}
 
 <SettingsSection label="Readiness">
-  {#if uplinkStore.controlFor(host.id) !== "none"}
-    <SettingsRow
-      label="Solus Cloud"
-      description={!uplink
-        ? "Checking the registration…"
-        : !uplink.registration.registered
-          ? "Not registered to your account"
-          : uplink.link.linked
-            ? `Registered · reachable at ${uplink.link.tunnel.hostname}`
-            : "Registered · on your local network"}
-    >
-      {#snippet control()}
-        {@render openTab("cloud", uplink?.registration.registered === true)}
-      {/snippet}
-    </SettingsRow>
-  {/if}
 
   <SettingsRow
     label="GitHub"

@@ -7,7 +7,7 @@ import { sshAddStatusCard } from '@solus/client-core/ssh-progress'
 import { unaddedDistros } from '@solus/client-core/wsl-distros'
 import { wslHostLabel, type ForwardedHost, type SshAddProgress, type WslDistro, type WslDistroList } from '@solus/contracts/remote-machines'
 import type { StatusCardState } from '@solus/contracts/types'
-import { hosts, serversStore, uplinkStore } from '../../contexts'
+import { hosts, serversStore } from '../../contexts'
 import { forwardedHostsStore } from '../connections/forwarded-hosts.store.svelte'
 import { wslAddOutcome } from './lib/add-wsl-distro'
 import { messageFor } from './lib/setup-rpc'
@@ -35,9 +35,6 @@ class AddWslDistroStore {
   progress = $state<SshAddProgress[]>([])
   error = $state('')
   resultMessage = $state('')
-  /** The host the add made, until it is linked. */
-  added = $state<ForwardedHost | null>(null)
-  isLinked = $state(false)
   /** Bumped per add, so an answer to a superseded add is dropped. */
   private attempt = 0
   private readonly watchers = new Map<string, number>()
@@ -104,8 +101,6 @@ class AddWslDistroStore {
     this.progress = []
     this.error = ''
     this.resultMessage = ''
-    this.added = null
-    this.isLinked = false
     serversStore.openAddServer('', 'wsl')
     const stopProgress = serverConnections.eventsFor(hostId).subscribe('host.sshProgress', (event) => {
       if (event.requestId === requestId && attempt === this.attempt) this.progress.push(event)
@@ -120,7 +115,6 @@ class AddWslDistroStore {
         return
       }
       if (outcome.kind === 'save-forwarded') await serversStore.savePairedServer(serverFromSshAdd(result, null))
-      this.added = result.host
       this.resultMessage = outcome.message
       this.phase = 'done'
       // The distro is a host now: its row leaves the nearby list.
@@ -136,28 +130,6 @@ class AddWslDistroStore {
 
   retry(): void {
     if (this.hostId && this.phase === 'failed') void this.add(this.hostId, this.distro)
-  }
-
-  /** The added distro can be linked to the account, so every signed-in device reaches it. */
-  get canLink(): boolean {
-    return uplinkStore.canLink && !!this.added && !this.isLinked
-  }
-
-  get isLinking(): boolean {
-    return !!this.added && forwardedHostsStore.busyInstallationId === this.added.installationId
-  }
-
-  /** Links the added distro. Its forward stays as a route, and it keeps the distro running (D9). */
-  async link(): Promise<void> {
-    const { hostId, added } = this
-    if (!hostId || !added || !this.canLink) return
-    this.error = ''
-    if (await forwardedHostsStore.link(hostId, added.installationId)) {
-      this.isLinked = true
-      this.resultMessage = `${added.label} is linked to your Solus account. Every device you sign in on can use it.`
-    } else {
-      this.error = forwardedHostsStore.errorByInstallation.get(added.installationId) ?? 'The distro is not linked.'
-    }
   }
 
   private async loadDistros(hostId: string): Promise<void> {

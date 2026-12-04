@@ -1,17 +1,13 @@
 import { cloudAccount, startupAccountRead } from '@solus/client-core/cloud-account'
 import { serverConnections } from '@solus/client-core/server-connections'
-import { uplinkAccountSource } from '@solus/client-core/uplink-account'
-import { readLinkCodeState } from '@solus/client-core/link-code-state'
 import type { ProviderRepository } from '@solus/contracts/providers'
 import { NEW_CHAT_DIRECTORY } from '@solus/contracts/chat'
 import { SvelteSet } from 'svelte/reactivity'
 import type {
   AccountOrganization,
   AccountResponse,
-  EnrollmentTicketStateResponse,
   ManagedHostCatalog,
   ManagedHostSpecRequest,
-  UplinkEnrollmentTicket,
 } from '@solus/contracts/uplink'
 import { serversStore, workspaceProjectsStore } from '../../contexts'
 import {
@@ -28,8 +24,6 @@ import { hasSignedInAgentOn, type GetStartedFacts } from './lib/get-started'
 import { hostSetupStore } from '../servers/host-setup.store.svelte'
 import { ensureRepositoryCheckout, type CheckoutStep } from '../../contexts/workspace/repository-checkout'
 
-/** How often the directory is read while a link code waits for its machine. */
-const LINK_POLL_MS = 3_000
 
 /**
  * What cloud onboarding keeps while it runs (docs/plans/cloud-onboarding.md §3):
@@ -52,14 +46,6 @@ class CloudOnboardingStore {
   /** The cloud host this flow made, so its start steps begin with "Create the machine". */
   createdServerId = $state<string | null>(null)
 
-  linkCode = $state<UplinkEnrollmentTicket | null>(null)
-  /** Where the link code is on Solus Cloud: a desktop app opened it, or a host used it. */
-  linkCodeState = $state<EnrollmentTicketStateResponse['state'] | null>(null)
-  /** The machine whose desktop app opened the code. */
-  linkOpenedOn = $state<string | null>(null)
-  linkError = $state<string | null>(null)
-  isRequestingLinkCode = $state(false)
-  private linkPoll: ReturnType<typeof setInterval> | null = null
 
   repositories = $state<ProviderRepository[] | null>(null)
   repositoriesError = $state<string | null>(null)
@@ -282,94 +268,6 @@ class CloudOnboardingStore {
     }
   }
 
-  async requestLinkCode(): Promise<void> {
-    const source = uplinkAccountSource()
-    if (!source || this.isRequestingLinkCode) return
-    this.linkError = null
-    this.linkCodeState = null
-    this.linkOpenedOn = null
-    this.isRequestingLinkCode = true
-    const ticket = await source.issueEnrollmentTicket().finally(() => (this.isRequestingLinkCode = false))
-    if (!ticket) {
-      this.linkError = 'Solus Cloud did not give a link code. Try again.'
-      return
-    }
-    this.linkCode = ticket
-    this.watchForLinkedMachine()
-  }
-
-  /**
-   * Reads the code's state and the directory until a new machine of this account appears,
-   * then chooses it. When the code expires first, the wait ends in a failure with its
-   * reason (decision 11): the step never waits on a code that is gone.
-   */
-  private watchForLinkedMachine(): void {
-    this.stopWatching()
-    const known = new Set(this.choices.ownMachines.map((server) => server.id))
-    this.linkPoll = setInterval(() => {
-      const code = this.linkCode
-      if (!code) {
-        this.stopWatching()
-        return
-      }
-      if (Date.now() > code.expiresAt) {
-        this.expireLinkCode()
-        return
-      }
-      void readLinkCodeState(code).then(async (answer) => {
-        if (!answer || this.linkCode !== code) return
-        if (answer.state === 'expired') return this.expireLinkCode()
-        this.linkCodeState = answer.state
-        this.linkOpenedOn = answer.machineName ?? this.linkOpenedOn
-        if (answer.state === 'used') {
-          await serversStore.refreshDirectory()
-          if (this.linkCode !== code) return
-          const linked = this.choices.ownMachines.find((server) => !known.has(server.id))
-            ?? (answer.machineName ? this.choices.ownMachines.find((server) => server.label === answer.machineName) : undefined)
-          this.finishLinkedMachine(linked ?? null, answer.machineName ?? null)
-        }
-      })
-      void serversStore.refreshDirectory().then(() => {
-        if (this.linkCode !== code) return
-        const linked = this.choices.ownMachines.find((server) => !known.has(server.id))
-        if (!linked) return
-        this.finishLinkedMachine(linked, linked.label)
-      })
-    }, LINK_POLL_MS)
-  }
-
-  private finishLinkedMachine(linked: ServerItem | null, fallbackName: string | null): void {
-    this.linkCode = null
-    this.linkCodeState = 'used'
-    this.linkOpenedOn = linked?.label ?? fallbackName ?? this.linkOpenedOn
-    this.stopWatching()
-    if (!linked) return
-    this.choose(linked.id)
-    if (linked.readiness !== 'ready') serverConnections.dialNow(linked.id)
-  }
-
-  stopWatching(): void {
-    if (this.linkPoll) clearInterval(this.linkPoll)
-    this.linkPoll = null
-  }
-
-  /** Leaves Add a computer before a code was used: stops polling and drops the unused code. */
-  cancelLinkCode(): void {
-    this.stopWatching()
-    this.linkCode = null
-    this.linkCodeState = null
-    this.linkOpenedOn = null
-    this.linkError = null
-  }
-
-  private expireLinkCode(): void {
-    this.stopWatching()
-    this.linkCode = null
-    this.linkCodeState = null
-    this.linkOpenedOn = null
-    this.linkError = 'The link code expired before the computer linked.'
-  }
-
   async loadRepositories(): Promise<void> {
     const serverId = this.workspaceServerId
     if (!serverId) return
@@ -475,7 +373,6 @@ class CloudOnboardingStore {
    *  device. A flow reopened from "Get started" only closes: the account
    *  already finished. */
   async complete(): Promise<void> {
-    this.stopWatching()
     this.reopenedAt = null
     if (this.account?.onboardingCompletedAt) return
     // Closed at once: a failed write shows the flow again on the next load,

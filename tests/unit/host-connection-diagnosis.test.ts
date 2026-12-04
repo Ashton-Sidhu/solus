@@ -61,7 +61,7 @@ describe('host connection diagnosis', () => {
     expect(resultsOf(withCheck(tunnelCheck({ kind: 'status', status: 530 })))).toEqual({ device: 'ok', cloud: 'ok', tunnel: 'failed', host: 'unknown' })
     expect(diagnosis.failedStage).toBe('tunnel')
     expect(diagnosis.headline).toBe("Raiders's tunnel is offline")
-    expect(diagnosis.steps.join(' ')).toContain('solus connect status')
+    expect(diagnosis.steps.join(' ')).toContain('Solus console')
     expect(diagnosis.steps.join(' ')).toContain('port 7844')
   })
 
@@ -77,7 +77,7 @@ describe('host connection diagnosis', () => {
     const diagnosis = diagnoseHostConnection(diagnostics)!
     expect(resultsOf(diagnostics)).toEqual({ device: 'ok', cloud: 'ok', tunnel: 'unknown', host: 'unknown' })
     expect(diagnosis.failedStage).toBeNull()
-    expect(diagnosis.steps.join(' ')).toContain('solus connect status')
+    expect(diagnosis.steps.join(' ')).toContain('Solus console')
   })
 
   test('with Solus Cloud silent too, the tunnel is unknown and the cloud is the first failure', () => {

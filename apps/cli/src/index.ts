@@ -7,8 +7,8 @@ import { existsSync, mkdirSync } from 'fs'
 import { dirname, join } from 'path'
 import { createAdminHeaders, readSigningKey } from './lib/admin-auth'
 import { parseMachineAddress, readCloudMachineRecord } from './lib/cloud-machine'
-import { connectHost, connectSelfTest, connectStatus, disconnectHost } from './lib/connect'
-import { describeCloudMachine, describeConnection, describeSelfTest, onboard, takeSetupLinkCode, type OnboardingDeps } from './lib/onboarding'
+import { onboard, takeSetupLinkCode, type OnboardingDeps } from './lib/onboarding'
+import { enrollCloudMachine } from './lib/cloud-machine-enrollment'
 import { followFile, readLastLines } from './lib/logs'
 import { setUpProvider } from './lib/provider-login'
 import { isInteractive, terminalPrompter } from './lib/prompts'
@@ -46,13 +46,6 @@ interface SetupOptions extends CommonOptions {
   address?: string
   /** The account plane to sign in to when no code names one; the default is Solus Cloud. */
   cloudUrl?: string
-}
-
-interface ConnectCommandOptions extends CommonOptions {
-  code?: string
-  address?: string
-  cloudUrl?: string
-  noOpen: boolean
 }
 
 interface LogsOptions extends CommonOptions {
@@ -109,9 +102,6 @@ async function main(argv: string[]): Promise<void> {
     case 'mcp':
       await runMcpCommand(rest, console.log)
       return
-    case 'connect':
-      await connect(rest)
-      return
     case 'auth':
       await auth(rest)
       return
@@ -149,7 +139,7 @@ ${DESKTOP_USAGE}`)
 
 Usage:
   solus setup [--data-dir PATH] [--link CODE] [--address URL] [--cloud-url URL]
-                     --link: a code from Solus; it decides whether this is your own machine or a cloud host of an organization.
+                     --link: an enrollment code for an organization cloud machine.
                             Or put the code in SOLUS_LINK_CODE, which keeps it out of the process arguments
                      --address: the HTTPS address of this machine; without it the server gets a Cloudflare tunnel
   solus start [--data-dir PATH] [--host HOST] [--port PORT] [--remote-access off|private|any]
@@ -170,10 +160,6 @@ Usage:
                      Prints the MCP addresses and the commands that connect Claude Code and Codex
   solus mcp code [--access read|write|full] [--data-dir PATH]
                      Prints a one-time pairing code that approves an outside app (default access: write)
-  solus connect [--data-dir PATH] [--code CODE] [--address URL] [--cloud-url URL] [--no-open]
-                     On a registered server, --address changes how the internet reaches it
-  solus connect status [--data-dir PATH] [--json]
-  solus connect unlink [--data-dir PATH]
   solus auth session create --json [--device-label LABEL] [--data-dir PATH]
   solus git-credential <get|store|erase> [--data-dir PATH] [--delegation DEVICE_ID | --member-home]
   solus update [--data-dir PATH]
@@ -183,19 +169,12 @@ Usage:
   solus --help`)
 }
 
-/**
- * One command from a fresh install to a ready server
- * (plans/034-one-cloud-machine-kind.md): start the service, then connect it — a link
- * code decides by itself what the server is, and `--address` says where the internet
- * reaches it; a terminal asks how the server will be used and offers provider
- * sign-in; without either, the pairing details are printed. Running it again resumes:
- * the service install is idempotent and a linked server is not linked twice.
- */
+/** Starts the service, then enrolls with an organization code or prints pairing details. */
 async function setup(opts: SetupOptions): Promise<void> {
   const paths = runtimePaths(opts.dataDir)
   await runSetup(paths, (line) => console.log(line))
   console.log('')
-  await withOnboarding(paths, (deps) => onboard({ dataDir: opts.dataDir, cloudUrl: opts.cloudUrl, link: opts.link, address: opts.address, mode: 'setup' }, deps))
+  await withOnboarding(paths, (deps) => onboard({ dataDir: opts.dataDir, cloudUrl: opts.cloudUrl, link: opts.link, address: opts.address }, deps))
 }
 
 async function withOnboarding(paths: RuntimePaths, run: (deps: OnboardingDeps) => Promise<void>): Promise<void> {
@@ -204,8 +183,7 @@ async function withOnboarding(paths: RuntimePaths, run: (deps: OnboardingDeps) =
     await run({
       prompter,
       log: (line) => console.log(line),
-      connect: connectHost,
-      status: connectStatus,
+      enroll: enrollCloudMachine,
       cloudMachine: readCloudMachineRecord,
       pairLines: () => pairLines(paths, { dataDir: paths.dataDir, tailscale: false, tailscaleServePort: 443 }),
       setUpProvider,
@@ -269,36 +247,6 @@ async function policy(args: string[]): Promise<void> {
 }
 
 /** The linking steps of `solus setup`, for a server that is already running. */
-async function connect(args: string[]): Promise<void> {
-  const subcommand = args[0]
-  if (subcommand === 'status') {
-    const opts = parseConnectStatusOptions(args.slice(1))
-    // A cloud host refuses the local socket; its records in the data directory say what it is.
-    const cloudMachine = readCloudMachineRecord(opts.dataDir)
-    if (cloudMachine) {
-      console.log(opts.json ? JSON.stringify({ kind: 'cloud', live: false, ...cloudMachine }) : describeCloudMachine(cloudMachine).join('\n'))
-      return
-    }
-    const status = await connectStatus(opts.dataDir)
-    const test = await connectSelfTest(opts.dataDir)
-    console.log(opts.json ? JSON.stringify({ ...status, ...test }) : [...describeConnection(status), '', ...describeSelfTest(test)].join('\n'))
-    return
-  }
-  if (subcommand === 'unlink') {
-    const dataDir = parseCommonOptions(args.slice(1)).dataDir
-    const uplink = await disconnectHost(dataDir)
-    console.log(uplink.link.linked
-      ? describeConnection(await connectStatus(dataDir)).join('\n')
-      : 'Solus: not linked. The internet no longer reaches this server; it stays registered to your account. Remove it on the Devices page to end that. To link it again, run `solus connect` for a tunnel, or `solus connect --address URL` for its own HTTPS address.')
-    return
-  }
-  if (subcommand && !subcommand.startsWith('-')) {
-    throw new Error('Unknown connect command. Expected: solus connect, status, or unlink')
-  }
-  const opts = parseConnectOptions(args)
-  await withOnboarding(runtimePaths(opts.dataDir), (deps) => onboard({ dataDir: opts.dataDir, cloudUrl: opts.cloudUrl, link: opts.code, address: opts.address, noOpen: opts.noOpen, mode: 'connect', isDesktopApp: isDesktopCli() }, deps))
-}
-
 async function start(opts: StartOptions): Promise<void> {
   const paths = runtimePaths(opts.dataDir)
   mkdirSync(paths.dataDir, { recursive: true })
@@ -380,7 +328,7 @@ async function pairLines(paths: RuntimePaths, opts: PairOptions): Promise<string
     'Pair a client with this server',
     ...formatPairBlock(pairUrl, body.code, Number(body.expiresAt), body.fingerprint),
     ...(isLoopbackHost(endpoint.host)
-      ? ['', 'This address works only on this computer. Run `solus connect` to reach the host from anywhere.']
+      ? ['', 'This address works only on this computer. Use a network address or Tailscale to connect from another device.']
       : []),
     '',
     renderQrAscii(pairUrl),
@@ -479,18 +427,6 @@ function parsePairOptions(args: string[]): PairOptions {
   return opts
 }
 
-function parseConnectOptions(args: string[]): ConnectCommandOptions {
-  const opts: ConnectCommandOptions = { dataDir: defaultDataDir(), noOpen: false }
-  parseFlags(args, {
-    '--data-dir': { value: (value) => { opts.dataDir = value } },
-    '--cloud-url': { value: (value) => { opts.cloudUrl = value } },
-    '--no-open': { set: () => { opts.noOpen = true } },
-    '--code': { value: (value) => { opts.code = value.trim() } },
-    '--address': { value: (value) => { opts.address = parseMachineAddress(value) } },
-  }, (arg) => new Error(`Unknown connect option: ${arg}`))
-  return opts
-}
-
 function parseSetupOptions(args: string[]): SetupOptions {
   const opts: SetupOptions = { dataDir: defaultDataDir() }
   parseFlags(args, {
@@ -500,15 +436,6 @@ function parseSetupOptions(args: string[]): SetupOptions {
     '--cloud-url': { value: (value) => { opts.cloudUrl = value } },
   }, (arg) => new Error(`Unknown setup option: ${arg}`))
   opts.link = takeSetupLinkCode(opts.link, process.env)
-  return opts
-}
-
-function parseConnectStatusOptions(args: string[]): CommonOptions & { json: boolean } {
-  const opts = { dataDir: defaultDataDir(), json: false }
-  parseFlags(args, {
-    '--data-dir': { value: (value) => { opts.dataDir = value } },
-    '--json': { set: () => { opts.json = true } },
-  }, (arg) => new Error(`Unknown connect status option: ${arg}`))
   return opts
 }
 

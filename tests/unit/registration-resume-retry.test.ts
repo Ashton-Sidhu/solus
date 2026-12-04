@@ -34,7 +34,7 @@ function fakeControlPlane() {
     }
     if (url.endsWith('/v1/hosts/enroll')) {
       const enrolled: EnrollHostResponse = {
-        registration: { hostId: HOST_ID, issuer: DIRECTORY, jwksUrl: `${DIRECTORY}/api/auth/jwks`, directoryUrl: DIRECTORY, generation: 1 },
+        registration: { hostId: HOST_ID, issuer: DIRECTORY, jwksUrl: `${DIRECTORY}/api/auth/jwks`, directoryUrl: DIRECTORY, generation: 1, organizationId: 'org_a' },
         oauthClient: { clientId: `host_${HOST_ID}` },
       }
       return Response.json(enrolled)
@@ -117,7 +117,7 @@ describe('the boot registration check is tried again', () => {
   /** A host registered and linked in an earlier run. */
   async function linkedBefore(fetchImpl: typeof fetch): Promise<void> {
     const before = hostOf(fetchImpl, manualSchedule().schedule)
-    await before.registrar.register({ ticket: 'set_ticket', directoryUrl: DIRECTORY })
+    await before.registrar.register({ ticket: 'org_ticket', directoryUrl: DIRECTORY })
     await before.link.link()
   }
 

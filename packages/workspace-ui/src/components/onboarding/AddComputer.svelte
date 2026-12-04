@@ -1,33 +1,22 @@
 <script lang="ts">
-  /**
-   * Add a computer (one-page-onboarding decision 11). The person chooses the
-   * desktop app, a short timeline, or a server, one command. In `link` mode
-   * (app.solus.sh) the link code links the computer to the account; in `pair`
-   * mode (no account) the computer is installed and then paired with a code.
-   */
-  import { ArrowLeft as BackIcon, Check as CheckIcon, Copy as CopyIcon, Download as DownloadIcon, ExternalLink as OpenIcon, Monitor as DesktopIcon, Server as ServerIcon } from "@lucide/svelte";
-  import { onMount } from "svelte";
+  import { ArrowLeft as BackIcon, Check as CheckIcon, Copy as CopyIcon, Download as DownloadIcon, Monitor as DesktopIcon, Server as ServerIcon } from "@lucide/svelte";
   import { localApi } from "@solus/client-core/local-api";
   import { desktopDownloadUrl } from "@solus/contracts/remote-machines";
-  import { linkCodeLinkOf } from "@solus/contracts/link-code-link";
-  import { formatLinkCode } from "@solus/contracts/uplink";
   import type { HostOperatingSystem } from "@solus/contracts/types";
   import { copyText } from "../../lib/toasts";
   import { Button } from "../ui/button";
   import { TimelineStep } from "../ui/timeline";
   import { operatingSystemName, thisDevice } from "../servers/lib/pairing-bridge";
-  import { cloudOnboardingStore as cloud } from "./cloud-onboarding.store.svelte";
-  import { desktopInstallTimeline, linkCodeDeadline, type AddComputerKind } from "./lib/add-computer";
-  import { defaultInstallShell, linkCommandFor, serverInstallCommand, type InstallShell } from "./lib/host-link-command";
+  import { desktopInstallTimeline, type AddComputerKind } from "./lib/add-computer";
+  import { defaultInstallShell, serverInstallCommand, type InstallShell } from "./lib/host-link-command";
   import { handleRadioGroupKeydown } from "./lib/radio-keys";
 
   interface Props {
-    mode: "link" | "pair";
     backLabel?: string;
     onback: () => void;
   }
 
-  let { mode, backLabel = "Your hosts", onback }: Props = $props();
+  let { backLabel = "Your hosts", onback }: Props = $props();
 
   const KINDS: AddComputerKind[] = ["desktop", "server"];
   const SYSTEMS: HostOperatingSystem[] = ["macos", "windows", "linux"];
@@ -40,15 +29,8 @@
   let isCopied = $state(false);
   let choices = $state<HTMLDivElement | null>(null);
 
-  const code = $derived(mode === "link" ? cloud.linkCode : null);
-  const linkCode = $derived(code ? formatLinkCode(code.ticket, code.directoryUrl) : null);
-  const command = $derived(mode === "pair" ? serverInstallCommand(shell) : code ? linkCommandFor(shell, code) : null);
-  const steps = $derived(desktopInstallTimeline({ hasDownloaded, codeState: mode === "link" ? cloud.linkCodeState : null, mode }));
-  const isOtherComputerOs = $derived(!!deviceOs && downloadOs !== deviceOs);
-
-  onMount(() => {
-    if (mode === "link" && !cloud.linkCode && cloud.linkCodeState !== "used") void cloud.requestLinkCode();
-  });
+  const command = $derived(serverInstallCommand(shell));
+  const steps = $derived(desktopInstallTimeline(hasDownloaded));
 
   async function copyCommand() {
     if (!command || !(await copyText(command))) return;
@@ -82,9 +64,9 @@
         <span class="text-[14px] leading-5 font-medium text-(--solus-text-primary)">{option === "desktop" ? "Desktop app" : "Server"}</span>
         <span class="text-[12px] leading-4.25 text-(--solus-text-tertiary)">
           {#if option === "desktop"}
-            For a computer you use. Download it, then {mode === "link" ? "link it in the app" : "pair it with a code"}.
+            For a computer you use. Download it, then pair it with a code.
           {:else}
-            For a machine with no screen. One command installs Solus{mode === "link" ? " and links it" : ""}.
+            For a machine with no screen. One command installs Solus.
           {/if}
         </span>
       </span>
@@ -112,29 +94,15 @@
         </TimelineStep>
       {:else if entry.step === "install"}
         <TimelineStep layout="compact" {entry} {isLast} copy={{ title: "Run the installer", detail: "Open the file you downloaded and follow it to the end." }} />
-      {:else if entry.step === "open" && mode === "pair"}
-        <TimelineStep layout="compact" {entry} isLast copy={{ title: "Pair it with this browser", detail: "When Solus runs there, it shows under “Found on your network”. Pair it there." }} />
       {:else if entry.step === "open"}
-        <TimelineStep layout="compact" {entry} {isLast} copy={{ title: "Open Solus", detail: entry.status === "done" ? (cloud.linkOpenedOn ? `Solus is open on ${cloud.linkOpenedOn}` : "Solus is open") : isOtherComputerOs ? `Open app.solus.sh on your ${operatingSystemName(downloadOs)} computer, or use the Server command to link it.` : "When the installer ends, open Solus here. It opens on its link page." }}>
-          {#snippet body()}
-            {#if entry.status !== "done" && linkCode && !isOtherComputerOs}
-              <div class="pt-1.5">
-                <Button href={linkCodeLinkOf(linkCode)} size="sm" class="h-8 gap-1.5 rounded-md px-3 text-[13px]">
-                  <OpenIcon size={14} /> Open Solus
-                </Button>
-              </div>
-            {/if}
-          {/snippet}
-        </TimelineStep>
-      {:else}
-        <TimelineStep layout="compact" {entry} {isLast} copy={{ title: entry.status === "done" ? "Linked" : "Link this computer", detail: entry.status === "done" ? "Your agents can run there now." : "Click Link this computer in Solus." }} />
+        <TimelineStep layout="compact" {entry} isLast copy={{ title: "Pair it with this browser", detail: "When Solus runs there, it shows under “Found on your network”. Pair it there." }} />
       {/if}
     {/each}
   </ol>
 {:else}
   <div class="flex flex-col gap-2 pt-4">
     <p class="m-0 text-[13px] leading-4.5 text-(--solus-text-secondary)">
-      Run this on the server. It installs Solus{mode === "link" ? " and links it to your account" : " and starts it"}.
+      Run this on the server. It installs Solus and starts it.
     </p>
     <div class="overflow-hidden rounded-lg bg-(--solus-terminal-bg) shadow-[shadow:0_0_0_0.03125rem_var(--solus-terminal-border)]">
       <div class="flex gap-4 border-b border-(--solus-terminal-border) px-3" role="tablist" aria-label="Operating system">
@@ -166,20 +134,7 @@
       </div>
     </div>
     <p class="m-0 text-[12px] leading-4 text-(--solus-text-tertiary)">
-      {#if mode === "pair"}
-        Then it shows under “Found on your network”. Pair it there.
-      {:else if cloud.linkCodeState === "used"}
-        Linked. It is in your hosts now.
-      {:else if code}
-        The server shows in your hosts when it links. The code works until {linkCodeDeadline(code.expiresAt)}.
-      {/if}
+      Then it shows under “Found on your network”. Pair it there.
     </p>
-  </div>
-{/if}
-
-{#if mode === "link" && cloud.linkError}
-  <div class="flex flex-wrap items-center gap-3 pt-3">
-    <p class="m-0 text-[13px] leading-4.5 text-(--solus-status-error)" role="alert">{cloud.linkError}</p>
-    <Button variant="outline" size="sm" class="h-7.5 rounded-md px-3 text-[13px]" onclick={() => void cloud.requestLinkCode()}>Get a new code</Button>
   </div>
 {/if}

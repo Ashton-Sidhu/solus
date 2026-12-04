@@ -24,7 +24,6 @@ import { organizationInsightsFilterSchema, organizationInsightsPageRequestSchema
 import {
   createManagedHost,
   deleteManagedHost,
-  issueEnrollmentTicket,
   listDirectory,
   loadOrganizationDirectory,
   readAccount,
@@ -57,7 +56,6 @@ export const ACCOUNT_CHANNELS = {
   uplinkReadAccount: 'solus:uplink-read-account',
   uplinkRemoveHost: 'solus:uplink-remove-host',
   uplinkRenameHost: 'solus:uplink-rename-host',
-  uplinkTicket: 'solus:uplink-enrollment-ticket',
   uplinkOrganizationDirectory: 'solus:uplink-organization-directory',
   accountSettingsGet: 'solus:account-settings-get',
   accountSettingsPatch: 'solus:account-settings-patch',
@@ -178,7 +176,6 @@ export function registerAccountIpc(broadcast: (channel: string, payload: Account
     const body = renameHostRequestSchema.safeParse({ label: rawLabel })
     return hostId.success && body.success ? renameHost(session, hostId.data, body.data.label) : false
   })
-  ipcMain.handle(ACCOUNT_CHANNELS.uplinkTicket, () => issueEnrollmentTicket(session))
   ipcMain.handle(ACCOUNT_CHANNELS.uplinkOrganizationDirectory, (_event, rawOrganizationId) => {
     const organizationId = organizationIdSchema.safeParse(rawOrganizationId)
     return organizationId.success ? loadOrganizationDirectory(session, organizationId.data) : null

@@ -158,7 +158,6 @@ const nativeApi: NativeSolusAPI = {
     ipcRenderer.invoke('solus:organization-insights-turns', organizationId, request),
   organizationInsightsTrace: (organizationId: string, request: OrganizationInsightsTraceRequest) =>
     ipcRenderer.invoke('solus:organization-insights-trace', organizationId, request),
-  uplinkIssueEnrollmentTicket: () => ipcRenderer.invoke('solus:uplink-enrollment-ticket'),
   uplinkOrganizationDirectory: (organizationId: string) => ipcRenderer.invoke('solus:uplink-organization-directory', organizationId),
   updateStatus: () => ipcRenderer.invoke('solus:update-status'),
   checkForUpdate: () => ipcRenderer.invoke('solus:update-check'),
@@ -173,7 +172,6 @@ const nativeApi: NativeSolusAPI = {
   onAppShortcutOffer: channelFanOut<[offer: AppShortcutOffer]>('solus:app-shortcut-offer'),
   requestWorkspace: (request: AppWindowWorkspaceRequest) => ipcRenderer.send('solus:app-window-workspace-request', request),
   onWorkspaceRequest: channelFanOut<[request: AppWindowWorkspaceRequest]>('solus:workspace-request'),
-  takeLinkComputerRequest: () => ipcRenderer.invoke('solus:take-link-computer-request'),
   onAppShortcutsChanged: channelFanOut<[]>('solus:app-shortcuts-changed'),
   setAppMenuBarPage: (page: { width: number; height: number } | null) => ipcRenderer.send('solus:app-menu-bar-page', page),
   setAppWindowIcon: (png: Uint8Array) => ipcRenderer.send('solus:app-window-icon', png),

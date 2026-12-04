@@ -66,9 +66,6 @@ or password.
 3. The command prints that the server is now a cloud host of the organization,
    and its address or the host name of its tunnel.
 
-Without a code, `solus connect` signs you in with a device code and lets you
-choose the organization. `--address` works there too.
-
 ### A machine that a script starts
 
 A machine with no person at it can join at boot. Put the link code in the
@@ -120,9 +117,8 @@ The reasons are in `plans/provider-terms-compliance.md`.
 - To rename a cloud machine, open its details in Solus and select **Rename in
   Solus Cloud**. Any member of the organization can save a new name in the
   console. Solus shows the new name when it refreshes the account directory.
-- `solus connect status` prints the organization, the control plane, the Solus
-  API, and the address or the tunnel host name from the records in the data
-  directory. Live status is in the Solus apps and the console.
+- `solus status` prints the organization and the address or tunnel host name
+  from the local records. See the Solus apps or console for live status.
 - `solus update`, `solus policy show`, and `solus host` do not work on a
   running cloud machine, because they use the loopback connection. An
   organization owner updates the machine from Solus.

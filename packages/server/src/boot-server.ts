@@ -1376,7 +1376,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   const localClient = new LocalClientDoor({
     hostId: () => registrar.current()?.hostId ?? null,
     needsRegistration: () => !apiMode && registrar.needsRegistration(),
-    register: (request) => registerAndLink(registrar, uplinkManager, request),
+    register: async (request) => { await registrar.register(request) },
     verify: (token) => verifyHostAccessToken(token),
     delegations: () => apiMode ? null : delegations,
     organizationIds: () => hostOrganizations.organizations().map((entry) => entry.organizationId),
@@ -2092,8 +2092,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     controlToken: () => registrar.controlToken(),
     proxiedPort: () => tunnelPort,
     connector: uplinkConnector,
-    // The connector registers after `uplinkLink` has answered: the Access tab's
-    // status line follows this instead of waiting for a reload.
+    // Report the observed connector state when it changes.
     onStatusChanged: broadcastUplinkStatus,
     onOnline: (reason) => drainWebhooks(reason),
   })
@@ -2644,19 +2643,29 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     if (isHostSocketPath(request.url)) ws.handleUpgrade(request, socket, head)
     else if (!serverTunnels.handleUpgrade(request, socket, head) && !devices.hubProxy.handleUpgrade(request, socket, head)) socket.destroy()
   })
-  // The workspace service has no tunnel and no link to resume (cloud-service-model.md §15).
-  if (!apiMode) {
-    tunnelPort = await bindTunnelListener(tunnelHttp, readStoredTunnel()?.proxiedPort ?? DEFAULT_TUNNEL_LISTENER_PORT)
+  let tunnelBinding: Promise<number> | null = null
+  const prepareCloudRoute = async (preferredPort = DEFAULT_TUNNEL_LISTENER_PORT): Promise<void> => {
+    if (tunnelPort) return
+    tunnelBinding ??= bindTunnelListener(tunnelHttp, preferredPort)
+    try {
+      tunnelPort = await tunnelBinding
+    } finally {
+      tunnelBinding = null
+    }
+  }
+  // Only cloud machines listen for traffic from the Cloudflare connector.
+  const startAccountServices = () => {
+    runnerDelivery?.start()
+    hostOrganizations.start()
+    managedHostActivity.start()
+  }
+  if (!apiMode && registrar.current()?.organizationId) {
+    await prepareCloudRoute(readStoredTunnel()?.proxiedPort)
     const resumeLink = () =>
       registrar.resumeUntilAnswered(async (remote, isRetrying) => {
         // A policy that turns the tunnel off does not stop a link at the host's own address, which has no tunnel.
         if (hostPolicies().hostSetting('cloudTunnel')?.value === false && !uplinkManager.isReachedDirectly()) return
         await uplinkManager.resume(remote, isRetrying)
-        // A personal host that enrolled at this boot is linked as one that a person registers is: at its first registration.
-        // A cloud machine with no link asks by itself (`UplinkLinkManager.resume`).
-        if (enrolledAtBoot && !enrolledAtBoot.organizationId && !uplinkManager.currentTunnel()) {
-          await uplinkManager.link().catch((error) => uplinkManager.noteLinkFailure(error instanceof Error ? error.message : String(error)))
-        }
       })
     // A machine that just enrolled at this boot has no stored link: skip the redundant
     // GET /link check and link directly, falling back to `resumeUntilAnswered` on a
@@ -2678,11 +2687,9 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     // A policy that turns the tunnel off keeps a stored link from resuming (plans/030 §6.7).
     void bootLink.catch((err) => {
       log.warn('uplink_resume_failed', { error: err instanceof Error ? err.message : String(err) })
-    }).finally(() => {
-      runnerDelivery?.start()
-      hostOrganizations.start()
-      managedHostActivity.start()
-    })
+    }).finally(startAccountServices)
+  } else if (!apiMode) {
+    void registrar.resumeUntilAnswered(async () => {}).finally(startAccountServices)
   }
 
   const noLanDiscovery: LanDiscoveryService = {
@@ -2845,6 +2852,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   registerUplinkHandlers(server, {
     registrar,
     manager: uplinkManager,
+    prepareRoute: prepareCloudRoute,
     status: uplinkStatus,
     // One second for the answer of the registration to reach its caller, whose connection ends too.
     onBecameCloudMachine: () => { setTimeout(() => ws.disconnectWhere((principal) => principal.kind === 'owner', 'became-cloud-machine'), 1_000).unref() },
