@@ -31,7 +31,7 @@ import {
 import { StackActions, useFocusEffect, useNavigation } from "@react-navigation/native";
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import type { ReactNode } from "react";
-import { useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
+import { memo, useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
 import { Keyboard, Platform, View } from "react-native";
 import { composerImageGallery } from "../../lib/composerImageGallery";
 import { filePreviewGallery } from "../../lib/filePreviewGallery";
@@ -290,7 +290,7 @@ function SendActionButton(props: {
   );
 }
 
-export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps) {
+export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposerProps) {
   const gt = useGT();
   const messages = useMessages();
   const project = useProject(scopeProjectRef(props.environmentId, props.selectedThread.projectId));
@@ -302,6 +302,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const fallbackInputRef = useRef<ComposerEditorHandle>(null);
   const inputRef = props.editorRef ?? fallbackInputRef;
   const [isFocused, setIsFocused] = useState(false);
+  const [animatedOwnerKey, setAnimatedOwnerKey] = useState<string | null>(null);
   const pendingPastedTextAttachmentCountRef = useRef(0);
   const [pendingPastedTextAttachmentCount, setPendingPastedTextAttachmentCount] = useState(0);
   const settingsRoutePresentedRef = useRef(false);
@@ -505,11 +506,11 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const { usesLargeControls, paddingVertical: surfacePaddingVertical } = useComposerChrome();
   const [compactRowWidth, setCompactRowWidth] = useState(0);
   const compactAttachmentLimit = compactRowWidth >= 500 ? 3 : 1;
-  // Animate only while typing; a thread switch or restored draft lands in place.
+  // Animate while typing and when collapsing on send; a thread switch or restored draft lands in place.
   const compactEditor = useCompactComposerEditor(
     bodyText,
     draftMessage,
-    Platform.OS === "ios" && isFocused,
+    Platform.OS === "ios" && (isFocused || animatedOwnerKey === composerOwnerKey),
   );
   const showsCompactDictation = isVoiceInputPresented;
   const isToolbarVisible = isVoiceInputPresented;
@@ -597,6 +598,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const onEditorFocusChange = props.onEditorFocusChange;
   const handleFocus = () => {
     setIsFocused(true);
+    setAnimatedOwnerKey(composerOwnerKey);
     settingsSheetPresentation.onEditorFocusChange(true);
     onEditorFocusChange?.(true);
   };
@@ -619,7 +621,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     const threadKey = scopedThreadKey(props.environmentId, props.selectedThread.id);
     if (inFlightThreadIdsRef.current.has(threadKey)) return;
     inFlightThreadIdsRef.current.add(threadKey);
-    await inputRef.current?.flushPendingInput();
+    if (Platform.OS === "ios") await inputRef.current?.flushPendingInput();
     const draftAtSend = getComposerDraftSnapshot(composerDraftKey);
     const stillSendable = () => {
       const draft = getComposerDraftSnapshot(composerDraftKey);
@@ -1245,4 +1247,4 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       {imageEdit.editorProps ? <DraftImageEditor key={composerDraftKey} {...imageEdit.editorProps} /> : null}
     </Animated.View>
   );
-};
+});

@@ -63,7 +63,7 @@ import { sessionSyncEnd } from '@solus/client-core/session-sync-card'
 import { SESSION_DIVERGED } from '@solus/contracts/session-repositories'
 import type { SessionRunHosts } from '../threads/session-run-hosts'
 import type { CloudHistory } from '../threads/cloud-history'
-import type { SessionCloudReadStatus } from '@solus/client-core/session-cloud-read'
+import { sessionCloudReadFailure, type SessionCloudReadStatus } from '@solus/client-core/session-cloud-read'
 import type { SessionContinuation, SessionContinuationTarget } from '@solus/contracts/session-continuation'
 
 /**
@@ -161,7 +161,7 @@ function fitsOpeningPage(page: SessionHistoryPage): boolean {
 }
 
 interface HistoryPreview {
-  resumedWatch?: WatchSessionResult
+  resumedWatch?: WatchSessionResult | Promise<WatchSessionResult>
   acceptsCachedPage?(page: SessionHistoryPage): boolean
   shown: SessionHistoryPage | null
   saved: SessionHistoryPage | null
@@ -680,9 +680,19 @@ export class ConversationController {
     // An L1 memory hit paints synchronously and sends the host confirmation on the same tick.
     const syncCached = cache?.historySync?.(this.run.sessionId) ?? null
     // A prefetch under way is the saved page: the open paints its answer.
+    // If a copy is already on disk while a stale prefetch runs, paint the disk copy immediately.
     const prefetched = !syncCached && (cache?.prefetching(this.run.sessionId) ?? false)
     const cached = syncCached ? Promise.resolve(syncCached) : cache?.history(this.run.sessionId).catch(() => null)
     if (!syncCached) {
+      if (prefetched && cache?.hasHistoryKey(this.run.sessionId) === true) {
+        void cache.warmMemory(this.run.sessionId).then(diskPage => {
+          if (diskPage && !preview.shown && preview.acceptsCachedPage?.(diskPage) !== false) {
+            preview.saved ??= diskPage
+            preview.timing?.savedPageRead(false)
+            preview.paint(diskPage, 'saved')
+          }
+        }, () => {})
+      }
       void cached?.then(page => {
         preview.saved = page
         if (page) preview.timing?.savedPageRead(prefetched)
@@ -691,13 +701,19 @@ export class ConversationController {
     }
     this.held = []
     this.watching = false
-    this.setPhase({ kind: 'loading' })
+    if (syncCached) {
+      // Batch loading phase + synchronous L1 paint into one flush.
+      this.phase = { kind: 'loading' }
+    } else {
+      this.setPhase({ kind: 'loading' })
+    }
     try {
       const history = this.readHistory(generation, cached, preview, syncCached)
       if (syncCached) {
         preview.saved = syncCached
         preview.timing?.savedPageRead(false)
         if (!preview.shown && preview.acceptsCachedPage?.(syncCached) !== false) preview.paint(syncCached, 'saved')
+        if (!preview.shown) this.flush(true)
       }
       const settings = this.applyRunSettingsOnce()
       this.runOptionsLoaded = settings.then(() => {
@@ -708,10 +724,13 @@ export class ConversationController {
       const model = await history
       if (!model) return
       receivedHistory = true
-      this.keepUnsentPrompts(model)
-      // The folders are not in the history: the list shows until the host answers again.
-      model.sessionFolders = this.model.sessionFolders
-      this.model = model
+      const alreadyPainted = model === this.model
+      if (!alreadyPainted) {
+        this.keepUnsentPrompts(model)
+        // The folders are not in the history: the list shows until the host answers again.
+        model.sessionFolders = this.model.sessionFolders
+        this.model = model
+      }
       // The host's own history replaces a copy from the cloud.
       if (!this.awaitsHostCopy && model !== this.carried) {
         this.hasHostHistory = true
@@ -725,14 +744,17 @@ export class ConversationController {
       this.bufferedCursor = undefined
       preview.timing?.shown('host')
 
-      // Show the history now. Joining the live session can take another
-      // network round trip and must not hold back rows already read.
-      this.flush(this.openingTurnsLeft > 0)
+      // Show the history now when new rows arrived. Joining the live session can take
+      // another network round trip and must not hold back rows already read.
+      if (!alreadyPainted || held.length > 0 || this.openingTurnsLeft > 0) {
+        this.flush(this.openingTurnsLeft > 0)
+      }
       if (generation !== this.loadGeneration || this.closed) return
       const [watched] = await Promise.all([preview.resumedWatch ?? this.watch(), settings])
       if (generation !== this.loadGeneration) return
       this.applyWatch(watched)
-      this.setPhase({ kind: 'ready' })
+      // Batch phase transition + watch metadata into a single flush (one React commit instead of two).
+      this.phase = { kind: 'ready' }
       void this.deps.connection.api.setSessionReadState(this.run.sessionId, Date.now()).catch(() => undefined)
       // Every load, reconnects included: a change missed while away is read again.
       if (this.started) {
@@ -802,6 +824,11 @@ export class ConversationController {
       this.canRoute ? this.deps.connection.api.typeSafeKeyStatus().catch(() => null) : null,
     ])
     if (generation !== this.loadGeneration || this.closed) return
+    const prevAgents = this.agents
+    const prevAutoNeedsKey = this.autoNeedsKey
+    const prevMode = this.run.permissionMode
+    const prevModel = this.run.preferredModel
+    const prevFast = this.run.fastMode
     if (agents) {
       this.agents = agents.map((agent) => agentForProject(agent, this.agentProject))
       if (!this.target.record && !this.modelPicked && !this.run.agentSessionId) Object.assign(this.run, newSessionModel(this.run.provider, this.settings, this.agents.find((agent) => agent.id === this.run.provider)))
@@ -809,7 +836,9 @@ export class ConversationController {
     // An older host does not report the key; unknown is not missing, as on desktop.
     if (typeSafe) this.autoNeedsKey = typeSafe.source === null
     this.settleRun()
-    this.flush(true)
+    const changed = this.agents !== prevAgents || this.autoNeedsKey !== prevAutoNeedsKey ||
+      this.run.permissionMode !== prevMode || this.run.preferredModel !== prevModel || this.run.fastMode !== prevFast
+    if (changed) this.flush(true)
   }
 
   private async loadKeyStatus(): Promise<void> {
@@ -890,30 +919,56 @@ export class ConversationController {
     // blocks make the answer that confirms it small.
     const opens = !this.target.movedFrom && !this.target.fromCloud
     let openingDescription: SessionDescription | undefined
+    // If `pressSession` already started a matching `loadSessionPage` milliseconds ago,
+    // adopt that in-flight promise directly and run `describeSession` + `watchSession`
+    // in parallel instead of waiting and firing a second duplicate `loadSessionPage`.
+    const adoptedPrefetch = opens && !largeOpening
+      ? this.deps.sessionCache?.inFlightPrefetch?.(this.run.sessionId, {
+          provider: firstSource.provider,
+          projectPath: firstSource.projectPath,
+          turnLimit,
+        }) ?? null
+      : null
+    let descriptionPromise: Promise<SessionDescription | null> | null = null
+    if (adoptedPrefetch) {
+      descriptionPromise = api.describeSession(this.run.sessionId).catch(() => null)
+      const pendingWatch = this.watch().then(watched => {
+        acceptWatch(watched)
+        return watched
+      })
+      void pendingWatch.catch(() => {})
+      preview.resumedWatch = pendingWatch
+    }
     const cacheWaitMs = largeOpening ? SAVED_OPENING_CACHE_WAIT_MS
       : this.deps.sessionCache?.prefetching(this.run.sessionId) ? PREFETCH_WAIT_MS : HISTORY_CACHE_WAIT_MS
     const firstPage = this.target.movedFrom || this.target.fromCloud ? null
-      : loadSessionHistoryPage(historyApi, { ...firstSource, turnLimit, ...sessionFeedHistoryOptions, knownHistoryBlocks: [], ...(opens && { openSession: true }) },
-        syncCached ?? (hasSavedPage && cached ? () => cached : undefined), cacheWaitMs,
-        {
-          cachedTurnLimit: largeOpening ? page => {
-            // Older installs can have a full page. Validate that window when disk supplied it in time.
-            if (!fitsOpeningPage(page)) turnLimit = INITIAL_HISTORY_TURNS
-            if (turnLimit === OPENING_PAGE_TURNS && page.before && page.historyRevision && !this.closed && generation === this.loadGeneration) {
-              const before = page.before
-              // Start the confirmation first. Read ahead by one page while the native list lands.
-              const result = Promise.resolve().then(() => api.loadSessionPage({
-                ...firstSource, before, turnLimit: OPENING_PAGE_TURNS, ...sessionFeedHistoryOptions,
-              })).catch(() => null)
-              this.openingPage = { saved: page, result }
-            }
-            return turnLimit
-          } : undefined,
-          onOpened: opens ? opened => {
-            openingDescription = opened.openingDescription
-            if (opened.resumedWatch) acceptWatch(opened.resumedWatch)
-          } : undefined,
-        })
+      : adoptedPrefetch
+        ? adoptedPrefetch.then(prefetchedPage => {
+            if (prefetchedPage) return prefetchedPage
+            return loadSessionHistoryPage(historyApi, { ...firstSource, turnLimit, ...sessionFeedHistoryOptions, knownHistoryBlocks: [] },
+              syncCached ?? (hasSavedPage && cached ? () => cached : undefined), HISTORY_CACHE_WAIT_MS)
+          })
+        : loadSessionHistoryPage(historyApi, { ...firstSource, turnLimit, ...sessionFeedHistoryOptions, knownHistoryBlocks: [], ...(opens && { openSession: true }) },
+            syncCached ?? (hasSavedPage && cached ? () => cached : undefined), cacheWaitMs,
+            {
+              cachedTurnLimit: largeOpening ? page => {
+                // Older installs can have a full page. Validate that window when disk supplied it in time.
+                if (!fitsOpeningPage(page)) turnLimit = INITIAL_HISTORY_TURNS
+                if (turnLimit === OPENING_PAGE_TURNS && page.before && page.historyRevision && !this.closed && generation === this.loadGeneration) {
+                  const before = page.before
+                  // Start the confirmation first. Read ahead by one page while the native list lands.
+                  const result = Promise.resolve().then(() => api.loadSessionPage({
+                    ...firstSource, before, turnLimit: OPENING_PAGE_TURNS, ...sessionFeedHistoryOptions,
+                  })).catch(() => null)
+                  this.openingPage = { saved: page, result }
+                }
+                return turnLimit
+              } : undefined,
+              onOpened: opens ? opened => {
+                openingDescription = opened.openingDescription
+                if (opened.resumedWatch) acceptWatch(opened.resumedWatch)
+              } : undefined,
+            })
     let waitingForDescription = true
     // If the source is already known, the authoritative read below paints this page.
     // An open's answer can name another provider: that page is not painted.
@@ -923,8 +978,8 @@ export class ConversationController {
     }).catch(() => {})
     // An old host can ignore openSession. A stale provider can also reject the speculative page.
     // In either case resolve the lineage before deciding which page to use.
-    const opened = opens ? await firstPage?.then(() => openingDescription, () => undefined) : undefined
-    const description = opened ?? await api.describeSession(this.run.sessionId).catch(() => null)
+    const opened = opens && !adoptedPrefetch ? await firstPage?.then(() => openingDescription, () => undefined) : undefined
+    const description = opened ?? await (descriptionPromise ?? api.describeSession(this.run.sessionId).catch(() => null))
     waitingForDescription = false
     if (generation !== this.loadGeneration) return null
     this.startedBy = hostStarterOf(description?.meta?.startedBy)
@@ -1138,7 +1193,7 @@ export class ConversationController {
       this.cloudRead = { kind: 'ready' }
     } catch (error) {
       if (this.closed || this.showsHostConversation) return
-      this.cloudRead = { kind: 'error', message: error instanceof Error ? error.message : String(error) }
+      this.cloudRead = { kind: 'error', failure: error instanceof Error ? sessionCloudReadFailure(error) : { cause: 'unknown', code: null } }
     }
     this.flush(true)
   }
@@ -1178,15 +1233,17 @@ export class ConversationController {
     this.uploads = []
     this.presentPendingText()
     const waitsForTurn = busy || this.queue.entries.length > 0 || this.queue.held
-    if (options.pendingMessage && !waitsForTurn && !attachments.length && !waiting.length) {
+    const connected = this.deps.connection.state.readiness === 'ready'
+    if (options.pendingMessage && !connected && !waitsForTurn && !attachments.length && !waiting.length) {
       this.pendingText = { ...options.pendingMessage, text: prompt }
     } else {
+      const createdAtMs = options.pendingMessage ? Date.parse(options.pendingMessage.createdAt) : undefined
       this.model.addOptimisticUser(clientPromptId, prompt, 'sending', [...uploadedMessageAttachments(attachments),
         ...waiting.flatMap(({ video, preview }): MessageAttachment[] => {
           if (video) return [{ kind: 'local-video', key: video.id, name: video.name, uri: video.fileUri, mimeType: video.mimeType }]
           return preview ? [{ kind: 'local-image', key: preview.id, name: preview.name, uri: preview.previewUri, mimeType: preview.mimeType }] : []
         }),
-      ], waitsForTurn)
+      ], waitsForTurn, Number.isFinite(createdAtMs) ? createdAtMs : undefined)
     }
     if (!waitsForTurn) {
       this.model.setStatus('connecting')

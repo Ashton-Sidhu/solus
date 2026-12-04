@@ -3,7 +3,8 @@ import { sessionWorktreeSetup } from "./session-worktree-setup";
 import { useRequestTurnStop } from "./use-request-turn-stop";
 import { parseSideChatCommand } from "@t3tools/shared/composerTrigger";
 import { isModelPickerAgentVisible } from "@solus/client-core/model-picker-agents";
-import { projectThreadContentPresentation, threadSyncStatusLabel } from "../features/threads/threadContentPresentation";
+import { projectThreadContentPresentation, threadSyncStatusLabel, type ThreadContentPresentation } from "../features/threads/threadContentPresentation";
+import { useAwayHostCard } from "./use-away-host-card";
 import { useDelayedStatus } from "../lib/useDelayedStatus";
 import { beginHostQueuedRunEdit, hostQueueMessage, saveHostQueuedRunEdit } from "./queue-messages";
 import {
@@ -60,7 +61,8 @@ import { RequestCards, RequestPanels } from "./RequestCards";
 import {
   resolveConversationImage,
 } from "./ConversationMedia";
-import { sessionFeed } from "./session-feed";
+import { sessionFeed, sessionFeedSummary } from "./session-feed";
+import type { ThreadFeedEntry } from "../lib/threadActivity";
 
 import { scopedThreadKey } from "../lib/scopedEntities";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -75,7 +77,6 @@ import { seatProviderSchema } from "@solus/contracts/seats";
 import { connectionNeededIn, sendsOrConnects } from "@solus/client-core/agent-connection";
 import { useHostMachine } from "./use-host-machine";
 import type { ConversationStore } from "@solus-mobile/features/conversation/conversation-store";
-import { hostFeedWork } from "./conversation-feed";
 import {
   clearComposerDraft,
   createNewTaskDraft,
@@ -99,6 +100,7 @@ import { threadKey } from "@solus-mobile/features/threads/thread-directory";
 import { solus, useAutomationName, useSolusWorkspace } from "./runtime";
 import { toThreadShell } from "./session";
 const wip = () => Alert.alert("WIP");
+const EMPTY_THREAD_FEED: ReadonlyArray<ThreadFeedEntry> = [];
 export function useThreadScreenData({
   draftKey,
   isDraft,
@@ -168,8 +170,9 @@ export function useThreadScreenData({
         onPress: () => void controller.auth.run({ kind: "login", provider: seatProvider.data }, meta.run.workingDirectory),
       }
     : null;
-  const { feed } = useAtomValue(sessionFeed(store));
-  const shell = toThreadShell(
+  const feedAtom = sessionFeed(store);
+  const feedSummary = useAtomValue(sessionFeedSummary(store));
+  const shell = useMemo(() => toThreadShell(
     hostId,
     {
       ...(listed ?? {
@@ -193,11 +196,23 @@ export function useThreadScreenData({
     meta.run.permissionMode,
     view,
     state,
-  );
+  ), [
+    hostId,
+    listed,
+    id,
+    meta.run.provider,
+    meta.run.workingDirectory,
+    meta.run.title,
+    meta.run.model,
+    meta.run.permissionMode,
+    openedAt,
+    busy,
+    view,
+    state,
+  ]);
   const env = directory.environments.find((entry) => entry.environmentId === hostId);
   const firstPromptEditor = useRef<ComposerEditorHandle>(null);
-  const showingDraft = isDraft && !meta.pendingText &&
-    !feed.some((row) => row.type === "message" && row.message.role === "user");
+  const showingDraft = isDraft && !meta.pendingText && !feedSummary.hasUserMessage;
   const detailRef = useMemo(() => ({ environmentId, threadId }), [environmentId, threadId]);
   const key = scopedThreadKey(environmentId, threadId);
   // A first prompt can already be on screen while its files save. Keep its
@@ -283,31 +298,37 @@ export function useThreadScreenData({
         Alert.alert(errorTitle, "Check the file and the host connection, then try again.");
       }
     }
+    let ok = false;
+    // No `finally`: React Compiler cannot lower it.
     try {
       const { files, error } = await pick(isCurrent);
-      if (!isCurrent()) return false;
-      if (error) Alert.alert(errorTitle, error);
-      if (!files.length) return false;
-      if (edit) {
-        const uploads = await controller.uploadPickedFiles(files);
-        if (!isCurrent()) return false;
-        setEditUploads((old) => [
-          ...old,
-          ...uploads.map((file, i) => ({ ...file, previewUri: files[i]!.uri })),
-        ]);
-      } else {
-        // The controller publishes the local tiles synchronously and owns the uploads.
-        void controller.attach(files).catch(reportFailure);
+      if (isCurrent()) {
+        if (error) Alert.alert(errorTitle, error);
+        if (files.length) {
+          if (edit) {
+            const uploads = await controller.uploadPickedFiles(files);
+            if (isCurrent()) {
+              setEditUploads((old) => [
+                ...old,
+                ...uploads.map((file, i) => ({ ...file, previewUri: files[i]!.uri })),
+              ]);
+              if (onPreviewReady) onPreviewReady();
+              ok = !error;
+            }
+          } else {
+            // The controller publishes the local tiles synchronously and owns the uploads.
+            void controller.attach(files).catch(reportFailure);
+            if (onPreviewReady) onPreviewReady();
+            ok = !error;
+          }
+        }
       }
-      onPreviewReady?.();
-      return !error;
     } catch {
       reportFailure();
-      return false;
-    } finally {
-      if (edit && activeComposer.current === composerKey) setPickingEdit(false);
-      operation.finish();
     }
+    if (edit && activeComposer.current === composerKey) setPickingEdit(false);
+    operation.finish();
+    return ok;
   };
   const existingMediaCount = () => {
     const current = store.metaSnapshotOf();
@@ -382,7 +403,7 @@ export function useThreadScreenData({
       (appAtomRegistry.get(questionAttachmentPreparationAtom)[key] ?? 0) > 0)) return;
     questionResponses.current.add(draftOwner);
     setRespondingQuestion(draftOwner);
-    try {
+    const submitAnswer = async () => {
       const attachmentPaths: Record<string, string[]> = {};
       if (!dismiss) {
         for (const [index, key] of attachmentKeys.entries()) {
@@ -395,22 +416,23 @@ export function useThreadScreenData({
           attachmentPaths[pending.questions[index]!.id] = uploaded.map((file) => file.hostPath);
         }
       }
-      if (connectionScope !== hostQueryScope(hostId) ||
-          !controller.model.questions.some((question) => question.questionId === pending.requestId && !question.expired)) return;
-      const sent = await controller.answerQuestion(
-        pending.requestId,
-        dismiss ? {} : pendingInputAnswers(pending.questions, drafts, attachmentPaths),
-      );
-      if (sent) {
-        for (const key of attachmentKeys) clearComposerDraft(key);
+      if (connectionScope === hostQueryScope(hostId) &&
+          controller.model.questions.some((question) => question.questionId === pending.requestId && !question.expired)) {
+        const sent = await controller.answerQuestion(
+          pending.requestId,
+          dismiss ? {} : pendingInputAnswers(pending.questions, drafts, attachmentPaths),
+        );
+        if (sent) {
+          for (const key of attachmentKeys) clearComposerDraft(key);
+        }
       }
-    } catch (error) {
+    };
+    await submitAnswer().catch((error: unknown) => {
       if (connectionScope === hostQueryScope(hostId))
         Alert.alert("Could not send the answer", error instanceof Error ? error.message : "Try again.");
-    } finally {
-      questionResponses.current.delete(draftOwner);
-      setRespondingQuestion((current) => current === draftOwner ? null : current);
-    }
+    });
+    questionResponses.current.delete(draftOwner);
+    setRespondingQuestion((current) => current === draftOwner ? null : current);
   };
   const displayedPermission = meta.permissions.find((item) => !item.expired) ?? meta.permissions[0];
   const permissionWaitsOn = displayedPermission ? controller.requestWaitsOn(displayedPermission) : null;
@@ -443,15 +465,18 @@ export function useThreadScreenData({
   }, [meta.history, meta.historyGapOrdinal, meta.hasOpeningPage, controller, fillOpeningHistory]);
   const connectionState = env?.connectionState ?? "offline";
   const loadError = meta.phase.kind === "error" ? meta.phase : null;
-  const hasDetail = !loadError?.noAccess && (feed.length > 0 || meta.phase.kind === "ready");
+  const hasDetail = !loadError?.noAccess && (feedSummary.hasRows || meta.phase.kind === "ready");
   const detailError = loadError?.message ?? null;
   const resolve = useMessages();
-  const contentPresentation = useMemo(
-    () => projectThreadContentPresentation({
-      hasDetail, detailError, detailDeleted: false, connectionState, resolve,
-    }),
-    [hasDetail, detailError, connectionState, resolve],
-  );
+  const awayHostCard = useAwayHostCard({
+    store, meta, hostId,
+    hostLabel: env?.environmentLabel ?? hostId,
+    hasContent: showingDraft || feedSummary.hasRows || loadError?.noAccess === true,
+    onOpenConnectionEditor: () => navigation.navigate("SettingsEnvironments"),
+  });
+  const contentPresentation: ThreadContentPresentation = awayHostCard
+    ? { kind: "away-host", card: awayHostCard }
+    : projectThreadContentPresentation({ hasDetail, detailError, detailDeleted: false, connectionState, resolve });
   const editHostQueuedMessage = useCallback((message: QueuedThreadMessage) => {
     const entry = store.metaSnapshotOf().queue.entries.find(
       (item) => (item.clientPromptId ?? item.queueId) === message.messageId,
@@ -463,7 +488,7 @@ export function useThreadScreenData({
   }, [store]);
   const syncStatus = useDelayedStatus(key, showingDraft || meta.phase.kind === "ready"
     ? null
-    : threadSyncStatusLabel(feed.length ? "cached" : "synchronizing", contentPresentation.kind, loadError !== null));
+    : threadSyncStatusLabel(feedSummary.hasRows ? "cached" : "synchronizing", contentPresentation.kind, loadError !== null));
   const setup = store.item("setup:" + worktreeSetupCardId(id));
   const worktreeCard = setup?.kind === "setup" && isSessionWorktreeSetup(setup.card, id)
     ? setup.card : null;
@@ -472,10 +497,16 @@ export function useThreadScreenData({
     if (!worktreeCard) return null;
     return sessionWorktreeSetup(store, threadId, worktreeCard, openedAt, mayDrive);
   }, [store, threadId, worktreeCard, openedAt, mayDrive]);
+  const pendingBackgroundTasks = backgroundTasks({
+    backgroundTasks: controller.model.backgroundTasks,
+    backgroundWorkRunning: meta.backgroundWorkRunning,
+    status: meta.status,
+  });
+  const selectedThread = { ...shell, pendingBackgroundTasks };
   const requestStop = useRequestTurnStop(controller, hostCapabilities?.stopSessionTurn === true);
   const binding = {
     worktreeSetup,
-    selectedThread: { ...shell, pendingBackgroundTasks: backgroundTasks(controller.model) },
+    selectedThread,
     onStopBackgroundWork: () => void controller.stopBackgroundWork(),
     composerModelSelection: editedModel
       ? {
@@ -493,7 +524,10 @@ export function useThreadScreenData({
     projectWorkspaceRoot: meta.run.workingDirectory,
     threadCwd: meta.run.workingDirectory,
     selectedThreadDetailRef: showingDraft ? null : detailRef,
-    selectedThreadFeed: feed,
+    selectedThreadFeed: EMPTY_THREAD_FEED,
+    selectedThreadFeedAtom: feedAtom,
+    hasUserMessage: feedSummary.hasUserMessage,
+    hasCompactableUserMessage: feedSummary.hasCompactableUserMessage,
     screenTone: connectionTone(env?.connectionState ?? "offline"),
     connectionError: meta.phase.kind === "error" ? meta.phase.message : null,
     contentPresentation,
@@ -566,17 +600,19 @@ export function useThreadScreenData({
         const finish = beginQueuedEditSave();
         if (!finish) return null;
         const scope = hostQueryScope(hostId);
-        try {
-          await saveHostQueuedRunEdit(store, edit, draft, editUploads.map(({ previewUri, ...file }) => file));
-          const current = scope === hostQueryScope(hostId);
-          if (!finish(current) || !current) return null;
-          if (sameDraft()) setComposerDraftText(composerKey, "");
-          return edit.messageId;
-        } catch (error) {
-          if (finish(false) && scope === hostQueryScope(hostId))
-            Alert.alert("Could not edit queued message", String(error));
-          return null;
-        }
+        return saveHostQueuedRunEdit(store, edit, draft, editUploads.map(({ previewUri, ...file }) => file)).then(
+          () => {
+            const current = scope === hostQueryScope(hostId);
+            if (!finish(current) || !current) return null;
+            if (sameDraft()) setComposerDraftText(composerKey, "");
+            return edit.messageId;
+          },
+          (error: unknown) => {
+            if (finish(false) && scope === hostQueryScope(hostId))
+              Alert.alert("Could not edit queued message", String(error));
+            return null;
+          },
+        );
       }
       if (
         (!draft.text.trim() && !draft.context?.records.length && !draft.attachments.length && !controller.attachments.length && !controller.uploading) ||
@@ -633,7 +669,9 @@ export function useThreadScreenData({
       onWillEnqueue?.(message.messageId);
       if (showingDraft) {
         try {
-          return await submitNewTaskDraft(navigation, inputKey, draft.text, message, enqueue, isCurrent);
+          return await submitNewTaskDraft(navigation, inputKey, draft.text, message, enqueue, isCurrent, {
+            deferKeyboardDismiss: true,
+          });
         } catch (error) {
           report(error);
           return null;
@@ -728,7 +766,7 @@ export function useThreadScreenData({
         composerKey === currentDraftKey() && activeComposer.current === composerKey && controller.mayDrive;
       const [file] = await takeComposerMedia([replacement], isCurrent);
       if (!file) throw new Error("The draft changed. Open the image again to edit it.");
-      try {
+      const saveImage = async () => {
         if (edit) {
           const [uploaded] = await controller.uploadPickedFiles([file]);
           if (!isCurrent() || !uploaded) throw new Error("The draft changed. Open the image again to edit it.");
@@ -738,11 +776,12 @@ export function useThreadScreenData({
         } else {
           await controller.replaceDraftImage(original.id, file, isCurrent);
         }
-      } catch (error) {
+      };
+      await saveImage().catch((error: unknown) => {
         const cache = new File(file.uri);
         if (cache.exists) cache.delete();
         throw error;
-      }
+      });
     } : undefined,
     onRetryHostAttachment: (id: string) => { void controller.retryAttachment(id); },
     onRemoveDraftImage: (id) => {
@@ -757,7 +796,8 @@ export function useThreadScreenData({
     onDismissFeedback: wip,
     activityRun: null,
     providerStartup: busy ? meta.providerStartup : null,
-    ...hostFeedWork(feed, busy, Boolean(meta.pendingText)),
+    runlessWorkActive: busy && !meta.pendingText,
+    activeWorkStartedAt: busy && !meta.pendingText ? feedSummary.latestUserCreatedAt : null,
     isCompacting: meta.isCompacting,
     creationState: null,
     queuedRunEdit: edit,
@@ -769,6 +809,34 @@ export function useThreadScreenData({
     offersSideChat,
     connectToSend,
   } satisfies Omit<ThreadDetailScreenProps, "header">;
+  const headerSubtitle = showingDraft
+    ? ""
+    : syncStatus ?? [placeName, env?.environmentLabel].filter(Boolean).join(" · ");
+  const headerTitle = automationName ?? shell.title;
+  const headerDraftKey = showingDraft ? draftKey : undefined;
+  const headerProjectRoot = controller.projectRoot;
+  const header = useMemo(() => ({
+    controller,
+    draftKey: headerDraftKey,
+    cwd: meta.run.workingDirectory,
+    /** The codebase of the run, else its project folder, names the place of the MCP switch. */
+    codebaseId: meta.run.codebaseId,
+    projectRoot: headerProjectRoot,
+    projectName: draftTitle,
+    title: headerTitle,
+    subtitle: headerSubtitle,
+    draft: showingDraft,
+  }), [
+    controller,
+    headerDraftKey,
+    meta.run.workingDirectory,
+    meta.run.codebaseId,
+    headerProjectRoot,
+    draftTitle,
+    headerTitle,
+    headerSubtitle,
+    showingDraft,
+  ]);
   return {
     binding,
     sessionFolders: meta.sessionFolders,
@@ -785,19 +853,6 @@ export function useThreadScreenData({
           connectionState: env?.connectionState ?? ("offline" as const),
         }
       : null,
-    header: {
-      controller,
-      draftKey: showingDraft ? draftKey : undefined,
-      cwd: meta.run.workingDirectory,
-      /** The codebase of the run, else its project folder, names the place of the MCP switch. */
-      codebaseId: meta.run.codebaseId,
-      projectRoot: controller.projectRoot,
-      projectName: draftTitle,
-      title: automationName ?? shell.title,
-      subtitle: showingDraft
-        ? ""
-        : syncStatus ?? [placeName, env?.environmentLabel].filter(Boolean).join(" · "),
-      draft: showingDraft,
-    },
+    header,
   };
 }

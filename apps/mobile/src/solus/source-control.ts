@@ -142,12 +142,15 @@ export const solusPrList = hostQuery(
     for (const listing of listings) {
       const p = byPath.get(listing.projectRoot);
       if (!p) continue;
-      if ("error" in listing)
+      if ("error" in listing) {
         errors.push({
           projectId: ProjectId.make(p.path),
           projectTitle: p.folderName,
           message: listing.error,
         });
+        const sentCursor = input.cursors?.[p.path];
+        if (sentCursor) nextCursors[p.path] = sentCursor;
+      }
       if (!("page" in listing)) continue;
       for (const row of listing.page.items)
         if (input.state === "all" || row.state === input.state)

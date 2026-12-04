@@ -63,6 +63,97 @@ its native paste context event for rich paste and text drop. The iOS and Android
 editors continue to handle images and copied context through their existing
 paths. Rich link recovery needs one native item with both HTML and plain text.
 
+## Conversation layout stability
+
+Approved by the maintainer on 2026-12-03. To prevent layout shifts in the
+mobile conversation view as asynchronous controls, images, timers, and history
+states settle, Solus carries four upstream UI adjustments:
+
+- **Thread header slots (`src/features/threads/ThreadHeader.tsx`).** Project
+  and chat headers with menus always use the single ellipsis **More actions**
+  menu (`overflowMenu`) from the first frame instead of switching from a lone
+  menu icon to an ellipsis when `mcpMenu` or `workspaceMenu` arrives. When a
+  header already has a menu, **Running servers** joins **More actions** as a
+  menu item instead of inserting a late trailing toolbar button.
+- **Feed image frames and width context (`src/features/threads/ThreadFeed.tsx`).**
+  `viewed-images` and `ThreadWorkLog` provide `MarkdownImageAvailableWidthContext`
+  on the first render so images size immediately instead of waiting for
+  `onLayout`. Direct markdown images pass `keepInitialFrame`, and
+  `MessageImage` holds its initial aspect frame when `handoff` is absent
+  instead of resizing after `onLoad`.
+- **Live timers and work-log copy badge (`src/features/threads/ThreadFeed.tsx`,
+  `src/features/threads/ThreadInlineFilePreview.tsx`,
+  `src/features/threads/thread-subagent-group.tsx`,
+  `src/features/threads/worktree-setup-card.tsx`,
+  `src/features/threads/thread-work-log.tsx`).** Live elapsed timers and audio
+  playback timestamps render with React Native's system `Text` and
+  `fontVariant: ["tabular-nums"]` so DM Sans on Android does not jitter. The
+  work-log **Copied** indicator renders as an absolute overlay on the trailing
+  edge instead of inserting inline flex content.
+- **History load controls and iOS button slot (`src/features/threads/ThreadFeed.tsx`,
+  `src/components/ui/Button.tsx`).** `ThreadFeedLoadEarlierControl` and
+  `ThreadFeedGapControl` keep their idle button labels while loading (relying
+  on the spinner and `busy` accessibility state), `ThreadFeedLoadEarlierControl`
+  reserves a one-line error slot (`min-h-4`), and iOS `Button` wraps its
+  icon/spinner slot in a fixed `h-5 w-5` box so toggling `loading` does not
+  change button width.
+- **Send-path continuity and smoothness (`src/features/threads/ThreadFeed.tsx`,
+  `src/features/threads/ThreadDetailScreen.tsx`,
+  `src/features/threads/ThreadComposer.tsx`,
+  `src/features/threads/NewTaskHero.tsx`,
+  `src/features/threads/ThreadOpeningColumn.tsx`,
+  `src/features/threads/finish-draft-submission.ts`,
+  `src/lib/threadActivity.ts`,
+  `src/solus/session-feed.tsx`,
+  `src/solus/conversation-feed.ts`,
+  `src/solus/use-thread-screen-data.tsx`,
+  `solus-core/features/conversation/conversation-controller.ts`).** Connected
+  plain-text sends write directly to the optimistic transcript instead of
+  staging through `pendingText` and swapping `pending-fold` for `run-fold` on
+  host acknowledgement, and `conversation-feed.ts` skips unchanged
+  `sending` → `sent` confirmations. `sessionFeedSummary` supplies scalar feed
+  facts to screen chrome while `ThreadFeedProps.feedAtom` isolates live
+  streaming updates to `ThreadFeed` alone, eliminating streaming re-renders in
+  `ThreadContent`, `ThreadHeader`, `ThreadDetailBody`, `RequestCards`, and
+  `ThreadComposer`. `ThreadFeed` stays pre-mounted behind `DraftViewport`
+  (with `suppressEmptyPlaceholder`, stable `dataKey`, and a 140 ms `FadeOut`
+  hero exit) so sending a new session avoids cold-mounting the list or
+  re-entering `settling`. `ThreadDetailScreen` coordinates iOS draft keyboard
+  dismissal through `afterSubmittedRowLands`, keeps multi-line composer
+  collapse animated on send/blur, guards subpixel composer-height updates,
+  reuses empty arrays for stable props, and skips the no-op Android
+  `flushPendingInput()` await on tap. `ThreadComposer` and
+  `ProjectThreadHeader` are memoized, `use-thread-screen-data.tsx`,
+  `RequestCards.tsx`, and `ThreadOpeningColumn.tsx` compile cleanly with React
+  Compiler, and `presentationRestart` reuses cached earlier turns across
+  runless sends and turn completions.
+
+## Mobile thread sync and open latency
+
+Approved by the maintainer on 2026-12-03. To accelerate thread list sync and
+thread open latency on mobile beyond the upstream fork:
+
+- **SQLite cold-start DDL skip (`src/persistence/mobile-database.ts`).** Skips
+  the exclusive `CREATE TABLE IF NOT EXISTS` write transaction on warm launches
+  when `PRAGMA user_version` is current and `client_cache` already exists.
+- **Multi-host release window (`packages/client-runtime/src/state/steadyShells.ts`).**
+  Reduces `STEADY_SHELL_RELEASE_WINDOW_MS` from `2_000` ms to `250` ms so a
+  fast host's fresh thread list is not held back for two seconds when another
+  host is slow or offline.
+- **Home list render stability (`src/features/home/HomeRouteScreen.tsx`,
+  `src/features/home/HomeScreen.tsx`, `src/features/threads/useThreadListV2.ts`).**
+  Passes pre-sorted `projectFilterOptions` from `HomeRouteScreen` to
+  `HomeScreen`, memoizes `projectByKey`, `v2ProjectTitleByProjectKey`, and
+  `v2ExtraData` to avoid invalidating visible list rows on unrelated renders,
+  and filters active non-archived threads once per update.
+- **Deferred secondary thread chrome RPCs (`src/features/threads/ThreadRouteScreen.tsx`,
+  `src/features/threads/ThreadDetailScreen.tsx`, `src/solus/use-deferred-mount.ts`).**
+  Defers secondary chrome/toolbar RPCs (`sessionWorkspace`,
+  `runningServersWatch`, `gitRefreshState`, `integrationList`,
+  `integrationPlace`, `deviceState`, `browserListPages`) via
+  `InteractionManager.runAfterInteractions` until the push transition and first
+  conversation paint complete.
+
 ## Agents that are not connected
 
 Approved by the maintainer on 2026-12-02. On a host where each person runs
@@ -82,6 +173,22 @@ the phone and tablet do the same:
   session's agent is not connected and no turn runs. It runs the same sign-in.
   What was written stays. `solus/use-host-machine.ts` follows the host's
   machine facts, which read again on `host.seatChanged`.
+
+## Away-host card
+
+Requested by the maintainer on 2026-12-03, with the same card on desktop and
+web. T3 shows "Messages not cached" (`projectThreadContentPresentation`) when
+a thread has no rows and its environment is not connected. T3 has no read-only
+copy of a conversation, so it cannot show one. When the run host is away and a
+started session has no rows, `useThreadScreenData` gives `ThreadFeed` the
+`away-host` presentation in its place (`solus/use-away-host-card.ts`,
+`features/threads/AwayHostCard.tsx`). The card has a host row (the host's
+operating system mark, `hostReadinessCopy`, and its action) and a Solus Cloud
+row while someone is signed in (`awayHostCloudText` from client-core). The
+card reads the copy through `ConversationController.readCloudHistory`. When
+the copy has rows, the feed shows them in place of the card. While the card
+shows, the floating connection status above the composer is hidden, so the
+screen names the host once.
 
 ## Text Appearance fonts
 
@@ -731,6 +838,8 @@ Session shell (approved by the maintainer, [phase 3 of the mobile session shell 
 - **Storage.** `apps/mobile/src/solus/session-shell-store.ts` runs `MobileDatabase.loadCache` and `saveCache` on T3's mobile runtime (`src/lib/runtime.ts`). The key is `solus-session-shell:v1:<account scope>`, so it does not meet T3's own `snapshot` record, and a record of one account scope never fills another. The record also names its scope, and the driver drops a read or a save of a scope that changed. A forgotten host loses its `shell` records.
 - **Start.** `ThreadDirectory.restore` reads the saved shell first, with the saved account scope, then the older directory copy. The launch splash counts that read (`shellCachesRead`). Rows that a start restores hold the splash until Home's list has laid them out, also when the read ends before Home mounts. The splash fades out in 300 ms instead of T3's cut; Reduce Motion keeps the cut.
 - **Choice of path.** `runtime.ts` follows the shell when the host's capabilities name `sessionShell` (`readsSessionShell`); on a connection that has not read its capabilities, it waits for them once. Other hosts keep `sessionDirectoryOpen` and the record reads. Phase 4 removes those reads.
+
+List changes for an offline host (approved by the maintainer). T3's row actions and their undo notice are unchanged. When a session's host is offline, `ThreadListState` keeps a complete, reopen, archive, or restore in a queue on the phone (`SessionListOutbox` in `@solus/client-core/session-list-outbox`), the same queue that desktop and web use. The row moves at once, a saved shell read at start shows the change, and the change goes to the host when its connection is ready again. A change and its undo cancel each other. Forgetting a host or changing the account removes its queue.
 
 For saved transcripts, the host supplies HTML fence positions and dimensions. The phone uses T3's frame sizing and reserves the frame before the WebView loads. A reply without a measurement gets a scrollable 320-point preview. Solus still supplies the inline document and its full-screen reader. Uploaded transcript photos use T3's attachment image row and gallery. The selected host signs their URLs for the source session. A slow disk cache can supply an early preview while the first host page is in flight.
 

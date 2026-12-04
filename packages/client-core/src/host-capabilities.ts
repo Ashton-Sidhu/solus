@@ -65,6 +65,7 @@ const hostCapabilitiesSchema = z.object({
   gitAuth: z.object({ github: z.boolean() }).optional().catch(undefined),
   projectsBaseDirectory: z.string().optional().catch(undefined),
   projectsBaseDirectoryIsSet: tolerantBoolean,
+  memberFolders: z.array(z.object({ label: z.string(), path: z.string() })).optional().catch(undefined),
   fileManager: z.enum(['finder', 'file-explorer', 'files']).optional().catch(undefined),
 })
 

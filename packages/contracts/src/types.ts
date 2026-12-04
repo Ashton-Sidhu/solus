@@ -8,7 +8,7 @@ import type { AddMachineAsk, HostProvidersAsk } from './add-machine'
 import type { CloudMachineAsk } from './cloud-machine-card'
 import rawModelProfiles from './model-profiles.json'
 import type { GitIdentity, GitState } from './git-types'
-import type { IssueSnapshot } from './task-types'
+import type { IssueSnapshot, SessionIssueLink } from './task-types'
 import type { PrReviewTarget, PullRequest } from './providers'
 import type { BrowserRecordingRef, BrowserSnapshotRef } from './browser-types'
 import type { DeviceRunProfile } from './device-types'
@@ -152,6 +152,18 @@ export interface HostCapabilities {
   projectsBaseDirectory?: string
   /** The owner chose `projectsBaseDirectory` in Settings, so "reset" has a default to return to. */
   projectsBaseDirectoryIsSet?: boolean
+  /** For a member of an organization: the member folders of the other members
+   *  of this host. The folder browser shows them as places, because it opens
+   *  in the caller's own folder. Absent when there are none. */
+  memberFolders?: MemberFolderPlace[]
+}
+
+/** The member folder of one person on a host, as a place of the folder browser. */
+export interface MemberFolderPlace {
+  /** The folder name, which the host made from the name of the person. */
+  label: string
+  /** The absolute path on the host. */
+  path: string
 }
 
 /** An agent CLI the host setup installs, by its command name. `agy` is Antigravity's. */
@@ -3034,6 +3046,9 @@ export interface SessionRecord {
   /** The pull requests the session works on, with what PR sync last saw. */
   pullRequests?: SessionPullRequestLink[]
   dismissedPullRequests?: SessionPullRequestIdentity[]
+  /** The issues the session is linked to, oldest `working` link first
+   *  (docs/plans/session-issues.md). */
+  issues?: SessionIssueLink[]
   /** A question that does not block the turn waits for the person, as the
    *  host read it with the record. A client that has no live status since it
    *  connected reads it here. Absent when none waits. */
@@ -3051,7 +3066,7 @@ export type SessionRecordDelegation = Omit<SessionDelegation, 'parentSessionId' 
 
 /** `sessionRecordUpsert`: a field left out keeps the stored value; `lastActivityAt`
  *  is always the caller's. The organization is the caller's, never an argument. */
-export interface SessionRecordUpsert extends Partial<Omit<SessionRecord, 'sessionId' | 'provider' | 'earlierProviders' | 'projectPath' | 'lastActivityAt' | 'organizationId' | 'publication' | 'ownerKey' | 'state' | 'view' | 'listed' | 'pullRequests' | 'dismissedPullRequests' | 'role' | 'sharedBy' | 'grantedAt'>> {
+export interface SessionRecordUpsert extends Partial<Omit<SessionRecord, 'sessionId' | 'provider' | 'earlierProviders' | 'projectPath' | 'lastActivityAt' | 'organizationId' | 'publication' | 'ownerKey' | 'state' | 'view' | 'listed' | 'pullRequests' | 'dismissedPullRequests' | 'issues' | 'role' | 'sharedBy' | 'grantedAt'>> {
   sessionId: string
   provider: AgentId
   projectPath: string
