@@ -4,12 +4,12 @@ import { uuidv4 } from "../../lib/uuid";
 import { useNavigation } from "@react-navigation/native";
 import {
   claimThreadOpen,
+  filterSearchableThreads,
   nextShownOrder,
   threadSearchSubject,
   type EnvironmentThreadSearchMatch,
   type ShownOrder,
 } from "@t3tools/client-runtime/state/thread-search";
-import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
 import { THREAD_JUMP_KEYBINDING_COMMANDS } from "@t3tools/contracts";
 import {
   foldSearchQuery,
@@ -47,7 +47,6 @@ import { scopedProjectKey, scopedThreadKey } from "../../lib/scopedEntities";
 import { useNativeLayoutMetrics } from "../../native/native-layout-metrics";
 import { T3KeyboardCommands } from "../../native/T3KeyboardCommands";
 import {
-  useDelegatedUnderParent,
   useProjects,
   useServerConfigs,
   useThreadShell,
@@ -120,6 +119,7 @@ function PaletteRow(props: {
   readonly selected: boolean;
   readonly searchMatch?: EnvironmentThreadSearchMatch;
   readonly searchQuery: string;
+  readonly onInteract: () => void;
   readonly onSelect: () => void;
 }) {
   const foregroundClassName = props.selected
@@ -134,6 +134,8 @@ function PaletteRow(props: {
       accessibilityRole="button"
       interactionOpacity={props.selected ? 0 : 1}
       accessibilityState={{ selected: props.selected }}
+      onPressIn={props.onInteract}
+      onHoverIn={props.onInteract}
       onPress={props.onSelect}
       className={
         props.selected
@@ -238,7 +240,6 @@ export function CommandPalette(props: {
   const runCommand = props.onCommand;
   const projects = useProjects();
   const threads = useVisibleThreadShells();
-  const delegatedUnderParent = useDelegatedUnderParent();
   const activeThreadRef = parseActiveThreadPath(props.pathname);
   const activeThread = useThreadShell(activeThreadRef);
   const canMoveSession = useCanMoveSessionWorkspace(activeThreadRef?.environmentId ?? null, activeThreadRef?.threadId);
@@ -248,6 +249,7 @@ export function CommandPalette(props: {
   const [query, setQuery] = useState("");
   const [now] = useState(() => Date.now());
   const [selection, setSelection] = useState<string | null>(null);
+  const [interacted, setInteracted] = useState(false);
   const [visible, setVisible] = useState(true);
   const pendingAction = useRef<(() => void) | null>(null);
   const closing = useRef(false);
@@ -474,16 +476,7 @@ export function CommandPalette(props: {
           },
         }),
     }));
-    const threadItems: CommandPaletteItem[] = threads
-      .filter(
-        (thread) =>
-          thread.archivedAt === null &&
-          !isShownUnderParent(
-            { environmentId: thread.environmentId, threadId: thread.id },
-            thread.lineage,
-            delegatedUnderParent,
-          ),
-      )
+    const threadItems: CommandPaletteItem[] = filterSearchableThreads(threads)
       .map((thread) => {
         const project = projectByKey.get(scopedProjectKey(thread.environmentId, thread.projectId));
         const environment =
@@ -496,7 +489,7 @@ export function CommandPalette(props: {
           searchTerms: [],
           threadSearch: threadSearchSubject(
             thread,
-            project?.title,
+            project?.isScratch ? null : project?.title,
             environments.length > 1 ? environment : null,
           ),
           ...(thread.environmentId === activeThread?.environmentId && thread.id === activeThread.id
@@ -531,7 +524,6 @@ export function CommandPalette(props: {
     selectDetail,
     startTriage,
     threads,
-    delegatedUnderParent,
     triageEnvironmentId,
     gt,
   ]);
@@ -555,6 +547,7 @@ export function CommandPalette(props: {
     search.query,
     rankedMessageKeys,
     PALETTE_MESSAGE_LIMIT,
+    { locked: interacted || search.isSettled },
   );
   if (messageOrder !== shownOrder) setShownOrder(messageOrder);
   const messageMatchKeys = useMemo(
@@ -636,6 +629,7 @@ export function CommandPalette(props: {
     if (command === "commandPalette" || command === "paletteDismiss") {
       close();
     } else if (command === "paletteNext" || command === "palettePrevious") {
+      setInteracted(true);
       setSelection(
         results[nextPaletteIndex(selectedIndex, command === "paletteNext" ? 1 : -1, results.length)]
           ?.key ?? null,
@@ -701,6 +695,7 @@ export function CommandPalette(props: {
                     onChangeText={(value) => {
                       setQuery(value);
                       setSelection(null);
+                      setInteracted(false);
                       listRef.current?.scrollToOffset({ offset: 0, animated: false });
                     }}
                     returnKeyType="go"
@@ -761,6 +756,7 @@ export function CommandPalette(props: {
                       selected={item.key === selectedKey}
                       searchMatch={item.fromMessages ? contentMatchByKey.get(item.key) : undefined}
                       searchQuery={search.query}
+                      onInteract={() => setInteracted(true)}
                       onSelect={() => close(() => runResult(item))}
                     />
                   </>

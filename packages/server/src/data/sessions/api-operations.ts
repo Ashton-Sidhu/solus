@@ -62,6 +62,7 @@ function pullRequestNames(scope: RecordScope): Promise<Map<string, string>> {
 const READABLE_CHUNK = 500
 
 type SearchRequest = ReturnType<typeof workspaceSessionSearchQuerySchema.parse>
+const SEARCHABLE_SESSION = sql`session_records.parent_session_id IS NULL AND session_records.delegation_exchange_id IS NULL`
 type SearchHit = WorkspaceSessionSearchResult['items'][number]['additionalMatches'][number]
 interface SessionHits { sessionId: string; passages: SearchHit[]; rank: number; reason?: SearchHit['reason'] }
 interface HitsPage { hits: SessionHits[]; total: number }
@@ -310,7 +311,7 @@ export class SessionApiOperations {
         LEFT JOIN ${personalResourceState} AS reader_view
           ON reader_view.resource_kind = 'session' AND reader_view.resource_id = session_records.session_id
           AND reader_view.organization_id = session_records.organization_id AND reader_view.created_by = ${personKey ?? ''}
-        WHERE ${sql.join(this.visible(context), sql` AND `)} AND session_records.started_at IS NOT NULL
+        WHERE ${sql.join(this.visible(context), sql` AND `)} AND session_records.started_at IS NOT NULL AND ${SEARCHABLE_SESSION}
           AND session_records.session_id IN (${sql.join(chunk.map(id => sql`${id}`), sql`, `)})`)
       for (const row of rows) views.set(row.session_id, row.viewed_at)
     }
@@ -350,7 +351,7 @@ export class SessionApiOperations {
     if (query.chats === 'true') records.push(sql`session_records.place = 'chat'`)
     if (query.provider) records.push(sql`session_records.provider = ${query.provider}`)
     if (query.activeSince !== undefined) records.push(sql`session_records.last_activity_at >= ${query.activeSince}`)
-    records.push(sql`session_records.started_at IS NOT NULL`)
+    records.push(sql`session_records.started_at IS NOT NULL`, SEARCHABLE_SESSION)
     const db = getDatabase()
     const search = new SearchQuery(query.q)
     const page = await searchIndexFor(db.engine).searchSessions(db, {

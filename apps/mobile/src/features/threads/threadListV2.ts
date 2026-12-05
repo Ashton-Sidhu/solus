@@ -18,6 +18,7 @@ import {
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { resolveThreadProviderStack } from "@t3tools/client-runtime/state/models";
 import {
+  filterSearchableThreads,
   threadSearchMatchKey,
   threadSearchSubject,
 } from "@t3tools/client-runtime/state/thread-search";
@@ -780,7 +781,8 @@ export function buildThreadListV2Items(input: {
   const settled: EnvironmentThreadShell[] = [];
   const snoozed: EnvironmentThreadShell[] = [];
   let nextSnoozeWakeAt: string | null = null;
-  const listedThreads = input.threads.filter(
+  const candidates = query.length > 0 ? filterSearchableThreads(input.threads) : input.threads;
+  const listedThreads = candidates.filter(
     (thread) =>
       thread.archivedAt === null &&
       isListedThreadLineage(thread.lineage) &&

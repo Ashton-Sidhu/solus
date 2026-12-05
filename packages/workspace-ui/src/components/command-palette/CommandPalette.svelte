@@ -141,6 +141,7 @@
     const move = keyboardMove(e);
     if (move) {
       e.preventDefault();
+      sessionSearch.lockOrder();
       selectedValue = moveCommandSelection(ordered, selectedValue, move, true);
       void tick().then(() => scrollCommandIntoView(selectedValue));
       return;
@@ -420,7 +421,7 @@
                       menuRowVariants({ stagger: false }),
                       "group/command-item min-h-[2.625rem] gap-3 w-full px-3 border-none rounded-lg cursor-pointer text-left bg-transparent font-normal text-(--solus-text-secondary) data-[selected]:text-(--solus-text-primary) data-[selected]:shadow-[shadow:inset_0_0_0_62rem_var(--solus-surface-hover)]!",
                     )}
-                    onpointermove={() => (selectedValue = cmd.id)}
+                    onpointermove={() => { sessionSearch.lockOrder(); selectedValue = cmd.id; }}
                     onclick={() => run(cmd)}
                   >
                     {@render commandContent(cmd)}

@@ -37,7 +37,7 @@ const candidateTextSchema = passageRowSchema.pick({ text: true })
 
 interface WordHits {
   count: number
-  newest: number[]
+  newest: Array<{ id: number; user: boolean }>
 }
 const PASSAGES_PER_SESSION = 3
 
@@ -54,32 +54,35 @@ function messageHits(db: ReturnType<typeof getDb>, term: string, options: Sessio
   if (options.role) { filters.push('m.role = ?'); params.push(options.role) }
   if (options.sinceTs !== undefined) { filters.push('m.ts >= ?'); params.push(options.sinceTs) }
   if (options.untilTs !== undefined) { filters.push('m.ts <= ?'); params.push(options.untilTs) }
-  const rows = filters.length || exactQuery
-    ? db.prepare(`
-        SELECT session_fts.rowid AS id${exactQuery ? ', m.text' : ''} FROM session_fts
+  const rows = db.prepare(`
+        SELECT m.id, m.role${exactQuery ? ', m.text' : ''} FROM session_fts
         JOIN session_messages m ON m.id = session_fts.rowid
         WHERE session_fts MATCH ?${filters.length ? ` AND ${filters.join(' AND ')}` : ''}
       `).iterate(...params)
-    : db.prepare('SELECT rowid AS id FROM session_fts WHERE session_fts MATCH ?').all(term)
   const hits = new Map<number, WordHits>()
   for (const row of rows) {
     if (exactQuery && !exactQuery.holdsEveryWord(candidateTextSchema.parse(row).text)) continue
     const id = Number(row.id)
+    const passage = { id, user: row.role === 'user' }
     const number = Math.floor(id / SESSION_ROW_SPAN)
     const held = hits.get(number)
     if (!held) {
-      hits.set(number, { count: 1, newest: [id] })
+      hits.set(number, { count: 1, newest: [passage] })
       continue
     }
     held.count += 1
     const { newest } = held
-    if (newest.length < PASSAGES_PER_SESSION || id > newest.at(-1)!) {
-      newest.push(id)
-      newest.sort((a, b) => b - a)
+    if (newest.length < PASSAGES_PER_SESSION || comparePassages(passage, newest.at(-1)!) < 0) {
+      newest.push(passage)
+      newest.sort(comparePassages)
       if (newest.length > PASSAGES_PER_SESSION) newest.pop()
     }
   }
   return hits
+}
+
+function comparePassages(a: WordHits['newest'][number], b: WordHits['newest'][number]): number {
+  return Number(b.user) - Number(a.user) || b.id - a.id
 }
 
 export function searchSessionIndex(text: string, options: SessionSearchOptions = {}): SessionSearchPage {
@@ -114,6 +117,11 @@ export function matchSessionIndex(text: string, options: SessionSearchOptions = 
     counts: ({ row }) => hits.perWord.map(wordHits => row.number === null ? 0 : wordHits.get(row.number)?.count ?? 0),
     together: ({ row }) => has(hits.together, row.number),
     phrase: ({ row }) => has(hits.phrase, row.number),
+    user: ({ row: { number } }) => {
+      if (number === null) return false
+      const best = hits.phrase?.get(number) ?? hits.together?.get(number)
+      return best ? best.newest[0]?.user === true : hits.perWord.some(word => word.get(number)?.newest[0]?.user === true)
+    },
     passageIds: ({ row }) => passageIdsOf(row.number, hits),
   }
   return { query, matched: rankSessions(query, candidates, evidence, options.now ?? Date.now()), evidence }
@@ -138,7 +146,7 @@ interface SessionMessageEvidence extends RankingEvidence<IndexedCandidate> {
 }
 
 function sessionsInScope(db: ReturnType<typeof getDb>, options: SessionSearchOptions): z.infer<typeof nameRowSchema>[] {
-  const scope: string[] = []
+  const scope = ['s.parent_session_id IS NULL', 's.delegation_exchange_id IS NULL']
   const params: Array<string | number> = []
   if (options.projectRoot) { scope.push('s.project_root = ?'); params.push(options.projectRoot) }
   if (options.chats) scope.push("s.place = 'chat'")
@@ -148,7 +156,7 @@ function sessionsInScope(db: ReturnType<typeof getDb>, options: SessionSearchOpt
   return nameRowSchema.array().parse(db.prepare(`
     SELECT s.session_id, k.number, s.custom_title, s.branch, s.last_timestamp
     FROM transcript_index s LEFT JOIN session_keys k ON k.session_id = s.session_id
-    ${scope.length ? `WHERE ${scope.join(' AND ')}` : ''}
+    WHERE ${scope.join(' AND ')}
   `).all(...params))
 }
 
@@ -181,7 +189,7 @@ function passageIdsOf(number: number | null, hits: QueryHits): number[] {
     ...hits.phrase?.get(number)?.newest ?? [],
     ...hits.together?.get(number)?.newest ?? [],
     ...byRarity.flatMap(({ newest }) => newest),
-  ])].slice(0, PASSAGES_PER_SESSION)
+  ].map(passage => passage.id))].slice(0, PASSAGES_PER_SESSION)
 }
 
 function pageResults(

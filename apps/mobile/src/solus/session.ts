@@ -44,7 +44,7 @@ export type SessionRow = Pick<
   | "hasPendingQuestion"
   | "execution"
   | "status"
-> & { projectRoot?: string | null; startedBy?: SessionRecord['startedBy'] };
+> & Partial<Pick<SessionRecord, "projectRoot" | "startedBy" | "parentSessionId" | "rootSessionId">>;
 
 interface SessionActivity {
   pullRequests?: readonly ThreadPullRequestLink[] | undefined;
@@ -115,6 +115,7 @@ export function sessionShell(
   const id = ThreadId.make(record.sessionId);
   const fork = record.startedBy?.kind === "person" ? record.startedBy.fork : undefined;
   const sourceThreadId = fork ? ThreadId.make(fork.sourceSessionId) : null;
+  const parentThreadId = record.parentSessionId ? ThreadId.make(record.parentSessionId) : null;
   const instanceId = toProviderInstanceId(record.provider);
   const live = activity?.liveStatus;
   const status = live === undefined ? record.status : sessionRecordStatusOf(live);
@@ -152,7 +153,9 @@ export function sessionShell(
     branch: record.branch,
     worktreePath: record.isWorktree ? record.cwd : null,
     activeProviderThreadId: null,
-    lineage: sourceThreadId
+    lineage: parentThreadId
+      ? { rootThreadId: ThreadId.make(record.rootSessionId ?? parentThreadId), parentThreadId, relationshipToParent: "subagent" }
+      : sourceThreadId
       ? { rootThreadId: sourceThreadId, parentThreadId: sourceThreadId, relationshipToParent: "fork" }
       : { rootThreadId: id, parentThreadId: null, relationshipToParent: null },
     forkedFrom: fork && sourceThreadId

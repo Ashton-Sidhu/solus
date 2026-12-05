@@ -48,7 +48,6 @@ export function sessionSearchCommands(workspace: WorkspaceContext, results: read
     newestHostOf: (sessionId, serverIds) => sessionListStore.hostTurnsFor(sessionId).listedHost(serverIds, null),
   })
   const ranked = homes.map(({ hit }) => ({ hit, fromMessages: hit.reason?.field === 'messages' || (!hit.reason && !!hit.snippet) }))
-    .sort((left, right) => Number(left.fromMessages) - Number(right.fromMessages) || left.hit.rank - right.hit.rank)
 
   return ranked.slice(0, SESSION_MATCH_LIMIT).map(({ hit, fromMessages }) => {
     const { session, target } = hit

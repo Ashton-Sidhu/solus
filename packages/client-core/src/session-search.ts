@@ -16,6 +16,16 @@ export interface SessionSearchState {
 interface HostPage extends SessionSearchHome { next: number; total: number }
 const empty = (): SessionSearchState => ({ query: '', hits: [], total: 0, remaining: 0, indexing: false, loading: false, loadingMore: false, errors: [] })
 export const SESSION_SEARCH_PAGE_SIZE = 30
+const SETTLE_MS = 250
+
+function compareHits(a: HostSessionSearchHit, b: HostSessionSearchHit): number {
+  const fromMessages = (hit: HostSessionSearchHit) => hit.result.reason?.field === 'messages' || (!hit.result.reason && !!hit.result.snippet)
+  return Number(fromMessages(a)) - Number(fromMessages(b))
+    || a.result.rank - b.result.rank
+    || b.result.ts - a.result.ts
+    || a.result.record.sessionId.localeCompare(b.result.record.sessionId)
+    || a.serverId.localeCompare(b.serverId)
+}
 
 export function searchFailureSummary(hostLabels: readonly string[]): string {
   return hostLabels.length === 1 ? `${hostLabels[0]} did not answer` : `${hostLabels.length} hosts did not answer: ${hostLabels.join(', ')}`
@@ -24,6 +34,8 @@ export function searchFailureSummary(hostLabels: readonly string[]): string {
 export class SessionSearch {
   state = empty()
   private timer: ReturnType<typeof setTimeout> | null = null
+  private settleTimer: ReturnType<typeof setTimeout> | null = null
+  private orderLocked = false
   private generation = 0
   private pages: HostPage[] = []
   private options: Omit<SessionRecordSearchQuery, 'query' | 'offset' | 'limit'> = {}
@@ -47,16 +59,25 @@ export class SessionSearch {
       this.timer = null
       void Promise.all(this.pages.map(page => this.read(page, generation))).then(() => {
         if (generation !== this.generation) return
+        this.lockOrder()
         this.state.loading = false
         this.changed()
       })
     }, this.debounceMs)
   }
 
+  lockOrder(): void {
+    if (this.settleTimer) clearTimeout(this.settleTimer)
+    this.settleTimer = null
+    this.orderLocked = true
+  }
+
   reset(): void {
     ++this.generation
     if (this.timer) clearTimeout(this.timer)
     this.timer = null
+    this.lockOrder()
+    this.orderLocked = false
     this.pages = []
     this.state = empty()
     this.changed()
@@ -81,9 +102,18 @@ export class SessionSearch {
       page.total = answer.total
       page.next = answer.results.length ? page.next + answer.results.length : page.total
       const seen = new Set(this.state.hits.map(hit => `${hit.serverId}\0${hit.result.record.sessionId}`))
+      const added: HostSessionSearchHit[] = []
       for (const result of answer.results) {
+        if (result.record.parentSessionId || result.record.delegation) continue
         const key = `${page.serverId}\0${result.record.sessionId}`
-        if (!seen.has(key)) { seen.add(key); this.state.hits.push({ serverId: page.serverId, result }) }
+        if (!seen.has(key)) { seen.add(key); added.push({ serverId: page.serverId, result }) }
+      }
+      if (added.length) {
+        this.state.hits.push(...added.sort(compareHits))
+        if (!this.orderLocked) {
+          this.state.hits.sort(compareHits)
+          if (!this.settleTimer) this.settleTimer = setTimeout(() => this.lockOrder(), SETTLE_MS)
+        }
       }
       this.state.indexing ||= answer.indexing
     } catch (error) {
