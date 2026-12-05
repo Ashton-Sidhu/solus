@@ -20,6 +20,7 @@ import { providerForRepo } from '../../providers/registry'
 import { resolveSessionLineageById } from '../../data/sessions/session-lineage'
 import { assertPathInScope } from '../../data/sessions/guest-path-scope'
 import { prIndex } from '../../prs/pr-index'
+import { resolvePullRequestCheckout } from '../../prs/pr-creation-checkout'
 import { pullRequestForHead, pushHeadFor, type CodeHost } from '../../prs/code-host'
 import type { HandlerCtx, SolusServer } from '../server'
 import { attributionOf, type Actor } from '../../admission/actor'
@@ -38,7 +39,7 @@ import { findTaskFolderContaining, listTaskFolders } from '../../git/task-folder
 import { listProjects } from '../../project-config/projects-manifest'
 import { projectsVisibleTo } from './setup-handlers'
 import { getSessionRecords } from '../../data/sessions/session-records'
-import { recordScopeOf } from '../../admission/principal'
+import { recordScopeOf, type Principal } from '../../admission/principal'
 import { worktreeProjectRoot } from '@solus/contracts/types'
 import { codebasesFor } from '../../data/codebases/codebases'
 import { membersOf } from '../../files/codebase-members'
@@ -75,6 +76,22 @@ async function resolveGitCheckout(ctx: IpcContext) {
 
 export function workTreeForCtx(ctx: IpcContext): string | null {
   return ctx.session.gitContext?.worktreePath || ctx.session.workingDirectory || null
+}
+
+async function gitActionCheckout(ctx: IpcContext, pullRequestRequested: boolean, principal: Principal) {
+  const callingCwd = workTreeForCtx(ctx)
+  if (!callingCwd || (pullRequestRequested && callingCwd === '~')) {
+    throw new Error('No active git branch for this session.')
+  }
+  const cwd = pullRequestRequested
+    ? await resolvePullRequestCheckout(resolveHomePath(callingCwd), principal)
+    : callingCwd
+  const changedCheckout = cwd !== callingCwd
+  const gitContext = await resolveGitCheckout(changedCheckout
+    ? { ...ctx, session: { ...ctx.session, workingDirectory: cwd, gitContext: null } }
+    : ctx)
+  if (!gitContext) throw new Error('No active git branch for this session.')
+  return { gitContext, cwd, changedCheckout }
 }
 
 async function checkoutRepoRoot(ctx: IpcContext): Promise<string | null> {
@@ -255,9 +272,9 @@ export function registerWorktreeHandlers(server: SolusServer, deps: WorktreeDeps
   server.register('gitRunAction', async (args, handlerCtx) => {
     const [ctx, request] = args
     log.info('rpc_git_run_action', { sessionId: ctx.session.sessionId, action: request.action })
-    const gitContext = await resolveGitCheckout(ctx)
-    if (!gitContext) throw new Error('No active git branch for this session.')
-    const cwd = gitContext.worktreePath || ctx.session.workingDirectory
+    const pullRequestRequested = request.action === 'create_pull_request'
+      || request.action === 'commit_push_pull_request'
+    const { gitContext, cwd, changedCheckout } = await gitActionCheckout(ctx, pullRequestRequested, handlerCtx.principal)
     const preferences = actingPreferences(ctx.session.organizationId)
     const policy = await resolveSourceControlWritingPolicy(cwd, sourceControlWritingFor(preferences))
     const writerBackend = await writingBackendFor(
@@ -265,14 +282,12 @@ export function registerWorktreeHandlers(server: SolusServer, deps: WorktreeDeps
       (provider) => sessionRuntime.seatForTurn(handlerCtx.actor, provider),
       ctx.session.organizationId ?? LOCAL_ORGANIZATION_ID,
     )
-    const pullRequestRequested = request.action === 'create_pull_request'
-      || request.action === 'commit_push_pull_request'
     const githubRepo = pullRequestRequested ? await resolveRepoRef(cwd) : null
     const githubProvider = githubRepo ? providerForRepo(githubRepo) : null
     const githubHost: CodeHost | null = githubRepo && githubProvider
       ? { repo: githubRepo, provider: githubProvider }
       : null
-    const result = await runGitAction(request, gitContext, ctx.session.workingDirectory, {
+    const result = await runGitAction(request, gitContext, cwd, {
       writer: {
         backend: writerBackend,
         textGenerator,
@@ -304,7 +319,7 @@ export function registerWorktreeHandlers(server: SolusServer, deps: WorktreeDeps
       },
     })
     if (result.branch.status === 'created') {
-      if (await isSessionFolder(ctx.session.sessionId, cwd, handlerCtx.actor)) {
+      if (changedCheckout || await isSessionFolder(ctx.session.sessionId, cwd, handlerCtx.actor)) {
         await sessionRuntime.checkouts.refresh(cwd)
       } else {
         const nextGitContext = { ...gitContext, branch: result.branch.name }
