@@ -15,7 +15,7 @@ import {
 } from '@solus/contracts/session-digest'
 import type { ChangedFileStat } from '@solus/contracts/git-types'
 import { beginFolderTurn, endFolderTurn } from './folder-turn-snapshots'
-import { getDiffStats, getSessionBaseSha, initSessionBase, prepareTurnSnapshot, sessionBaseCommit, snapshotTurn, type SnapshotOpts } from './session-snapshots'
+import { getDiffStats, getSessionBaseSha, initSessionBase, noteCleanTurnStart, prepareTurnSnapshot, sessionBaseCommit, snapshotTurn, type SnapshotOpts } from './session-snapshots'
 
 const log = createLogger('TurnCheckpoints', 'turn-checkpoints.ts')
 
@@ -44,7 +44,8 @@ const SUMMARY_CACHE_SIZE = 256
 
 interface OpenTurn {
   startedAt: number
-  started: Set<string>
+  workingDirectoryStarted: boolean
+  started: Map<string, string>
 }
 
 interface FolderRepository {
@@ -58,6 +59,12 @@ const openTurns = new Map<string, OpenTurn>()
 const leftAloneSummaries = new Map<string, { head: string; files: ChangedFileStat[] }>()
 
 const checkpointListeners = new Set<(checkpoint: TurnCheckpointed) => void>()
+const snapshotListeners = new Set<(sessionId: string) => void>()
+
+export function onTurnSnapshotsChanged(listener: (sessionId: string) => void): () => void {
+  snapshotListeners.add(listener)
+  return () => snapshotListeners.delete(listener)
+}
 
 export function onTurnCheckpointed(listener: (checkpoint: TurnCheckpointed) => void): () => void {
   checkpointListeners.add(listener)
@@ -65,7 +72,7 @@ export function onTurnCheckpointed(listener: (checkpoint: TurnCheckpointed) => v
 }
 
 export async function beginTurnCheckpoint(target: CheckpointTarget): Promise<void> {
-  const turn: OpenTurn = { startedAt: Date.now(), started: new Set() }
+  const turn: OpenTurn = { startedAt: Date.now(), workingDirectoryStarted: false, started: new Map() }
   openTurns.set(target.sessionId, turn)
   const workTree = resolveHomePath(target.workTree)
   let repoRoot: string | null = null
@@ -75,18 +82,20 @@ export async function beginTurnCheckpoint(target: CheckpointTarget): Promise<voi
   } catch (error) {
     log.warn('turn_checkpoint_begin_failed', { sessionId: target.sessionId, error: error instanceof Error ? error.message : String(error) })
   }
-  await Promise.all([
-    repoRoot ? beginWorkingDirectory(target.sessionId, workTree, repoRoot) : null,
+  const [workingDirectoryStarted] = await Promise.all([
+    repoRoot ? beginWorkingDirectory(target.sessionId, workTree, repoRoot) : false,
     beginFolders(target, turn, repoRoot),
   ])
+  turn.workingDirectoryStarted = workingDirectoryStarted
 }
 
-async function beginWorkingDirectory(sessionId: string, workTree: string, repoRoot: string): Promise<void> {
+async function beginWorkingDirectory(sessionId: string, workTree: string, repoRoot: string): Promise<boolean> {
   try {
     await initSessionBase(repoRoot, sessionId, await sessionBaseCommit(workTree, repoRoot), workTree)
-    await prepareTurnSnapshot(workTree, repoRoot, sessionId)
+    return await prepareTurnSnapshot(workTree, repoRoot, sessionId)
   } catch (error) {
     log.warn('turn_checkpoint_begin_failed', { sessionId, error: error instanceof Error ? error.message : String(error) })
+    return false
   }
 }
 
@@ -108,7 +117,7 @@ async function beginFolders(target: CheckpointTarget, turn: OpenTurn, workingRep
       if (budget.signal.aborted) return
       try {
         turnActivity.turnStarted(sessionId, repository.workTree)
-        if (await beginFolderTurn(repository.workTree, repository.repoRoot, sessionId, budget.signal)) turn.started.add(repository.key)
+        if (await beginFolderTurn(repository.workTree, repository.repoRoot, sessionId, budget.signal)) turn.started.set(repository.key, repository.repoRoot)
       } catch (error) {
         if (!budget.signal.aborted) log.warn('turn_checkpoint_folder_begin_failed', { sessionId, cwd: repository.workTree, error: error instanceof Error ? error.message : String(error) })
       }
@@ -123,6 +132,7 @@ async function beginFolders(target: CheckpointTarget, turn: OpenTurn, workingRep
 export async function endTurnCheckpoint(target: CheckpointTarget, facts: SnapshotOpts): Promise<string[] | null> {
   const { sessionId } = target
   const turn = openTurns.get(sessionId)
+  if (!turn) return null
   openTurns.delete(sessionId)
   const workTree = resolveHomePath(target.workTree)
   const ended: RepositoryTurn[] = []
@@ -131,7 +141,7 @@ export async function endTurnCheckpoint(target: CheckpointTarget, facts: Snapsho
   try {
     workingRepoRoot = await resolveRepoRoot(workTree)
     if (workingRepoRoot) {
-      const result = await snapshotTurn(workTree, workingRepoRoot, sessionId, facts)
+      const result = turn.workingDirectoryStarted ? await snapshotTurn(workTree, workingRepoRoot, sessionId, facts) : null
       sessionChangedFiles = result?.sessionChangedFiles ?? null
       ended.push({
         repositoryPath: workingRepoRoot, name: basename(workingRepoRoot), prefix: '',
@@ -143,10 +153,28 @@ export async function endTurnCheckpoint(target: CheckpointTarget, facts: Snapsho
   } finally {
     turnActivity.turnEnded(sessionId, workTree)
   }
-  if (turn) ended.push(...await endFolders(target, turn, workTree, ended[0]?.key ?? null, facts))
-  turnActivity.sessionTurnsEnded(sessionId)
-  if (checkpointListeners.size > 0 && ended.some((repository) => repository.turn)) void announceCheckpoint(sessionId, ended)
+  try {
+    ended.push(...await endFolders(target, turn, workTree, ended[0]?.key ?? null, facts))
+  } finally {
+    closeTurnActivity(sessionId, turn)
+  }
+  if (ended.some((repository) => repository.turn)) {
+    for (const listener of snapshotListeners) listener(sessionId)
+    if (checkpointListeners.size > 0) void announceCheckpoint(sessionId, ended)
+  }
   return sessionChangedFiles
+}
+
+export function discardTurnCheckpoint(sessionId: string): void {
+  const turn = openTurns.get(sessionId)
+  if (!turn) return
+  openTurns.delete(sessionId)
+  closeTurnActivity(sessionId, turn)
+}
+
+function closeTurnActivity(sessionId: string, turn: OpenTurn): void {
+  for (const root of turn.started.values()) noteCleanTurnStart(root, sessionId, null)
+  turnActivity.sessionTurnsEnded(sessionId)
 }
 
 interface RepositoryTurn {

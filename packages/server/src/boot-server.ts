@@ -369,7 +369,7 @@ import { SessionExecutionRecorder } from './execution/sessions/session-execution
 import { interruptOwnSessionExecutions } from './data/sessions/session-executions'
 import { SessionDigests } from './execution/sessions/session-digests'
 import { emitSessionDigestChanged, onSessionDigestChanged, readSessionDigests, writeSessionDigest } from './data/sessions/session-digests'
-import { onTurnCheckpointed } from './git/turn-checkpoints'
+import { onTurnCheckpointed, onTurnSnapshotsChanged } from './git/turn-checkpoints'
 import { setFolderToolHost } from './execution/agents/tools/folder-tools'
 import { sessionReadsFor } from './transport/handlers/session-reads'
 import { setProjectToolHost } from './execution/agents/tools/project-tools'
@@ -862,6 +862,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     opts.sessionRuntime.off('event', recordSessionEvent)
   })
   domainEventUnsubscribes.push(onTurnCheckpointed((checkpoint) => sessionDigests.checkpointed(checkpoint)))
+  domainEventUnsubscribes.push(onTurnSnapshotsChanged((sessionId) => events.broadcast('session.turnSnapshotsChanged', { sessionId })))
   domainEventUnsubscribes.push(opts.sessionRuntime.sessionEmitter.onTurnCost((cost) => sessionDigests.costed(cost)))
   registerWorktreeHandlers(server, { sessionRuntime: opts.sessionRuntime, events, worktreeMover, worktreeOffers, prSync })
   registerGitPublishHandlers(server, { sessionFolders: opts.sessionRuntime.sessionFolders })

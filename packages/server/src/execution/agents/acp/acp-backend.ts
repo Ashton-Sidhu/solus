@@ -12,6 +12,7 @@ import type { TurnSeat } from '../../seats/seat-manager'
 import { providerModelsFor } from '@solus/contracts/types'
 import { createLogger } from '../../../logger'
 import { resolveHomePath } from '../../../platform/paths'
+import { beginTurnCheckpoint, discardTurnCheckpoint, endTurnCheckpoint } from '../../../git/turn-checkpoints'
 import { indexSessionMessages } from '../../../db/session-indexer'
 import { BaseAgentBackend } from '../base-backend'
 import { enabledAgentTools } from '../tools/agent-tool'
@@ -102,7 +103,7 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
   private readonly sweptTempRoots = new Set<string>()
   private readonly report: AcpAgentReport
   private readonly places: AcpThreadPlaces
-  private sessionFolders: Pick<SessionFolderGate, 'grantedFolderOf'> | null = null
+  private sessionFolders: Pick<SessionFolderGate, 'grantedFolderOf' | 'checkpointTargets'> | null = null
   private refreshing: Promise<void> | null = null
 
   constructor(options: AcpBackendOptions) {
@@ -147,7 +148,7 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
     }
   }
 
-  useSessionFolders(folders: Pick<SessionFolderGate, 'grantedFolderOf'>): void {
+  useSessionFolders(folders: Pick<SessionFolderGate, 'grantedFolderOf' | 'checkpointTargets'>): void {
     this.sessionFolders = folders
   }
 
@@ -230,26 +231,8 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
     await this.applyModel(live, request)
     await this.applyMode(live, request)
     const turn = this.newTurn(handle, request, live)
-    const outcome = this.agent.watchTurnOutcome?.(request, live.agentSessionId!)
     live.turn = turn
-    const signal = handle.abortController.signal
-    const stopReason = await turn.normalizer.followChildTranscripts(
-      signal,
-      async () => {
-        if (live.waitForMcp) await live.waitForMcp(signal)
-        if (signal.aborted) return 'cancelled'
-        live.waitForMcp = undefined
-        turn.prompt.send(this.promptWithContext(live, turn, request, tools !== null), request.imageAttachments)
-        const reason = await turn.prompt.follow().finally(() => this.permissions.clearPendingForSession(threadId))
-        if (reason !== 'end_turn' || request.persistence !== 'session' ||
-          !live.commands.holds(turn.normalizer, turn.releasedCommands) || outcome?.(reason)) return reason
-        return live.commands.waitAfterPrompt(turn.normalizer, turn.releasedCommands, handle.abortController.signal, live.connection, live.agentSessionId!)
-          .finally(() => this.permissions.clearPendingForSession(threadId))
-      },
-      (event) => this.emitTurnEvent(turn, threadId, event),
-    )
-    const stopped = stopReason === 'cancelled' || signal.aborted
-    const failure = stopped ? null : outcome?.(stopReason) ?? null
+    const { stopReason, stopped, failure } = await this.followPrompt(live, turn, request, tools !== null, sessionState)
     const report = turn.normalizer.failureReport
     if (failure && !failure.usageLimit) {
       turn.history.record({ type: 'error', message: failure.message, isError: true })
@@ -262,6 +245,53 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
     if (failure?.usageLimit) return this.endLimited(handle, threadId, failure.usageLimit.resetsAt)
     if (failure) throw new Error(failure.message)
     this.complete(handle, threadId, turn)
+  }
+
+  private async followPrompt(live: LiveSession, turn: ActiveTurn, request: AgentRunRequest, hasTools: boolean, sessionState?: AgentRunSessionState) {
+    const threadId = live.threadId!
+    const outcome = this.agent.watchTurnOutcome?.(request, live.agentSessionId!)
+    const signal = turn.handle.abortController.signal
+    const checkpoint = request.persistence === 'session' && sessionState
+      ? { sessionId: sessionState.sessionId, workTree: request.cwd, folders: () => this.sessionFolders?.checkpointTargets(sessionState.sessionId) ?? [] }
+      : null
+    try {
+      let canCaptureCheckpoint = false
+      const stopReason = await turn.normalizer.followChildTranscripts(
+        signal,
+        async () => {
+          if (live.waitForMcp) await live.waitForMcp(signal)
+          if (signal.aborted) return 'cancelled'
+          live.waitForMcp = undefined
+          if (checkpoint) await beginTurnCheckpoint(checkpoint)
+          if (signal.aborted) return 'cancelled'
+          turn.prompt.send(this.promptWithContext(live, turn, request, hasTools), request.imageAttachments)
+          const reason = await turn.prompt.follow().finally(() => this.permissions.clearPendingForSession(threadId))
+          if (reason !== 'end_turn' || request.persistence !== 'session' ||
+            !live.commands.holds(turn.normalizer, turn.releasedCommands) || outcome?.(reason)) {
+            canCaptureCheckpoint = true
+            return reason
+          }
+          const afterCommands = await live.commands.waitAfterPrompt(turn.normalizer, turn.releasedCommands, signal, live.connection, live.agentSessionId!)
+            .finally(() => this.permissions.clearPendingForSession(threadId))
+          canCaptureCheckpoint = afterCommands !== 'cancelled'
+          return afterCommands
+        },
+        (event) => this.emitTurnEvent(turn, threadId, event),
+      )
+      const stopped = stopReason === 'cancelled' || signal.aborted
+      const failure = stopped ? null : outcome?.(stopReason) ?? null
+      if (checkpoint && canCaptureCheckpoint && !failure && stopReason !== 'refusal') {
+        const changedFiles = await endTurnCheckpoint(checkpoint, {
+          partial: stopped,
+          userMessagePreview: request.prompt.slice(0, 80),
+          traceId: sessionState?.turnTraceId,
+        })
+        if (changedFiles) this.emit('normalized', threadId, { type: 'session_changed_files_updated', paths: changedFiles } satisfies NormalizedEvent)
+      }
+      return { stopReason, stopped, failure }
+    } finally {
+      if (checkpoint) discardTurnCheckpoint(checkpoint.sessionId)
+    }
   }
 
   private promptWithContext(live: LiveSession, turn: ActiveTurn, request: AgentRunRequest, hasTools: boolean): string {

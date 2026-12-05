@@ -33,12 +33,16 @@ export function bindAgentEventSubscriptions(session: WorkspaceContext): () => vo
   const unsubReadState = subscribeAllHosts('session.readStateChanged', (serverId, { sessionId, viewedAt }) => {
     if (isOwnHost(serverId, sessionId)) session.metadata.applySessionReadState(sessionId, viewedAt)
   })
+  const unsubTurnSnapshots = subscribeAllHosts('session.turnSnapshotsChanged', (serverId, { sessionId }) => {
+    if (isOwnHost(serverId, sessionId)) void session.lifecycle.refreshTurnSnapshots(sessionId)
+  })
 
   return () => {
     unsubEvent()
     unsubError()
     unsubSessionTitle()
     unsubReadState()
+    unsubTurnSnapshots()
   }
 }
 

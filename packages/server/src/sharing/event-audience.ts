@@ -85,6 +85,7 @@ export function eventResource(event: HostEvent): ShareResource | null {
     case 'session.issuesChanged':
     case 'session.artifactsChanged':
     case 'session.digestChanged':
+    case 'session.turnSnapshotsChanged':
     case 'session.stateChanged':
     case 'session.viewChanged':
     case 'session.readStateChanged':

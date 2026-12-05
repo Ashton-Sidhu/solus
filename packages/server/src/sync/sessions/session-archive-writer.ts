@@ -260,7 +260,7 @@ export class SessionArchiveWriter {
       const length = await stat(file.path).then((stats) => stats.size, () => null)
       if (length !== null) files.push({ ...file, length: file.whole ? 0 : length })
     }
-    const repositories = await repositoryFactsOf(turn.sessionId, turn.workTree, turn.folders ?? []).catch(() => [])
+    const repositories = await repositoryFactsOf(turn.sessionId, turn.workTree, turn.folders ?? [], endedAt).catch(() => [])
     const unchangedMembers = await unchangedMembersOf(turn.sessionId, turn.folders, repositories).catch(() => [])
     return {
       organizationId: turn.organizationId, provider: turn.provider, threadId: turn.threadId, partial: turn.partial, endedAt, files, repositories, unchangedMembers,
@@ -424,7 +424,7 @@ async function threadEntries(manifest: SessionManifest, index: number, pending: 
   return entries
 }
 
-async function repositoryFactsOf(sessionId: string, workTree: string | undefined, folders: readonly ArchiveFolder[]): Promise<RepositoryFacts[]> {
+async function repositoryFactsOf(sessionId: string, workTree: string | undefined, folders: readonly ArchiveFolder[], snapshotsThrough = Infinity): Promise<RepositoryFacts[]> {
   const places = [
     ...(workTree ? [{ path: workTree, name: null, working: true }] : []),
     ...folders.map((folder) => ({ path: folder.path, name: folder.name, working: false })),
@@ -441,7 +441,8 @@ async function repositoryFactsOf(sessionId: string, workTree: string | undefined
       getSessionPaths(repoRoot, sessionId),
     ])
     const name = uniqueName(facts, place.name ?? basename(repoRoot))
-    facts.push({ name, working: place.working, workTree: tree, repoRoot, snapshotCount: snapshots.length, headSha: headSha || null, branch: branch || null,
+    const snapshotCount = snapshots.findLastIndex((snapshot) => snapshot.timestamp <= snapshotsThrough) + 1
+    facts.push({ name, working: place.working, workTree: tree, repoRoot, snapshotCount, headSha: headSha || null, branch: branch || null,
       sessionPaths: sessionPaths ?? { turnPaths: [], sessionChangedFiles: [] } })
   }
   return facts
