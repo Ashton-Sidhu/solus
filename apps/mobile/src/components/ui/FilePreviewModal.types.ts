@@ -37,16 +37,24 @@ export interface FilePreviewImage extends FilePreviewMetadata {
   readonly failed?: boolean;
 }
 
+export type AttachPreviewImage = (environmentId: EnvironmentId | undefined, load: (signal: AbortSignal) => Promise<{
+  readonly uri: string;
+  readonly name: string;
+  readonly dispose: () => void;
+} | null>) => Promise<void>;
+
 export interface FilePreviewImages {
   readonly kind: "image";
   readonly images: readonly FilePreviewImage[];
   readonly selectedIndex: number;
+  readonly onAttachImage?: ((image: FilePreviewImage) => void) | undefined;
 }
 
 export type ResolvedFilePreviewSource = ResolvedFilePreviewDocument | FilePreviewImages;
 
 export interface FilePreviewModalProps {
   readonly source: FilePreviewSource | null;
+  readonly allowAttach?: boolean;
   readonly onRequestClose: () => void;
   readonly onOpenError?: (error: unknown) => void;
 }

@@ -1,5 +1,5 @@
 
-export { getWorkspaceContext, setWorkspaceContext } from './workspace/workspace.context.svelte'
+export { getWorkspaceContext, setWorkspaceContext, hasWorkspaceContext } from './workspace/workspace.context.svelte'
 
 export { getSessionRecords } from './workspace/session-records.svelte'
 export type { SessionRecords } from './workspace/session-records.svelte'

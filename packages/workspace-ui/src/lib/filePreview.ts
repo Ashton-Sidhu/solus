@@ -12,6 +12,7 @@ export interface FilePreviewRequest {
   tabId?: string;
   mediaKind?: "image" | "video";
   gallery?: readonly string[];
+  imageNames?: ReadonlyMap<string, string>;
   snapshots?: readonly BrowserSnapshotRef[];
   source?: { serverId?: string; cwd?: string; ctx?: IpcContext };
 }

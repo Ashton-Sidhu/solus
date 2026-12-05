@@ -1,12 +1,13 @@
 <script lang="ts">
   import { Check, ChevronLeft, ChevronRight, Copy, Paperclip, PanelRight, PenLine, X as CloseIcon } from "@lucide/svelte";
   import { browserSnapshotLabel } from "@solus/client-core/browser-snapshot-label";
-  import { getWorkspaceContext } from "../../contexts";
+  import { getWorkspaceContext, hasWorkspaceContext } from "../../contexts";
   import { toasts } from "../../lib/toasts";
   import type { FilePreviewRequest } from "../../lib/filePreview";
   import { HostMediaUrl, type HostMediaRequest } from "../../lib/host-media-url.svelte";
   import { markdownAssetId, markdownImagePath } from "../conversation/lib/markdown-image";
   import { HostVideoPlayer, VideoPlayer } from "../ui/video-player";
+  import PreviewImageAttachButton from "./PreviewImageAttachButton.svelte";
   import ImageFilePreview from "./ImageFilePreview.svelte";
   import { hostPathBaseName, isAbsoluteHostPath } from "@solus/contracts/host-path";
   import { ImageGallery } from "./lib/image-gallery.svelte";
@@ -18,13 +19,13 @@
 
   let { request, onclose }: { request: FilePreviewRequest; onclose: () => void } = $props();
   let dialog: HTMLDialogElement;
-  const session = getWorkspaceContext();
+  const session = hasWorkspaceContext() ? getWorkspaceContext() : undefined;
   const gallery = $derived(new ImageGallery(request.gallery ?? [], request.path));
   const currentPath = $derived(gallery.path);
   const snapshot = $derived(request.snapshots?.find((item) => snapshotHref(item) === currentPath));
-  const label = $derived(snapshot ? browserSnapshotLabel(snapshot) : hostPathBaseName(currentPath.split(/[?#]/, 1)[0]) || "Media");
-  const attachAction = $derived(snapshot && request.tabId
-    ? browserCaptureAttachAction(session, request.source?.serverId, snapshot, request.tabId, () => dialog.close())
+  const label = $derived(snapshot ? browserSnapshotLabel(snapshot) : request.imageNames?.get(currentPath) ?? (/^data:image\//i.test(currentPath) ? "Media" : hostPathBaseName(currentPath.split(/[?#]/, 1)[0]) || "Media"));
+  const attachAction = $derived(session && snapshot && request.tabId
+    ? browserCaptureAttachAction(session, request.source?.serverId, snapshot, request.tabId, { keepPreviewOpen: true })
     : undefined);
   const pageIsOpen = $derived(snapshot ? isSnapshotPageOpen(request.source?.serverId, snapshot) : false);
   const assetId = $derived(markdownAssetId(currentPath));
@@ -62,7 +63,7 @@
 
   let isOpeningPage = $state(false);
   async function openPage(annotate: boolean) {
-    if (!snapshot || isOpeningPage) return;
+    if (!session || !snapshot || isOpeningPage) return;
     isOpeningPage = true;
     try {
       await openSnapshotPage(session, request.source?.serverId, snapshot, { annotate });
@@ -108,6 +109,9 @@
             {#if copied}<Check />{:else}<Copy />{/if}
             <span class="@max-[40rem]:hidden">{copied ? "Copied" : "Copy"}</span>
           </Button>
+        {/if}
+        {#if !snapshot && request.mediaKind === "image"}
+          <PreviewImageAttachButton src={image.hasFailed ? null : src} name={label} {hostRequest} />
         {/if}
         {#if snapshot}
           {#if attachAction}

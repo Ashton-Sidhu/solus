@@ -79,6 +79,11 @@ previewed even when the Linux file picker supplies a generic or ambiguous
 file type. Desktop and web show MDX as source. Native mobile also offers a
 Markdown view.
 
+Open an image in a conversation and select **Add to chat** from the preview
+toolbar or menu. Solus adds the current image to the draft and keeps the
+preview open. Move to another image in the gallery to add that image. Adding
+the same image again keeps one copy in the draft.
+
 On desktop and web, open an image in your draft and select **Annotate** (D).
 The toolbar has **Draw** (D), **Arrow** (A), **Text** (T), **Erase** (E), a
 color palette, and **Undo** (Cmd/Ctrl+Z). Drag to draw an arrow. To add a

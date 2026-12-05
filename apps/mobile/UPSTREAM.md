@@ -1559,3 +1559,11 @@ preferences store the queries on this device. Solus shares query cleanup and
 the 10-entry limit with desktop and web. It saves a query on keyboard submit
 or session selection. Clearing the field or canceling search discards text
 that the user did not submit.
+
+## Add an image preview to chat
+
+The Android image viewer offers **Add to chat** for the current gallery image,
+following T3 Code PR #47797. Solus routes the image through its existing host
+composer attachment intake. iOS uses the existing native viewer toolbar because
+the upstream change supplies no iOS action. Both viewers stay open. Browser
+captures keep their separate **Attach to chat** action in the conversation.

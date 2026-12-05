@@ -18,7 +18,7 @@ export function browserCaptureAttachAction(
   serverId: string | undefined,
   capture: Capture,
   sourceTabId?: string,
-  onAttached?: () => void,
+  options?: { keepPreviewOpen?: boolean },
 ): ToastAction | undefined {
   const chat = capture.chat
   if (!serverId || !chat) return undefined
@@ -58,7 +58,7 @@ export function browserCaptureAttachAction(
             }], tabId)
           }
         }
-        onAttached?.()
+        if (options?.keepPreviewOpen) return
         workspace.selectTab(tabId)
         if (tabId !== workspace.chatSurfaceTabId) {
           workspace.router.focusPane(workspace.router.leadingPane.id)

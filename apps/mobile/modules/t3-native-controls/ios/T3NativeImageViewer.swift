@@ -52,6 +52,10 @@ final class T3NativeImageViewer: NSObject {
     for index in urls.indices { load(index, retry: false) }
   }
 
+  func setAttachAction(title: String?, action: @escaping (Int) -> Void) {
+    controller?.setAttachAction(title: title, action: action)
+  }
+
   func update(index: Int, url: URL?) {
     guard !finished, urls.indices.contains(index), urls[index] == nil else { return }
     guard let url else {
@@ -470,6 +474,7 @@ final class T3ImageViewerController: UIViewController, UIScrollViewDelegate, UIG
     primaryAction: UIAction { [weak self] _ in self?.save() })
   private lazy var shareItem = UIBarButtonItem(
     systemItem: .action, primaryAction: UIAction { [weak self] _ in self?.share() })
+  private var attachItem: UIBarButtonItem?
   private static let pageGap: CGFloat = 20
 
   init(titles: [String], selectedIndex: Int) {
@@ -597,8 +602,20 @@ final class T3ImageViewerController: UIViewController, UIScrollViewDelegate, UIG
     updateActions()
   }
 
+  func setAttachAction(title: String?, action: @escaping (Int) -> Void) {
+    attachItem = title.map {
+      UIBarButtonItem(title: $0, image: UIImage(systemName: "paperclip"),
+        primaryAction: UIAction { [weak self] _ in
+          if let self { action(self.currentIndex) }
+        })
+    }
+    toolbarItems = [UIBarButtonItem.flexibleSpace()] + [attachItem, saveItem, shareItem].compactMap { $0 }
+    updateActions()
+  }
+
   private func updateActions() {
     let ready = pages[safe: currentIndex]?.isFull == true
+    attachItem?.isEnabled = ready
     saveItem.isEnabled = ready
     shareItem.isEnabled = ready
   }

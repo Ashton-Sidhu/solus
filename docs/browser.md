@@ -87,6 +87,7 @@ a video attachment.
 
 On desktop and web, select **Attach to chat** in the saved capture notification.
 The same action is available in a chat's screenshot preview and recording card.
+Attaching from the screenshot preview keeps the preview open.
 On native mobile, select **Attach to chat** on the capture in the conversation.
 Solus adds the file to the draft of the chat where the capture began. You can
 remove it from the draft or send it with your next message.
