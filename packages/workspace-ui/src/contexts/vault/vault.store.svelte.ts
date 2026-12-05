@@ -2,14 +2,18 @@ import { SvelteMap } from 'svelte/reactivity'
 import type { HostApi } from '@solus/client-core/host-api'
 import { subscribeAllHosts } from '@solus/client-core/host-events'
 import { serverConnections } from '@solus/client-core/server-connections'
-import { importBatches, type ParsedVaultFile } from '@solus/client-core/vault-import'
-import type {
-  OnePasswordItemSummary,
-  VaultImportItem,
-  VaultItem,
-  VaultItemSaveRequest,
-  VaultOnePasswordConnectRequest,
-  VaultState,
+import { importBatches } from '@solus/client-core/vault-import'
+import {
+  VAULT_IMPORT_BATCH_MAX,
+  VAULT_ONE_PASSWORD_IMPORT_BATCH_MAX,
+  type OnePasswordItemRef,
+  type OnePasswordItemSummary,
+  type VaultImportItem,
+  type VaultImportResult,
+  type VaultItem,
+  type VaultItemSaveRequest,
+  type VaultOnePasswordConnectRequest,
+  type VaultState,
 } from '@solus/contracts/vault-items'
 
 /**
@@ -30,6 +34,12 @@ type VaultApi = Pick<HostApi, 'vaultList' | 'vaultItemSave' | 'vaultItemDelete' 
 
 export function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
+}
+
+function addResult(total: VaultImportResult, result: VaultImportResult): void {
+  total.imported += result.imported
+  total.renamed += result.renamed
+  total.skipped += result.skipped
 }
 
 class VaultStore {
@@ -117,14 +127,20 @@ class VaultStore {
     return this.api(serverId).vaultOnePasswordItems()
   }
 
-  /** Sends the chosen items in batches; `onProgress` gets the count sent so far. */
-  async import(serverId: string, source: ParsedVaultFile['source'], items: readonly VaultImportItem[], onProgress: (sent: number) => void): Promise<{ imported: number; renamed: number }> {
-    const total = { imported: 0, renamed: 0 }
-    for (const batch of importBatches(items)) {
-      const result = await this.api(serverId).vaultImport({ source, items: batch })
-      total.imported += result.imported
-      total.renamed += result.renamed
-      onProgress(total.imported)
+  async importCsv(serverId: string, items: readonly VaultImportItem[], onProgress: (sent: number) => void): Promise<VaultImportResult> {
+    const total = { imported: 0, renamed: 0, skipped: 0 }
+    for (const batch of importBatches(items, VAULT_IMPORT_BATCH_MAX)) {
+      addResult(total, await this.api(serverId).vaultImport({ source: 'csv-import', items: batch }))
+      onProgress(total.imported + total.skipped)
+    }
+    return total
+  }
+
+  async importOnePassword(serverId: string, items: readonly OnePasswordItemRef[], onProgress: (sent: number) => void): Promise<VaultImportResult> {
+    const total = { imported: 0, renamed: 0, skipped: 0 }
+    for (const batch of importBatches(items, VAULT_ONE_PASSWORD_IMPORT_BATCH_MAX)) {
+      addResult(total, await this.api(serverId).vaultImport({ source: '1password-import', items: batch }))
+      onProgress(total.imported + total.skipped)
     }
     return total
   }

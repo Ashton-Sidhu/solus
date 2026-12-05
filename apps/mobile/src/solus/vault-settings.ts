@@ -189,15 +189,3 @@ export function appSecretLine(prompt: Pick<SecretRequestPrompt, "app">): string 
 
 /** A larger file is not read: an export of passwords is far smaller. */
 export const IMPORT_FILE_MAX_BYTES = 50 * 1024 * 1024;
-
-/** Each item is chosen at first, except an archived one. */
-export function initialImportSelection(items: readonly { archived: boolean }[]): Set<number> {
-  return new Set(items.flatMap((item, index) => (item.archived ? [] : [index])));
-}
-
-/** What an import did. A name that was taken got a number. */
-export function importResultLine(imported: number, renamed: number): string {
-  const items = imported === 1 ? "1 item" : `${imported} items`;
-  if (!renamed) return `Imported ${items}.`;
-  return `Imported ${items}. ${renamed === 1 ? "1 name was" : `${renamed} names were`} taken, so ${renamed === 1 ? "it got" : "they got"} a number.`;
-}

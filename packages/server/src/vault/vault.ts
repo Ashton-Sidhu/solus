@@ -9,6 +9,8 @@ import {
   vaultItemSaveRequestSchema,
   type VaultChangedEvent,
   type VaultFieldValue,
+  type OnePasswordItemRef,
+  type VaultImportItem,
   type VaultImportRequest,
   type VaultImportResult,
   type VaultItem,
@@ -44,6 +46,7 @@ export interface OnePasswordSource {
   itemFields(vaultId: string, itemId: string): Promise<{ title: string; fieldNames: string[]; updatedAt: number }>
   /** One field's value, read at the moment of use. */
   resolve(reference: string, field: string): Promise<string>
+  itemValues(vaultId: string, itemId: string): Promise<VaultImportItem | null>
 }
 
 export interface VaultDeps {
@@ -232,14 +235,14 @@ export class Vault {
     return found.value
   }
 
-  /** Saved items from a parsed file. A name that is taken gets a number. */
-  import(input: VaultImportRequest): VaultImportResult {
+  async import(input: VaultImportRequest): Promise<VaultImportResult> {
     const request = vaultImportRequestSchema.parse(input)
+    const items = request.source === 'csv-import' ? request.items : await this.onePasswordValues(request.items)
     let renamed = 0
     const ids: string[] = []
     const now = this.now()
     withTx(() => {
-      for (const item of request.items) {
+      for (const item of items) {
         const name = this.freeName(item.name)
         if (name !== item.name) renamed += 1
         const id = randomUUID()
@@ -247,11 +250,22 @@ export class Vault {
         ids.push(id)
       }
     })
-    // Values after the rows: a failed write leaves a row with no values, which reads as an error, never a wrong value.
-    request.items.forEach((item, index) => this.writeValues(ids[index], item.fields))
-    log.info('vault_items_imported', { source: request.source, imported: ids.length, renamed })
+    items.forEach((item, index) => this.writeValues(ids[index], item.fields))
+    const skipped = request.items.length - items.length
+    log.info('vault_items_imported', { source: request.source, imported: ids.length, renamed, skipped })
     this.changed(ids)
-    return { imported: ids.length, renamed }
+    return { imported: ids.length, renamed, skipped }
+  }
+
+  private async onePasswordValues(refs: OnePasswordItemRef[]): Promise<VaultImportItem[]> {
+    const onePassword = this.onePassword()
+    if (!onePassword || onePassword.state().status === 'not-connected') throw new VaultError('Connect 1Password first.')
+    const items: VaultImportItem[] = []
+    for (const ref of refs) {
+      const item = await onePassword.itemValues(ref.vaultId, ref.itemId)
+      if (item) items.push(item)
+    }
+    return items
   }
 
   private freeName(name: string): string {

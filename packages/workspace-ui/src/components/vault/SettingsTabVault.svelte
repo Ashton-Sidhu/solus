@@ -26,7 +26,7 @@
     | { kind: "delete"; item: VaultItem }
     | { kind: "connect" }
     | { kind: "link" }
-    | { kind: "import" };
+    | { kind: "import"; source: "csv" | "1password" };
 
   // A dialog stays mounted after it closes, so it can animate out; each open mounts a new one.
   let dialog = $state<{ open: OpenDialog; sequence: number } | null>(null);
@@ -64,7 +64,7 @@
 
 {#snippet itemActions()}
   <div class="flex items-center gap-1.5">
-    <Button variant="ghost" size="sm" onclick={() => openDialog({ kind: "import" })}>Import</Button>
+    <Button variant="ghost" size="sm" onclick={() => openDialog({ kind: "import", source: "csv" })}>Import CSV</Button>
     <Button variant="outline" size="sm" onclick={() => openDialog({ kind: "item", item: null })}>Add item</Button>
   </div>
 {/snippet}
@@ -105,7 +105,7 @@
         <KeyRound size={20} class="text-muted-foreground" aria-hidden="true" />
         <div class="flex flex-col gap-1">
           <p class="text-sm font-medium text-foreground">No items yet</p>
-          <p class="max-w-sm text-pretty text-chrome-dense text-muted-foreground">Add a credential, or import a 1Password or CSV export.</p>
+          <p class="max-w-sm text-pretty text-chrome-dense text-muted-foreground">Add a credential, or import a CSV export from a password manager.</p>
         </div>
         {@render itemActions()}
       </div>
@@ -119,6 +119,7 @@
           <div class="flex flex-wrap items-center gap-1.5">
             {#if onePassword.status === "connected"}
               <Button variant="outline" size="sm" onclick={() => openDialog({ kind: "link" })}>Link item</Button>
+              <Button variant="ghost" size="sm" onclick={() => openDialog({ kind: "import", source: "1password" })}>Import items</Button>
             {:else}
               <Button variant="outline" size="sm" onclick={() => openDialog({ kind: "connect" })}>{onePassword.status === "unreachable" ? "Connect again" : "Connect"}</Button>
             {/if}
@@ -151,7 +152,7 @@
     {:else if open.kind === "link"}
       <VaultLinkDialog bind:isOpen={isDialogOpen} {serverId} items={vaultState?.items ?? []} />
     {:else}
-      <VaultImportDialog bind:isOpen={isDialogOpen} {serverId} />
+      <VaultImportDialog bind:isOpen={isDialogOpen} {serverId} source={open.source} />
     {/if}
   {/key}
 {/if}

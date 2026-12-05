@@ -37,7 +37,8 @@ const LOCK = { ios: "lock", android: "lock" } as const;
 
 type OpenSheet =
   | { readonly kind: "item"; readonly item: VaultItem | null }
-  | { readonly kind: "token" | "link" | "import" }
+  | { readonly kind: "token" | "link" }
+  | { readonly kind: "import"; readonly source: "csv" | "1password" }
   | null;
 
 function HostVault({ id, label }: { id: string; label: string }) {
@@ -69,7 +70,7 @@ function HostVault({ id, label }: { id: string; label: string }) {
     <>
       <SettingsSection title={label}>
         {state.items.length === 0 ? (
-          <Note>The vault is empty. Add an item, link one from 1Password, or import a file.</Note>
+          <Note>The vault is empty. Add an item, link or import one from 1Password, or import a CSV file.</Note>
         ) : (
           state.items.map((item) => (
             <SettingsRow
@@ -83,7 +84,7 @@ function HostVault({ id, label }: { id: string; label: string }) {
           ))
         )}
         <SettingsRow icon="plus" label="Add item" onPress={() => setSheet({ kind: "item", item: null })} />
-        <SettingsRow icon="tray.and.arrow.down" label="Import a .1pux or CSV file" onPress={() => setSheet({ kind: "import" })} />
+        <SettingsRow icon="tray.and.arrow.down" label="Import a CSV file" onPress={() => setSheet({ kind: "import", source: "csv" })} />
         <SettingsRow
           icon={protection.isWarning ? "exclamationmark.triangle" : LOCK}
           label={protection.isWarning ? "Key protection: file only" : "Key protection"}
@@ -98,6 +99,7 @@ function HostVault({ id, label }: { id: string; label: string }) {
         refresh={vault.refresh}
         onConnect={() => setSheet({ kind: "token" })}
         onLink={() => setSheet({ kind: "link" })}
+        onImport={() => setSheet({ kind: "import", source: "1password" })}
       />
       {sheet?.kind === "item" ? (
         <VaultItemSheet
@@ -115,7 +117,7 @@ function HostVault({ id, label }: { id: string; label: string }) {
         <OnePasswordLinkSheet api={api} items={state.items} refresh={vault.refresh} onClose={() => setSheet(null)} />
       ) : null}
       {sheet?.kind === "import" ? (
-        <VaultImportSheet api={api} refresh={vault.refresh} onClose={() => setSheet(null)} />
+        <VaultImportSheet api={api} source={sheet.source} refresh={vault.refresh} onClose={() => setSheet(null)} />
       ) : null}
     </>
   );
@@ -128,6 +130,7 @@ function OnePasswordSection(props: {
   readonly refresh: () => void;
   readonly onConnect: () => void;
   readonly onLink: () => void;
+  readonly onImport: () => void;
 }) {
   const onePassword = props.state.onePassword;
   const [busy, setBusy] = useState(false);
@@ -154,7 +157,10 @@ function OnePasswordSection(props: {
       ) : (
         <>
           {onePassword.status === "connected" ? (
-            <SettingsRow icon="link" label="Link a 1Password item" onPress={props.onLink} />
+            <>
+              <SettingsRow icon="link" label="Link a 1Password item" onPress={props.onLink} />
+              <SettingsRow icon="tray.and.arrow.down" label="Import from 1Password" onPress={props.onImport} />
+            </>
           ) : (
             <SettingsRow icon="arrow.clockwise" label="Connect with a service account token" onPress={props.onConnect} />
           )}

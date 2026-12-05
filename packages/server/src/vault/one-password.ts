@@ -1,6 +1,16 @@
 import { join } from 'node:path'
 import { z } from 'zod'
-import type { OnePasswordItemSummary, OnePasswordMode, VaultOnePasswordConnectRequest, VaultOnePasswordState } from '@solus/contracts/vault-items'
+import {
+  VAULT_ITEM_FIELDS_MAX,
+  VAULT_ITEM_NAME_MAX,
+  VAULT_VALUE_MAX,
+  type OnePasswordItemSummary,
+  type OnePasswordMode,
+  type VaultFieldValue,
+  type VaultImportItem,
+  type VaultOnePasswordConnectRequest,
+  type VaultOnePasswordState,
+} from '@solus/contracts/vault-items'
 import { createLogger } from '../logger'
 import { appVersion, dataDir } from '../platform/paths'
 import { secretStore, type SecretStore } from '../platform/secrets'
@@ -21,7 +31,7 @@ export interface OnePasswordClient {
   vaults: { list(): Promise<{ id: string; title: string }[]> }
   items: {
     list(vaultId: string): Promise<{ id: string; title: string; category: string; vaultId: string; websites: { url: string }[]; updatedAt: Date }[]>
-    get(vaultId: string, itemId: string): Promise<{ id: string; title: string; updatedAt: Date; fields: OnePasswordField[]; sections: { id: string; title: string }[] }>
+    get(vaultId: string, itemId: string): Promise<{ id: string; title: string; updatedAt: Date; notes: string; fields: OnePasswordField[]; sections: { id: string; title: string }[] }>
   }
 }
 
@@ -63,7 +73,7 @@ export const sdkClientFactory: OnePasswordClientFactory = async (auth) => {
       list: (vaultId) => client.items.list(vaultId),
       get: async (vaultId, itemId) => {
         const item = await client.items.get(vaultId, itemId)
-        return { id: item.id, title: item.title, updatedAt: item.updatedAt, sections: item.sections, fields: item.fields.map((field) => ({ ...field, details: field.details?.type === 'Otp' ? { type: 'Otp', content: { code: field.details.content.code } } : undefined })) }
+        return { id: item.id, title: item.title, updatedAt: item.updatedAt, notes: item.notes, sections: item.sections, fields: item.fields.map((field) => ({ ...field, details: field.details?.type === 'Otp' ? { type: 'Otp', content: { code: field.details.content.code } } : undefined })) }
       },
     },
   }
@@ -197,6 +207,20 @@ export class OnePasswordConnection implements OnePasswordSource {
     return await this.read(async (client) => {
       const item = await client.items.get(vaultId, itemId)
       return { title: item.title, fieldNames: onePasswordFieldNames(item).map((entry) => entry.name), updatedAt: item.updatedAt.getTime() }
+    })
+  }
+
+  async itemValues(vaultId: string, itemId: string): Promise<VaultImportItem | null> {
+    return await this.read(async (client) => {
+      const item = await client.items.get(vaultId, itemId)
+      const fields: VaultFieldValue[] = []
+      for (const { name, field } of onePasswordFieldNames(item)) {
+        if (field.fieldType !== 'Totp' && field.value.length <= VAULT_VALUE_MAX) fields.push({ name, value: field.value })
+      }
+      const notes = item.notes.trim()
+      if (notes && notes.length <= VAULT_VALUE_MAX && !fields.some((field) => field.name.toLowerCase() === 'notes')) fields.push({ name: 'notes', value: notes })
+      if (!fields.length) return null
+      return { name: (item.title.trim() || 'Untitled').slice(0, VAULT_ITEM_NAME_MAX), fields: fields.slice(0, VAULT_ITEM_FIELDS_MAX) }
     })
   }
 

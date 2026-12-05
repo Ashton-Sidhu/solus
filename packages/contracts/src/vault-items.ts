@@ -15,8 +15,8 @@ export const VAULT_ITEM_NAME_MAX = 100
 export const VAULT_FIELD_NAME_MAX = 64
 export const VAULT_VALUE_MAX = 8192
 export const VAULT_ITEM_FIELDS_MAX = 32
-/** One `vaultImport` call; a larger file goes in batches. */
 export const VAULT_IMPORT_BATCH_MAX = 100
+export const VAULT_ONE_PASSWORD_IMPORT_BATCH_MAX = 20
 
 export const vaultItemNameSchema = z.string().trim().min(1).max(VAULT_ITEM_NAME_MAX)
 export const vaultFieldNameSchema = z.string().trim().min(1).max(VAULT_FIELD_NAME_MAX)
@@ -113,23 +113,34 @@ export interface OnePasswordItemSummary {
   linkedItemId: string | null
 }
 
-/** One item from a `.1pux` or CSV file, parsed in the client (§5.3). */
 export const vaultImportItemSchema = z.object({
   name: vaultItemNameSchema,
   fields: vaultFieldValuesSchema,
 }).strict()
 export type VaultImportItem = z.infer<typeof vaultImportItemSchema>
 
-export const vaultImportRequestSchema = z.object({
-  source: z.enum(['1password-import', 'csv-import']),
-  items: z.array(vaultImportItemSchema).min(1).max(VAULT_IMPORT_BATCH_MAX),
+export const onePasswordItemRefSchema = z.object({
+  vaultId: z.string().min(1).max(64),
+  itemId: z.string().min(1).max(64),
 }).strict()
+export type OnePasswordItemRef = z.infer<typeof onePasswordItemRefSchema>
+
+export const vaultImportRequestSchema = z.discriminatedUnion('source', [
+  z.object({
+    source: z.literal('csv-import'),
+    items: z.array(vaultImportItemSchema).min(1).max(VAULT_IMPORT_BATCH_MAX),
+  }).strict(),
+  z.object({
+    source: z.literal('1password-import'),
+    items: z.array(onePasswordItemRefSchema).min(1).max(VAULT_ONE_PASSWORD_IMPORT_BATCH_MAX),
+  }).strict(),
+])
 export type VaultImportRequest = z.infer<typeof vaultImportRequestSchema>
 
-/** A name that is taken gets a number: `GitHub (2)`. */
 export interface VaultImportResult {
   imported: number
   renamed: number
+  skipped: number
 }
 
 /** `vault.changed`: something in the vault changed. It holds no values; a client lists again. */

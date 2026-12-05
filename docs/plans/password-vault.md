@@ -54,7 +54,7 @@ Do not use "secret store", "password manager", or "keychain" for the vault.
 11. **Bindings live in the current app secret entry.** There is no bindings
     table.
 12. **In the first version:** 1Password service account, 1Password desktop
-    sign-in, and `.1pux` and CSV import.
+    sign-in, and import from 1Password (with the SDK) and from CSV files.
 13. **After the first version:** export and restore of saved items, and a
     "Check now" button for the watcher.
 
@@ -154,19 +154,32 @@ Facts about the SDK (checked in `@1password/sdk` 0.6.0, the `latest` and
 
 ### 5.3 Import
 
-The client parses a `.1pux` file (a zip with `export.data`) or a CSV file and
-shows a list with checkboxes. It sends the chosen items to the host with
-`vaultImport`, in batches of 100. Each item becomes a saved item with its
-fields: username, password, custom fields, and notes. The file never goes to
-the host. The parser is `packages/client-core/src/vault-import.ts`.
+There are two ways to import. Each item becomes a saved item: a copy of its
+values. A later change in 1Password does not change the copy. Link an item to
+keep it current.
+
+- **From 1Password.** When 1Password is connected, the client shows the picker
+  list (§5.2) with checkboxes, grouped by 1Password vault. An item that is
+  linked now starts unchecked. The client sends the chosen item ids with
+  `vaultImport` (`source: "1password-import"`), in batches of 20. The host
+  reads each item with the 1Password SDK (`items.get`) and saves its fields and
+  notes. No values cross the client connection. There is no `.1pux` file
+  import: the SDK reads the same items.
+- **From a CSV file.** The client parses the file and shows a list with
+  checkboxes. It sends the chosen items with `vaultImport`
+  (`source: "csv-import"`), in batches of 100. The file never goes to the host.
+  The parser is `packages/client-core/src/vault-import.ts`. CSV files from
+  1Password, Bitwarden, LastPass, Chrome, and Safari are read by their header
+  names.
+
+Rules for both:
 
 - A one-time password is not imported. A saved item has no codes, and the seed
   is a credential that an agent must not get. Link the item from 1Password to
   use its codes.
-- An item with no value to keep (for example a document) is counted and left
-  out. An archived item is in the list, not chosen.
-- CSV files from 1Password, Bitwarden, LastPass, Chrome, and Safari read by
-  their header names.
+- An item with no value to keep is counted as skipped and left out. An archived
+  CSV item is in the list, not chosen.
+- A name that is taken gets a number: `GitHub (2)`.
 
 ## 6. Agents
 
@@ -288,7 +301,7 @@ New RPC methods (`packages/contracts/src/rpc.ts`, a new `vault-handlers.ts`):
 | `vaultItemReveal` | The value of one field, for the machine owner only |
 | `vaultOnePasswordConnect`, `vaultOnePasswordDisconnect` | Service account or desktop sign-in |
 | `vaultOnePasswordItems` | The picker list (§5.2) |
-| `vaultImport` | Saved items from a parsed `.1pux` or CSV file, in batches |
+| `vaultImport` | Saved items: 1Password item ids that the host reads with the SDK, or items from a CSV file that the client parsed, in batches (§5.3) |
 
 Changed: `appSecretSet` takes a value or a binding. The deployment record gets
 `updateOnSecretChange`.
@@ -305,7 +318,7 @@ Every method refuses a person who is not the machine owner.
 | Desktop and web | Settings → Vault: the item list, add, edit, delete, reveal, "Always allow agents", 1Password connect, import, and the key protection line. `vault.store.svelte.ts` owns the list and listens to `vaultChanged`. The picker in `SecretRequestCard.svelte` and on the app Manage page. |
 | Mobile | The same Vault capability in settings, and the picker in `apps/mobile/src/features/threads/SecretRequestCard.tsx`. Also the app secrets picker if the mobile app shows the Manage page. Check this at build time. |
 | Claude and Codex | Both reach `request_secret` through the Solus MCP endpoint (`agent-tool-endpoint.ts`). There is no difference between them. |
-| Local and remote | Values cross the client connection only for reveal and for typed or imported values, over IPC or the authenticated WebSocket. Import files are parsed in the client. |
+| Local and remote | Values cross the client connection only for reveal and for typed or imported values, over IPC or the authenticated WebSocket. CSV files are parsed in the client. A 1Password import sends item ids only; the host reads the values. |
 
 States to show:
 
@@ -335,7 +348,7 @@ States to show:
    watcher.
 8. **1Password desktop sign-in.** `DesktopAuth`, and the load check in Electron
    and the standalone server.
-9. **Import.** `.1pux` and CSV.
+9. **Import.** From 1Password with the SDK, and from CSV files.
 
 Done with this plan (2026-12-05): at boot the host deleted only its own secret
 files folder, not the member folders, and the 24-hour timer is only in memory.
@@ -369,7 +382,8 @@ Focused tests in `tests/unit/` (CLAUDE.md rule 6): `keyring-secret-store`,
   - one push for two changes
   - a failed push that keeps the old container
   - the setting off
-- Import of sample `.1pux` and CSV files made for the test, never a real export.
+- Import from 1Password with a client in memory, and of sample CSV files made
+  for the test, never a real export.
 
 Use a temporary `SOLUS_DATA_DIR`. The 1Password tests use a client in memory; no 1Password account was used. Never use the
 live data folder, the login keychain of the developer, or a personal 1Password
