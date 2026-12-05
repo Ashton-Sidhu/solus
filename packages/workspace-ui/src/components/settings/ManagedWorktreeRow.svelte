@@ -40,6 +40,8 @@
     ? 'bg-[color-mix(in_oklch,var(--foreground)_7%,var(--background))]'
     : ''}"
   data-selected={isSelected}
+  data-worktree-row
+  tabindex="-1"
   aria-busy={removal === "deleting"}
   data-selectable-worktree={worktreeState === "in_use" ? undefined : worktree.path}
 >

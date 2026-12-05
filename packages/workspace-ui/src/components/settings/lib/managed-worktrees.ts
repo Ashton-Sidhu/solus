@@ -38,6 +38,16 @@ export function worktreeGroups(worktrees: readonly ManagedWorktree[], groupKey: 
   return [...groups.values()].filter((view) => status === 'all' || view.shown.length > 0)
 }
 
+export function visibleWorktreeGroups(groups: readonly WorktreeGroupView[], limit: number): WorktreeGroupView[] {
+  const visible: WorktreeGroupView[] = []
+  for (const view of groups) {
+    if (limit <= 0) break
+    visible.push(view.shown.length <= limit ? view : { ...view, shown: view.shown.slice(0, limit) })
+    limit -= view.shown.length
+  }
+  return visible
+}
+
 export function worktreeGroupOptions(worktrees: readonly ManagedWorktree[]): Array<ManagedWorktreeGroup & { count: number }> {
   const options = new Map<string, ManagedWorktreeGroup & { count: number }>()
   for (const worktree of worktrees) {

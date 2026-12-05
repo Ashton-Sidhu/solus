@@ -21,6 +21,9 @@ records. A task folder is one row.
   task folder. The **Filters** menu, the same one as on the pull request and
   task pages, has a **Project** group and a **Status** group, each with
   counts. In a group, the rows that are safe to delete come first.
+- **Load more on desktop and web.** The list shows the first 20 matching
+  worktrees. Select **Load more** below the list to show the next 20. Changing
+  a filter returns the list to the first 20 matches.
 - **One state for each row, in words:**
   - *No unsaved work*: safe to delete.
   - *Has uncommitted work*: a worktree has changes that are not committed.
@@ -47,7 +50,7 @@ and how much space it frees. When work is lost, the button says
 To delete more than one worktree, select the rows and choose **Delete** in
 the selection bar. On desktop and web, the checkboxes appear when you hover
 over or focus a row. Shift-click selects a range. Press Cmd+A or Ctrl+A
-with focus on a worktree row to select all eligible rows in the current list.
+with focus on a worktree row to select all visible rows that can be deleted.
 On mobile, tap a row to show the selection bar, which has **Select all**.
 The confirmation shows what each deletion removes. If the host cannot delete
 a worktree, the list shows the reason and the host continues with the other

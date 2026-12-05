@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
   import { AlertDialog } from "bits-ui";
   import { CircleDashed as CircleDashedIcon, Folder as FolderIcon, FolderGit2 as WorktreeIcon, LoaderCircle, RefreshCw, Trash2 } from "@lucide/svelte";
   import type { HostApi } from "@solus/client-core/host-api";
@@ -23,6 +23,7 @@
     projectFilterOptions,
     statusFilterOptions,
     totalSize,
+    visibleWorktreeGroups,
     worktreeGroupOptions,
     worktreeGroups,
     type WorktreeStatusFilter,
@@ -43,6 +44,9 @@
   const mayAdminister = $derived(hosts.get(serverId).me.may("host.admin"));
   let groupFilter = $state("all");
   let statusFilter = $state<WorktreeStatusFilter>("all");
+  const pageSize = 20;
+  let visibleLimit = $state(pageSize);
+  let worktreeList: HTMLDivElement;
   const selection = new ListSelection();
   let confirmation = $state.raw<ManagedWorktree[] | null>(null);
   let failures = $state.raw<WorktreeRemovalFailure[]>([]);
@@ -51,18 +55,29 @@
   const groupOptions = $derived(worktreeGroupOptions(store.worktrees));
   const activeGroupKey = $derived(groupOptions.some((option) => option.key === groupFilter) ? groupFilter : "all");
   const groups = $derived(worktreeGroups(store.worktrees, activeGroupKey, statusFilter));
-  const shownWorktrees = $derived(groups.flatMap((view) => view.shown));
-  const selectableWorktrees = $derived(shownWorktrees.filter((worktree) => managedWorktreeState(worktree) !== "in_use"));
+  const matchingWorktrees = $derived(groups.flatMap((view) => view.shown));
+  const visibleGroups = $derived(visibleWorktreeGroups(groups, visibleLimit));
+  const selectableWorktrees = $derived(visibleGroups.flatMap((view) =>
+    view.shown.filter((worktree) => managedWorktreeState(worktree) !== "in_use")));
   const selectedWorktrees = $derived(selectableWorktrees.filter((worktree) => selection.has(worktree.path)));
   const losesWork = $derived(confirmation?.some((worktree) => managedWorktreeState(worktree) === "unsaved") ?? false);
   const canDeleteSelection = $derived(!store.isRemoving && !store.loading && !store.error);
-  const shownSize = $derived(totalSize(shownWorktrees, store.sizes));
+  const matchingSize = $derived(totalSize(matchingWorktrees, store.sizes));
+  const hasMore = $derived(visibleLimit < matchingWorktrees.length);
   const showBulkBar = $derived(!store.error && (selectedWorktrees.length > 0 || confirmation !== null));
   const activeFilterCount = $derived(Number(activeGroupKey !== "all") + Number(statusFilter !== "all"));
 
   function clearFilters() {
     groupFilter = "all";
     statusFilter = "all";
+    visibleLimit = pageSize;
+  }
+
+  async function loadMore() {
+    const firstNewRow = visibleLimit;
+    visibleLimit += pageSize;
+    await tick();
+    worktreeList?.querySelectorAll<HTMLElement>("[data-worktree-row]")[firstNewRow]?.focus();
   }
 
   $effect(() => {
@@ -149,11 +164,11 @@
     </SettingsRow>
   {/if}
 
-  <div class="flex flex-col gap-5 {showBulkBar ? 'pb-16' : ''}" role="presentation" onkeydown={onListKeydown}>
+  <div bind:this={worktreeList} class="flex flex-col gap-5 {showBulkBar ? 'pb-16' : ''}" role="presentation" onkeydown={onListKeydown}>
     {#if store.loaded && store.worktrees.length > 0}
       <div class="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-2">
         <span class="min-w-0 truncate text-chrome-dense text-muted-foreground tabular-nums">
-          {shownWorktrees.length} {shownWorktrees.length === 1 ? "worktree" : "worktrees"}{shownSize !== null ? ` · ${formatResourceBytes(shownSize)}` : ""}
+          {hasMore ? `${visibleLimit} of ` : ""}{matchingWorktrees.length} {matchingWorktrees.length === 1 ? "worktree" : "worktrees"}{matchingSize !== null ? ` · ${formatResourceBytes(matchingSize)}` : ""}
         </span>
         {#if store.disk}
           <span class="shrink-0 text-chrome-dense text-muted-foreground tabular-nums" title="Free space on the disk that holds the Solus data folder">
@@ -162,8 +177,14 @@
         {/if}
         <div class="ml-auto text-workspace-chrome">
           <ListFilterMenu activeCount={activeFilterCount} onClear={clearFilters}>
-            <ListFilterGroup label="Project" icon={FolderIcon} options={projectFilterOptions(store.worktrees)} selected={[activeGroupKey]} onChange={([next]) => (groupFilter = next ?? "all")} />
-            <ListFilterGroup label="Status" icon={CircleDashedIcon} options={statusFilterOptions(store.worktrees, activeGroupKey)} selected={[statusFilter]} onChange={([next]) => (statusFilter = next ?? "all")} />
+            <ListFilterGroup label="Project" icon={FolderIcon} options={projectFilterOptions(store.worktrees)} selected={[activeGroupKey]} onChange={([next]) => {
+              groupFilter = next ?? "all";
+              visibleLimit = pageSize;
+            }} />
+            <ListFilterGroup label="Status" icon={CircleDashedIcon} options={statusFilterOptions(store.worktrees, activeGroupKey)} selected={[statusFilter]} onChange={([next]) => {
+              statusFilter = next ?? "all";
+              visibleLimit = pageSize;
+            }} />
           </ListFilterMenu>
         </div>
       </div>
@@ -199,7 +220,7 @@
         <p class="px-4 py-6 text-center text-chrome-dense text-muted-foreground">No worktrees match these filters.</p>
       </RowCard>
     {:else}
-      {#each groups as view (view.group.key)}
+      {#each visibleGroups as view (view.group.key)}
         {@const groupSize = totalSize(view.all, store.sizes)}
         <section class="flex flex-col gap-2" aria-label={view.group.name}>
           <div class="flex min-w-0 items-baseline gap-2 px-1">
@@ -224,6 +245,13 @@
           </RowCard>
         </section>
       {/each}
+      {#if hasMore}
+        <div class="flex justify-center">
+          <Button variant="ghost" size="sm" class="text-workspace-chrome text-muted-foreground pointer-coarse:min-h-11" onclick={loadMore}>
+            Load more
+          </Button>
+        </div>
+      {/if}
     {/if}
 
     {#if store.notice}
