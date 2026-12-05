@@ -9,10 +9,11 @@
     isRepository: boolean;
     name: string;
     note: string;
+    path?: string | null;
     place?: { serverId: string; path: string } | null;
     trailing?: Snippet;
   }
-  let { isRepository, name, note, place = null, trailing }: Props = $props();
+  let { isRepository, name, note, path = null, place = null, trailing }: Props = $props();
 
   const surface = getSurfaceContext();
   const placeKey = $derived(place ? `${place.serverId}\0${place.path}` : "");
@@ -46,7 +47,7 @@
   const faviconUrl = $derived(favicon.key === placeKey ? favicon.url : null);
 </script>
 
-<div class="group/folder flex min-h-11 min-w-0 items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-[var(--wash-1)] focus-within:bg-[var(--wash-1)]">
+<div class="group/folder flex min-h-10 min-w-0 items-center gap-3 rounded-lg px-2 py-1 hover:bg-[var(--wash-1)] focus-within:bg-[var(--wash-1)]">
   {#if faviconUrl}
     <img
       src={faviconUrl}
@@ -60,9 +61,12 @@
   {:else}
     <FolderIcon size={18} class="shrink-0 text-(--solus-text-tertiary)" aria-hidden="true" />
   {/if}
-  <div class="flex min-w-0 flex-1 flex-col">
-    <span class="truncate text-workspace-chrome text-foreground" title={name}>{name}</span>
-    <span class="truncate text-chrome-dense text-muted-foreground" title={note}>{note}</span>
+  <div class="flex min-w-0 flex-1 items-baseline gap-3">
+    <span class="max-w-[50%] shrink-0 truncate text-workspace-chrome font-medium text-foreground" title={name}>{name}</span>
+    <span class="min-w-0 flex-1 truncate text-[length:calc(var(--text-workspace-chrome)-1px)] text-muted-foreground" title={note}>{note}</span>
+    {#if path}
+      <span class="max-w-[45%] shrink truncate text-[length:calc(var(--text-workspace-chrome)-1px)] text-muted-foreground @max-[30rem]:hidden" title={path}>{path}</span>
+    {/if}
   </div>
   {#if trailing}{@render trailing()}{/if}
 </div>

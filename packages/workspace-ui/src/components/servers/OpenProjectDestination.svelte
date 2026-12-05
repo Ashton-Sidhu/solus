@@ -130,7 +130,7 @@ import Icon from "@iconify/svelte";
 
     {#if store.needsGithubOnHost}
       <div class="flex h-[16.625rem] flex-col items-center justify-center gap-1 px-8 text-center">
-        <Icon icon="logos:github-icon" size={22} weight="fill" class="mb-1 text-muted-foreground" />
+        <Icon icon="logos:github-icon" width={22} height={22} class="mb-1 text-muted-foreground" />
         <div class="text-pretty text-sm font-medium">
           {store.hostLabel || "This machine"} isn’t signed in to GitHub
         </div>
@@ -144,10 +144,8 @@ import Icon from "@iconify/svelte";
             url={setup.deviceCode.verificationUri}
             code={setup.deviceCode.userCode}
             why="Confirm this code on GitHub, then come back."
+            oncancel={() => void setup?.cancelGithubConnect()}
           />
-          <Button variant="ghost" size="sm" onclick={() => void setup?.cancelGithubConnect()}>
-            Cancel
-          </Button>
         {:else}
           <Button
             class="mt-3 px-3.5 text-sm"

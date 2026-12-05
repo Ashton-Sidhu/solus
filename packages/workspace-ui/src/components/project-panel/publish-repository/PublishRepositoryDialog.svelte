@@ -3,8 +3,10 @@
 import Icon from "@iconify/svelte";
   import { LoaderCircle as CircleNotchIcon, X as XIcon } from "@lucide/svelte";
   import {
+    getClientShellContext,
     getSessionEnvironmentStore,
     getWorkspaceContext,
+    serversStore,
   } from "../../../contexts";
   import { serverConnections } from "@solus/client-core/server-connections";
   import type { GithubPublishRepositoryRequest } from "@solus/contracts/types";
@@ -14,7 +16,6 @@ import Icon from "@iconify/svelte";
   import { Button } from "../../ui/button";
   import { Input } from "../../ui/input";
   import { Switch } from "../../ui/switch";
-  import GithubConnectionRequired from "../../prs/GithubConnectionRequired.svelte";
   import { getPopoverLayer } from "../../popoverLayer.svelte";
   import type { SessionFolderPlace } from "../../../contexts/git/session-environment.store.svelte";
   import { portal } from "../../portal";
@@ -45,6 +46,8 @@ import Icon from "@iconify/svelte";
   );
 
   const layer = getPopoverLayer();
+  const shell = getClientShellContext();
+  const hostLabel = $derived(serversStore.hostFor(serverId)?.label ?? "this host");
 
   const githubConnected = $derived(
     repositorySetupStore.githubConnectedFor(serverId, cwd),
@@ -103,6 +106,11 @@ import Icon from "@iconify/svelte";
     }
   }
 
+  function connectGithub() {
+    onClose();
+    shell.openResource({ kind: "connections", serverId });
+  }
+
   function openRepositoryUrl(url: string) {
     void api.openExternal(url);
     requestInputFocus();
@@ -143,8 +151,8 @@ import Icon from "@iconify/svelte";
         class="relative flex h-[2.875rem] flex-shrink-0 items-center gap-2 px-[1.125rem] after:absolute after:bottom-0 after:left-[1.125rem] after:right-[1.125rem] after:h-[0.0625rem] after:bg-(--solus-popover-border) after:opacity-[0.35] after:content-['']"
       >
         <Icon icon="logos:github-icon"
-          size={14}
-          weight="fill"
+          width={14}
+          height={14}
           class="flex-shrink-0 text-(--solus-accent)"
         />
         <span class="text-workspace-chrome font-medium text-(--solus-text-primary)"
@@ -162,8 +170,30 @@ import Icon from "@iconify/svelte";
       </div>
 
       {#if githubConnected === false}
-        <div class="px-[1.125rem] py-4">
-          <GithubConnectionRequired {serverId} layout="stacked" />
+        <div class="flex flex-col gap-1 px-[1.125rem] py-3.5" role="alert">
+          <p class="text-workspace-chrome font-medium text-(--solus-text-primary)">
+            GitHub is not connected on {hostLabel}
+          </p>
+          <p class="text-pretty text-xs leading-relaxed text-muted-foreground">
+            Connect a GitHub account on this host to create the repository and push this project.
+          </p>
+        </div>
+
+        <div
+          class="relative flex h-[3.25rem] flex-shrink-0 items-center justify-end gap-1.5 px-[1.125rem] max-md:h-auto max-md:flex-col-reverse max-md:items-stretch max-md:gap-2 max-md:py-3 before:absolute before:left-[1.125rem] before:right-[1.125rem] before:top-0 before:h-[0.0625rem] before:bg-(--solus-popover-border) before:opacity-[0.35] before:content-['']"
+        >
+          <Button
+            variant="ghost"
+            size="sm"
+            class="text-workspace-chrome max-md:h-11"
+            onclick={onClose}>Cancel</Button
+          >
+          <Button
+            size="sm"
+            autofocus
+            class="text-workspace-chrome max-md:h-11"
+            onclick={connectGithub}>Connect GitHub</Button
+          >
         </div>
       {:else}
         <div class="flex flex-col gap-2 overflow-y-auto px-[1.125rem] py-3">

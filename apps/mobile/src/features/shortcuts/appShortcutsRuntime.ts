@@ -141,28 +141,48 @@ export function installAppShortcuts(navigate: (href: string) => void): () => voi
   });
   if (Platform.OS !== "android") return () => subscription.remove();
 
-  const recents = createRecentThreadShortcuts({
-    load: loadRecentThreadShortcuts,
-    save: saveRecentThreadShortcuts,
-    publish: (list) => QuickActions.setItems(buildShortcutActions(list)),
-  });
-  installedRecents = recents;
-  const unsubscribe = appAtomRegistry.subscribe(
-    activeThreadShortcutAtom,
-    (active) => recents.recordActiveThread(active),
-    { immediate: true },
-  );
-  const unsubscribeCatalog = appAtomRegistry.subscribe(
-    environmentCatalog.catalogValueAtom,
-    (catalog) => {
-      if (catalog.isReady) recents.retainEnvironments(new Set(catalog.entries.keys()));
-    },
-    { immediate: true },
-  );
+  let disposed = false;
+  let unsubscribe: (() => void) | undefined;
+  let unsubscribeCatalog: (() => void) | undefined;
+  let recents: ReturnType<typeof createRecentThreadShortcuts> | null = null;
+  let frame: number | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const startRecents = () => {
+    if (disposed) return;
+    recents = createRecentThreadShortcuts({
+      load: loadRecentThreadShortcuts,
+      save: saveRecentThreadShortcuts,
+      publish: (list) => QuickActions.setItems(buildShortcutActions(list)),
+    });
+    installedRecents = recents;
+    unsubscribe = appAtomRegistry.subscribe(
+      activeThreadShortcutAtom,
+      (active) => recents?.recordActiveThread(active),
+      { immediate: true },
+    );
+    unsubscribeCatalog = appAtomRegistry.subscribe(
+      environmentCatalog.catalogValueAtom,
+      (catalog) => {
+        if (catalog.isReady) recents?.retainEnvironments(new Set(catalog.entries.keys()));
+      },
+      { immediate: true },
+    );
+  };
+  if ("requestAnimationFrame" in globalThis) {
+    frame = requestAnimationFrame(() => {
+      frame = undefined;
+      timer = setTimeout(startRecents, 0);
+    });
+  } else {
+    timer = setTimeout(startRecents, 0);
+  }
   return () => {
+    disposed = true;
+    if (frame !== undefined && "cancelAnimationFrame" in globalThis) cancelAnimationFrame(frame);
+    if (timer !== undefined) clearTimeout(timer);
     if (installedRecents === recents) installedRecents = null;
     subscription.remove();
-    unsubscribe();
-    unsubscribeCatalog();
+    unsubscribe?.();
+    unsubscribeCatalog?.();
   };
 }

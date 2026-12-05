@@ -173,7 +173,7 @@ export async function dispatchCodebase(
   const api = apiFor(home.serverId)
   let members: CodebaseMember[]
   try {
-    members = await api.codebaseMembers(codebaseId)
+    members = (await api.codebaseMembers(codebaseId)).members
   } catch (error) {
     console.warn('[Solus] Reading the codebase members failed; the clone copies only its own repository.', error)
     return { workingFiles, members: [] }

@@ -10,6 +10,7 @@ import type { EnvironmentId } from "@t3tools/contracts";
 import type { HostApi } from "@solus/client-core/host-api";
 import type { AgentId, AgentUsageLimits } from "@solus/contracts/types";
 import {
+  awaitsUsageData,
   buildUsageOverview,
   filterUsageOverview,
   formatCheckedAt,
@@ -17,6 +18,7 @@ import {
   hasUsageSectionContent,
   maskEmail,
   paceLabel,
+  usageReadingHosts,
   usageUnsupportedMessage,
   type HostUsageInput,
   type UsageAccountEntry,
@@ -44,6 +46,7 @@ import {
   UsageNotices,
   t3DriverFor,
 } from "./UsageSettingsViews";
+import { UsageHarnessSkeleton, UsageReadingHarness } from "./UsageHarnessSkeleton";
 import { useHostSettingsRead } from "./use-host-settings-read";
 import { solus, useSolusWorkspace } from "./runtime";
 
@@ -217,17 +220,6 @@ function UsageEmptyState({
         <MobileCallout kind="info">
           <Text className="text-xs text-foreground-muted">
             Select a connected environment to see remaining usage limits.
-          </Text>
-        </MobileCallout>
-      </View>
-    );
-  }
-  if (rawOverview.providers.length === 0 && rawOverview.loadingHosts.length > 0) {
-    return (
-      <View className="pt-4">
-        <MobileCallout kind="info">
-          <Text className="text-xs text-foreground-muted">
-            Reading subscription limits from {rawOverview.loadingHosts.join(", ")}…
           </Text>
         </MobileCallout>
       </View>
@@ -422,8 +414,12 @@ export function UsageSettings({
     return `${hostPart} · ${stateLabel}`;
   }, [scopedTargets, stateFilter]);
 
+  const readingHosts = useMemo(() => usageReadingHosts(rawOverview), [rawOverview]);
+  const showsGenericSkeleton = rawOverview.providers.length === 0 && rawOverview.loadingHosts.length > 0;
+
   const showEmpty =
-    scopedTargets.length === 0 || (sectionProviders.length === 0 && nonMeteredAccounts.length === 0);
+    scopedTargets.length === 0 ||
+    (sectionProviders.length === 0 && nonMeteredAccounts.length === 0 && !showsGenericSkeleton);
 
   return (
     <SettingsScreen title="Usage" workspaceRoot={workspace} menus={[envMenu, usageFilterMenu]}>
@@ -463,7 +459,9 @@ export function UsageSettings({
             onClearFilters={clearFilters}
           />
         ) : (
-          sectionProviders.map((group) => (
+          sectionProviders.map((group) => awaitsUsageData(group) ? (
+            <UsageReadingHarness key={group.provider} group={group} />
+          ) : (
             <UsageHarnessBlock
               key={group.provider}
               group={group}
@@ -473,6 +471,14 @@ export function UsageSettings({
             />
           ))
         )}
+
+        {scopedTargets.length > 0 && showsGenericSkeleton ? <UsageHarnessSkeleton /> : null}
+
+        {scopedTargets.length > 0 && readingHosts.length > 0 ? (
+          <Text accessibilityLiveRegion="polite" className="pt-3 text-xs text-foreground-muted">
+            Reading subscription limits from {readingHosts.join(", ")}…
+          </Text>
+        ) : null}
 
         <UsageNotices
           rawOverview={rawOverview}

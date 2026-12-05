@@ -5,6 +5,7 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
+import { readSearchQueryHistory } from "@t3tools/client-runtime/search-query-history";
 import { SavedViewIdentity } from "@t3tools/client-runtime/saved-views";
 import {
   readHostLoadDismissals,
@@ -178,6 +179,7 @@ export interface Preferences {
   readonly threadListSnoozedShelfExpanded?: boolean;
   readonly threadListWorkingShelfExpanded?: boolean;
   readonly threadListFilters?: ThreadListFilters;
+  readonly threadSearchHistory?: Readonly<Record<string, ReadonlyArray<string>>>;
   readonly pullRequestListFilters?: PullRequestListPreferences;
   readonly workspaceSelections?: WorkspaceSelections;
   readonly pullRequestSavedViews?: ReadonlyArray<PullRequestSavedView>;
@@ -226,6 +228,8 @@ export class MobilePreferencesStore extends Context.Service<
 const isToolCallVisibility = Schema.is(ToolCallVisibility);
 const isPullRequestMergeMethod = Schema.is(PullRequestMergeMethod);
 
+const isThreadSearchHistory = Schema.is(Schema.Record(Schema.String, Schema.Array(Schema.Unknown)));
+
 function sanitizePreferences(parsed: Preferences): Preferences {
   const preferences: {
     navigationTabOrder?: readonly string[];
@@ -269,6 +273,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     threadListSnoozedShelfExpanded?: boolean;
     threadListWorkingShelfExpanded?: boolean;
     threadListFilters?: ThreadListFilters;
+    threadSearchHistory?: Readonly<Record<string, ReadonlyArray<string>>>;
     pullRequestListFilters?: PullRequestListPreferences;
     workspaceSelections?: WorkspaceSelections;
     pullRequestSavedViews?: ReadonlyArray<PullRequestSavedView>;
@@ -440,6 +445,14 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   if (isThreadListFilters(parsed.threadListFilters)) {
     preferences.threadListFilters = parsed.threadListFilters;
   }
+  if (isThreadSearchHistory(parsed.threadSearchHistory)) {
+    preferences.threadSearchHistory = Object.fromEntries(
+      Object.entries(parsed.threadSearchHistory).map(([scope, queries]) => [
+        scope,
+        readSearchQueryHistory(queries),
+      ]),
+    );
+  }
   if (isPullRequestListPreferences(parsed.pullRequestListFilters)) {
     preferences.pullRequestListFilters = parsed.pullRequestListFilters;
   }
@@ -453,6 +466,18 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     preferences.issueSavedViews = parsed.issueSavedViews.filter(isIssueSavedView);
   }
   return preferences;
+}
+
+export function loadPreferencesSync(): Preferences | null {
+  const row = MobileDatabase.loadPreferencesJsonSync();
+  if (!row?.payload || !row.payload.trim()) return null;
+  try {
+    const parsed: unknown = JSON.parse(row.payload);
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
+    return sanitizePreferences(parsed as Preferences);
+  } catch {
+    return null;
+  }
 }
 
 const make = Effect.fn("MobilePreferencesStore.make")(function* () {

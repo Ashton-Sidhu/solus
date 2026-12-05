@@ -157,6 +157,59 @@ thread open latency on mobile beyond the upstream fork:
   `InteractionManager.runAfterInteractions` until the push transition and first
   conversation paint complete.
 
+## Mobile cold start to thread page
+
+Approved by the maintainer on 2026-12-05. To eliminate JS evaluation, storage,
+cloud directory, and screen-mount bottlenecks between cold launch and the first
+painted thread page:
+
+- **Metro `inlineRequires`, lazy screens, and conditional polyfills
+  (`metro.config.js`, `src/Stack.tsx`, `src/App.tsx`,
+  `src/features/cloud/CloudAuthProvider.tsx`, `src/i18n/intl-polyfills.ts`,
+  `src/i18n/I18nProvider.tsx`, `src/features/shortcuts/appShortcutsRuntime.ts`).**
+  Enables `inlineRequires: true` in Metro, loads all non-boot screens in
+  `Stack.tsx` via typed `lazyScreen` wrappers so cold start evaluates only Home
+  and Thread, skips `@clerk/expo` when `publishableKey` is absent, guards
+  FormatJS `Intl` polyfills and loads non-English plural-rule data on locale
+  activation, and defers app update checks and Android recent-shortcut DB
+  hydration until after interactions.
+- **Synchronous preferences and workspace selection boot
+  (`src/persistence/mobile-database.ts`, `src/persistence/mobile-preferences.ts`,
+  `src/solus/session-shell-store.ts`, `src/state/preferences.ts`,
+  `src/features/layout/workspace/workspace-selection-store.ts`).**
+  Shares one `openDatabaseSync("t3code-client.db")` handle to read saved
+  preferences synchronously on frame 0 so `mobilePreferencesAtom` and
+  `AppearancePreferencesProvider` do not wait for the async Effect runtime or
+  Keychain fallback before hiding the splash screen, and skips the
+  `firstNativeLayoutMetrics` wait in `launchWorkspaceURL()` on iPhone and when
+  iPad split columns are already known synchronously.
+- **Synchronous SQLite history cache and cached host catalog boot
+  (`packages/client-core/src/offline-cache.ts`,
+  `packages/client-core/src/host-catalog.ts`,
+  `solus-core/platform/offline-cache-sqlite.ts`,
+  `solus-core/features/threads/session-cache.ts`,
+  `solus-core/features/hosts/host-registry.ts`,
+  `solus-core/features/hosts/host-connections.ts`,
+  `solus-core/app/solus-app.ts`).**
+  Adds `getSync` / `readWithSizeSync` so `MobileSessionCache.historySync()`
+  reads cached `SessionHistoryPage` rows directly from SQLite on cold start,
+  and persists a scope-keyed non-secret host catalog snapshot (`listings` and
+  `directory` only; tokens remain in Keychain) so hosts exist synchronously on
+  boot while `HostConnections` holds WebSocket dialing until Keychain
+  credentials finish loading (without waiting on Solus Cloud HTTPS directory
+  round-trips).
+- **Direct thread open and faster paint reveal
+  (`solus-core/features/conversation/conversation-controller.ts`,
+  `solus-core/app/solus-app.ts`, `src/solus/use-thread-session.ts`,
+  `src/state/threads.ts`, `src/features/threads/ThreadFeed.tsx`).**
+  Fixes `largeOpening` so cold-start `syncCached` is accepted, skips the
+  `readTimedCache` delay on definitive sync cache misses, stops blocking
+  conversation readiness on `modelProfilesStatus`, removes the
+  `waitingForFirstPage` screen-swap gate so `ThreadContent` mounts in parallel
+  with first-page fetches, pre-warms `sessionDetailAtom` instead of building an
+  unused `OrchestrationV2ThreadProjection` in `startOpeningEnvironmentThread`,
+  and lowers `ThreadFeed`'s `landingFallback` from `1000` ms to `180` ms.
+
 ## Agents that are not connected
 
 Approved by the maintainer on 2026-12-02. On a host where each person runs
@@ -1545,3 +1598,49 @@ module boundary test reported the same diagnostics as the clean base.
 The production Expo exports use `sh.solus.mobile` on iOS and Android.
 
 Personal hosts use direct pairing or a network address. Add over SSH keeps the forward on the host that ran SSH. Outside-app setup uses the addresses that the host reports.
+
+
+## Recent thread searches and preview attachments
+
+This pending partial import uses public T3 Code
+`2d5730fe152755ac0e52187bf9a53e77e1f832ee` (#45130) and
+`5113a69098310617f87dc6341e86309ab465865e` (#47797), checked at public main
+`1ffdd918902576297542f9a6b42213d956290a2d`. The full comparison base stays at
+`620cf4770d992d642f822a13dc2539c2605a3500`.
+
+- Phone Home and the tablet session sidebar use `useThreadSearchHistory`
+  and the shared T3 query history normalization. The existing search fields,
+  filters, and result handlers still run the search. Submit, clear the
+  field, close search, or open a result to keep a recent query. A person can
+  recall a query or clear the history from the toolbar menu. The device
+  keeps up to ten queries for each Solus account and organization. A menu
+  left open during a scope change cannot recall or save the old query.
+- On Android phones and tablets, the registered thread route passes the
+  composer attachment action from `useThreadScreenData` through
+  `ThreadDetailScreen` and `ThreadFeed` to the image, video, and PDF previews.
+  The shared `useMediaActions` loads the selected file on demand. The
+  signed `assetCreateUrl` read and the Solus composer upload registry
+  (`attachUpload` or `attachUploadToken`) handle permissions, progress, and
+  retries. The current account, connection, and draft must still match when
+  the read returns. The composer blocks a queued edit save while the draft
+  operation is pending. The save uses the existing `sessionQueueChange`
+  revision check.
+- The action requires the host capability `attachUpload` in
+  `useThreadScreenData`. On iOS, `NativeFilePreview` calls
+  `T3NativeControls.presentFile` or `presentFiles`, and `NativeVideoPreview`
+  calls `presentVideo`. Those native methods have no Add to chat action
+  or callback for the selected file. This import follows upstream's Android
+  viewer support.
+
+Seven focused tests passed, including a saved search, a scope change, a
+canceled preview read, a retry, and a scoped upload request. The frozen root
+install passed. Scoped lint reported the same diagnostics as the initial
+checkout. Mobile type checking had existing failures outside the new code.
+
+Expo verified `sh.solus.mobile` for iOS and Android and produced both Hermes
+bundles with the Metro configuration from captured main
+`a25c629c10008c63693b34511cfb852ca5163c9d`. The current checkout's local Metro
+change fails to resolve `@t3tools/shared/themePalettes` in both exports. The
+mobile frozen install fails on the unchanged PDF patch hash in both the
+primary checkout and a clean copy of captured main. These checks leave the
+partial import pending.

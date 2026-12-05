@@ -148,6 +148,10 @@ export function isOnYourHosts(item: Pick<ProjectItem, 'codebase' | 'folder'>): b
   return !!item.codebase || !!item.folder
 }
 
+export function canDeleteProject(item: Pick<ProjectItem, 'canEdit' | 'sharedProject'>): boolean {
+  return item.canEdit || !item.sharedProject
+}
+
 export function itemsInScope(items: readonly ProjectItem[], scope: ProjectScope, pinnedIds: readonly string[], teams: readonly ProjectTeam[]): ProjectItem[] {
   if (scope === 'yours') {
     const pinned = new Set(pinnedIds)

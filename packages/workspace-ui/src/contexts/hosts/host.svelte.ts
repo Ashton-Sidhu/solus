@@ -1,3 +1,4 @@
+import type { HostAccountState } from '@solus/contracts/host-account'
 import type { ConnectionsServerInfo } from '@solus/contracts/host-api'
 import type { HostPolicies } from '@solus/contracts/host-policies'
 import type { HostLoad } from '@solus/contracts/host-resources'
@@ -15,7 +16,7 @@ import { createSubscriber } from 'svelte/reactivity'
 import { z } from 'zod'
 import { HostStanding } from './host-standing.svelte'
 
-const FACT_KEYS: readonly HostFactKey[] = ['capabilities', 'serverInfo', 'machine', 'usage', 'voiceModel', 'tools', 'policy', 'load']
+const FACT_KEYS: readonly HostFactKey[] = ['capabilities', 'serverInfo', 'machine', 'usage', 'voiceModel', 'tools', 'policy', 'load', 'account']
 const VOICE_MODEL_STORAGE_KEY = 'solus-host-voice-model'
 const rememberedVoiceModelSchema = z.array(z.object({ hostId: z.string(), supported: z.boolean() }))
 type RememberedVoiceModel = z.infer<typeof rememberedVoiceModelSchema>[number]
@@ -96,6 +97,7 @@ export class Host {
   get tools(): HostFact<DetectedTools> { return this.#read('tools') }
   get load(): HostFact<HostLoad> { return this.#read('load') }
   get policy(): HostFact<HostPolicies> { return this.#read('policy') }
+  get account(): HostFact<HostAccountState> { return this.#read('account') }
 
   get policies(): HostPolicies | undefined {
     const fact = this.policy

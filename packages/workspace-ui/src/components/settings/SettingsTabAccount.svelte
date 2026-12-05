@@ -1,11 +1,12 @@
 <script lang="ts">
   import { settingsDefinitions } from "@solus/client-core/settings-definitions";
+  import { hostAccountText } from "@solus/client-core/host-account-text";
   import { accountSearchWords as searchWords } from "./lib/settings-search-data";
   import AccountConnectionsLink from "./AccountConnectionsLink.svelte";
   import CloudAddressSetting from "./CloudAddressSetting.svelte";
   import { untrack } from "svelte";
   import { RefreshCw as SyncIcon } from "@lucide/svelte";
-  import { accountStore, accountSyncStore, getWorkspaceContext, serversStore } from "../../contexts";
+  import { accountStore, accountSyncStore, getWorkspaceContext, hosts, serversStore } from "../../contexts";
   import { relativeTime } from "../../lib/relative-time";
   import { messageTimestampClock } from "../../lib/shared-clock";
   import { requestInputFocus } from "../../lib/inputFocus";
@@ -100,6 +101,12 @@
     </SettingsRow>
   {/if}
   <CloudAddressSetting />
+</SettingsSection>
+
+<SettingsSection {...settingsDefinitions["account.section-hosts"]} visible={isVisible && serversStore.executionServers.length > 0}>
+  {#each serversStore.executionServers as server (server.id)}
+    <SettingsRow label={server.label} description={hostAccountText(hosts.get(server.id).account, server.readiness === "ready")} />
+  {/each}
 </SettingsSection>
 
 <SettingsSection

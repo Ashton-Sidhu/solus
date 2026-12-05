@@ -24,7 +24,8 @@ import { backgroundTasks } from "./session-work";
 import { submitNewTaskDraft } from "../features/threads/finish-draft-submission";
 import type { ThreadDetailScreenProps } from "../features/threads/ThreadDetailScreen";
 import { useAtomValue } from "@effect/atom-react";
-import { useMessages } from "gt-react-native";
+import { msg, useMessages } from "gt-react-native";
+import { m } from "../i18n/messages";
 import { AsyncResult } from "effect/reactivity";
 import { mobilePreferencesAtom } from "../state/preferences";
 import type { ComposerEditorHandle } from "../components/ComposerEditor";
@@ -34,14 +35,17 @@ import { isChat } from "@solus/contracts/chat";
 import { codebaseMark } from "@solus/contracts/codebase-badge";
 import { questionTakesAttachments } from "@solus/contracts/question-answer";
 import { useRememberThreadProject } from "../features/threads/useRememberThreadProject";
+import { MAX_ATTACHMENT_UPLOAD_BYTES } from "@solus/contracts/rpc";
+import { imageMimeType } from "@t3tools/shared/image";
 import { MAX_VIDEO_UPLOAD_BYTES, videoMimeType } from "@solus/contracts/media-types";
 import {
   convertPastedImagesToAttachments,
+  createComposerFileAttachment,
   pickComposerMedia,
   type DraftComposerAttachment,
 } from "../lib/composerImages";
 import { takeComposerMedia } from "./composer-media";
-import { startComposerDraftOperation } from "../state/composerDraftOperations";
+import { hasComposerDraftOperations, startComposerDraftOperation } from "../state/composerDraftOperations";
 import { composerUploadMedia } from "./upload-images";
 import {
   pendingInputAnswers,
@@ -276,7 +280,7 @@ export function useThreadScreenData({
     return () => { activeComposer.current = null; };
   }, [composerKey]);
   const pickFiles = async (
-    pick: (isCurrent: () => boolean) => Promise<{
+    pick: (isCurrent: () => boolean, signal: AbortSignal) => Promise<{
       files: Awaited<ReturnType<typeof pickComposerFiles>>;
       error?: string | null;
     }>,
@@ -284,7 +288,7 @@ export function useThreadScreenData({
     onPreviewReady?: () => void,
   ) => {
     if (!controller.mayDrive) return false;
-    if (edit && pickingEdit) return false;
+    if (edit && (pickingEdit || isSavingQueuedEdit || hasComposerDraftOperations(composerKey))) return false;
     if (edit) setPickingEdit(true);
     const operation = startComposerDraftOperation(composerKey);
     const isCurrent = () => !operation.signal.aborted &&
@@ -297,7 +301,7 @@ export function useThreadScreenData({
     }
     let ok = false;
     try {
-      const { files, error } = await pick(isCurrent);
+      const { files, error } = await pick(isCurrent, operation.signal);
       if (isCurrent()) {
         if (error) Alert.alert(errorTitle, error);
         if (files.length) {
@@ -586,6 +590,10 @@ export function useThreadScreenData({
         isCurrent() &&
         sameComposerDraftState(draft, getComposerDraftSnapshot(composerKey));
       if (edit) {
+        if (hasComposerDraftOperations(composerKey)) {
+          Alert.alert(m(msg("Could not save the queued message")), m(msg("Wait for draft changes to finish before saving.")));
+          return null;
+        }
         if (
           !controller.mayDrive ||
           pickingEdit ||
@@ -767,6 +775,36 @@ export function useThreadScreenData({
       const result = await convertPastedImagesToAttachments({ uris, existingCount: existingMediaCount() });
       return { files: await takeComposerMedia(result.attachments, isCurrent), error: result.error };
     }, "Could not paste images", onPreviewReady),
+    onAttachPreviewFile: controller.mayDrive && hostCapabilities?.attachUpload === true
+      ? async (loadFile) => {
+          await pickFiles(async (isCurrent, signal) => {
+            if (!isCurrent()) return { files: [] };
+            const file = await loadFile(signal);
+            if (!file) return { files: [] };
+            try {
+              if (!isCurrent()) return { files: [] };
+              if (file.mimeType.startsWith("image/") || imageMimeType(file) !== null) {
+                const result = await convertPastedImagesToAttachments({
+                  uris: [file.uri],
+                  previewNames: [file.name],
+                  existingCount: existingMediaCount(),
+                });
+                return { files: await takeComposerMedia(result.attachments, isCurrent), error: result.error };
+              }
+              const attachment = await createComposerFileAttachment({
+                uri: file.uri,
+                name: file.name,
+                mimeType: file.mimeType || "application/octet-stream",
+                sizeBytes: null,
+                maxBytes: videoMimeType(file) ? MAX_VIDEO_UPLOAD_BYTES : MAX_ATTACHMENT_UPLOAD_BYTES,
+              });
+              return { files: await takeComposerMedia([attachment], isCurrent) };
+            } finally {
+              file.dispose();
+            }
+          }, m(msg("Could not attach file")));
+        }
+      : undefined,
     onNativePasteText: async (paste) =>
       setComposerDraftText(composerKey, getComposerDraftSnapshot(composerKey).text + paste.text),
     onSaveHostDraftImage: controller.mayDrive ? async (original, replacement, editorIsCurrent) => {

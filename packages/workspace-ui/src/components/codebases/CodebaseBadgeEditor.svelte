@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Check as CheckIcon } from "@lucide/svelte";
+  import { WandSparkles as AutomaticIcon } from "@lucide/svelte";
   import {
     CODEBASE_COLORS,
     codebaseIconText,
@@ -39,40 +39,33 @@
   }
 </script>
 
-<div class="flex flex-col gap-3 text-workspace-chrome">
-  <div class="flex items-center gap-3">
-    <label for="{fieldId}-icon" class="w-16 shrink-0 text-muted-foreground">Icon</label>
-    <div class="flex min-w-0 flex-1 flex-col gap-1">
-      <Input
-        id="{fieldId}-icon"
-        bind:value={() => iconText, typeIcon}
-        class="h-8 w-28"
-        aria-invalid={isIconInvalid}
-        aria-describedby="{fieldId}-icon-note"
-        placeholder={projectInitials(name) || "AB"}
-        maxlength={32}
-        {disabled}
-        onblur={settleIcon}
-      />
-      <p id="{fieldId}-icon-note" class="m-0 text-xs {isIconInvalid ? 'text-destructive' : 'text-muted-foreground'}" role={isIconInvalid ? "alert" : undefined}>
-        {isIconInvalid ? "Type one or two letters, or one emoji." : "One or two letters, or one emoji. Empty uses the initials of the name."}
-      </p>
-    </div>
-  </div>
+<div class="flex flex-col gap-1.5 text-workspace-chrome">
   <div class="flex items-start gap-3">
-    <span id="{fieldId}-colour" class="w-16 shrink-0 pt-1.5 text-muted-foreground">Colour</span>
-    <div class="flex min-w-0 flex-1 flex-wrap items-center gap-1.5" role="radiogroup" aria-labelledby="{fieldId}-colour">
+    <Input
+      id="{fieldId}-icon"
+      bind:value={() => iconText, typeIcon}
+      class="h-8 w-14 shrink-0 text-center"
+      aria-label="Icon"
+      aria-invalid={isIconInvalid}
+      aria-describedby={isIconInvalid ? `${fieldId}-icon-note` : undefined}
+      title="Icon: one or two letters, or one emoji"
+      placeholder={projectInitials(name) || "AB"}
+      maxlength={32}
+      {disabled}
+      onblur={settleIcon}
+    />
+    <div class="grid grid-cols-[repeat(10,1.25rem)] gap-1.5 pt-1.5" role="radiogroup" aria-label="Colour">
       <button
         type="button"
         role="radio"
         aria-checked={chosenColor === null}
+        aria-label="Automatic colour"
+        title="Automatic: a colour from the name"
         {disabled}
-        class="flex h-7 cursor-pointer items-center gap-1.5 rounded-md border-0 bg-transparent px-1.5 text-foreground transition-colors hover:bg-[var(--wash-2)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring aria-checked:font-medium"
+        class="flex size-5 cursor-pointer items-center justify-center rounded-full border-0 text-white ring-offset-2 ring-offset-(--solus-popover-bg) transition-shadow focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring aria-checked:ring-2 aria-checked:ring-(--solus-text-tertiary) {CODEBASE_BADGE_STYLES[nameColor].swatch}"
         onclick={() => onChange(withCodebaseBadge(badge, { color: null }))}
       >
-        <span class="size-3.5 rounded-full {CODEBASE_BADGE_STYLES[nameColor].swatch}" aria-hidden="true"></span>
-        Automatic
-        {#if chosenColor === null}<CheckIcon size={14} class="text-muted-foreground" aria-hidden="true" />{/if}
+        <AutomaticIcon size={11} strokeWidth={2.5} aria-hidden="true" />
       </button>
       {#each CODEBASE_COLORS as color (color)}
         <button
@@ -82,12 +75,13 @@
           aria-label={color}
           title={color}
           {disabled}
-          class="flex size-6 cursor-pointer items-center justify-center rounded-full border-0 text-white transition-transform hover:scale-110 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring motion-reduce:transition-none {CODEBASE_BADGE_STYLES[color].swatch}"
+          class="size-5 cursor-pointer rounded-full border-0 ring-offset-2 ring-offset-(--solus-popover-bg) transition-shadow focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring aria-checked:ring-2 aria-checked:ring-(--solus-text-tertiary) {CODEBASE_BADGE_STYLES[color].swatch}"
           onclick={() => onChange(withCodebaseBadge(badge, { color }))}
-        >
-          {#if chosenColor === color}<CheckIcon size={13} strokeWidth={3} aria-hidden="true" />{/if}
-        </button>
+        ></button>
       {/each}
     </div>
   </div>
+  {#if isIconInvalid}
+    <p id="{fieldId}-icon-note" class="m-0 text-xs text-destructive" role="alert">Type one or two letters, or one emoji.</p>
+  {/if}
 </div>

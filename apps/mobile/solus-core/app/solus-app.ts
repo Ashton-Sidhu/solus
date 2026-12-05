@@ -164,6 +164,10 @@ export class SolusApp {
   readonly sessionCache: MobileSessionCache
   private sessionCacheScope: string | undefined
   private presumedScope: string | null = null
+  private cachedCatalogScope: string | null = null
+  private credentialsReadyValue = false
+  private resolveCredentialsReady!: () => void
+  private readonly credentialsReadyPromise: Promise<void>
   private lastSessionList: string | null = null
   private accountRead = false
   readonly threads: ThreadDirectory
@@ -211,6 +215,9 @@ export class SolusApp {
   private readonly modelProfiles = new Map<string, Promise<void>>()
 
   constructor(readonly platform: PlatformAdapters) {
+    this.credentialsReadyPromise = new Promise<void>((resolve) => {
+      this.resolveCredentialsReady = resolve
+    })
     const { storage, secrets } = platform
     this.registry = new HostRegistry(storage, secrets, () => this.account)
     this.account = new AccountSession({
@@ -252,6 +259,8 @@ export class SolusApp {
       clientVersion: platform.appVersion ?? 'unknown',
       readAddress: platform.readAddress,
       healthNonce: platform.accountCrypto?.randomBytes ? () => toBase64Url(platform.accountCrypto!.randomBytes!(16)) : undefined,
+      isCredentialsReady: () => this.credentialsReadyValue || this.presumedScope === null,
+      credentialsReady: () => this.credentialsReadyPromise,
     })
     this.cloudSessions = new CloudSessions({
       savedHostFor: (accountHostId) => this.registry.hosts().find((host) => host.uplink?.hostId === accountHostId)?.id ?? null,
@@ -437,8 +446,19 @@ export class SolusApp {
       this.presumedScope = null
       this.accountRead = true
     })
+    if (this.cachedCatalogScope !== null && this.cachedCatalogScope !== this.sessionCache.scope()) {
+      this.registry.clearCached()
+      this.connections.disposeAll()
+    }
+    this.cachedCatalogScope = null
     this.followAccount()
-    this.registry.changes.subscribe(() => this.rememberSessionList())
+    this.credentialsReadyValue = true
+    this.resolveCredentialsReady()
+    this.registry.changes.subscribe(() => {
+      this.rememberSessionList()
+      this.rememberHostCatalog()
+    })
+    this.rememberHostCatalog()
     onLocalReady?.()
     const reads: Promise<void>[] = [this.account.hostListRead]
     if (this.account.isSignedIn) {
@@ -462,6 +482,9 @@ export class SolusApp {
     this.presumedScope = saved.scope
     this.sessionCacheScope = saved.scope
     this.lastSessionList = raw
+    if (this.registry.restoreCached(saved.scope)) {
+      this.cachedCatalogScope = saved.scope
+    }
     return saved.hosts
   }
 
@@ -503,6 +526,11 @@ export class SolusApp {
     if (value === this.lastSessionList) return
     this.lastSessionList = value
     this.platform.storage.setItem(LAST_SESSION_LIST_KEY, value)
+  }
+
+  private rememberHostCatalog(): void {
+    if (!this.accountRead) return
+    this.registry.saveCached(this.sessionCache.scope())
   }
 
   lastRoute(): LastRoute | null {
@@ -792,13 +820,13 @@ export class SolusApp {
   }
 
   private async settingsFor(hostId: string): Promise<RunSettings> {
-    let profiles = this.modelProfiles.get(hostId)
-    if (!profiles) {
+    if (!this.modelProfiles.has(hostId)) {
       const connection = this.connections.connection(hostId)
-      profiles = connection ? readModelProfiles(connection.api) : Promise.resolve()
-      this.modelProfiles.set(hostId, profiles)
+      if (connection) {
+        const profiles = readModelProfiles(connection.api).catch(() => {})
+        this.modelProfiles.set(hostId, profiles)
+      }
     }
-    await profiles
     return this.personal.runSettings()
   }
 

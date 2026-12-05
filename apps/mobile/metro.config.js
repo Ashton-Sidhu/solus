@@ -162,6 +162,24 @@ async function prepareStreamScripts() {
   }
 }
 
+const upstreamTransformOptions = config.transformer?.getTransformOptions;
+config.transformer = {
+  ...config.transformer,
+  getTransformOptions: async (entryPoints, options, getDependenciesOf) => {
+    const base = upstreamTransformOptions
+      ? await upstreamTransformOptions(entryPoints, options, getDependenciesOf)
+      : {};
+    return {
+      ...base,
+      transform: {
+        experimentalImportSupport: false,
+        ...base?.transform,
+        inlineRequires: true,
+      },
+    };
+  },
+};
+
 module.exports = Promise.all([generateMobileThirdPartyLicenses(), prepareStreamScripts()]).then(
   () =>
     withUniwindConfig(config, {

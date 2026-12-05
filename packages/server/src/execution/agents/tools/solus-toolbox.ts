@@ -73,9 +73,8 @@ import {
 } from '../../../browser/browser-tools'
 import { readConfigAgentTool, readThemeAgentTool, updateConfigAgentTool, updateThemeAgentTool } from './config-tools'
 import { attachFolderAgentTool } from './folder-tools'
-import { createProjectAgentTool, cloneProjectAgentTool } from './project-tools'
-import { deleteProjectAgentTool, listProjectsAgentTool, readProjectAgentTool, updateProjectAgentTool } from './project-record-tools'
-import { deleteCodebaseAgentTool, listCodebasesAgentTool, readCodebaseAgentTool, updateCodebaseAgentTool } from './codebase-tools'
+import { createProjectAgentTool, updateProjectAgentTool } from './project-change-tools'
+import { deleteProjectAgentTool, listProjectsAgentTool, readProjectAgentTool } from './project-record-tools'
 import { checkoutStatusAgentTool, moveCheckoutAgentTool } from './worktree-tools'
 import { pullRequestTools } from './pull-request-tools'
 import { pullRequestGuideTools } from './pull-request-guide-tools'
@@ -216,16 +215,11 @@ export const solusToolbox = {
     attachFolder: attachFolderAgentTool,
   },
   projects: {
-    create: createProjectAgentTool,
-    clone: cloneProjectAgentTool,
     list: listProjectsAgentTool,
     read: readProjectAgentTool,
+    create: createProjectAgentTool,
     update: updateProjectAgentTool,
     delete: deleteProjectAgentTool,
-    listCodebases: listCodebasesAgentTool,
-    readCodebase: readCodebaseAgentTool,
-    updateCodebase: updateCodebaseAgentTool,
-    deleteCodebase: deleteCodebaseAgentTool,
   },
   tasks: {
     list: listTasksAgentTool,

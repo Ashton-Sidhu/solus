@@ -1,5 +1,9 @@
 const operationsByDraftKey = new Map<string, Set<AbortController>>();
 
+export function hasComposerDraftOperations(draftKey: string): boolean {
+  return operationsByDraftKey.has(draftKey);
+}
+
 export function startComposerDraftOperation(draftKey: string): {
   readonly signal: AbortSignal;
   readonly finish: () => void;

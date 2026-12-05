@@ -8,7 +8,7 @@ import { AppActivityIndicator } from "./AppActivityIndicator";
 import { useLocalAttachmentPreview } from "../../lib/localAttachmentPreview";
 import { usePreviewPresentation, videoPreviewKey } from "../../lib/previewPresentation";
 import { useMediaActions } from "../../state/mediaActions";
-import { type MediaActionsSource } from "../../lib/mediaActionsSource";
+import { type AttachPreviewFile, type MediaActionsSource } from "../../lib/mediaActionsSource";
 import {
   mediaVideoPreviewUri,
   mediaVideoThumbnailKey,
@@ -79,6 +79,7 @@ function useLocalPlayback(source: LocalVideoPreviewSource): PlaybackState {
 function MediaPreviewModal(props: {
   readonly source: MediaVideoPreviewSource;
   readonly onRequestClose: () => void;
+  readonly onAttachFile?: AttachPreviewFile | undefined;
 }) {
   return (
     <OpenVideoPreviewModal
@@ -86,6 +87,7 @@ function MediaPreviewModal(props: {
       thumbnailKey={mediaVideoThumbnailKey(props.source)}
       playback={useMediaPlayback(props.source)}
       onRequestClose={props.onRequestClose}
+      onAttachFile={props.onAttachFile}
     />
   );
 }
@@ -93,6 +95,7 @@ function MediaPreviewModal(props: {
 function LocalPreviewModal(props: {
   readonly source: LocalVideoPreviewSource;
   readonly onRequestClose: () => void;
+  readonly onAttachFile?: AttachPreviewFile | undefined;
 }) {
   return (
     <OpenVideoPreviewModal
@@ -100,6 +103,7 @@ function LocalPreviewModal(props: {
       thumbnailKey={`local:${props.source.attachment.id}`}
       playback={useLocalPlayback(props.source)}
       onRequestClose={props.onRequestClose}
+      onAttachFile={props.onAttachFile}
     />
   );
 }
@@ -109,11 +113,14 @@ function OpenVideoPreviewModal(props: {
   readonly thumbnailKey: string;
   readonly playback: PlaybackState;
   readonly onRequestClose: () => void;
+  readonly onAttachFile?: AttachPreviewFile | undefined;
 }) {
   const gt = useGT();
   const { playback } = props;
   const insets = useSafeAreaInsets();
-  const mediaActions = useMediaActions(playback.actionsSource, props.onRequestClose);
+  const mediaActions = useMediaActions(playback.actionsSource, props.onRequestClose, {
+    onAttachFile: props.onAttachFile,
+  });
 
   return (
     <Modal
@@ -178,6 +185,7 @@ function OpenVideoPreviewModal(props: {
 export function VideoPreviewModal(props: {
   readonly source: VideoPreviewSource | null;
   readonly onRequestClose: () => void;
+  readonly onAttachFile?: AttachPreviewFile | undefined;
 }) {
   usePreviewPresentation(
     props.source === null ? null : videoPreviewKey(props.source),
@@ -190,12 +198,14 @@ export function VideoPreviewModal(props: {
       key={videoPreviewKey(source)}
       source={source}
       onRequestClose={props.onRequestClose}
+      onAttachFile={props.onAttachFile}
     />
   ) : (
     <MediaPreviewModal
       key={videoPreviewKey(source)}
       source={source}
       onRequestClose={props.onRequestClose}
+      onAttachFile={props.onAttachFile}
     />
   );
 }

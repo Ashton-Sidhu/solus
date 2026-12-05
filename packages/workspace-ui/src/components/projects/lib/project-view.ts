@@ -1,13 +1,9 @@
 import type { CodebaseRoot } from '@solus/contracts/codebases'
 import type { CodebaseBadge } from '@solus/contracts/codebase-badge'
-import type { ProjectRepository, ProjectSetUpResult, ProjectSetup } from '@solus/contracts/shared-projects'
+import type { ProjectRepository, ProjectSetUpResult, ProjectSetup, ProjectTeam } from '@solus/contracts/shared-projects'
 import { taskSourceLabel } from '../../tasks/sources/lib/task-source-setup'
 import { relativeTime } from '../../../lib/relative-time'
 import type { FolderLine, NewProjectDraft, ProjectItem, ShareChoice } from '../../../contexts/project-list'
-
-function plural(count: number, one: string, many: string): string {
-  return `${count} ${count === 1 ? one : many}`
-}
 
 export function folderNamesText(item: Pick<ProjectItem, 'folderNames'>): string {
   return item.folderNames.length > 0 ? item.folderNames.join(', ') : 'No folders'
@@ -45,29 +41,40 @@ export function draftFolderPlace(folder: DraftFolder, serverIdOf: (installationI
   return serverId ? { serverId, path: folder.root.path } : null
 }
 
-export function folderNote(line: FolderLine): string {
-  if (line.kind === 'clone') return [line.repositoryKey, line.branch].filter(Boolean).join(' · ')
-  if (line.kind === 'repository') return [[line.repositoryKey, line.branch].filter(Boolean).join(' · '), line.path].join(' — ')
-  return line.hostLabel ? `${line.path} on ${line.hostLabel}` : line.path
+export function folderDetail(line: FolderLine, hostNameHere: string): string {
+  if (line.kind === 'folder') return line.hostLabel ? `On ${line.hostLabel}` : ''
+  const parts = [line.repositoryKey, line.branch]
+  if (line.kind === 'clone') parts.push(`Not on ${hostNameHere}`)
+  return parts.filter(Boolean).join(' · ')
 }
 
-export interface SetupSummaries {
-  instructions: string
-  setupScript: string
-  mcpServers: string
-  issueBoards: string
+export function folderPath(line: FolderLine): string | null {
+  return line.kind === 'clone' ? null : line.path
 }
 
-export function setupSummaries(setup: ProjectSetup): SetupSummaries {
-  const instructionLines = setup.instructions.trim() ? setup.instructions.trim().split('\n').length : 0
-  const scriptLines = setup.setupScript.trim() ? setup.setupScript.trim().split('\n').length : 0
-  const serverNames = setup.mcpServers.map((server) => server.name)
-  const boardNames = setup.taskSources.map(taskSourceLabel)
+export interface SetupPreview {
+  text: string
+  isEmpty: boolean
+}
+
+export interface SetupPreviews {
+  instructions: SetupPreview
+  setupScript: SetupPreview
+  mcpServers: SetupPreview
+  issueBoards: SetupPreview
+}
+
+function preview(text: string, empty: string): SetupPreview {
+  const trimmed = text.trim()
+  return trimmed ? { text: trimmed, isEmpty: false } : { text: empty, isEmpty: true }
+}
+
+export function setupPreviews(setup: ProjectSetup): SetupPreviews {
   return {
-    instructions: instructionLines > 0 ? `${plural(instructionLines, 'line', 'lines')} for each agent` : 'No instructions',
-    setupScript: scriptLines > 0 ? `${plural(scriptLines, 'line', 'lines')}, runs after Set up and after each new worktree` : 'No setup script',
-    mcpServers: serverNames.length > 0 ? serverNames.join(', ') : 'No MCP servers',
-    issueBoards: boardNames.length > 0 ? boardNames.join(', ') : 'No issue boards',
+    instructions: preview(setup.instructions, 'No instructions'),
+    setupScript: preview(setup.setupScript, 'No setup script'),
+    mcpServers: preview(setup.mcpServers.map((server) => server.name).join(', '), 'No MCP servers'),
+    issueBoards: preview(setup.taskSources.map(taskSourceLabel).join(', '), 'No issue boards'),
   }
 }
 
@@ -124,4 +131,23 @@ export function newProjectDraft(fields: { name: string; description: string; bad
     clones: fields.folders.flatMap((folder) => (folder.kind === 'clone' ? [folder.repository] : [])),
     share: fields.share,
   }
+}
+
+export interface ShareOption {
+  key: string
+  label: string
+  choice: ShareChoice
+}
+
+export function shareChoiceKey(choice: ShareChoice): string {
+  return choice.kind === 'team' ? `team:${choice.teamId}` : choice.kind
+}
+
+export function shareOptions(teams: readonly ProjectTeam[], canShare: boolean, organizationName: string): ShareOption[] {
+  const choices: { label: string; choice: ShareChoice }[] = [{ label: 'Only you', choice: { kind: 'only-me' } }]
+  if (canShare) {
+    for (const team of teams) if (team.isMember) choices.push({ label: team.name, choice: { kind: 'team', teamId: team.id } })
+    choices.push({ label: `Everyone at ${organizationName}`, choice: { kind: 'everyone' } })
+  }
+  return choices.map((option) => ({ ...option, key: shareChoiceKey(option.choice) }))
 }

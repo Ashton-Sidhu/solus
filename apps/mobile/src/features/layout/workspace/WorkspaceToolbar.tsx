@@ -22,6 +22,7 @@ import { shouldRestoreNativeSearch } from "./workspace-tabs-state";
 import { useFloatingWorkspaceTabs, useSidebarWorkspaceTabs } from "./useSystemWorkspaceTabBar";
 import { WorkspaceTabToolbarButtons } from "./WorkspaceSectionToolbar";
 import { useWorkspaceCompose } from "./useWorkspaceCompose";
+import { useThreadSearchHistory } from "../../home/useThreadSearchHistory";
 
 const SEARCH_LABELS = {
   threads: msg("Search threads"),
@@ -72,13 +73,28 @@ export function WorkspaceToolbar(props: {
     workspace.dispatch({ type: "search", tab: selectedTab });
     if (props.sidebar && !panes.primarySidebarVisible) togglePrimarySidebar();
   }, [workspace, selectedTab, props.sidebar, panes.primarySidebarVisible, togglePrimarySidebar]);
+  const searchHistory = useThreadSearchHistory(
+    (query) => {
+      enterSearch();
+      workspace.dispatch({ type: "query", query, tab: "threads" });
+      searchRef.current?.setText(query);
+      searchRef.current?.focus();
+    },
+    () => {
+      workspace.dispatch({ type: "query", query: "", tab: "threads" });
+      searchRef.current?.setText("");
+    },
+  );
   const focusSearch = () => {
     if (!isTabActive(selectedTab)) return false;
     if (duoSearch || !NATIVE_LIQUID_GLASS_SUPPORTED) enterSearch();
     searchRef.current?.focus();
     return true;
   };
-  const cancelSearch = () => workspace.cancelSearch(selectedTab);
+  const cancelSearch = () => {
+    if (selectedTab === "threads") searchHistory.remember(tab.query);
+    workspace.cancelSearch(selectedTab);
+  };
   const searchFocused = () =>
     tab.searchMode === "resting"
       ? enterSearch()
@@ -165,7 +181,10 @@ export function WorkspaceToolbar(props: {
                   cancelButtonHidden: foldedSearch,
                   onFocus: searchFocused,
                   onBlur: () => workspace.dispatch({ type: "expand", tab: selectedTab }),
-                  onSearchButtonPress: () => searchRef.current?.blur(),
+                  onSearchButtonPress: () => {
+                    if (selectedTab === "threads") searchHistory.remember(tab.query);
+                    searchRef.current?.blur();
+                  },
                   onChangeText: ({ nativeEvent }) =>
                     workspace.dispatch({
                       type: "query",
@@ -187,6 +206,9 @@ export function WorkspaceToolbar(props: {
         <Toolbar placement="right">
           {searchButton}
           {nativeToolbarCompose && foldedSearch ? <Toolbar.Spacer width={8} /> : null}
+          {selectedTab === "threads" && searchHistory.menu
+            ? createNativeHeaderMenu(searchHistory.menu)
+            : null}
           {composeButton}
           {compose === null ||
           isDuoDevice(deviceType) ||

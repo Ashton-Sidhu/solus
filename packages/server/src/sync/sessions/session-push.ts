@@ -118,10 +118,10 @@ export class SessionPusher {
   private async process(sessionId: string): Promise<void> {
     const row = this.row(sessionId)
     if (!row?.head || row.push_refused_head || row.push_stopped) return
-    if ((row.push_due_at ?? 0) > this.now()) { this.wake((row.push_due_at ?? 0) - this.now()); return }
-    if (await this.deps.repositories.named(row.repository).firstManifestVersion().catch(() => null) !== 3) return
     const target = await this.target(sessionId)
     if (!target) return
+    if ((row.push_due_at ?? 0) > this.now()) { this.wake((row.push_due_at ?? 0) - this.now()); return }
+    if (await this.deps.repositories.named(row.repository).firstManifestVersion().catch(() => null) !== 3) return
     this.database().prepare('UPDATE session_storage SET cloud_scope = ? WHERE session_id = ?').run(target.identity.cloudScope, sessionId)
     if (row.head !== row.pushed_head && !await this.pushCommits(row, target)) return
     if (!await this.reportHead(row, target)) return

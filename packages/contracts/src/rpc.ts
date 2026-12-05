@@ -341,6 +341,7 @@ export const RPC_INVOKE_METHODS = [
   'hostIntroductionAllow',
   'uplinkRegister',
   'uplinkStatus',
+  'hostAccountGet',
   'hostSelfTest',
   'hostOrganizations',
   'hostPolicy',

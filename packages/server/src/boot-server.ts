@@ -82,7 +82,7 @@ import { LiveActivityRelay } from './host/live-activity-relay'
 import { activityLeases } from './execution/activity-leases'
 import { adoptRegistration, cloudOrganizationId, hasManagedCompute, machineKind } from './host/machine-kind'
 import { getInsightsOptIn, hostUserSettings } from './host/settings'
-import { followHostAccount } from './host/host-user-rows'
+import { followHostAccountLinks } from './host/host-user-rows'
 import { registerOrganizationHandlers } from './transport/handlers/organization-handlers'
 import { TranscriptMirror, listOwnInterruptedSessions, listUnmirroredCloudSessions } from './sync/mirror/transcript-mirror'
 import { mirrorTurnDiff } from './sync/mirror/turn-diff-mirror'
@@ -169,7 +169,8 @@ import { CodexBackend } from './execution/agents/codex/codex-backend'
 import { getCodexAppServerClient } from './execution/agents/codex/codex-agent'
 import { ActingIdentities, hostSecretFilesFolder, identityFor, removeMemberSecretFiles, useActingIdentities, withHostScope } from './execution/seats/acting-identity'
 import { actorFor, HOST_ACTOR, memberSeat, seatFor, type Actor } from './admission/actor'
-import { currentHostUser, hostUserKey, isHostUserKey, useHostUser } from './host/host-user'
+import { hostUserKey, isHostUserKey, useHostUser } from './host/host-user'
+import { hostAccount } from './host/host-account'
 import { parseUserKey } from '@solus/contracts/user'
 import { ACCOUNT_SETTINGS_PATH } from '@solus/contracts/settings'
 import { MemberFolders, useMemberFolders } from './host/member-folders'
@@ -1069,7 +1070,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   const sharedProjects = new SharedProjects({
     reads: accountReadsOfServer,
     owner: () => {
-      const userId = hostOrganizations.owner()?.userId
+      const userId = hostAccount.accountId()
       if (!userId) return null
       const delegated = delegations?.holders().flatMap((holder) => holder.userId === userId && holder.scope !== 'personal' ? [holder.scope.organizationId] : []) ?? []
       const cloudOrganization = cloudOrganizationId()
@@ -1084,7 +1085,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   usePersonSettingsAccount({
     userFor: (personKey) => {
       const id = parseUserKey(personKey)
-      const userId = isHostUserKey(personKey) ? hostOrganizations.owner()?.userId ?? null : id.kind === 'account' ? id.accountId : null
+      const userId = isHostUserKey(personKey) ? hostAccount.accountId() : id.kind === 'account' ? id.accountId : null
       if (!userId) return null
       const holdsToken = presentedTokens?.tokenFor(userId) != null || delegations?.holders().some((holder) => holder.userId === userId) === true
       return holdsToken ? userId : null
@@ -1137,7 +1138,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       : { organizationId: cloudOrganizationId() ?? LOCAL_ORGANIZATION_ID, ownerKey: hostUserKey() },
     account: {
       reads: accountReadsOfServer,
-      userFor: (target) => target.kind === 'member' ? target.userId : hostOrganizations.owner()?.userId ?? null,
+      userFor: (target) => target.kind === 'member' ? target.userId : hostAccount.accountId(),
       reconcile: (owner, cloudConnections) => integrationConnections.reconcile(owner, cloudConnections).then(() => undefined),
     },
   })
@@ -1210,7 +1211,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     delegations: () => apiMode ? null : delegations,
     organizationIds: () => hostOrganizations.organizations().map((entry) => entry.organizationId),
     onEstablished: () => runnerDelivery?.retryWaiting(),
-    onOwnerIdentity: (owner) => { if (!apiMode) void followHostAccount(getDatabase(), owner) },
+    onOwnerIdentity: (owner) => { if (owner) hostAccount.identityKnown(owner) },
   })
   const accountReach = (actor: ReachActor): AccountReach | null => {
     const held = delegations
@@ -1597,7 +1598,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   })
   setProjectToolHost({
     create: (request, caller) => server.handle('setupCreateProject', [request], caller),
-    clone: (request, caller) => server.handle('setupCloneProject', [request], caller),
     adopt: (sessionId, path, addToCodebase) => {
       return opts.sessionRuntime.sessionFolders.adoptCreated(sessionId, path, addToCodebase, opts.sessionRuntime.actorOfSession(sessionId) ?? HOST_ACTOR)
     },
@@ -1610,6 +1610,12 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       codebaseSave: (args, caller) => server.handle('codebaseSave', args, caller),
       codebaseMembers: (args, caller) => server.handle('codebaseMembers', args, caller),
       codebaseScanFolder: (args, caller) => server.handle('codebaseScanFolder', args, caller),
+      sharedProjectDirectory: (args, caller) => server.handle('sharedProjectDirectory', args, caller),
+      sharedProjectCreate: (args, caller) => server.handle('sharedProjectCreate', args, caller),
+      sharedProjectUpdate: (args, caller) => server.handle('sharedProjectUpdate', args, caller),
+      sharedProjectDelete: (args, caller) => server.handle('sharedProjectDelete', args, caller),
+      projectSetUp: (args, caller) => server.handle('projectSetUp', args, caller),
+      personalSettingsGet: (args, caller) => server.handle('personalSettingsGet', args, caller),
       shareGet: (args, caller) => server.handle('shareGet', args, caller),
       shareSet: (args, caller) => server.handle('shareSet', args, caller),
       shareSetLink: (args, caller) => server.handle('shareSetLink', args, caller),
@@ -1794,7 +1800,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     adoptRegistration(registration)
     if (registrationKey(registration) !== registeredKey) delegations?.clear()
     registeredKey = registrationKey(registration)
-    if (!registration) void followHostAccount(getDatabase(), null)
     runnerDelivery?.registrationChanged()
     hostOrganizations.registrationChanged()
     uplinkManager?.registrationChanged(registration)
@@ -1855,13 +1860,12 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       registration: () => registrar.current(),
       credential: () => registrar.credential(),
       controlToken: () => registrar.controlToken(),
+      onHeldChanged: () => hostAccount.delegationHeld(personalHolder()),
       onRevoked: (userId, scope, refusal) => {
         queueMicrotask(() => localClient.standingChanged(hostOrganizations.owner()?.userId ?? null))
         connectionCredentials.forgetAll()
         void integrationGateway.close()
         if (scope === 'personal') {
-          sessionPusher?.signedOut()
-          githubCredentials().forgetOwnerAccountCopy()
           log.info('delegation_revoked', { userId, scope, refusal })
           return
         }
@@ -1874,18 +1878,14 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
           log.info('delegation_revoked', { userId, organizationId, refusal, stoppedSessions: sessions.length, droppedRows: dropped, pausedAutomations: paused.length })
         })
       },
-      onEstablished: (userId, scope) => {
+      onEstablished: (_userId, scope) => {
+        if (scope === 'personal') return
         sessionPusher?.established()
         runnerDelivery?.retryWaiting()
-        if (scope !== 'personal') return
-        void integrationConnections.recheckCloud(userId)
-        if (currentHostUser()?.account?.accountId === userId) {
-          void connectionCredentials.settleLinked(userId)
-          void profiles.pullQuietly({ kind: 'owner' })
-        }
       },
       renew: (userId) => userId === hostOrganizations.owner()?.userId ? localClient.renew() : Promise.resolve(),
     })
+    const personalHolder = (): string | null => hostDelegations.holders().find((held) => held.scope === 'personal')?.userId ?? null
     delegations = hostDelegations
     sessionRemoteAccess = new DelegatedSessionRemoteAccess(() => registrar.current(), hostDelegations)
     sessionPusher = new SessionPusher({ repositories: sessionRepositories,
@@ -1908,7 +1908,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       }
     })
     insightPull = new InsightPull({
-      userId: () => hostOrganizations.owner()?.userId ?? null,
+      userId: () => hostAccount.accountId(),
       hostId: () => registrar.current()?.hostId ?? null,
       organizations: () => hostOrganizations.organizations().map((entry) => entry.organizationId).filter(insightsEligible),
       onChange: (state) => events.broadcast('metrics.insightPullChanged', state),
@@ -1923,14 +1923,27 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     runnerDelivery = startRunnerCloud({
       registrar,
       delegations: hostDelegations,
-      owner: () => hostOrganizations.owner()?.userId ?? null,
+      owner: () => hostAccount.accountId(),
       transcriptMirror,
       interruptSweep,
     })
-    domainEventUnsubscribes.push(hostOrganizations.onChanged((standing) => {
-      if (standing?.owner) {
-        void followHostAccount(getDatabase(), standing.owner)
+    domainEventUnsubscribes.push(followHostAccountLinks(getDatabase()))
+    domainEventUnsubscribes.push(hostAccount.onChanged((account, previous) => {
+      void events.broadcast('host.accountChanged', account)
+      if (account.kind === 'signed-out') {
+        sessionPusher?.signedOut()
+        githubCredentials().forgetOwnerAccountCopy()
+        return
       }
+      if (previous.kind === 'signed-in' && previous.accountId === account.accountId) return
+      sessionPusher?.established()
+      runnerDelivery?.retryWaiting()
+      void integrationConnections.recheckCloud(account.accountId)
+      void profiles.pullQuietly({ kind: 'owner' })
+    }))
+    hostAccount.delegationHeld(personalHolder())
+    domainEventUnsubscribes.push(hostOrganizations.onChanged((standing) => {
+      if (standing?.owner) hostAccount.identityKnown(standing.owner)
       broadcastUplinkStatus()
       localClient.standingChanged(standing?.owner?.userId ?? null)
     }))
@@ -2153,10 +2166,10 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     }
   }))
   domainEventUnsubscribes.push(sharedProjects.startPeriodic())
-  domainEventUnsubscribes.push(startPersonSettingsPulls(() => hostOrganizations.owner() ? [hostUserKey()] : []))
+  domainEventUnsubscribes.push(startPersonSettingsPulls(() => hostAccount.accountId() ? [hostUserKey()] : []))
   domainEventUnsubscribes.push(profiles.startPeriodic(() => {
     const targets: AgentProfileTarget[] = seats.memberUserIds().map(memberProfileTarget).filter((target) => target !== null)
-    if (hostOrganizations.owner()) targets.push({ kind: 'owner' })
+    if (hostAccount.accountId()) targets.push({ kind: 'owner' })
     return targets
   }))
   domainEventUnsubscribes.push(agentAuth.onFinished((event) => {

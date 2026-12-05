@@ -1,11 +1,10 @@
 import { codebaseMark, type CodebaseMark } from '@solus/contracts/codebase-badge'
 import { projectHereText } from '@solus/contracts/shared-projects'
-import { hereStateOf, type ProjectItem } from '../../../contexts/project-list/project-list'
+import { canDeleteProject, hereStateOf, type ProjectItem } from '../../../contexts/project-list/project-list'
 import { absoluteTime, compactRelativeTime, initialsFor, type ListPerson } from '../../ui/list-page/list-page'
 import { folderNamesText } from './project-view'
 
 export const PROJECT_LIST_ROW_HEIGHT = 62
-export const PROJECT_LIST_SPLIT_ROW_HEIGHT = 76
 
 export type ProjectSort = 'name' | 'changed'
 
@@ -25,6 +24,7 @@ export interface ProjectRowSpec {
   changedAt: number | null
   time: string
   timeTitle: string | undefined
+  canDelete: boolean
 }
 
 export interface ProjectGroupSpec {
@@ -36,6 +36,7 @@ export interface ProjectGroupSpec {
 export interface ProjectRowContext {
   installationIdHere: string | null
   hostNameHere: string
+  hostNameOf: (installationId: string) => string | null
   organizationName: string
   teamName: (teamId: string | null) => string | null
   now: number
@@ -55,6 +56,7 @@ function accessSectionOf(item: ProjectItem, context: Pick<ProjectRowContext, 'or
 }
 
 function changedAtOf(item: ProjectItem): number | null {
+  if (item.folder) return Math.max(0, ...item.folder.checkouts.map((checkout) => checkout.lastSeenAt)) || null
   return item.sharedProject?.updatedAt ?? item.codebase?.updatedAt ?? null
 }
 
@@ -63,12 +65,23 @@ interface HereFacts {
   isSetUp: boolean
 }
 
-function hereOf(item: ProjectItem, context: Pick<ProjectRowContext, 'installationIdHere' | 'hostNameHere'>): HereFacts {
+function elsewhereText(installationIds: readonly string[], hostNameOf: ProjectRowContext['hostNameOf']): string | null {
+  const names = installationIds.flatMap((installationId) => hostNameOf(installationId) ?? [])
+  if (names.length === 0) {
+    if (installationIds.length === 0) return null
+    return installationIds.length === 1 ? 'On another computer' : `On ${installationIds.length} other computers`
+  }
+  const others = installationIds.length - 1
+  return others === 0 ? `On ${names[0]}` : `On ${names[0]} and ${others} more`
+}
+
+function hereOf(item: ProjectItem, context: Pick<ProjectRowContext, 'installationIdHere' | 'hostNameHere' | 'hostNameOf'>): HereFacts {
   const roots = item.roots
   const state = hereStateOf(item.repositories, roots, context.installationIdHere)
   if (state) return { text: projectHereText(state, context.hostNameHere), isSetUp: state.kind === 'ready' }
-  const isHere = roots.some((root) => root.installationId === context.installationIdHere)
-  return { text: isHere ? `On ${context.hostNameHere}` : null, isSetUp: isHere }
+  if (roots.some((root) => root.installationId === context.installationIdHere)) return { text: `On ${context.hostNameHere}`, isSetUp: true }
+  const elsewhere = [...new Set(roots.map((root) => root.installationId))]
+  return { text: elsewhereText(elsewhere, context.hostNameOf), isSetUp: false }
 }
 
 export function projectRow(item: ProjectItem, context: ProjectRowContext): ProjectRowSpec {
@@ -86,6 +99,7 @@ export function projectRow(item: ProjectItem, context: ProjectRowContext): Proje
     changedAt,
     time: changedAt === null ? '' : compactRelativeTime(changedAt, context.now),
     timeTitle: changedAt === null ? undefined : absoluteTime(changedAt),
+    canDelete: canDeleteProject(item),
   }
 }
 

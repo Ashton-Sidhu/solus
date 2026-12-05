@@ -55,6 +55,7 @@
   import { TURN_STATUS_CHOICES, statusFilterFor } from "./lib/rail-filters";
   import { turnStatusMark } from "./lib/turn-status";
   import InsightsPill from "./InsightsPill.svelte";
+  import HostRowContent from "../servers/HostRowContent.svelte";
   import TurnStatusMark from "./TurnStatusMark.svelte";
   import type { TurnFlag } from "@solus/contracts/observability-types";
   import { flagChoice, flagColor, flagTitle } from "./lib/turn-flags";
@@ -434,7 +435,11 @@
       >
         {#each hostChoices as choice (choice.value)}
           <DropdownMenu.RadioItem value={choice.value}>
-            <span class="min-w-0 flex-1 truncate">{choice.label}</span>
+            {#if choice.row}
+              <HostRowContent row={choice.row} />
+            {:else}
+              <span class="min-w-0 flex-1 truncate">{choice.label}</span>
+            {/if}
             {#if choice.count !== null}<span class="text-muted-foreground tabular-nums">{choice.count}</span>{/if}
           </DropdownMenu.RadioItem>
         {/each}

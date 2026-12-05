@@ -64,6 +64,7 @@ import { usePendingTaskListActions } from "../home/usePendingTaskListActions";
 import { useFabScroll } from "../home/FabScrollContext";
 import { WorkspaceListHeader } from "../layout/workspace/WorkspaceListHeader";
 import { WorkspaceSidebarColumn } from "../layout/workspace/WorkspaceSidebarColumn";
+import { useThreadSearchHistory } from "../home/useThreadSearchHistory";
 import { useThreadRowLayout } from "./thread-row-layout";
 import {
   ThreadListV2PendingRow,
@@ -127,6 +128,7 @@ export function ThreadNavigationSidebar(props: ThreadNavigationSidebarProps) {
 
 function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   const gt = useGT();
+  const searchHistory = useThreadSearchHistory(props.onSearchQueryChange);
   const rowLayout = useThreadRowLayout();
   const messages = useMessages();
   const floatingTabsEnabled = useAndroidFloatingTabs();
@@ -325,7 +327,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
       openSwipeableRef.current = null;
     }
   };
-  const { onSelectThread, onOpenThreadPullRequests } = props;
+  const { onSelectThread, onOpenThreadPullRequests, searchQuery } = props;
   const handleSelectThread = (thread: EnvironmentThreadShell) => {
     const key = threadSearchMatchKey({ environmentId: thread.environmentId, threadId: thread.id });
     const messageId = contentOnlyThreadKeys.has(key)
@@ -334,6 +336,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     if (messageId) {
       requestThreadMessageJump(scopedThreadKey(thread.environmentId, thread.id), messageId);
     }
+    searchHistory.remember(searchQuery);
     onSelectThread(thread);
     openSwipeableRef.current?.close();
   };

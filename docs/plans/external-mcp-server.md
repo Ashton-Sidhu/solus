@@ -171,7 +171,7 @@ The rule: an outside app acts directly on records. Anything that needs a live en
 | Area | Tools | T3 Code tools they match |
 |---|---|---|
 | Sessions | `list_agent_targets`, `list_sessions`, `search_sessions`, `read_session`, `start_sessions`, `send_session`, `read_session_exchange`, `stop_session`, `organize_session`, `queue_session` | `t3_thread_*`, `t3_thread_launch`, `orchestrator_capabilities`, `t3_queue` |
-| Projects | `list_projects`, `read_project`, `create_project`, `clone_project`, `update_project`, `list_codebases`, `read_codebase` | `t3_project_*` |
+| Projects | `list_projects`, `read_project`, `create_project`, `update_project` | `t3_project_*` |
 | Issues | `list_issues`, `read_issue`, `create_issue`, `comment_issue`, `update_issue_status` | issues |
 | Pull requests | `pull_request_list`, `pull_request_read`, `pull_request_create`, `pull_request_update`, `pull_request_respond`, `pull_request_review`, `pull_request_merge`, `ci_logs`, `ci_rerun`, `list_thread_pull_requests`, `link`, `unlink`, `list_links` | pullRequests |
 | Automations | `create_automation`, `list_automations`, `read_automation`, `update_automation`, `delete_automation`, `run_automation`, `list_automation_runs` | `schedule_task`, `list_scheduled_tasks`, `delete_scheduled_task`, `run_scheduled_task_now` |
@@ -184,7 +184,7 @@ The rule: an outside app acts directly on records. Anything that needs a live en
 - The webhook tools, `query_insights`, `add_host`, `remove_host`, `list_hosts`, `connection_status`, `connect_integration`, and `add_mcp_server`.
 - `request_secret`, `background_wait`, `move_checkout`, `checkout_status`, `attach_folder`, `watch_pull_request`, and `fork_session`.
 - `comment_document`, `reply_comment`, `resolve_comment`, `read_plan`, `publish_work`, `pull_work_upstream`, and `request_work_review`.
-- `delete_project`, `update_codebase`, `delete_codebase`, `read_config`, `update_config`, `read_theme`, and `update_theme`.
+- `delete_project`, `read_config`, `update_config`, `read_theme`, and `update_theme`.
 - Every integration tool, the integration resource tools, and the app operation tools.
 
 To add a tool to the list, set `exposeToApps`, make it work with no session (§8), and add a test.

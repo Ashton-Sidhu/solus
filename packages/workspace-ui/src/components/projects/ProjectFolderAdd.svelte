@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { FolderPlus as FolderPlusIcon, Link as LinkIcon } from "@lucide/svelte";
+  import { Plus as PlusIcon } from "@lucide/svelte";
   import { serverConnections } from "@solus/client-core/server-connections";
   import type { CodebaseFolderScan, CodebaseRoot } from "@solus/contracts/codebases";
   import type { ProjectRepository } from "@solus/contracts/shared-projects";
@@ -72,13 +72,12 @@
 </script>
 
 <div class="flex flex-col gap-2">
-  <div class="flex flex-wrap items-center gap-1">
-    <Button bind:ref={addButton} variant="ghost" size="sm" class="text-workspace-chrome pointer-coarse:min-h-11" disabled={disabled || !host} onclick={browse}>
-      <FolderPlusIcon size={16} aria-hidden="true" />
+  <div class="-ml-2.5 flex flex-wrap items-center gap-1">
+    <Button bind:ref={addButton} variant="ghost" size="sm" class="text-[length:calc(var(--text-workspace-chrome)-1px)] text-primary hover:text-primary pointer-coarse:min-h-11" disabled={disabled || !host} onclick={browse}>
+      <PlusIcon size={14} aria-hidden="true" />
       Add a folder
     </Button>
-    <Button variant="ghost" size="sm" class="text-workspace-chrome pointer-coarse:min-h-11" {disabled} onclick={() => { isPasting = true; problem = null; }}>
-      <LinkIcon size={16} aria-hidden="true" />
+    <Button variant="ghost" size="sm" class="text-[length:calc(var(--text-workspace-chrome)-1px)] text-muted-foreground pointer-coarse:min-h-11" {disabled} onclick={() => { isPasting = true; problem = null; }}>
       Paste a Git URL
     </Button>
     {#if picker.isScanning}

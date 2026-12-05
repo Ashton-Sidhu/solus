@@ -6,7 +6,7 @@ import { permissionsFor } from '../../admission/access-policy'
 import { getInstallationId } from '../../admission/auth'
 import { codebasesFor } from '../../data/codebases/codebases'
 import { assertPathInScope } from '../../data/sessions/guest-path-scope'
-import { membersOf, scanFolder } from '../../files/codebase-members'
+import { membersReadOf, scanFolder } from '../../files/codebase-members'
 import { expandHome } from '../../files/host-path'
 import { findTaskFolderContaining } from '../../git/task-folder-store'
 import { createLogger } from '../../logger'
@@ -43,7 +43,7 @@ export function registerCodebaseHandlers(
   server.register('codebaseMembers', async ([codebaseId], ctx) => {
     const codebase = await codebasesFor(ctx.actor).get(codebaseIdSchema.parse(codebaseId))
     if (!codebase || codebase.deletedAt !== null) throw new Error('This host has no copy of that codebase.')
-    return membersOf(codebase, getInstallationId())
+    return membersReadOf(codebase, getInstallationId())
   })
   server.register('codebaseScanFolder', ([path], ctx) => {
     const clientPath = z.string().min(1).max(4096).parse(path)

@@ -9,8 +9,11 @@
     filterUsageOverview,
     formatCheckedAt,
     groupUsageWindowsByModelGroup,
+    awaitsUsageData,
     hasUsageSectionContent,
     unsupportedAccountOf,
+    usageReadingHosts,
+    usageReadingLayout,
     usageUnsupportedMessage,
     type HostUsageInput,
     type UsageDisplayMode,
@@ -35,11 +38,15 @@
     hostFilterSummary,
     usageStateLabel,
   } from "./lib/usage-chart";
+  import HostRowContent from "../../servers/HostRowContent.svelte";
+  import { hostRowForId } from "../../servers/lib/host-row";
   import UsageAccountEmail from "./UsageAccountEmail.svelte";
   import UsageCallout from "./UsageCallout.svelte";
   import UsageModelGroupPanel from "./UsageModelGroupPanel.svelte";
   import UsageProviderIcon from "./UsageProviderIcon.svelte";
   import UsageResetTimer from "./UsageResetTimer.svelte";
+  import UsageReadingSkeleton from "./UsageReadingSkeleton.svelte";
+  import UsageSectionSkeleton from "./UsageSectionSkeleton.svelte";
   import UsageWindowCard from "./UsageWindowCard.svelte";
 
   const DISPLAY_MODE_STORAGE_KEY = "solus.usage.displayMode";
@@ -166,6 +173,8 @@
     filteredOverview.providers.filter(hasUsageSectionContent),
   );
 
+  const readingHosts = $derived(usageReadingHosts(rawOverview));
+
   const nonMeteredNotices = $derived(
     filteredOverview.providers.flatMap((group) =>
       group.nonMeteredAccounts
@@ -271,7 +280,7 @@
             {/snippet}
           </DropdownMenu.Trigger>
           {#if connectedHosts.length > 1}
-            <DropdownMenu.Content align="start" class="w-56">
+            <DropdownMenu.Content align="start" class="w-[min(18rem,calc(100vw-2rem))]">
               <DropdownMenu.CheckboxItem
                 checked={selectedHostIds.size === 0}
                 closeOnSelect={false}
@@ -287,7 +296,7 @@
                   closeOnSelect={false}
                   onCheckedChange={() => toggleHostFilter(host.serverId)}
                 >
-                  <span class="min-w-0 flex-1 truncate">{host.label}</span>
+                  <HostRowContent row={hostRowForId(host.serverId, host.label, serversStore)} />
                 </DropdownMenu.CheckboxItem>
               {/each}
             </DropdownMenu.Content>
@@ -434,11 +443,7 @@
       {/snippet}
     </UsageCallout>
   {:else if rawOverview.providers.length === 0 && rawOverview.loadingHosts.length > 0}
-    <UsageCallout kind="info" role="status">
-      {#snippet children()}
-        Reading subscription limits from {rawOverview.loadingHosts.join(", ")}…
-      {/snippet}
-    </UsageCallout>
+    <UsageSectionSkeleton />
   {:else if rawOverview.providers.length === 0}
     <UsageCallout kind="note">
       {#snippet children()}
@@ -470,13 +475,14 @@
       {/snippet}
     </UsageCallout>
   {:else}
-    {#each sectionProviders as group (group.provider)}
+    {#each sectionProviders as group, groupIndex (group.provider)}
+      {@const awaitsData = awaitsUsageData(group)}
       {@const windowGroups = groupUsageWindowsByModelGroup(group.windows)}
       {@const hasModelGroups = windowGroups.length > 1 && windowGroups.every((section) => section.groupLabel !== null)}
       {@const headerAccount = singleHeaderAccount(group)}
       {@const pooledCount = pooledAccountCount(group)}
       {@const refillBadge = nextPoolRefill(group)}
-      {@const unsupportedAccount = group.windows.length === 0 ? unsupportedAccountOf(group) : null}
+      {@const unsupportedAccount = group.windows.length === 0 && !awaitsData ? unsupportedAccountOf(group) : null}
 
       <section class="flex flex-col gap-5 border-b border-border/60 pb-6 last-of-type:border-b-0">
         <div class="flex flex-wrap items-center justify-between gap-3">
@@ -533,7 +539,9 @@
           {/if}
         </div>
 
-        {#if unsupportedAccount}
+        {#if awaitsData}
+          <UsageReadingSkeleton layout={usageReadingLayout(group.provider)} index={groupIndex} />
+        {:else if unsupportedAccount}
           <div class="flex flex-col gap-3 @min-[36rem]/pane:flex-row @min-[36rem]/pane:items-center @min-[36rem]/pane:gap-7">
             <div class="flex shrink-0 flex-col gap-0.5 @min-[36rem]/pane:w-37">
               <span class="text-xs font-medium text-muted-foreground">Quota</span>
@@ -589,6 +597,12 @@
         {/if}
       </section>
     {/each}
+  {/if}
+
+  {#if connectedHosts.length > 0 && readingHosts.length > 0}
+    <p role="status" class="-mt-3 text-xs text-muted-foreground">
+      Reading subscription limits from {readingHosts.join(", ")}…
+    </p>
   {/if}
 
   {#if rawOverview.failedHosts.length > 0 || rawOverview.unreachableHosts.length > 0 || rawOverview.staleHosts.length > 0 || nonMeteredNotices.length > 0}

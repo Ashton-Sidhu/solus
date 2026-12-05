@@ -36,6 +36,11 @@ export interface PairOutcome {
   listError: Error | null
 }
 
+export interface CachedHostCatalogSnapshot {
+  readonly listings?: readonly HostListing[] | null
+  readonly directory?: DirectoryAnswer | null
+}
+
 export class HostCatalog {
   private readonly credentials = new Map<string, HostCredential>()
   private loaded: Promise<void> | null = null
@@ -68,6 +73,39 @@ export class HostCatalog {
       this.rejoin()
     }, () => {})
     return this.loaded
+  }
+
+  seedCached(snapshot: CachedHostCatalogSnapshot): void {
+    let changed = false
+    if (this.listings === null && this.listStateValue === 'loading' && snapshot.listings) {
+      this.listings = new Map(snapshot.listings.map((listing) => [listing.id, listing]))
+      changed = true
+    }
+    if (this.directory === null && this.directoryStateValue === 'loading' && snapshot.directory) {
+      this.directory = snapshot.directory
+      changed = true
+    }
+    if (changed) this.rejoin()
+  }
+
+  clearCached(): void {
+    let changed = false
+    if (this.listStateValue === 'loading' && this.listings !== null) {
+      this.listings = null
+      changed = true
+    }
+    if (this.directoryStateValue === 'loading' && this.directory !== null) {
+      this.directory = null
+      changed = true
+    }
+    if (changed) this.rejoin()
+  }
+
+  cachedSnapshot(): CachedHostCatalogSnapshot {
+    return {
+      listings: this.listings ? [...this.listings.values()] : null,
+      directory: this.directory,
+    }
   }
 
   hosts(): readonly KnownHost[] {
@@ -147,9 +185,11 @@ export class HostCatalog {
     }
     this.stopSourceEvents?.()
     this.stopSourceEvents = null
-    if (this.source) this.carryPairedHosts()
+    if (this.source) {
+      this.carryPairedHosts()
+      this.listings = null
+    }
     this.source = next
-    this.listings = null
     this.listStateValue = 'loading'
     this.listGeneration += 1
     this.rejoin()

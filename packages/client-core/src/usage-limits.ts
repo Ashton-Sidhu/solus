@@ -77,7 +77,7 @@ export interface UsageAccountHost {
   readonly label: string
 }
 
-export type UsageAccountStatus = 'subscription' | 'api' | 'signed_out' | 'unavailable' | 'unsupported'
+export type UsageAccountStatus = 'subscription' | 'api' | 'signed_out' | 'unavailable' | 'unsupported' | 'reading'
 
 export interface UsageAccountEntry {
   readonly key: string
@@ -129,7 +129,10 @@ export interface UsageProviderGroup {
   readonly accounts: readonly UsageAccountEntry[]
   readonly windows: readonly UsagePoolWindow[]
   readonly nonMeteredAccounts: readonly UsageAccountEntry[]
+  readonly reading: boolean
 }
+
+export type UsageReadingLayout = 'model-groups' | 'windows'
 
 export interface UsageFailedHost {
   readonly serverId: string
@@ -170,7 +173,26 @@ export function unsupportedAccountOf(group: UsageProviderGroup): UsageAccountEnt
 }
 
 export function hasUsageSectionContent(group: UsageProviderGroup): boolean {
-  return group.windows.length > 0 || unsupportedAccountOf(group) !== null
+  return group.windows.length > 0 || group.reading || unsupportedAccountOf(group) !== null
+}
+
+export function awaitsUsageData(group: UsageProviderGroup): boolean {
+  return group.windows.length === 0 && group.reading
+}
+
+export function usageReadingLayout(provider: AgentId): UsageReadingLayout {
+  return provider === 'antigravity' ? 'model-groups' : 'windows'
+}
+
+export function usageReadingHosts(overview: UsageOverview): string[] {
+  const labels = new Set(overview.loadingHosts)
+  for (const group of overview.providers) {
+    for (const account of group.accounts) {
+      if (account.status !== 'reading') continue
+      for (const host of account.hosts) labels.add(host.label)
+    }
+  }
+  return [...labels]
 }
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
@@ -559,6 +581,7 @@ function accountStatus(snapshot: AgentUsageLimits, windows: readonly UsageWindow
   if (snapshot.usageMode === 'api') return 'api'
   if (snapshot.usageMode === 'signed_out') return 'signed_out'
   if (windows.length > 0) return 'subscription'
+  if (snapshot.reading) return 'reading'
   return 'unavailable'
 }
 
@@ -747,12 +770,13 @@ function mergeUsageAccount(
   return showsLastKnownValues
 }
 
-function mergeUnsupportedProvider(
+function mergePlaceholderAccount(
   accountsByKey: Map<string, UsageAccountEntry>,
   host: HostUsageInput,
   provider: AgentId,
+  status: 'unsupported' | 'reading',
 ): void {
-  const dedupKey = `${provider}:unsupported`
+  const dedupKey = `${provider}:${status}`
   const existing = accountsByKey.get(dedupKey)
   if (!existing) {
     const providerLabel = usageProviderLabel(provider)
@@ -766,7 +790,7 @@ function mergeUnsupportedProvider(
       planType: null,
       hosts: [{ serverId: host.serverId, label: host.label }],
       windows: [],
-      status: 'unsupported',
+      status,
       stale: false,
       fetchedAt: 0,
     })
@@ -789,6 +813,9 @@ export function buildUsageOverview(hosts: readonly HostUsageInput[], now: number
   for (const host of hosts) {
     if (host.state === 'loading') {
       loadingHosts.push(host.label)
+      for (const provider of host.availableProviders ?? []) {
+        mergePlaceholderAccount(accountsByKey, host, provider, 'reading')
+      }
       continue
     }
     if (host.state === 'error' && !host.connected) {
@@ -812,7 +839,7 @@ export function buildUsageOverview(hosts: readonly HostUsageInput[], now: number
     }
     for (const provider of host.availableProviders ?? []) {
       if (!UNSUPPORTED_USAGE_PROVIDERS.has(provider) || seenProviders.has(provider)) continue
-      mergeUnsupportedProvider(accountsByKey, host, provider)
+      mergePlaceholderAccount(accountsByKey, host, provider, 'unsupported')
     }
   }
 
@@ -832,13 +859,14 @@ export function buildUsageOverview(hosts: readonly HostUsageInput[], now: number
         return leftReset - rightReset || left.displayName.localeCompare(right.displayName)
       })
       const windows = poolProviderWindows(sorted, now)
-      const nonMeteredAccounts = sorted.filter((account) => account.status !== 'subscription')
+      const nonMeteredAccounts = sorted.filter((account) => account.status !== 'subscription' && account.status !== 'reading')
       return {
         provider,
         label: usageProviderLabel(provider),
         accounts: sorted,
         windows,
         nonMeteredAccounts,
+        reading: sorted.some((account) => account.status === 'reading'),
       }
     })
 
@@ -898,7 +926,7 @@ export function filterUsageOverview(
     const nonMeteredAccounts = group.nonMeteredAccounts.filter((account) =>
       nonMeteredMatchesState(account, state),
     )
-    if (windows.length === 0 && nonMeteredAccounts.length === 0) continue
+    if (windows.length === 0 && nonMeteredAccounts.length === 0 && !(group.reading && state === 'all')) continue
     providers.push({
       ...group,
       windows,

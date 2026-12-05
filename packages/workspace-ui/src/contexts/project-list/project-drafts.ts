@@ -67,14 +67,14 @@ export function visibilityOf(choice: ShareChoice): ProjectAudience {
   return { visibility: 'private', teamId: null }
 }
 
-export function usersSentence(visibility: ProjectVisibility | null, teamName: string | null, organizationName: string): string {
-  if (visibility === 'team') return `${teamName ?? 'One team'} can use this project.`
-  if (visibility === 'organization') return `Everyone in ${organizationName} can use this project.`
-  return 'Only you can use this project.'
+export function usersLabel(visibility: ProjectVisibility | null, teamName: string | null, organizationName: string): string {
+  if (visibility === 'team') return teamName ?? 'One team'
+  if (visibility === 'organization') return `Everyone at ${organizationName}`
+  return 'Only you'
 }
 
-export function editorsSentence(visibility: ProjectVisibility | null, isShared: boolean, teamName: string | null): string {
-  if (!isShared) return 'Only you can edit it.'
-  const owners = visibility === 'team' && teamName ? `${teamName}, the person who made it,` : 'The person who made it'
-  return `${owners} and the owners and admins of the organization can edit it.`
+export function editorsLabel(visibility: ProjectVisibility | null, isShared: boolean, teamName: string | null): string {
+  if (!isShared) return 'Only you'
+  if (visibility === 'team' && teamName) return `${teamName}, its maker, and organization admins`
+  return 'Its maker and organization admins'
 }

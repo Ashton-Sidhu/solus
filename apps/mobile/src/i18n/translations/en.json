@@ -5700,5 +5700,8 @@
   "ea366b83498f8308": "Continued on {host}",
   "e8793c5e9e2722da": "Stayed here",
   "f87dd16e3e3fc6a5": "1 other changed file stays here.",
-  "34723660ad963456": "{count} other changed files stay here."
+  "34723660ad963456": "{count} other changed files stay here.",
+  "ec7b0cdfbad3781b": "Recent searches",
+  "864ca44018ff0359": "Clear search history",
+  "023ea5007bca3f66": "Wait for draft changes to finish before saving."
 }

@@ -1,5 +1,13 @@
 import type { HostApi } from "@solus/client-core/host-api";
-import { sameVaultItemName, type OnePasswordItemSummary, type VaultItem } from "@solus/contracts/vault-items";
+import {
+  isOnePasswordServiceAccountToken,
+  ONE_PASSWORD_SERVICE_ACCOUNT_URL,
+  sameVaultItemName,
+  type OnePasswordItemSummary,
+  type VaultItem,
+} from "@solus/contracts/vault-items";
+import * as Clipboard from "expo-clipboard";
+import * as Linking from "expo-linking";
 import { errorMessage } from "@solus-mobile/features/settings/integrations";
 import { useEffect, useState } from "react";
 import { ScrollView } from "react-native";
@@ -27,12 +35,12 @@ export function OnePasswordTokenSheet(props: {
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const connect = async () => {
-    if (!token.trim() || busy) return;
+  const connect = async (value: string) => {
+    if (!value.trim() || busy) return;
     setBusy(true);
     setError(null);
     try {
-      await props.api.vaultOnePasswordConnect({ mode: "service-account", token: token.trim() });
+      await props.api.vaultOnePasswordConnect({ mode: "service-account", token: value.trim() });
       setToken("");
       props.refresh();
       props.onClose();
@@ -41,6 +49,19 @@ export function OnePasswordTokenSheet(props: {
     } finally {
       setBusy(false);
     }
+  };
+  const change = (text: string) => {
+    setToken(text);
+    if (!token && isOnePasswordServiceAccountToken(text)) void connect(text);
+  };
+  const paste = async () => {
+    const text = await Clipboard.getStringAsync();
+    if (!isOnePasswordServiceAccountToken(text)) {
+      setError("The clipboard has no service account token. Copy the token in 1Password, then try again.");
+      return;
+    }
+    setToken(text.trim());
+    void connect(text);
   };
   return (
     <Sheet title="Connect 1Password" onClose={props.onClose} dismissDisabled={busy}>
@@ -52,31 +73,39 @@ export function OnePasswordTokenSheet(props: {
         keyboardShouldPersistTaps="handled"
       >
         <AppText className="text-sm text-foreground-muted">
-          Paste a 1Password service account token. The host keeps it and reads linked items at each
-          use. Give the service account a 1Password vault that holds only what agents and apps need.
+          Paste a service account token. Solus connects at once. The values stay in 1Password.
         </AppText>
+        <Button
+          label={busy ? "Connecting…" : "Paste token"}
+          tone="primary"
+          fullWidth
+          disabled={busy}
+          onPress={() => void paste()}
+        />
         <SecretTextInput
           accessibilityLabel="Service account token"
-          placeholder="ops_…"
+          placeholder="Or type the token (ops_…)"
           editable={!busy}
           value={token}
-          onChangeText={setToken}
-          onSubmitEditing={() => void connect()}
+          onChangeText={change}
+          onSubmitEditing={() => void connect(token)}
         />
         {error ? (
           <AppText accessibilityRole="alert" className="text-sm text-danger-foreground">
             {error}
           </AppText>
         ) : null}
+        {token.trim() && !busy ? (
+          <Button label="Connect" fullWidth onPress={() => void connect(token)} />
+        ) : null}
         <Button
-          label={busy ? "Connecting…" : "Connect"}
-          tone="primary"
+          label="Make a service account in 1Password"
+          tone="text"
           fullWidth
-          disabled={busy || !token.trim()}
-          onPress={() => void connect()}
+          onPress={() => void Linking.openURL(ONE_PASSWORD_SERVICE_ACCOUNT_URL)}
         />
         <AppText className="text-xs text-foreground-muted">
-          To sign in with the 1Password app, use Solus on the host.
+          To connect with the 1Password app, open the Vault in Solus on the host.
         </AppText>
       </ScrollView>
     </Sheet>

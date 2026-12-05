@@ -7,6 +7,7 @@ import { msg } from "gt-react-native";
 import { useEffect, useEffectEvent, useId } from "react";
 
 import { m } from "../../i18n/messages";
+import type { AttachPreviewFile } from "../../lib/mediaActionsSource";
 import { loadLocalAttachmentPreview } from "../../lib/localAttachmentPreview";
 import { usePreviewPresentation, videoPreviewKey } from "../../lib/previewPresentation";
 import { fullscreenVideoClosed, fullscreenVideoOpened } from "../../lib/videoAudioSession";
@@ -159,6 +160,7 @@ function NativeVideoPreview(props: {
 export function VideoPreviewModal(props: {
   readonly source: VideoPreviewSource | null;
   readonly onRequestClose: () => void;
+  readonly onAttachFile?: AttachPreviewFile | undefined;
 }) {
   usePreviewPresentation(
     props.source === null ? null : videoPreviewKey(props.source),

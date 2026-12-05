@@ -34,7 +34,7 @@ import type { PrSync } from '../../../prs/pr-sync'
 import type { AgentTool, AgentToolContext } from './agent-tool'
 import { linkCallerPullRequest } from './session-link-tools'
 import { connectRemoteHost } from './session-tools'
-import { personProjectHolding } from './project-record-tools'
+import { personFolderHolding } from './project-catalog'
 import { encodeCursor, readAgentSummary, readSections, readCursor, pullRequestReadSection } from './pull-request-read'
 
 interface PullRequestToolHost {
@@ -83,10 +83,10 @@ async function toolAdmission(context: AgentToolContext, writes: boolean, project
 }
 
 async function namedProject(context: AgentToolContext, project: string | undefined): Promise<string> {
-  if (!project) throw new Error('Pass project: this app is not running inside a Solus session. list_projects lists the projects.')
+  if (!project) throw new Error('Pass project: this app is not running inside a Solus session. read_project gives the folders of a project.')
   const folder = resolveHomePath(project)
-  const found = await personProjectHolding('the pull request tools', folder, context)
-  if (!found) throw new Error(`No project of this host holds ${folder}. Use list_projects.`)
+  const found = await personFolderHolding('the pull request tools', folder, context)
+  if (!found) throw new Error(`No folder of this host holds ${folder}. read_project gives the folders of a project.`)
   return found.path
 }
 
@@ -119,7 +119,7 @@ const nonEmpty = z.string().trim().min(1)
 const number = z.number().int().positive()
 const environmentId = nonEmpty.optional().describe('Omit for this host.')
 const environmentFields = { environmentId }
-const project = nonEmpty.optional().describe('Only for an outside app, which must pass it: the project on this host, as list_projects gives it. A session uses its checkout.')
+const project = nonEmpty.optional().describe('Only for an outside app, which must pass it: a folder of a project on this host, as read_project gives it. A session uses its checkout.')
 const targetFields = {
   ...environmentFields,
   project,

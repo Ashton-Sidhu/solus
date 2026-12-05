@@ -1,4 +1,6 @@
-import type { OnePasswordItemSummary, OnePasswordMode, VaultItem, VaultItemSource, VaultOnePasswordState, VaultProtection } from '@solus/contracts/vault-items'
+import type { OnePasswordApp, OnePasswordItemSummary, OnePasswordMode, VaultItem, VaultItemSource, VaultItemUse, VaultOnePasswordState, VaultProtection } from '@solus/contracts/vault-items'
+import { DAY } from '../../../lib/duration'
+import { relativeTime } from '../../../lib/relative-time'
 import { matchesSearch } from '../../../lib/search-match'
 
 /** The words of the Vault page (docs/plans/password-vault.md §10). */
@@ -15,10 +17,6 @@ export function protectionText(protection: VaultProtection): string {
 /** A file is the one protection that the person can make stronger, so it shows as a warning. */
 export function isWeakProtection(protection: VaultProtection): boolean {
   return protection === 'file'
-}
-
-export function itemKindLabel(item: Pick<VaultItem, 'kind'>): string {
-  return item.kind === 'linked' ? '1Password' : 'Saved'
 }
 
 export function itemSourceText(source: VaultItemSource): string {
@@ -41,13 +39,39 @@ function modeText(mode: OnePasswordMode): string {
   return mode === 'service-account' ? 'a service account' : 'the 1Password app'
 }
 
-/** The 1Password state line. Not connected is an option, not an error. */
-export function onePasswordStateText(state: VaultOnePasswordState): string {
+export function onePasswordCardText(state: VaultOnePasswordState, linkedCount: number, app: OnePasswordApp | null): string {
   switch (state.status) {
-    case 'not-connected': return 'Not connected. Connect to link items from 1Password. Their values stay in 1Password.'
-    case 'connected': return `Connected with ${modeText(state.mode)}${state.account ? ` · ${state.account}` : ''}.`
+    case 'not-connected': return app?.installed ? 'The 1Password app is on this computer. Connect it, and agents can use your items. The values stay in 1Password.' : 'Link items, and their values stay in 1Password.'
+    case 'connected': return [`Connected with ${modeText(state.mode)}`, state.account, `${linkedCount} linked ${linkedCount === 1 ? 'item' : 'items'}`].filter(Boolean).join(' · ')
     case 'unreachable': return `Cannot reach 1Password: ${state.reason}`
   }
+}
+
+export function protectionTitle(protection: VaultProtection): string {
+  switch (protection) {
+    case 'app': return 'Encrypted on this host'
+    case 'keychain': return 'macOS keychain'
+    case 'libsecret': return 'System keyring'
+    case 'file': return 'A private file'
+  }
+}
+
+export function changedText(timestamp: number, now = Date.now()): string {
+  return now - timestamp < 7 * DAY ? `Changed ${relativeTime(timestamp, now)}` : `Changed ${new Date(timestamp).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}`
+}
+
+export function itemSheetDetail(item: Pick<VaultItem, 'kind' | 'updatedAt'>, protection: VaultProtection, now = Date.now()): string {
+  return `${item.kind === 'linked' ? 'In 1Password, read at each use' : protectionTitle(protection)} · ${changedText(item.updatedAt, now)}`
+}
+
+export function itemUseText(use: Pick<VaultItemUse, 'secret' | 'field'>): string {
+  return `Gives ${use.secret} from ${use.field}`
+}
+
+export function deleteBlockedText(item: Pick<VaultItem, 'usedBy'>): string | null {
+  const names = [...new Set(item.usedBy.map((use) => use.appName))]
+  if (names.length === 0) return null
+  return `${names.join(', ')} ${names.length === 1 ? 'uses' : 'use'} this item, so you cannot delete it.`
 }
 
 /** The second line of a 1Password item in the picker. */

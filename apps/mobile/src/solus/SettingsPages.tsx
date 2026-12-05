@@ -31,6 +31,7 @@ import { SettingsSection } from "../features/settings/components/SettingsSection
 import { SettingsSwitchRow } from "../features/settings/components/SettingsSwitchRow";
 import { CloudAddressSetting } from "./CloudAddressSetting";
 import { HostAccessSection } from "./HostAccessSection";
+import { HostAccountsSection } from "./HostAccountsSection";
 import { HostRoutesSection } from "./HostRoutesSection";
 import { ReachedMachinesSection } from "./ReachedMachinesSection";
 import { nearby, solus, useSolusWorkspace } from "./runtime";
@@ -262,6 +263,7 @@ export function SolusAccount() {
           disabled={account.kind !== "signed-out" && account.kind !== "signed-in"}
         />
       </SettingsSection>
+      <HostAccountsSection />
       {account.kind === "signed-in" && insightsOrganizations.length > 0 ? (
         <SettingsSection title="Insights">
           {insightsOrganizations.map((organization) => (

@@ -2,7 +2,7 @@ import type { CodebaseFolderScan, CodebaseRoot } from '@solus/contracts/codebase
 import type { CodebaseBadge } from '@solus/contracts/codebase-badge'
 import type { PersonalSettings } from '@solus/contracts/settings'
 import { subscribeAllHosts } from '@solus/client-core/host-events'
-import { SvelteMap } from 'svelte/reactivity'
+import { SvelteMap, SvelteSet } from 'svelte/reactivity'
 import { serverConnections } from '@solus/client-core/server-connections'
 import {
   EMPTY_PROJECT_SETUP,
@@ -23,6 +23,7 @@ import { projectsStore } from '../projects/projects.store.svelte'
 import type { LogicalProject } from '../projects/project-catalog'
 import { taskHostId } from '../tasks/task-sources.store.svelte'
 import { withTaskSources } from '../../components/tasks/sources/lib/task-source-setup'
+import { toasts } from '../../lib/toasts'
 import { boardsWithout, folderItems, pinChange, projectItems, type BoardsQuestion, type ProjectItem } from './project-list'
 import {
   repositoryOfRoot,
@@ -91,6 +92,7 @@ class ProjectListStore {
   #stopWatching: (() => void) | null = null
   #readCount = 0
   readonly #movedIds = new SvelteMap<string, string>()
+  readonly #pendingDeleteIds = new SvelteSet<string>()
 
   readonly #shownDirectory: SharedProjectDirectory | null = $derived(
     this.directory?.organizationId && this.directory.organizationId === organizationSelection.activeOrganizationId ? this.directory : null,
@@ -103,7 +105,9 @@ class ProjectListStore {
   readonly #folders: ProjectItem[] = $derived(
     folderItems(this.#folderProjects, (serverId) => codebasesStore.hosts.find((host) => host.serverId === serverId)?.installationId ?? null),
   )
-  readonly items: ProjectItem[] = $derived(projectItems(codebasesStore.codebases, this.#shownDirectory?.projects ?? [], this.#folders))
+  readonly items: ProjectItem[] = $derived(
+    projectItems(codebasesStore.codebases, this.#shownDirectory?.projects ?? [], this.#folders).filter((item) => !this.#pendingDeleteIds.has(item.id)),
+  )
 
   get hostId(): string | null {
     return taskHostId()
@@ -121,6 +125,10 @@ class ProjectListStore {
   get hostNameHere(): string {
     const hostId = this.hostId
     return codebasesStore.hosts.find((host) => host.serverId === hostId)?.label ?? 'this computer'
+  }
+
+  hostNameOf(installationId: string): string | null {
+    return codebasesStore.hostOf(installationId)?.label ?? null
   }
 
   get readAt(): number | null {
@@ -294,7 +302,20 @@ class ProjectListStore {
     return project.id
   }
 
-  async delete(item: ProjectItem): Promise<void> {
+  deleteWithUndo(settings: ProjectPinSettings, item: ProjectItem): void {
+    if (this.#pendingDeleteIds.has(item.id)) return
+    this.#pendingDeleteIds.add(item.id)
+    toasts.undo(`${item.name} deleted`, () => this.#pendingDeleteIds.delete(item.id), {
+      onDismiss: () => {
+        void this.#delete(settings, item)
+          .catch((error) => toasts.error(error instanceof Error ? error.message : 'Solus could not delete the project.'))
+          .finally(() => this.#pendingDeleteIds.delete(item.id))
+      },
+    })
+  }
+
+  async #delete(settings: ProjectPinSettings, item: ProjectItem): Promise<void> {
+    if (settings.pinnedProjectIds.includes(item.id)) this.setPinned(settings, item, false)
     if (item.folder) await projectsStore.removeProject(item.folder.key)
     if (item.sharedProject) {
       const { api, organizationId } = this.#organizationApi()

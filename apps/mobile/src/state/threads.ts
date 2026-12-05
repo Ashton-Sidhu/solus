@@ -24,7 +24,7 @@ import { sessionThreadState } from "../solus/session-thread-state";
 import { hostApprovalCard } from "../solus/approval-requests";
 import { pendingInputQuestions } from "../solus/pending-question";
 import { hasOwnCard } from "@solus-mobile/features/conversation/lib/pending-requests";
-import { atomFromConversation } from "../solus/session-detail";
+import { atomFromConversation, sessionDetailAtom } from "../solus/session-detail";
 import { hostCommand } from "../solus/host-command";
 import { navigationThreadsAtom, noteSessionListAction, refreshSessionRow, solus } from "../solus/runtime";
 import { serverEnvironment } from "./server";
@@ -102,7 +102,7 @@ export function startOpeningEnvironmentThread(environmentId: EnvironmentId, thre
     outcomes: appAtomRegistry.get(pendingThreadCreationOutcomesAtom),
   });
   if (detailRef === null) return;
-  const release = appAtomRegistry.mount(sessionThreadState(environmentId, threadId));
+  const release = appAtomRegistry.mount(sessionDetailAtom(environmentId, threadId));
   setTimeout(release, OPENING_THREAD_HOLD_MS);
 }
 

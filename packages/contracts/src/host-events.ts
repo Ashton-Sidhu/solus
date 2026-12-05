@@ -3,6 +3,7 @@ import type { PersonalDocumentKind } from './settings'
 import type { SessionHeadChanged } from './session-repositories'
 import type { RunningServer } from './running-servers'
 import type { PolicySet } from './policy'
+import type { HostAccountState } from './host-account'
 import type { WebhookChangedEvent, WebhookDeliverySummary } from './webhooks'
 import type { AppActivityEvent, AppSignalOccurredEvent, AppsChangedEvent } from './apps'
 import type { VaultChangedEvent } from './vault-items'
@@ -154,6 +155,7 @@ export interface HostEventMap {
   'host.presenceChanged': HostPresenceSnapshot
   'work.presenceChanged': WorkPresenceSnapshot
   'host.uplinkStatusChanged': UplinkStatus
+  'host.accountChanged': HostAccountState
   'host.organizationsChanged': HostOrganizationsStatus
   'host.policyChanged': PolicySet
   'host.tailscaleServeChanged': TailscaleServeStatus
@@ -271,6 +273,7 @@ export const HOST_EVENT_DEFINITIONS = {
   'work.presenceChanged': { owner: 'presence', category: 'snapshot', recovery: 'reload', description: 'The people who have one work open, or what they do there, changed.' },
   'host.presenceChanged': { owner: 'presence', category: 'snapshot', recovery: 'reload', description: 'The people connected to this host, or what they have focused, changed.' },
   'host.uplinkStatusChanged': { owner: 'uplink', category: 'snapshot', recovery: 'reload', description: "This host's registration, its link, or its tunnel changed state." },
+  'host.accountChanged': { owner: 'uplink', category: 'snapshot', recovery: 'reload', description: 'The Solus account signed in on this host, or its name or email, changed; recover through hostAccountGet.' },
   'host.organizationsChanged': { owner: 'uplink', category: 'snapshot', recovery: 'reload', description: "This host's organizations, their policies, or its Insights opt-ins changed." },
   'host.policyChanged': { owner: 'uplink', category: 'snapshot', recovery: 'reload', description: 'The policies that govern work on this host changed.' },
   'host.tailscaleServeChanged': { owner: 'connections', category: 'snapshot', recovery: 'reload', description: 'The Tailscale HTTPS state changed.' },

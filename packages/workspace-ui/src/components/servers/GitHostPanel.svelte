@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { Button } from "../ui/button";
   import DevicePrompt from "./DevicePrompt.svelte";
   import ProviderChoiceCard from "./ProviderChoiceCard.svelte";
   import type { HostSetupSession } from "./host-setup.store.svelte";
@@ -29,15 +28,8 @@
       url={setup.deviceCode.verificationUri}
       code={setup.deviceCode.userCode}
       why="Confirm this code on GitHub, then come back."
+      oncancel={() => void setup.cancelGithubConnect()}
     />
-    <Button
-      variant="ghost"
-      size="sm"
-      class="mt-2 -ml-2 text-muted-foreground pointer-coarse:min-h-11"
-      onclick={() => void setup.cancelGithubConnect()}
-    >
-      Cancel
-    </Button>
   {/if}
   {#if setup.stepError?.step === "github"}
     <p class="mt-3 cursor-text select-text text-pretty text-[0.875em] text-(--solus-status-error)">

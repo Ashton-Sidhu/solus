@@ -1,14 +1,17 @@
-<script lang="ts" generics="Machine extends { id: string; label: string }">
+<script lang="ts">
   import type { Snippet } from "svelte";
   import { Check as CheckIcon } from "@lucide/svelte";
+  import { serversStore, type ServerItem } from "../../contexts";
   import * as DropdownMenu from "../ui/dropdown-menu";
+  import HostRowContent from "./HostRowContent.svelte";
+  import { hostRowOf } from "./lib/host-row";
 
   interface Props {
-    machines: readonly Machine[];
+    machines: readonly ServerItem[];
     currentId: string | null;
     open?: boolean;
     layerEl: HTMLElement | null;
-    onSelect: (machine: Machine) => void;
+    onSelect: (machine: ServerItem) => void;
     triggerClass: string;
     triggerLabel: string;
     children: Snippet;
@@ -35,14 +38,14 @@
     side="bottom"
     align="end"
     sideOffset={6}
-    class="w-[11.5rem]"
+    class="w-[min(15rem,calc(100vw-2rem))]"
   >
     <DropdownMenu.Label>Run on</DropdownMenu.Label>
     {#each machines as machine (machine.id)}
       {@const bound = machine.id === currentId}
       <DropdownMenu.Item data-menu-current={bound ? "" : undefined} onSelect={() => onSelect(machine)}>
+        <HostRowContent row={hostRowOf(machine, serversStore)} />
         <CheckIcon size={12} class="shrink-0 text-primary {bound ? '' : 'opacity-0'}" />
-        <span class="min-w-0 flex-1 truncate">{machine.label}</span>
       </DropdownMenu.Item>
     {/each}
   </DropdownMenu.Content>

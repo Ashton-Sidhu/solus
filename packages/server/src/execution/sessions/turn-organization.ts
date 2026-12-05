@@ -7,7 +7,7 @@ import { claimSessionOwner, sessionIdentityOf, type SessionBirthOptions } from '
 import { sessionIdOfThread } from '../../data/sessions/session-lineage'
 import { isChat } from '@solus/contracts/chat'
 import { parseUserKey } from '@solus/contracts/user'
-import { hostKeyOf, hostUserKey, isHostUserKey } from '../../host/host-user'
+import { cloudAccountOf, hostKeyOf, hostUserKey, isHostUserKey } from '../../host/host-user'
 import type { HostOrganizations } from '../../host/organizations'
 import { cloudOrganizationId, machineKind } from '../../host/machine-kind'
 import type { HostRules, MachineKind } from '@solus/contracts/uplink'
@@ -104,7 +104,7 @@ function accountActedFor(principal: Principal, deps: TurnOrganizationDeps, admit
   if (principal.kind === 'org-member') return principal.userId
   if (principal.kind !== 'guest' || admit) return null
   const sharer = principal.share.sharedByUserId
-  if (isHostUserKey(sharer)) return deps.hostOrganizations.owner()?.userId ?? null
+  if (isHostUserKey(sharer)) return cloudAccountOf(sharer)
   const sharerId = parseUserKey(sharer)
   return sharerId.kind === 'account' ? sharerId.accountId : null
 }

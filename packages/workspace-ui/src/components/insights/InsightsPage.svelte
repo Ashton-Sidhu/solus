@@ -84,6 +84,7 @@
   import TurnList from "./TurnList.svelte";
   import VolumeChart from "./VolumeChart.svelte";
   import { turnHostChoices, turnHostLabel, turnHostServerId } from "./lib/turn-hosts";
+  import { hostRowForId } from "../servers/lib/host-row";
 
   let { params, paneId }: RouteSurfaceProps<"insights"> = $props();
 
@@ -105,8 +106,12 @@
   const organizationId = $derived(params.organizationId ?? null);
   const isOrganization = $derived(organizationId !== null);
   const listingSummary = $derived(isOrganization ? organization.summary : store.turnListingSummary);
+  const hostRow = (hostId: string | null, label: string) =>
+    hostRowForId(hostId === null ? store.serverId : turnHostServerId(hostId, serversStore.servers), label, serversStore);
   const hostChoices = $derived(
-    isOrganization ? organizationHostChoices(organization.summary) : turnHostChoices(store.turnListingSummary?.hosts ?? [], hostLabel),
+    isOrganization
+      ? organizationHostChoices(organization.summary, hostRow)
+      : turnHostChoices(store.turnListingSummary?.hosts ?? [], (host) => hostRow(host.hostId, hostLabel(host))),
   );
   const range = $derived(isOrganization ? organization.range : store.range);
 

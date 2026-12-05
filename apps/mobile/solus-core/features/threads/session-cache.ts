@@ -61,8 +61,19 @@ export class MobileSessionCache {
     }
     const write = <T>(parts: string[], value: T) =>
       this.scope() === scope ? this.storage.write(hostId, key(parts), value) : Promise.resolve()
-    const historySync = (sessionId: string) =>
-      this.scope() === scope ? this.readMemory(scope, id(sessionId)) : null
+    const historySync = (sessionId: string) => {
+      if (this.scope() !== scope) return null
+      const mem = this.readMemory(scope, id(sessionId))
+      if (mem) return mem
+      if (!this.storage.supportsSyncRead) return null
+      const cacheKey = key(['history-items', sessionId])
+      if (this.storage.hasResponseKey(hostId, cacheKey) === false) return null
+      const readResult = this.storage.readWithSizeSync<SessionHistoryPage | null>(hostId, cacheKey)
+      if (!readResult?.value || this.scope() !== scope) return null
+      this.serializedBytes.set(readResult.value, readResult.bytes)
+      this.writeMemory(scope, id(sessionId), readResult.value, readResult.bytes)
+      return readResult.value
+    }
     const diskHistory = (sessionId: string) => {
       const mem = historySync(sessionId)
       if (mem) return Promise.resolve(mem)
@@ -115,6 +126,7 @@ export class MobileSessionCache {
       },
       historySavedAt: (sessionId: string) =>
         this.storage.responseWrittenAt(hostId, key(['history-items', sessionId])),
+      hasSyncRead: this.storage.supportsSyncRead,
       historySync,
       warmMemory: diskHistory,
       hydrateMemory: async (sessionIds: readonly string[]) => {

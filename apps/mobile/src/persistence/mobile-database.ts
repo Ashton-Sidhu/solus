@@ -10,6 +10,38 @@ import type { SQLiteDatabase } from "expo-sqlite";
 const DATABASE_NAME = "t3code-client.db";
 const DATABASE_SCHEMA_VERSION = 1;
 
+let syncClientDatabase: SQLiteDatabase | null | undefined;
+
+export function openSyncClientDatabase(): SQLiteDatabase | null {
+  if (syncClientDatabase !== undefined) return syncClientDatabase;
+  try {
+    const sqlite: { readonly openDatabaseSync?: (name: string) => SQLiteDatabase } = require("expo-sqlite");
+    const openSync = sqlite.openDatabaseSync;
+    if (!openSync) {
+      syncClientDatabase = null;
+      return null;
+    }
+    syncClientDatabase = openSync(DATABASE_NAME);
+  } catch {
+    syncClientDatabase = null;
+  }
+  return syncClientDatabase;
+}
+
+export function loadPreferencesJsonSync(): StoredPreferencesJson | null {
+  const db = openSyncClientDatabase();
+  if (!db) return null;
+  try {
+    return (
+      db.getFirstSync<StoredPreferencesJson>(
+        "SELECT payload, updated_at AS updatedAt FROM client_preferences WHERE singleton = 1",
+      ) ?? null
+    );
+  } catch {
+    return null;
+  }
+}
+
 export const ClientCacheKind = Schema.Literals([
   "shell",
   "thread",

@@ -25,6 +25,7 @@ import {
   rootFor,
   rootInstallationIds,
   rootRefusal,
+  suggestionsByRoot,
 } from '@solus/client-core/codebases'
 import { liveCodebaseHostAccess, type CodebaseHostAccess, type CodebaseMachine } from './codebase-host-access'
 import { provideCodebaseRules } from './codebase-rules'
@@ -429,18 +430,9 @@ export class CodebasesStore {
       const api = this.access.api(host.serverId)
       const kept = this.copiesByHost.get(host.serverId)?.find((copy) => copy.id === codebase.id)
       if ((kept?.updatedAt ?? -1) < codebase.updatedAt) await this.send(host.serverId, codebase)
-      const members = await api.codebaseMembers(codebase.id)
+      const read = await api.codebaseMembers(codebase.id)
       if (!isCurrent()) return
-      const answered: MemberRead = { members, suggestions: previous.suggestions, state: 'ready', isStale: false, hasAnswer: true, error: null, rootsKey }
-      this.memberReads.set(key, answered)
-      const suggestions = new Map<string, CodebaseFolderSuggestion[]>()
-      for (const member of members) {
-        if (member.discovered || member.state === 'missing') continue
-        const scan = await api.codebaseScanFolder(member.path).catch(() => null)
-        if (!isCurrent()) return
-        if (scan?.suggestions.length) suggestions.set(hostPathKey(member.path), scan.suggestions)
-      }
-      this.memberReads.set(key, { ...answered, suggestions })
+      this.memberReads.set(key, { members: read.members, suggestions: suggestionsByRoot(read.suggestions), state: 'ready', isStale: false, hasAnswer: true, error: null, rootsKey })
     } catch (error) {
       if (!isCurrent()) return
       this.memberReads.set(key, {

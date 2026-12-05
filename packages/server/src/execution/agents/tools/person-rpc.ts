@@ -6,6 +6,8 @@ import { projectToolHost, type ProjectToolCaller } from './project-tools'
 export type PersonRpcMethod =
   | 'listProjects' | 'projectConfigLoad' | 'projectConfigSave' | 'untrackProject'
   | 'codebaseList' | 'codebaseSave' | 'codebaseMembers' | 'codebaseScanFolder'
+  | 'sharedProjectDirectory' | 'sharedProjectCreate' | 'sharedProjectUpdate' | 'sharedProjectDelete' | 'projectSetUp'
+  | 'personalSettingsGet'
   | 'shareGet' | 'shareSet' | 'shareSetLink' | 'shareLinkOrigin'
   | 'hostSelfTest' | 'hostResources' | 'serverGetCapabilities'
 

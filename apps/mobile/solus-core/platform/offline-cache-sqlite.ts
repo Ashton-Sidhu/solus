@@ -1,8 +1,18 @@
-import { openDatabaseAsync, type SQLiteDatabase } from 'expo-sqlite'
+import { openDatabaseAsync, openDatabaseSync, type SQLiteDatabase } from 'expo-sqlite'
 import type { OfflineCacheDatabase } from '@solus/client-core/offline-cache'
 
 export function sqliteOfflineCacheDatabase(name = 'solus-pull-requests.db'): OfflineCacheDatabase {
   let opened: Promise<SQLiteDatabase> | null = null
+  let syncDb: SQLiteDatabase | null | undefined
+  const openSync = () => {
+    if (syncDb !== undefined) return syncDb
+    try {
+      syncDb = openDatabaseSync ? openDatabaseSync(name) : null
+    } catch {
+      syncDb = null
+    }
+    return syncDb
+  }
   const open = async () => {
     const db = await openDatabaseAsync(name)
     const schema = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version')
@@ -34,6 +44,19 @@ export function sqliteOfflineCacheDatabase(name = 'solus-pull-requests.db'): Off
     return attempt
   }
   return {
+    getSync: (kind, hostId, key) => {
+      const db = openSync()
+      if (!db) return null
+      try {
+        const row = db.getFirstSync<{ payload: string; updated_at: number }>(
+          'SELECT payload, updated_at FROM pull_request_cache WHERE host_id = ? AND kind = ? AND cache_key = ?',
+          hostId, kind, key,
+        )
+        return row ? { payload: row.payload, updatedAt: row.updated_at } : null
+      } catch {
+        return null
+      }
+    },
     get: async (kind, hostId, key) => {
       const row = await (await database()).getFirstAsync<{ payload: string; updated_at: number }>(
         'SELECT payload, updated_at FROM pull_request_cache WHERE host_id = ? AND kind = ? AND cache_key = ?',

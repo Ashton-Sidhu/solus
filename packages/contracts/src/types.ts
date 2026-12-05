@@ -1735,6 +1735,7 @@ export interface AgentUsageLimits {
   usageMode?: 'subscription' | 'api' | 'signed_out'
   fetchedAt: number
   stale: boolean
+  reading?: boolean
 }
 
 export type RateLimitDecisionAction = 'send_now' | 'stop' | 'wait'

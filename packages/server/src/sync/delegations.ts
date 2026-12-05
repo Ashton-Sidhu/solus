@@ -45,6 +45,7 @@ export interface DelegationsDeps {
   controlToken: () => Promise<string>
   onRevoked: (userId: string, scope: DelegationScope, refusal: DelegationRefusal) => void
   onEstablished?: (userId: string, scope: DelegationScope) => void
+  onHeldChanged?: () => void
   renew?: (userId: string, scope: DelegationScope) => Promise<void>
   fetchImpl?: FetchLike
   now?: () => number
@@ -55,18 +56,19 @@ const RENEWAL_MARGIN_MS = 60_000
 const RECORD_FILE = 'delegations.json'
 
 const recordSchema = z.object({
-  version: z.literal(4),
-  delegations: z.array(z.object({ userId: z.string().min(1), scope: delegationScopeSchema, grantId: z.string().min(1) })),
+  version: z.literal(5),
+  delegations: z.array(z.object({ userId: z.string().min(1), scope: delegationScopeSchema, grantId: z.string().min(1), clientId: z.string().min(1).nullable() })),
 })
 const tokenAnswerSchema = hostDelegationTokenResponseSchema.pick({ access_token: true, expires_in: true })
 const refusalSchema = delegationRefusalBodySchema.extend({ solus_refusal: z.string().optional() })
 type Refusal = z.infer<typeof refusalSchema>
-const subjectClaimsSchema = z.object({ sub: z.string().min(1), grant_id: z.string().min(1) })
+const subjectClaimsSchema = z.object({ sub: z.string().min(1), grant_id: z.string().min(1), client_id: z.string().min(1).optional() })
 
 interface Held {
   userId: string
   scope: DelegationScope
   grantId: string
+  clientId: string | null
   tokens: Map<string, { token: string; expiresAt: number }>
   asking: Map<string, Promise<string>>
 }
@@ -110,9 +112,10 @@ export class Delegations {
       if (!isCurrent()) throw new DelegationError('ORGANIZATION_AUTHORITY_MISSING', 'This machine’s authorization changed. Reconnect and send again.')
       const first = { token: answer.access_token, expiresAt: this.now() + answer.expires_in * 1000 }
       const tokens = new Map([[tokenResourceUri({ kind: 'api' }), first], [tokenResourceUri({ kind: 'account' }), first]])
-      this.load().set(key, { userId, scope, grantId: subject.grant_id, tokens, asking: new Map() })
+      this.load().set(key, { userId, scope, grantId: subject.grant_id, clientId: subject.client_id ?? null, tokens, asking: new Map() })
       this.save()
       log.info('delegation_held', { userId, scope: scopeKey(scope), grantId: subject.grant_id })
+      this.deps.onHeldChanged?.()
       this.deps.onEstablished?.(userId, scope)
     })().finally(() => {
       if (this.establishing.get(key) === pending) this.establishing.delete(key)
@@ -211,10 +214,11 @@ export class Delegations {
     if (!held.delete(keyOf(userId, scope))) return
     for (const id of this.sessionsActingFor(userId, scope)) this.actors.delete(id)
     this.save()
+    this.deps.onHeldChanged?.()
   }
 
-  forgetGrant(grantId: string): void {
-    for (const held of [...this.load().values()].filter((entry) => entry.grantId === grantId)) {
+  forgetClient(clientId: string): void {
+    for (const held of [...this.load().values()].filter((entry) => entry.clientId === clientId)) {
       this.deps.onRevoked(held.userId, held.scope, 'GRANT_REVOKED')
       this.forget(held.userId, held.scope)
     }
@@ -225,6 +229,7 @@ export class Delegations {
     this.held = new Map()
     this.actors.clear()
     rmSync(recordPath(), { force: true })
+    this.deps.onHeldChanged?.()
   }
 
   private async exchange(userId: string, scope: DelegationScope, subjectToken: string): Promise<z.infer<typeof tokenAnswerSchema>> {
@@ -341,15 +346,15 @@ export class Delegations {
     } catch (error) {
       log.warn('delegation_record_unreadable', { error: error instanceof Error ? error.message : String(error) })
     }
-    this.held = new Map((stored?.delegations ?? []).map(({ userId, scope, grantId }) => [keyOf(userId, scope), { userId, scope, grantId, tokens: new Map(), asking: new Map() }]))
+    this.held = new Map((stored?.delegations ?? []).map(({ userId, scope, grantId, clientId }) => [keyOf(userId, scope), { userId, scope, grantId, clientId, tokens: new Map(), asking: new Map() }]))
     return this.held
   }
 
   private save(): void {
-    const delegations = [...this.load().values()].map(({ userId, scope, grantId }) => ({ userId, scope, grantId }))
+    const delegations = [...this.load().values()].map(({ userId, scope, grantId, clientId }) => ({ userId, scope, grantId, clientId }))
     const path = recordPath()
     mkdirSync(dataDir(), { recursive: true })
-    writeFileSync(`${path}.tmp`, JSON.stringify({ version: 4, delegations }))
+    writeFileSync(`${path}.tmp`, JSON.stringify({ version: 5, delegations }))
     renameSync(`${path}.tmp`, path)
   }
 
