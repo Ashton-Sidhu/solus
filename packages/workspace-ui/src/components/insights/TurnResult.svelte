@@ -7,6 +7,7 @@
     ShieldCheck as VerifiedIcon,
     TriangleAlert as AlertIcon,
     Info as InfoIcon,
+    ChevronDown as CaretDownIcon,
   } from "@lucide/svelte";
   import { tick } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
@@ -48,6 +49,13 @@
 
   let { verification, change, isLive, projectRoot, onOpenSpan, loadRepoFiles }: Props = $props();
 
+  const resultId = $props.id();
+  const checksId = `${resultId}-checks`;
+  const diffsId = `${resultId}-diffs`;
+  const PREVIEW_ROWS = 5;
+  let showAllChecks = $state(false);
+  let showAllDiffs = $state(false);
+
   const TONE = {
     good: { icon: VerifiedIcon, color: "var(--solus-status-complete)" },
     warning: { icon: AlertIcon, color: "var(--warning)" },
@@ -67,6 +75,19 @@
   const patchByPath = $derived(splitPatchByFile(patch));
   const fileRows = $derived(
     diffFiles.map((file) => ({ path: file.name, ...diffFileStats(file), patch: patchByPath.get(file.name) ?? "" })),
+  );
+  const hiddenDiffCount = $derived(fileRows.length - PREVIEW_ROWS);
+  const visibleFiles = $derived(
+    showAllDiffs || hiddenDiffCount <= 0 ? fileRows : fileRows.slice(0, PREVIEW_ROWS),
+  );
+  const hiddenCheckCount = $derived(verification.targets.length + verification.failures.length - PREVIEW_ROWS);
+  const visibleTargets = $derived(
+    showAllChecks || hiddenCheckCount <= 0 ? verification.targets : verification.targets.slice(0, PREVIEW_ROWS),
+  );
+  const visibleFailures = $derived(
+    showAllChecks || hiddenCheckCount <= 0
+      ? verification.failures
+      : verification.failures.slice(0, PREVIEW_ROWS - visibleTargets.length),
   );
   /** Nothing changed, checked, or failed: the section would only say so. */
   const hasContent = $derived(summary !== null || verification.failures.length > 0 || diffFiles.length > 0);
@@ -88,11 +109,40 @@
 
   /** A cell on the map opens that file's diff below and brings it into view. */
   async function openFileFromMap(path: string): Promise<void> {
+    if (fileRows.findIndex((file) => file.path === path) >= PREVIEW_ROWS) showAllDiffs = true;
     openPaths.add(path);
     await tick();
     diffListEl?.querySelector(`[data-file="${CSS.escape(path)}"]`)?.scrollIntoView({ block: "start", behavior: "smooth" });
   }
+
+  async function focusAfterToggle(button: HTMLButtonElement, listId: string, expanded: boolean): Promise<void> {
+    await tick();
+    if (!button.isConnected) return;
+    if (expanded) {
+      button.ownerDocument.getElementById(listId)?.children[PREVIEW_ROWS]?.querySelector("button")?.focus();
+    } else {
+      button.scrollIntoView({ block: "nearest" });
+    }
+  }
 </script>
+
+{#snippet previewToggle(listId: string, label: string, hiddenCount: number, expanded: boolean, toggle: () => void)}
+  <button
+    type="button"
+    class="mt-1 flex h-8 w-full cursor-pointer items-center justify-center gap-1.5 rounded-md text-insights-chrome text-muted-foreground transition-colors select-none hover:bg-[var(--wash-1)] hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--primary) pointer-coarse:h-10"
+    aria-controls={listId}
+    aria-expanded={expanded}
+    onclick={(event) => {
+      const nextExpanded = !expanded;
+      toggle();
+      void focusAfterToggle(event.currentTarget, listId, nextExpanded);
+    }}
+  >
+    {expanded ? "Show less" : `Show more (${hiddenCount})`}
+    <span class="sr-only"> in {label}</span>
+    <CaretDownIcon size={10} class={expanded ? "rotate-180" : ""} aria-hidden="true" />
+  </button>
+{/snippet}
 
 {#if hasContent}
   <section
@@ -149,8 +199,8 @@
         {#if verification.targets.length === 0 && verification.failures.length === 0}
           <p class="m-0 text-insights-chrome text-muted-foreground">No test, type check, or lint ran.</p>
         {/if}
-        <ul class="m-0 -mx-2 flex list-none flex-col gap-px p-0">
-          {#each verification.targets as target (target.command)}
+        <ul id={checksId} class="m-0 -mx-2 flex list-none flex-col gap-px p-0">
+          {#each visibleTargets as target (target.command)}
             {@const result = RESULT[target.last.result]}
             <li class="m-0">
               <FindingRow
@@ -165,7 +215,7 @@
               />
             </li>
           {/each}
-          {#each verification.failures as failure (failure.spanId)}
+          {#each visibleFailures as failure (failure.spanId)}
             <li class="m-0">
               <FindingRow
                 icon={FailedIcon}
@@ -179,6 +229,9 @@
             </li>
           {/each}
         </ul>
+        {#if hiddenCheckCount > 0}
+          {@render previewToggle(checksId, "Checks", hiddenCheckCount, showAllChecks, () => (showAllChecks = !showAllChecks))}
+        {/if}
       </div>
     </div>
 
@@ -201,38 +254,43 @@
             onToggle={() => diffViewPreferences.toggleTokenHighlight()}
           />
         </div>
-        {#each fileRows as file (file.path)}
-          {@const isOpen = openPaths.has(file.path)}
-          <div
-            class="scroll-mt-6 overflow-hidden rounded-2xl border border-(--solus-art-border) bg-(--solus-art-surface)"
-            data-file={file.path}
-          >
-            <DiffFileCardHeader path={file.path} open={isOpen} onToggle={() => toggleFile(file.path)}>
-              {#snippet trailing()}
-                <span class="shrink-0 text-chrome-shelf tabular-nums">
-                  <span class="text-(--solus-diff-added-text-vivid)">+{file.additions}</span>
-                  <span class="text-(--solus-diff-removed-text-vivid)">−{file.deletions}</span>
-                </span>
-              {/snippet}
-            </DiffFileCardHeader>
-            {#if isOpen}
-              <div class="overflow-x-auto bg-(--solus-diff-surface)">
-                {#if file.patch}
-                  {#await import("../diff/Diff.svelte")}
-                    <p class="m-0 px-3 py-3 text-insights-chrome text-muted-foreground">Loading the diff</p>
-                  {:then diffModule}
-                    {@const Diff = diffModule.default}
-                    <Diff patch={file.patch} diffStyle={effectiveDiffStyle} tokenHighlight={diffViewPreferences.tokenHighlight} />
-                  {/await}
-                {:else}
-                  <p class="m-0 px-3 py-3 text-insights-chrome text-muted-foreground">
-                    No text diff for this file (binary, or a rename with no change).
-                  </p>
-                {/if}
-              </div>
-            {/if}
-          </div>
-        {/each}
+        <div id={diffsId} class="flex flex-col gap-2">
+          {#each visibleFiles as file (file.path)}
+            {@const isOpen = openPaths.has(file.path)}
+            <div
+              class="scroll-mt-6 overflow-hidden rounded-2xl border border-(--solus-art-border) bg-(--solus-art-surface)"
+              data-file={file.path}
+            >
+              <DiffFileCardHeader path={file.path} open={isOpen} onToggle={() => toggleFile(file.path)}>
+                {#snippet trailing()}
+                  <span class="shrink-0 text-chrome-shelf tabular-nums">
+                    <span class="text-(--solus-diff-added-text-vivid)">+{file.additions}</span>
+                    <span class="text-(--solus-diff-removed-text-vivid)">−{file.deletions}</span>
+                  </span>
+                {/snippet}
+              </DiffFileCardHeader>
+              {#if isOpen}
+                <div class="overflow-x-auto bg-(--solus-diff-surface)">
+                  {#if file.patch}
+                    {#await import("../diff/Diff.svelte")}
+                      <p class="m-0 px-3 py-3 text-insights-chrome text-muted-foreground">Loading the diff</p>
+                    {:then diffModule}
+                      {@const Diff = diffModule.default}
+                      <Diff patch={file.patch} diffStyle={effectiveDiffStyle} tokenHighlight={diffViewPreferences.tokenHighlight} />
+                    {/await}
+                  {:else}
+                    <p class="m-0 px-3 py-3 text-insights-chrome text-muted-foreground">
+                      No text diff for this file (binary, or a rename with no change).
+                    </p>
+                  {/if}
+                </div>
+              {/if}
+            </div>
+          {/each}
+        </div>
+        {#if hiddenDiffCount > 0}
+          {@render previewToggle(diffsId, "Diffs", hiddenDiffCount, showAllDiffs, () => (showAllDiffs = !showAllDiffs))}
+        {/if}
       </div>
     {/if}
   </section>
