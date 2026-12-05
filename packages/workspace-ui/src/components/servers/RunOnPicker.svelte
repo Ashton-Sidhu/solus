@@ -45,10 +45,7 @@
   import { continueHostList, pickContinueHost, type ContinueHostRow } from "./lib/continue-on-host-picker";
   import { codebaseOf, pendingClone, projectHome, projectRoot, refusesCodebase, runHost, checkoutHost, homeHost, runDirectoryName, checkoutRoot } from "../../contexts/workspace/run-location";
 
-  interface Props {
-    /** Where the next session will run. A started session and a session draft
-     *  both hold one, so this picker never asks which it is looking at. */
-    run: RunConfig;
+  type Props = {
     /** Correlates the async pairing flow back to this picker. A tab id for a
      *  conversation, a draft id for a draft — any stable id serves. */
     requesterId: string;
@@ -56,24 +53,11 @@
      *  (`isRunOnHostLocked`); a draft's never is. The caller decides rather
      *  than this picker guessing. */
     locked?: boolean;
-    /**
-     * Where the next session will run, after this picker changes it. Nothing
-     * connects, clones or moves here; that is what makes changing your mind
-     * free. Send acts on the run.
-     */
-    onRun: (next: RunConfig) => void;
     /** Pick a folder on a host, for a project with no remote to copy there.
      *  Without it, the host is recorded and the project chip picks the folder. */
     onChooseFolder?: (serverId: string) => void;
     /** Return focus to the composer once the menu closes. */
     onDismiss?: () => void;
-    /**
-     * `chip` is the standalone "Run on: X" pill the compact status row uses.
-     * `header` is the input bar's destination strip chip, which names the host.
-     * `menu` draws no button: a chat opens this list from its composer's + menu,
-     * anchored to `anchor`.
-     */
-    variant?: "chip" | "header" | "menu" | "scope";
     /** Settings scope selects a connected host without moving or cloning a project. */
     settingsHostIds?: readonly string[];
     onSelectSettingsHost?: (serverId: string) => void;
@@ -81,6 +65,7 @@
     open?: boolean;
     /** Where the `menu` variant's list opens from. */
     anchor?: HTMLElement | null;
+    layerEl?: HTMLElement | null;
     /** The pane whose composer this picker belongs to — `undefined` for the
      *  workspace dock, which has none. The open shortcut names a pane, so this
      *  is how the right picker knows the keystroke was meant for it. */
@@ -93,7 +78,35 @@
      * to continue it there (`sessionContinue`) instead of calling `onRun`.
      */
     mode?: "run" | "continue";
-  }
+  } & (
+    | {
+        variant: "project";
+        projectHostId: string | null;
+        onSelectProjectHost: (server: ServerItem) => void;
+        run?: never;
+        onRun?: never;
+      }
+    | {
+        /**
+         * `chip` is the standalone "Run on: X" pill the compact status row uses.
+         * `header` is the input bar's destination strip chip, which names the host.
+         * `menu` draws no button: a chat opens this list from its composer's + menu,
+         * anchored to `anchor`.
+         */
+        variant?: "chip" | "header" | "menu" | "scope";
+        projectHostId?: never;
+        onSelectProjectHost?: never;
+        /** Where the next session will run. A started session and a session draft
+         *  both hold one, so this picker never asks which it is looking at. */
+        run: RunConfig;
+        /**
+         * Where the next session will run, after this picker changes it. Nothing
+         * connects, clones or moves here; that is what makes changing your mind
+         * free. Send acts on the run.
+         */
+        onRun: (next: RunConfig) => void;
+      }
+  );
 
   let {
     run,
@@ -105,18 +118,21 @@
     variant = "chip",
     settingsHostIds,
     onSelectSettingsHost,
+    projectHostId,
+    onSelectProjectHost,
     paneId,
     open = $bindable(false),
     anchor = null,
+    layerEl,
     mode = "run",
   }: Props = $props();
   const isContinue = $derived(mode === "continue");
 
   const workspace = getWorkspaceContext();
-  const draft = $derived(variant === "scope" ? undefined : workspace.drafts.sessionDrafts.get(requesterId));
+  const draft = $derived(run && variant !== "scope" ? workspace.drafts.sessionDrafts.get(requesterId) : undefined);
 
   const selectedHostId = $derived(
-    runHost(run) ?? LOCAL_SERVER_ID,
+    projectHostId ?? runHost(run) ?? LOCAL_SERVER_ID,
   );
   const selectedServer = $derived(serversStore.hostFor(selectedHostId));
   const selectedAffinity = $derived(serversStore.affinityFor(selectedHostId));
@@ -136,7 +152,7 @@
   const shell = getClientShellContext();
   // The host of the checkout the run works from: for a clone not yet made, the
   // one it copies.
-  const currentHostId = $derived(checkoutHost(run));
+  const currentHostId = $derived(run ? checkoutHost(run) : null);
   const stayLabel = $derived(
     !shell.supportsLocalAttachments
       ? (serversStore.hostFor(currentHostId)?.label ?? "This host")
@@ -145,7 +161,7 @@
   // Reachability, not merely a saved entry, decides whether there is a real
   // machine to run on — so an offline saved host never conjures the picker.
   const showPicker = $derived(
-    variant === "scope" || isContinue || shouldShowRunOnPicker({
+    variant === "scope" || variant === "project" || isContinue || shouldShowRunOnPicker({
       connectedRemoteIds: serversStore.connectedRemotes.map((host) => host.id),
       localHostId: hosts.device?.id ?? null,
       selectedHostId,
@@ -155,10 +171,10 @@
   // not where the agent is headed. Its checkouts on every host come from the
   // catalog, so each row can say what that host would use.
   // A run with no project yet lists what its own host holds.
-  const projectHost = $derived(projectRoot(run) ? homeHost(run) : runHost(run));
-  const projectDir = $derived(projectHome(run)?.path ?? runDirectoryName(run));
+  const projectHost = $derived(run && projectRoot(run) ? homeHost(run) : runHost(run));
+  const projectDir = $derived(run ? (projectHome(run)?.path ?? runDirectoryName(run)) : null);
   const checkouts = $derived(
-    projectDir && projectDir !== "~"
+    projectHost && projectDir && projectDir !== "~"
       ? projectsStore.checkoutsOf(
           projectsStore.projectKeyFor(projectHost, projectDir),
         )
@@ -167,10 +183,10 @@
   // The repo is resolved against the host the session is already on — a
   // dispatched session's checkout path means nothing in the local manifest.
   const detectedRepoKey = $derived(
-    repoKeyForPath(
+    run && currentHostId ? repoKeyForPath(
       serversStore.projectIdentitiesFor(currentHostId),
       checkoutRoot(run),
-    ),
+    ) : null,
   );
 
   let triggerEl = $state<HTMLElement | null>(null);
@@ -179,7 +195,7 @@
   let identitiesLoadingHostId = $state<string | null>(null);
 
   const actionFor = (server: ServerItem): RunOnHostAction =>
-    variant === "scope" ? { kind: server.id === selectedHostId ? "current" : "chat" } : runOnHostAction({
+    !run || variant === "scope" ? { kind: server.id === selectedHostId ? "current" : "chat" } : runOnHostAction({
       hostId: server.id,
       selectedHostId,
       run,
@@ -220,7 +236,7 @@
 
   // A host paired from the "Add a host" row becomes this run's host.
   $effect(() => {
-    if (variant === "scope" || isContinue) return;
+    if (!run || variant === "scope" || isContinue) return;
     const pairedId = serversStore.consumeJustPaired(requesterId);
     if (!pairedId) return;
     const server = serversStore.servers.find(
@@ -237,7 +253,7 @@
     const handler = (event: Event) => {
       const detail = event instanceof CustomEvent ? event.detail : undefined;
       if ((detail?.paneId ?? null) !== (paneId ?? null)) return;
-      if (variant === "scope" || isContinue || !showPicker || locked) return;
+      if (!run || variant === "scope" || isContinue || !showPicker || locked) return;
       if (triggerEl && triggerEl.offsetParent === null) return;
       open = !open;
     };
@@ -254,7 +270,7 @@
   function hostLabel(
     server: ServerItem | UnknownRemoteHost | null | undefined,
   ) {
-    if (variant === "scope") return server?.label ?? "This host";
+    if (variant === "scope" || variant === "project") return server?.label ?? "This host";
     if (!server || server.local) return stayLabel;
     // A run that has not started on a host that was deleted (or never listed
     // here) still has a choice to make (docs/plans/workspace-and-machines.md §6).
@@ -268,6 +284,12 @@
   function chooseServer(server: ServerItem) {
     if (locked) return;
     if (variant === "scope") { open = false; onSelectSettingsHost?.(server.id); return; }
+    if (variant === "project") {
+      open = false;
+      if (server.id !== projectHostId) onSelectProjectHost?.(server);
+      return;
+    }
+    if (!run || !onRun) return;
     const action = actionFor(server);
     open = false;
     if (action.kind === "choose-folder") {
@@ -312,8 +334,8 @@
       void workspace.continuations.loadTargets(requesterId);
       return;
     }
-    const path = checkoutRoot(run);
-    if (variant !== "scope" && !locked && path && path !== "~") {
+    const path = run ? checkoutRoot(run) : null;
+    if (variant !== "scope" && !locked && currentHostId && path && path !== "~") {
       const serverId = currentHostId;
       if (!serversStore.hasProbedIdentities(serverId)) identitiesLoadingHostId = serverId;
       void serversStore.loadProjectIdentities(serverId).finally(() => {
@@ -463,7 +485,7 @@
               {/if}
               <span class="text-left whitespace-normal break-words">{hostLabel(selectedServer)}</span>
             </button>
-          {:else if variant === "header"}
+          {:else if variant === "header" || variant === "project"}
             <TooltipUI.Root
               bind:open={getTriggerTooltipOpen, setTriggerTooltipOpen}
               disabled={open}
@@ -512,7 +534,7 @@
                 {/snippet}
               </TooltipUI.Trigger>
               <TooltipUI.Content
-                value={`${draft ? "Where the next session runs" : "Where the next turn runs"} — now: ${hostLabel(selectedServer)}${draft?.balance === "chosen" ? " · chosen by Auto balance" : draft?.balance === "unavailable" ? " · Auto balance unavailable, choose a host" : ""}`}
+                value={variant === "project" ? `Project host: ${hostLabel(selectedServer)}` : `${draft ? "Where the next session runs" : "Where the next turn runs"} — now: ${hostLabel(selectedServer)}${draft?.balance === "chosen" ? " · chosen by Auto balance" : draft?.balance === "unavailable" ? " · Auto balance unavailable, choose a host" : ""}`}
               />
             </TooltipUI.Root>
           {:else}
@@ -557,7 +579,8 @@
       <!-- Both triggers live on the bottom-anchored composer, so downward is
            where there is no room; the list opens over the transcript instead. -->
       <DropdownMenu.Content
-        side={variant === "scope" ? "bottom" : "top"}
+        portalProps={{ to: layerEl ?? undefined }}
+        side={variant === "scope" || variant === "project" ? "bottom" : "top"}
         align="start"
         sideOffset={6}
         collisionPadding={8}
@@ -606,7 +629,7 @@
             {/each}
           {/if}
           <!-- A host not read yet is not offered (plans/033 §3 Q2): the picker says why. -->
-          {#if variant !== "scope" && !isContinue}
+          {#if run && variant !== "scope" && !isContinue}
             {#each serversStore.unreadHosts as unread (unread.answer)}
               {#if unread.state === "loading"}
                 <p role="status" class="truncate px-2 py-1.5 text-chrome-dense text-(--solus-text-tertiary)">{unread.text}</p>
@@ -619,7 +642,7 @@
               {/if}
             {/each}
           {/if}
-          {#if variant !== "scope" && !isContinue}
+          {#if run && variant !== "scope" && !isContinue}
           <DropdownMenu.Separator />
           {#if copiedFilesHome}
             <DropdownMenu.Item onSelect={configureCopiedFiles}>

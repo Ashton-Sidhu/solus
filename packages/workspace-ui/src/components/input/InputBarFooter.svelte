@@ -408,7 +408,9 @@
    *  A draft is re-aimed at the new folder, so a prompt already typed stays. */
   function newProject() {
     window.dispatchEvent(
-      new CustomEvent("solus:open-project", { detail: { tabId: source, serverId: projectHost, source: "new" } }),
+      new CustomEvent("solus:open-project", {
+        detail: { tabId: source, serverId: runHost(run ?? session.defaultRunConfig), source: "new" },
+      }),
     );
   }
 

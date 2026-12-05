@@ -313,7 +313,7 @@
 
   /** ⌥H picks the machine; ⌥F picks the folder a new project goes in. */
   function handleOptionKey(e: KeyboardEvent): boolean {
-    if (e.code === "KeyH" && multiHost && store.step !== "cloning") {
+    if (e.code === "KeyH" && multiHost && store.step !== "cloning" && !store.creatingProject) {
       claim(e);
       hostMenuOpen = true;
       return true;
@@ -472,7 +472,7 @@
             <NewProjectForm
               {store}
               bind:inputEl
-              {machines}
+              canChangeHost={multiHost}
               bind:hostMenuOpen
               layerEl={layer.el}
               onSelectHost={selectHost}

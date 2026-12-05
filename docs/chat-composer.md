@@ -8,6 +8,10 @@ the destination has no matching checkout, the draft stays on the current host.
 
 To select a host, wait until it is connected and ready to run a session.
 
+When you open **New project** from the composer, it starts with the host
+selected in **Run on**. Use the same picker to change the machine before
+you create the project.
+
 ## Model picker
 
 The model picker uses the provider list from the host you choose in **Run on**.

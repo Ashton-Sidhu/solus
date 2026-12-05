@@ -290,13 +290,13 @@ export function createProjectPicker(session: WorkspaceContext) {
 
   function startOpenProject(options: { sourceId?: string; source?: ProjectSource; serverId?: string } = {}) {
     const hosts = openProjectHosts()
-    const targetServerId =
-      options.serverId ??
-      (session.projectPageScope.kind === 'project'
-        ? session.projectPageScope.checkout?.serverId
-        : options.sourceId
-          ? runHost(session.runFor(options.sourceId))
-          : undefined)
+    const sourceHostId = options.sourceId ? runHost(session.runFor(options.sourceId)) : undefined
+    const projectHostId = session.projectPageScope.kind === 'project'
+      ? session.projectPageScope.checkout?.serverId
+      : undefined
+    const targetServerId = options.serverId
+      ?? (options.source === 'new' ? sourceHostId ?? projectHostId : projectHostId ?? sourceHostId)
+      ?? serverConnections.runOnHostId()
     openProjectStore.open(hosts, {
       tabId: options.sourceId,
       source: options.source,

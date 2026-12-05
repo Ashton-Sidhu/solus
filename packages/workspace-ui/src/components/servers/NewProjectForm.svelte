@@ -1,4 +1,4 @@
-<script lang="ts" generics="Machine extends { id: string; label: string }">
+<script lang="ts">
   /**
    * The new project step: one line to type the name in, what the host will
    * make, and a bar of the keys that act on it. Each key is also a button, so
@@ -9,12 +9,13 @@
    * becomes `My-Website`) and the folder it goes in. The full path is only a
    * tooltip, so a person who does not think in paths is never asked to read one.
    */
-  import { ChevronDown as CaretDownIcon, FolderPlus as FolderPlusIcon, LoaderCircle as LoaderIcon } from "@lucide/svelte";
+  import { FolderPlus as FolderPlusIcon, LoaderCircle as LoaderIcon } from "@lucide/svelte";
   import { slide } from "svelte/transition";
   import { safeProjectDirName } from "@solus/contracts/project-folder-name";
+  import type { ServerItem } from "../../contexts";
   import Kbd from "../ui/Kbd.svelte";
   import { formatComboText } from "../../lib/keybindings/match";
-  import HostMenu from "./HostMenu.svelte";
+  import RunOnPicker from "./RunOnPicker.svelte";
   import { folderLabel, newProjectPath } from "./lib/open-project-flow";
   import type { OpenProjectStore } from "./open-project.store.svelte";
 
@@ -22,11 +23,10 @@
     store: OpenProjectStore;
     /** Widened to what the Open project dialog focuses across its steps. */
     inputEl?: HTMLInputElement | HTMLTextAreaElement | null;
-    /** Every machine the project can go on; one machine is not a choice. */
-    machines: readonly Machine[];
+    canChangeHost: boolean;
     hostMenuOpen?: boolean;
     layerEl: HTMLElement | null;
-    onSelectHost: (machine: Machine) => void;
+    onSelectHost: (host: ServerItem) => void;
     onCreate: () => void;
     onChangeFolder: () => void;
     onBack: () => void;
@@ -35,7 +35,7 @@
   let {
     store,
     inputEl = $bindable(null),
-    machines,
+    canChangeHost,
     hostMenuOpen = $bindable(false),
     layerEl,
     onSelectHost,
@@ -51,12 +51,6 @@
   const folderName = $derived(store.newProjectName.trim() ? safeProjectDirName(store.newProjectName) : "");
   const fullPath = $derived(newProjectPath(parent, store.newProjectName, store.platform) ?? parent);
   const hostLabel = $derived(store.hostLabel || "this machine");
-
-  function selectHost(machine: Machine) {
-    onSelectHost(machine);
-    // The next step is the name, so the field takes focus back from the menu.
-    requestAnimationFrame(() => inputEl?.focus());
-  }
 </script>
 
 <div class="flex h-14 items-center gap-3 px-4">
@@ -90,19 +84,16 @@
   </dd>
   <dt class="text-muted-foreground">Machine</dt>
   <dd class="m-0 min-w-0">
-    {#if machines.length > 1}
-      <HostMenu
-        {machines}
-        currentId={store.serverId}
+    {#if canChangeHost && !store.creatingProject}
+      <RunOnPicker
+        variant="project"
+        requesterId="new-project"
+        projectHostId={store.serverId}
         bind:open={hostMenuOpen}
         {layerEl}
-        onSelect={selectHost}
-        triggerLabel="Run on {hostLabel}"
-        triggerClass="-mx-1 flex h-5 max-w-full items-center gap-1 rounded px-1 text-(--solus-text-secondary) hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--solus-accent) pointer-coarse:h-8"
-      >
-        <span class="truncate">{hostLabel}</span>
-        <CaretDownIcon size={11} class="shrink-0" />
-      </HostMenu>
+        onSelectProjectHost={onSelectHost}
+        onDismiss={() => inputEl?.focus()}
+      />
     {:else}
       <span class="block truncate text-(--solus-text-secondary)">{hostLabel}</span>
     {/if}
@@ -134,7 +125,7 @@
     <Kbd variant="hint" class="pointer-coarse:hidden">{folderKey}</Kbd>
     Change folder
   </button>
-  {#if machines.length > 1}
+  {#if canChangeHost}
     <button
       type="button"
       class="flex h-6 items-center gap-1.5 rounded-md px-1.5 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--solus-accent) disabled:pointer-events-none disabled:opacity-50 pointer-coarse:hidden"

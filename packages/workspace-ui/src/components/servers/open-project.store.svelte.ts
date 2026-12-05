@@ -121,7 +121,7 @@ export class OpenProjectStore {
   private readonly resolveApi: ResolveApi
   private readonly sessionFor: SessionFor
   private readonly projects: Pick<ProjectsStore, 'recentProjectsFor' | 'recentProjectsLoadingFor' | 'loadRecentProjects'>
-  private retainedSetup: HostSetupSession | null = null
+  private retainedSetup = $state.raw<HostSetupSession | null>(null)
   /** Set by whichever action started a clone, so a retry lands in the same place. */
   private lastCloneDestination: string | undefined = undefined
   /**
