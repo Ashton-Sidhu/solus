@@ -1,10 +1,11 @@
 import { useGT } from "gt-react-native";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigation, useNavigationState } from "@react-navigation/native";
-import { BackHandler, Keyboard } from "react-native";
+import { BackHandler, Keyboard, type TextInputInstance } from "react-native";
 
 import { AppBar } from "../../../components/ui/AppBar";
 import { useWorkspaceConnectionState } from "../../../state/workspace";
+import { useThreadSearchHistory } from "../../home/useThreadSearchHistory";
 import { useHardwareKeyboardCommand } from "../../keyboard/hardwareKeyboardCommands";
 import { WorkspaceBrandTitle } from "./WorkspaceBrandTitle";
 import { useWorkspaceTabs } from "./WorkspaceTabsContext";
@@ -31,6 +32,12 @@ export function WorkspaceListHeader(props: WorkspaceListHeaderProps) {
     setSearchOpen(true);
     return true;
   };
+  const searchInputRef = useRef<TextInputInstance>(null);
+  const searchHistory = useThreadSearchHistory((query) => {
+    openSearch();
+    onSearchQueryChange(query);
+    searchInputRef.current?.focus();
+  }, () => onSearchQueryChange(""));
   useHardwareKeyboardCommand("focusSearch", openSearch);
 
   const closeSearch = () => {
@@ -67,6 +74,8 @@ export function WorkspaceListHeader(props: WorkspaceListHeaderProps) {
         />
       }
       search={{
+        inputRef: searchInputRef,
+        onSubmit: searchHistory.remember,
         value: search.value,
         onChangeText: onSearchQueryChange,
         placeholder: search.placeholder,
@@ -81,7 +90,12 @@ export function WorkspaceListHeader(props: WorkspaceListHeaderProps) {
               {
                 title: gt("Projects and hosts"),
                 icon: workspaceListFilterIcon(props.filter.customized),
-                items: props.filter.items,
+                items: [
+                  ...props.filter.items,
+                  ...(searchHistory.menu
+                    ? [{ id: "search-history", title: searchHistory.menu.title, items: searchHistory.menu.items }]
+                    : []),
+                ],
               },
             ]
           : undefined

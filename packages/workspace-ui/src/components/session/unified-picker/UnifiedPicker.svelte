@@ -32,6 +32,9 @@
   import { prProjectTargets } from "../../prs/lib/pr-cross-project";
   import { Button } from "../../ui/button";
   import { Input } from "../../ui/input";
+  import SessionSearchHistoryMenu from "../search-history/SessionSearchHistoryMenu.svelte";
+  import { sessionSearchHistory } from "../search-history/lib/search-history.store.svelte";
+  import { isImeKey } from "../../../lib/ime";
   import PickerKeyHints from "./PickerKeyHints.svelte";
   import PickerListSkeleton from "./PickerListSkeleton.svelte";
   import PickerPreviewColumn from "./PickerPreviewColumn.svelte";
@@ -41,7 +44,7 @@
   import UnifiedPickerRow from "./UnifiedPickerRow.svelte";
   import { ListProjectSwitcher } from "../../ui/list-page";
   import { resolvePickerScope, scopeForChoice } from "./lib/picker-scope";
-  import { PickerSearches } from "./lib/conversation-search.svelte";
+  import { MIN_CONTENT_QUERY_LENGTH, PickerSearches } from "./lib/conversation-search.svelte";
   import { mergeSessionHomes, type SessionHomeHosts } from "../lib/session-home";
   import { sessionListStore } from "../../../contexts/workspace/session-list.store.svelte";
   import type { PickerSearchMode, PickerSort } from "./lib/picker-search";
@@ -51,6 +54,7 @@
     adjacentResultType,
     GUEST_PICKER_RESULT_TYPES,
     listsRecords,
+    listsSessions,
     PICKER_RESULT_LABELS,
     PICKER_RESULT_PLACEHOLDERS,
     PICKER_RESULT_TYPES,
@@ -89,6 +93,7 @@
   const layer = getPopoverLayer();
   const searches = new PickerSearches();
   let query = $state("");
+  let historyMenuOpen = $state(false);
   let selectedKey = $state<string | null>(null);
   let searchEl = $state<HTMLInputElement | null>(null);
   let pickerEl = $state<HTMLDivElement | null>(null);
@@ -288,6 +293,7 @@
   $effect(() => {
     if (!open) {
       wasOpen = false;
+      historyMenuOpen = false;
       return;
     }
     if (wasOpen) return;
@@ -491,6 +497,7 @@
       const sessionId = entry.kind === "conversation" ? entry.meta.sessionId : entry.session.sessionId;
       if (serverId && sessionId) sessionSearchNavigation.request(serverId, sessionId, { target: entry.hit.target, query });
     }
+    if (entry.kind === "conversation" || entry.kind === "session") sessionSearchHistory.remember(query);
     if (entry.kind === "conversation") resumeConversation(entry.meta);
     else if (entry.kind === "session") selectSession(entry.session);
     else select(entry.task);
@@ -506,7 +513,14 @@
   }
 
   function handleKeyDown(event: KeyboardEvent): void {
-    if (rowMenu || scopeMenuOpen || searchOptionsOpen) return;
+    if (rowMenu || scopeMenuOpen || searchOptionsOpen || historyMenuOpen || isImeKey(event) ||
+        (event.target instanceof HTMLElement && event.target.closest("[data-search-history]"))) return;
+    if (event.target === searchEl && event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey && event.code === "KeyH" &&
+        listsSessions(resultType) && sessionSearchHistory.queries.length > 0) {
+      event.preventDefault();
+      historyMenuOpen = true;
+      return;
+    }
     const typeStep = typeStepOf(event);
     if (event.key === "Escape") {
       event.preventDefault();
@@ -520,9 +534,13 @@
     } else if (typeStep) {
       event.preventDefault();
       chooseResultType(adjacentResultType(resultTypes, resultType, typeStep));
-    } else if (event.key === "Enter" && !event.altKey && !event.metaKey && !event.ctrlKey && selectedEntry) {
-      event.preventDefault();
-      activate(selectedEntry, "keybinding");
+    } else if (event.key === "Enter" && !event.altKey && !event.metaKey && !event.ctrlKey) {
+      if (selectedEntry) {
+        event.preventDefault();
+        activate(selectedEntry, "keybinding");
+      } else if (event.target === searchEl && listsSessions(resultType) && query.trim().length >= MIN_CONTENT_QUERY_LENGTH) {
+        sessionSearchHistory.remember(query);
+      }
     }
   }
 
@@ -587,6 +605,9 @@
       bare
       class="flex-1 caret-black placeholder:text-(--solus-text-tertiary) dark:caret-white"
     />
+    {#if listsSessions(resultType)}
+      <SessionSearchHistoryMenu input={searchEl} bind:open={historyMenuOpen} onRecall={setQuery} />
+    {/if}
     <PickerSearchOptions
       sort={session.ui.pickerSort}
       mode={session.ui.pickerSearchMode}
