@@ -34,8 +34,8 @@ export function isPlaceShown(layout: SidebarPlacesLayout, id: SidebarPlaceId): b
   return !layout.hidden.includes(id)
 }
 
-export function shownPlaces(layout: SidebarPlacesLayout): SidebarPlace[] {
-  return orderedPlaces(layout).filter((place) => isPlaceShown(layout, place.id))
+export function shownPlaces(layout: SidebarPlacesLayout, hiddenOnDevice: readonly string[] = []): SidebarPlace[] {
+  return orderedPlaces(layout).filter((place) => isPlaceShown(layout, place.id) && !hiddenOnDevice.includes(place.id))
 }
 
 export function withPlaceShown(layout: SidebarPlacesLayout, id: SidebarPlaceId, shown: boolean): SidebarPlacesLayout {

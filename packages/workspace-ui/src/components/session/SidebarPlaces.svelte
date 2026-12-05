@@ -72,7 +72,9 @@
   const reviewInboxCount = $derived(session.worksStore.reviews.inbox.length);
 
   const places = $derived(
-    isGuest ? SIDEBAR_PLACES.filter((place) => place.id === "search") : shownPlaces(settings.sidebarPlaces),
+    isGuest
+      ? SIDEBAR_PLACES.filter((place) => place.id === "search")
+      : shownPlaces(settings.sidebarPlaces, settings.sidebarPlacesHiddenOnDevice),
   );
   const pinOfRow = (row: AppRow) => appPinOf(row.serverId, row.app.id, serversStore.hostFor(row.serverId));
   const pinnedApps = $derived(isGuest ? [] : pinnedRows(settings.sidebarApps, appsStore.rows, pinOfRow));

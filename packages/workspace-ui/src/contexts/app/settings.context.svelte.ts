@@ -56,7 +56,10 @@ export type {
 } from '@solus/contracts/settings'
 export type { ProjectLocation, ProjectPanelSectionId } from './device-settings.store.svelte'
 
-const storedZoomSchema = storedJson(z.object({ zoomFactor: z.number() }))
+const storedSharedLayoutSchema = storedJson(z.object({
+  zoomFactor: z.number().optional(),
+  sidebarPlacesHiddenOnDevice: z.array(z.string()).catch([]),
+}))
 
 export type SettingsFields = PersonalSettings & DeviceSettings & DeviceLayout
 
@@ -92,9 +95,15 @@ export class SettingsContext {
 
     globalThis.window?.addEventListener?.('storage', (e: StorageEvent) => {
       if (e.key !== DEVICE_LAYOUT_KEY) return
-      const parsed = storedZoomSchema.safeParse(e.newValue)
+      const parsed = storedSharedLayoutSchema.safeParse(e.newValue ?? '{}')
       if (!parsed.success) return
-      const next = clampZoomFactor(parsed.data.zoomFactor)
+      const { sidebarPlacesHiddenOnDevice, zoomFactor } = parsed.data
+      const hidden = this.device.layout.sidebarPlacesHiddenOnDevice
+      if (hidden.length !== sidebarPlacesHiddenOnDevice.length || hidden.some((id, index) => id !== sidebarPlacesHiddenOnDevice[index])) {
+        this.device.layout.sidebarPlacesHiddenOnDevice = sidebarPlacesHiddenOnDevice
+      }
+      if (zoomFactor === undefined) return
+      const next = clampZoomFactor(zoomFactor)
       if (next === this.device.layout.zoomFactor) return
       this.device.layout.zoomFactor = next
       applyZoomFactor(next)

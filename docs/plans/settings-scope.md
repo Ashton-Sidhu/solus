@@ -2,6 +2,10 @@
 
 Settings has one host menu, **On {host}**, at the top right of a page of host settings. Its default is **All servers**. This follows T3 Code's scoped settings (`apps/web/src/components/settings/SettingsScopeContext.tsx`, `scopedSettings.ts`, `SettingsScopeNotice.tsx`). Solus mobile already uses T3's mobile model (a set of environments, all by default) and does not change.
 
+On desktop and web, open **Appearance → Sidebar places → Choose… → Hide on this device** to hide or restore a place. The sidebar context menu has the same controls. **Reset device visibility** removes the device's hides and uses your personal sidebar choices again. Personal visibility and order still follow the account when signed in and the home host when signed out. Settings remains available from the sidebar footer.
+
+On mobile, open **Settings → Navigation tabs** to hide or restore Pull requests and Issues. If you hide one, the other can use their shared slot. **Reset visibility** restores both choices. Usage is under **Settings → Agents**.
+
 ## Vocabulary
 
 - **Host scope**: all servers, or the one server that the person picked. `settingsHost` (`components/settings/lib/settings-host.svelte.ts`) holds it: `isAllServers`, and `serverId`, the last server picked. `pick(serverId | null)` changes it. Another surface that opens Settings for one host (a host's Connections page, the devices pane, the custom server form) picks that host.
