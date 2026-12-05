@@ -28,6 +28,7 @@ import { invalidateAgentPullRequestReads } from '../../../providers/github/agent
 import { selectChecks } from '../../../providers/check-selection'
 import { codeHostFor, pullRequestForHead, pushHeadFor, type CodeHost } from '../../../prs/code-host'
 import { assertMayChangePullRequest } from '../../../prs/pr-access'
+import { resolvePullRequestCheckout } from '../../../prs/pr-creation-checkout'
 import { prIndex } from '../../../prs/pr-index'
 import { providerForRepo } from '../../../providers/registry'
 import type { PrSync } from '../../../prs/pr-sync'
@@ -197,16 +198,17 @@ function tool<T extends Fields>(
   inputFields: T,
   writes: boolean,
   run: (input: z.output<z.ZodObject<T>>, session: ToolSession, context: AgentToolContext) => Promise<object>,
-  needsSession = false,
+  createsPullRequest = false,
 ): AgentTool<T> {
   return {
     name, description, inputFields, strictInput: true, requiresApproval: writes,
     async execute(input, context) {
       try {
         context.abortSignal.throwIfAborted()
-        if (needsSession && !context.sessionId()) throw new Error(SESSION_REQUIRED)
+        if (createsPullRequest && !context.sessionId()) throw new Error(SESSION_REQUIRED)
         const admission = await toolAdmission(context, writes, z.object({ project }).parse(input).project)
         assertEnvironment(z.object({ environmentId }).parse(input).environmentId)
+        if (createsPullRequest) admission.cwd = await resolvePullRequestCheckout(admission.cwd, admission.principal)
         const session = await toolSession(admission, z.object({ repository: targetFields.repository, number: targetFields.number }).parse(input))
         if (writes) invalidateAgentPullRequestReads(session.repo)
         const result = await run(input, session, context).finally(() => {
@@ -381,7 +383,7 @@ async function reusePullRequest(
 }
 
 const prCreate = tool(
-  'pull_request_create', 'Push this session’s branch, or head in another worktree of this repository. Open and link its PR, or return its open PR.',
+  'pull_request_create', 'Push this session’s branch, or head in another worktree of its repository. A non-Git project folder must contain exactly one Git checkout. Open and link its PR, or return its open PR.',
   {
     ...environmentFields, title: nonEmpty, body: z.string(), base: nonEmpty.optional(), head: nonEmpty.optional(),
     draft: z.boolean().optional(), private: z.boolean().optional(), labels: names.optional(),

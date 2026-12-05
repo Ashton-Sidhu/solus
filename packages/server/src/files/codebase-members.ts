@@ -47,7 +47,7 @@ interface FoundRepository {
   throughLink: boolean
 }
 
-export async function repositoriesInside(root: string): Promise<string[]> {
+export async function repositoriesInside(root: string, options?: { includeWorktrees?: boolean }): Promise<string[]> {
   const realRoot = await realpath(root)
   const skipped = [...await submodulePathsOf(root), ...(await readIgnoredRepositories(root)).map(relativeKey)].filter(Boolean)
   const isSkipped = (path: string): boolean => {
@@ -68,8 +68,11 @@ export async function repositoriesInside(root: string): Promise<string[]> {
       if (!realPath || !isInsideRoot(realRoot, realPath)) return
       if (isLink && !(await stat(realPath).catch(() => null))?.isDirectory()) return
       const mark = await gitMarkOf(path)
-      if (mark === 'directory') found.push({ path, realPath, throughLink: throughLink || isLink })
-      else if (mark === null && level === 1) await readLevel(path, realPath, 2, throughLink || isLink)
+      if (mark === 'directory' || (mark === 'file' && options?.includeWorktrees)) {
+        found.push({ path, realPath, throughLink: throughLink || isLink })
+      } else if (mark === null && level === 1) {
+        await readLevel(path, realPath, 2, throughLink || isLink)
+      }
     }), FOLDER_READS)
   }
   await readLevel(root, realRoot, 1, false)

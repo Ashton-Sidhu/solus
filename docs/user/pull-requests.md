@@ -14,9 +14,13 @@ Select a project to see its pull requests, or select **All projects** for the
 project list across hosts.
 
 An agent can pass a local branch name as `head` to `pull_request_create`. The
-branch must be checked out in the session's Git repository. Without `head`,
-the tool uses the session's current branch. The result gives the local branch
-as `headBranch` and links the pull request to the calling session.
+branch must be checked out in the selected Git repository. If the session
+starts in a project folder with no Git repository of its own, Solus uses the
+one Git checkout it finds inside that folder. If it finds several, the tool
+lists them. Open a session in the checkout you want and try again.
+Without `head`, the tool uses the current branch of the selected checkout.
+The result gives the local branch as `headBranch` and links the pull request to
+the calling session.
 
 ## Merge, comment, and start an agent
 
