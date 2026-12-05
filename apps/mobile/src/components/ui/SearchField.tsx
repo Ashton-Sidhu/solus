@@ -12,6 +12,7 @@ export interface SearchFieldProps {
   readonly placeholder: string;
   readonly value: string;
   readonly onChangeText: (value: string) => void;
+  readonly onSubmit?: (query: string) => void;
 }
 
 export function SearchField({
@@ -22,6 +23,7 @@ export function SearchField({
   placeholder,
   value,
   onChangeText,
+  onSubmit,
 }: SearchFieldProps) {
   const { scale, mediumIconSize } = useAndroidControlSizing();
   const [field, setField] = useState({ text: value, value, sent: [] as string[] });
@@ -67,6 +69,7 @@ export function SearchField({
         style={{ minHeight: Math.max(48, 42 * scale), paddingVertical: 7 * scale }}
         value={field.text}
         onChangeText={changeText}
+        onSubmitEditing={onSubmit ? ({ nativeEvent }) => onSubmit(nativeEvent.text) : undefined}
       />
       {field.text.length > 0 ? (
         <Pressable

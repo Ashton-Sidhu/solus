@@ -3,6 +3,7 @@ import { useRef } from "react";
 import type { SearchBarCommands } from "react-native-screens";
 
 import { NativeStackScreenOptions } from "../../../native/StackHeader";
+import { useThreadSearchHistory } from "../../home/useThreadSearchHistory";
 import { useHardwareKeyboardCommand } from "../../keyboard/hardwareKeyboardCommands";
 import { getConnectionAwareBrandHeaderOptions } from "./brand-header-options";
 import { createWorkspaceListHeaderItems } from "./workspace-list-header-items";
@@ -24,6 +25,16 @@ function SidebarColumnHeader(
   const m = useMessages();
   const { search, sidebar } = props;
   const searchBarRef = useRef<SearchBarCommands>(null);
+  const searchHistory = useThreadSearchHistory((query) => {
+    sidebar.onRequestVisibility();
+    searchBarRef.current?.setText(query);
+    searchBarRef.current?.setActive(true);
+    search.onChangeText(query);
+    searchBarRef.current?.focus();
+  }, () => {
+    searchBarRef.current?.setText("");
+    search.onChangeText("");
+  });
   useHardwareKeyboardCommand("focusSearch", () => {
     const focus = () => searchBarRef.current?.focus();
     if (!sidebar.visible) {
@@ -39,7 +50,12 @@ function SidebarColumnHeader(
       accessibilityLabel: gt("Projects and hosts"),
       icon: workspaceListFilterIcon(props.filter.customized),
       title: gt("Projects and hosts"),
-      items: props.filter.items,
+      items: [
+        ...props.filter.items,
+        ...(searchHistory.menu
+          ? [{ id: "search-history", title: searchHistory.menu.title, items: searchHistory.menu.items }]
+          : []),
+      ],
     },
     onOpenSettings: props.onOpenSettings,
     resolve: m,
@@ -64,6 +80,7 @@ function SidebarColumnHeader(
           obscureBackground: false,
           placeholder: search.placeholder,
           placement: "stacked",
+          onSearchButtonPress: ({ nativeEvent }) => searchHistory.remember(nativeEvent.text),
           onCancelButtonPress: () => search.onChangeText(""),
           onChangeText: (event) => search.onChangeText(event.nativeEvent.text),
         },

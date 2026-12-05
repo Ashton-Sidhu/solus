@@ -9,6 +9,8 @@
   import { accountStore } from "../../contexts/account/account.store.svelte";
   import { serversStore } from "../../contexts/connections/servers.store.svelte";
   import { ConversationSearch, MIN_CONTENT_QUERY_LENGTH } from "../session/unified-picker/lib/conversation-search.svelte";
+  import SessionSearchHistoryMenu from "../session/search-history/SessionSearchHistoryMenu.svelte";
+  import { sessionSearchHistory } from "../session/search-history/lib/search-history.store.svelte";
   import SnoozeTaskMenu from "../session/SnoozeTaskMenu.svelte";
   import { currentSessionCommands, sessionStartCommands, type CustomSessionSnooze } from "./lib/session-commands";
   import { recentSessionCommands, sessionSearchCommands } from "./lib/session-lookup";
@@ -59,6 +61,7 @@
   ] : baseCommands);
 
   let query = $state("");
+  let historyMenuOpen = $state(false);
   let selectedValue = $state("");
   let searchEl: HTMLInputElement | null = $state(null);
   let commandRootEl: HTMLDivElement | null = $state(null);
@@ -101,7 +104,7 @@
   onDestroy(() => sessionSearch.reset());
 
   useScope("command-palette", { exclusive: true, active: () => open });
-  useKeybinding("command-palette.close", () => close());
+  useKeybinding("command-palette.close", close, { enabled: () => !historyMenuOpen });
 
   function keyboardMove(e: KeyboardEvent): CommandSelectionMove | null {
     if (e.key === "Home") return "first";
@@ -129,7 +132,12 @@
   }
 
   function onPaletteKeydown(e: KeyboardEvent) {
-    if (isImeKey(e)) return;
+    if (isImeKey(e) || historyMenuOpen || (e.target instanceof HTMLElement && e.target.closest("[data-search-history]"))) return;
+    if (e.target === searchEl && e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey && e.code === "KeyH" && sessionSearchHistory.queries.length > 0 && !page) {
+      e.preventDefault();
+      historyMenuOpen = true;
+      return;
+    }
     const move = keyboardMove(e);
     if (move) {
       e.preventDefault();
@@ -142,7 +150,10 @@
     const selectedCommand = ordered.find(
       (command) => command.id === selectedValue,
     );
-    if (!selectedCommand) return;
+    if (!selectedCommand) {
+      if (sessionQuery) sessionSearchHistory.remember(sessionQuery);
+      return;
+    }
     e.preventDefault();
     run(selectedCommand);
   }
@@ -164,6 +175,7 @@
       enterPage(cmd.id, cmd.label);
       return;
     }
+    if (sessionQuery && matchingSessions.includes(cmd)) sessionSearchHistory.remember(sessionQuery);
     open = false;
     page = null;
     query = "";
@@ -203,6 +215,7 @@
   }
 
   $effect.pre(() => {
+    if (!open) historyMenuOpen = false;
     if (open) {
       query = "";
       untrack(() => {
@@ -337,6 +350,9 @@
           autocomplete="off"
           spellcheck="false"
         />
+        {#if open && !page}
+          <SessionSearchHistoryMenu input={searchEl} bind:open={historyMenuOpen} onRecall={(value) => (query = value)} />
+        {/if}
         {#if !page}
           <Kbd variant="keycap" class="flex-shrink-0"
             >{comboHint("global.command-palette")}</Kbd

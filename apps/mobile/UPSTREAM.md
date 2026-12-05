@@ -1550,3 +1550,10 @@ module boundary test reported the same diagnostics as the clean base.
 The production Expo exports use `sh.solus.mobile` on iOS and Android.
 
 Personal hosts use direct pairing or a network address. Add over SSH keeps the forward on the host that ran SSH. Outside-app setup uses the addresses that the host reports.
+
+Session list search history follows [T3 Code PR #45130](https://github.com/pingdotgg/t3code/pull/45130).
+The native headers use the existing filter and toolbar menus, and mobile
+preferences store the queries on this device. Solus shares query cleanup and
+the 10-entry limit with desktop and web. It saves a query on keyboard submit
+or session selection. Clearing the field or canceling search discards text
+that the user did not submit.

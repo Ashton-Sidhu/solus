@@ -48,6 +48,7 @@ import { useThreadListV2 } from "./useThreadListV2";
 import { useSidebarRowThreadKey } from "./useSidebarRowThreadKey";
 import { useThreadJumpShortcuts } from "../keyboard/threadKeyboardShortcuts";
 import { requestThreadMessageJump } from "./threadMessageJump";
+import { useRememberThreadSearchQuery } from "../home/useThreadSearchHistory";
 import { useThreadListSearchMatches } from "./useThreadListSearchMatches";
 import { useHomeListOptions } from "../home/home-list-options";
 import {
@@ -126,6 +127,7 @@ export function ThreadNavigationSidebar(props: ThreadNavigationSidebarProps) {
 }
 
 function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
+  const rememberSearchQuery = useRememberThreadSearchQuery();
   const gt = useGT();
   const rowLayout = useThreadRowLayout();
   const messages = useMessages();
@@ -325,7 +327,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
       openSwipeableRef.current = null;
     }
   };
-  const { onSelectThread, onOpenThreadPullRequests } = props;
+  const { onSelectThread, onOpenThreadPullRequests, searchQuery } = props;
   const handleSelectThread = (thread: EnvironmentThreadShell) => {
     const key = threadSearchMatchKey({ environmentId: thread.environmentId, threadId: thread.id });
     const messageId = contentOnlyThreadKeys.has(key)
@@ -334,6 +336,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     if (messageId) {
       requestThreadMessageJump(scopedThreadKey(thread.environmentId, thread.id), messageId);
     }
+    rememberSearchQuery(searchQuery);
     onSelectThread(thread);
     openSwipeableRef.current?.close();
   };
