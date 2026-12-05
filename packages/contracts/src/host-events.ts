@@ -70,6 +70,7 @@ export interface HostEventMap {
   'session.issuesChanged': { sessionId: string }
   'session.artifactsChanged': { sessionId: string }
   'session.digestChanged': { sessionId: string }
+  'session.turnSnapshotsChanged': { sessionId: string }
   'session.providerChanged': { sessionId: string }
   'session.stateChanged': { sessionId: string; state: SessionState }
   'session.viewChanged': { sessionId: string; view: SessionView }
@@ -185,6 +186,7 @@ export const HOST_EVENT_DEFINITIONS = {
   'session.issuesChanged': { owner: 'sessions', category: 'invalidation', recovery: 'reload', description: "A session's issue links changed." },
   'session.artifactsChanged': { owner: 'sessions', category: 'invalidation', recovery: 'reload', description: "A session's artifacts changed: a pull request, work, file, or automation was linked or unlinked." },
   'session.digestChanged': { owner: 'sessions', category: 'invalidation', recovery: 'reload', description: "What a session, or a session below it, did changed: a turn, a tool call, a sub-agent, or a checkpoint." },
+  'session.turnSnapshotsChanged': { owner: 'sessions', category: 'invalidation', recovery: 'reload', description: 'A turn snapshot is ready to read through listTurnSnapshots.' },
   'session.providerChanged': { owner: 'sessions', category: 'invalidation', recovery: 'reload', description: 'A session switched providers and its indexed lineage is ready.' },
   'session.stateChanged': { owner: 'sessions', category: 'delta', recovery: 'reload', description: 'A session was settled or made active.' },
   'sessionShell.changed': { owner: 'sessions', category: 'targeted', recovery: 'reset', description: "Changes to one person's session list after their cursor; a gap asks for `sessionShellOpen` again." },

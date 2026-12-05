@@ -40,6 +40,15 @@ optional fields blank. Forms from named MCP servers still use their cards.
 Use the question card to answer directly. Approvals, plan decisions, and
 requests for secrets still need you.
 
+## Review changes after Stop
+
+When Solus saves a snapshot after Stop, open the diff and select **Latest
+turn**. If a later turn has run, select the stopped turn from **Turn**. On
+mobile, select the turn in the Review sheet. A saved Git diff shows the edits
+between that turn's start and end. Later edits stay outside that diff. A saved
+snapshot with no file changes has an empty diff. A turn without a snapshot
+has no diff.
+
 ## Move a session to another project
 
 Open the session menu or the command palette and choose **Move to project…**.

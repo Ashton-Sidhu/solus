@@ -74,7 +74,7 @@ export function useCheckoutReviewSections(
       },
       [controller, cwd, repositories],
     ),
-    "git.checkoutChanged",
+    "session.turnSnapshotsChanged",
   );
   const sections = useMemo((): CheckoutSection[] => {
     const turns = joinTurnsByTrace(snapshots.data ?? []);
